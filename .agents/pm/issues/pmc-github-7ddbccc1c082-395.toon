@@ -1,0 +1,27 @@
+id: pmc-github-7ddbccc1c082-395
+title: Follow up Windows portability in copied regeneration commands and independent proof scripts
+description: "GH issue #395: https://github.com/unbraind/pm-changelog/issues/395 · author @unbraind · created 2026-11-29T15:12:57Z · updated 2026-11-29T15:12:57Z"
+type: Issue
+pm_format_version: 4
+status: open
+priority: 2
+tags[2]: "gh:unbraind/pm-changelog#395","github_author:unbraind"
+created_at: "2026-11-29T15:12:57Z"
+updated_at: "2026-11-29T15:14:03.708Z"
+author: pm-github
+deferred_fields[4]{field,reason}:
+  acceptance_criteria,Imported from GitHub issue #395. Required fields can be filled after triage.
+  assignee,Imported from GitHub issue #395. Required fields can be filled after triage.
+  deadline,Imported from GitHub issue #395. Required fields can be filled after triage.
+  estimated_minutes,Imported from GitHub issue #395. Required fields can be filled after triage.
+github_close_reason: ""
+github_closed_at: ""
+github_created_at: "2026-11-29T15:12:57Z"
+github_link_only: false
+github_number: 395
+github_release: ""
+github_state: open
+github_state_reason: unspecified
+github_updated_at: "2026-11-29T15:12:57Z"
+github_url: "https://github.com/unbraind/pm-changelog/issues/395"
+body: "The repository generator-drift proof in #346 has two independent Windows-related findings outside that proof. Rechecked against main at 56c68c6.\n\n* Published regeneration guidance in `src/check-drift.ts` quotes PowerShell words but does not specify a native argument mode. The Windows fixture selects `powershell.exe` and only checks for `Notes` in the output. Verify the complete regenerated heading, including embedded double quotes, on Windows and make the reported interpreter or quoting preserve the exact argv. The CLI and extension use this shared function. The Windows runtime was unavailable for this source audit. [Review finding](https://github.com/unbraind/pm-changelog/pull/341#discussion_r4560207030) · [PowerShell argument handling](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_parsing#passing-arguments-that-contain-quote-characters)\n* Three independent repository proof commands have the same LF-dependent seam problem. On LF and CRLF copies of the same source, the contract-change proof's `resolveEntryTitle` return-line seam, the agent-contract-drift proof's `buildAgentContractDrift` function regexp, and the stable-fixture-hygiene proof's `stale-packed-dist` build-line seam each match LF and miss CRLF. Exercise the affected mutations from CRLF copies and require their intended behavioral failures plus passing fixed/restored controls. The scripts are `scripts/prove-contract-changes-revert.ts`, `scripts/prove-agent-contract-drift-revert.ts` and `scripts/prove-stable-fixture-hygiene.ts`.\n\nThe published changelog file comparison has its own existing issue, #363."

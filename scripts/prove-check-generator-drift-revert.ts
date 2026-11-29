@@ -2,17 +2,27 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { devNull, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { normalizeDriftProofInputs, proveDriftMutation } from "./drift-proof.ts";
+import { isMainInvocation } from "./main-invocation.ts";
 import { ProofRun } from "./proof-run.ts";
 import { runProofPm } from "./proof-pm-command.ts";
 import { readProofBaseline } from "./proof-baseline.ts";
 import { listAllComplete } from "@unbrained/pm-cli/sdk";
 
-const scratch = mkdtempSync(join(tmpdir(), "pm-check-drift-revert-"));
-try {
+/** Run selected cases in an owned package and remove it even when a control fails. */
+export async function proveGeneratorDrift(only?: RegExp): Promise<void> {
+  const scratch = mkdtempSync(join(tmpdir(), "pm-check-drift-revert-"));
+  try { await runCases(scratch, only); }
+  finally { rmSync(scratch, { recursive: true, force: true }); }
+}
+
+/** Stage the checked-out sources and run each requested behavioral mutation. */
+async function runCases(scratch: string, only?: RegExp): Promise<void> {
   for (const directory of ["src", "dist", "test", "docs", "scripts", ".github"]) cpSync(resolve(directory), join(scratch, directory), { recursive: true });
   for (const file of ["package.json", "manifest.json"]) cpSync(resolve(file), join(scratch, file));
+  normalizeDriftProofInputs(scratch);
   symlinkSync(resolve("node_modules"), join(scratch, "node_modules"), "junction");
   const pmRoot = join(scratch, ".agents/pm");
   mkdirSync(join(pmRoot, "issues"), { recursive: true });
@@ -27,27 +37,34 @@ try {
   cpSync(resolve("manifest.json"), join(extension, "manifest.json"));
   writeFileSync(join(extension, "package.json"), JSON.stringify({ type: "module" }));
   symlinkSync(resolve("node_modules"), join(extension, "node_modules"), "junction");
+  const proofEnv = {
+    PATH: process.env.PATH, HOME: scratch, GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: "1",
+    PM_AUTHOR: "codex-changelog339-1111", PM_TELEMETRY_SOURCE_CONTEXT: "automation", DO_NOT_TRACK: "1",
+    PM_TELEMETRY_DISABLED: "1", PM_SENTRY_DISABLED: "1",
+  };
   /** Run only the selected real-tracker assertions, preserving the production package. */
   const run = (pattern = ".*", testFile = "test/check-generator-drift.test.ts") => spawnSync(process.execPath, ["--test", "--test-concurrency=2", "--test-reporter=tap",
     `--test-name-pattern=${pattern}`, testFile], {
     cwd: scratch, encoding: "utf8", timeout: 1200000,
-    env: { PATH: process.env.PATH, HOME: scratch, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", PM_AUTHOR: "codex-changelog339-1111", PM_TELEMETRY_SOURCE_CONTEXT: "automation", DO_NOT_TRACK: "1" },
+    env: proofEnv,
   });
-  /** Require a real assertion failure rather than a syntax, setup or timeout error. */
-  const fails = (pattern: string, count: number, testFile = "test/check-generator-drift.test.ts"): void => {
-    const result = run(pattern, testFile);
-    assert.equal(result.status, 1, result.stdout + result.stderr);
-    assert.match(result.stdout, new RegExp(`# fail ${count}\\b`));
-    assert.match(result.stdout, /ERR_ASSERTION|AssertionError/);
-  };
-  // --baseline-only runs the fixed and restored controls without the mutation cases: default test runs check portability,
-  // and the complete proof stays the registered pm test (timeout 1200 node scripts/prove-check-generator-drift-revert.ts).
-  const proof = new ProofRun(process.argv.includes("--baseline-only") ? /^(fixed|restored)-controls$/ : undefined);
-  const baseline = run();
-  proof.run("fixed-controls", () => assert.equal(baseline.status, 0, baseline.stdout + baseline.stderr));
-  const passCount = Number(/# pass (\d+)/.exec(baseline.stdout)?.[1] ?? 0);
+  const proof = new ProofRun(only);
+  /** Give each mutation fixed and restored controls for its own test selection. */
+  function mutationCase(name: string, pattern: string, count: number, withMutation: (check: () => void) => void, testFile?: string): void {
+    proof.run(name, () => {
+      const counts = proveDriftMutation(() => run(pattern, testFile), count, withMutation);
+      console.log(JSON.stringify({ mutation: name, ...counts }));
+    });
+  }
+  let passCount = 0;
+  proof.run("fixed-controls", () => {
+    const baseline = run();
+    assert.equal(baseline.status, 0, baseline.stdout + baseline.stderr);
+    passCount = Number(/# pass (\d+)/.exec(baseline.stdout)?.[1] ?? 0);
+    assert.ok(passCount > 0);
+  });
   const cli = join(scratch, "src/cli.ts"), fixedCli = readFileSync(cli, "utf8");
-  const original = readProofBaseline(process.cwd());
+  const original = readProofBaseline(scratch);
   console.log(JSON.stringify({ baseline: original.kind }));
   /** Select only main, so every other fixed function remains in place. */
   const main = (source: string): string => {
@@ -55,7 +72,7 @@ try {
     assert.ok(start >= 0);
     return source.slice(start, source.indexOf("\n}", start) + 2);
   };
-  proof.run("revert-main-diagnostics", () => {
+  mutationCase("revert-main-diagnostics", "^real non-git tracker:", 2, (check) => {
     try {
       let previousMain = main(original.source);
       const start = previousMain.indexOf("    let driftMessage:");
@@ -65,36 +82,32 @@ try {
         previousMain = previousMain.slice(0, start) + "    let driftMessage: string | undefined;\n\n" + previousMain.slice(end);
       }
       writeFileSync(cli, fixedCli.replace(main(fixedCli), previousMain));
-      fails("^real non-git tracker:", 2);
-      console.log(JSON.stringify({ mutation: "revert-main-diagnostics", reverted_fail: 2 }));
+      check();
     } finally { writeFileSync(cli, fixedCli); }
   });
-  proof.run("remove-failure-exit", () => {
+  mutationCase("remove-failure-exit", "^real non-git tracker:", 2, (check) => {
     try {
       const from = "process.exitCode = 1;\n      return;";
       assert.ok(fixedCli.includes(from));
       writeFileSync(cli, fixedCli.replace(from, "process.exitCode = 0;\n      return;"));
-      fails("^real non-git tracker:", 2);
-      console.log(JSON.stringify({ mutation: "remove-failure-exit", reverted_fail: 2 }));
+      check();
     } finally { writeFileSync(cli, fixedCli); }
   });
   const generator = join(scratch, "src/generator.ts"), fixedGenerator = readFileSync(generator, "utf8");
-  proof.run("remove-previous-rendering-profile", () => {
+  mutationCase("remove-previous-rendering-profile", "^same real tracker:", 1, (check) => {
     try {
       const from = "let next = !RENDERING_PROFILES[renderingVersion].modernMarkdown ? existing : omitEmptyUnreleasedSections(existing);";
       assert.ok(fixedGenerator.includes(from));
       writeFileSync(generator, fixedGenerator.replace(from, "let next = omitEmptyUnreleasedSections(existing);"));
-      fails("^same real tracker:", 1);
-      console.log(JSON.stringify({ mutation: "remove-previous-rendering-profile", reverted_fail: 1 }));
+      check();
     } finally { writeFileSync(generator, fixedGenerator); }
   });
-  proof.run("remove-previous-dependency-selection", () => {
+  mutationCase("remove-previous-dependency-selection", "^previous dependency selection", 1, (check) => {
     try {
       const from = "if (!RENDERING_PROFILES[renderingVersion].modernMarkdown) {";
       assert.ok(fixedGenerator.includes(from));
       writeFileSync(generator, fixedGenerator.replace(from, "if (false) {"));
-      fails("^previous dependency selection", 1);
-      console.log(JSON.stringify({ mutation: "remove-previous-dependency-selection", reverted_fail: 1 }));
+      check();
     } finally { writeFileSync(generator, fixedGenerator); }
   });
   const driftFile = join(scratch, "src/check-drift.ts"), fixedDrift = readFileSync(driftFile, "utf8");
@@ -110,12 +123,11 @@ try {
     { name: "detached-multiline-details", from: continuationLoop, to: '    while (index + 1 < lines.length && /^(?: {2,}|\\t)\\S/.test(lines[index + 1]!)) block.push(lines[++index]!);', pattern: "^blank-separated multiline" },
     { name: "detached-lazy-continuations", from: 'const lazy = next === index + 1 &&', to: 'const lazy = false &&', pattern: "^lazy paragraph continuations" },
   ]) {
-    proof.run(mutation.name, () => {
+    mutationCase(mutation.name, mutation.pattern, 1, (check) => {
       try {
         assert.ok(fixedDrift.includes(mutation.from), mutation.name);
         writeFileSync(driftFile, fixedDrift.replace(mutation.from, mutation.to));
-        fails(mutation.pattern, 1);
-        console.log(JSON.stringify({ mutation: mutation.name, reverted_fail: 1 }));
+        check();
       } finally { writeFileSync(driftFile, fixedDrift); }
     });
   }
@@ -123,81 +135,70 @@ try {
   /** Write catalog mutations with the pinned CLI, retaining append-only history. */
   const setFacets = (value: unknown, id = "pmc-total-item-order"): void => {
     const result = runProofPm(["--path", pmRoot, "update", id, "--field", `change_facets=${JSON.stringify(value)}`], {
-      cwd: scratch, encoding: "utf8", env: { PATH: process.env.PATH, HOME: scratch, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", PM_AUTHOR: "codex-changelog339-1111", PM_TELEMETRY_SOURCE_CONTEXT: "automation", DO_NOT_TRACK: "1" },
+      cwd: scratch, encoding: "utf8", env: proofEnv,
     });
     assert.equal(result.status, 0, result.stdout + result.stderr);
   };
-  proof.run("remove-2026-11-7-upgrade-action", () => {
+  mutationCase("remove-2026-11-7-upgrade-action", "^package tracker catalog", 1, (check) => {
     try {
       setFacets([]);
-      fails("^package tracker catalog", 1);
-      console.log(JSON.stringify({ mutation: "remove-2026-11-7-upgrade-action", reverted_fail: 1 }));
+      check();
     } finally { setFacets(facets); }
   });
   const catalog = (await listAllComplete({}, { pmRoot })).items;
   for (const id of ["pmc-contract-changes", "pmc-stable-itemless-check", "pmc-no-empty-unreleased-337"]) {
     const originalFacets = catalog.find((item) => item.id === id)!.change_facets;
-    proof.run(`remove-catalog-action-${id}`, () => {
+    mutationCase(`remove-catalog-action-${id}`, "^every rendering-change item", 1, (check) => {
       try {
         setFacets([], id);
-        fails("^every rendering-change item", 1);
-        console.log(JSON.stringify({ mutation: `remove-catalog-action-${id}`, reverted_fail: 1 }));
+        check();
       } finally { setFacets(originalFacets, id); }
     });
   }
-  proof.run("remove-retained-ordering-comparator", () => {
+  mutationCase("remove-retained-ordering-comparator", "^retained pre-2026", 1, (check) => {
     try {
       const from = "if (!RENDERING_PROFILES[renderingVersion].completionOrder) {";
       assert.ok(fixedGenerator.includes(from));
       writeFileSync(generator, fixedGenerator.replace(from, "if (false) {"));
-      fails("^retained pre-2026", 1);
-      console.log(JSON.stringify({ mutation: "remove-retained-ordering-comparator", reverted_fail: 1 }));
+      check();
     } finally { writeFileSync(generator, fixedGenerator); }
   });
-  proof.run("remove-historical-rendering-match", () => {
+  mutationCase("remove-historical-rendering-match", "^retained pre-2026", 1, (check) => {
     try {
       const from = "committed === profile.render()";
       assert.ok(fixedDrift.includes(from));
       writeFileSync(driftFile, fixedDrift.replace(from, "false"));
-      fails("^retained pre-2026", 1);
-      console.log(JSON.stringify({ mutation: "remove-historical-rendering-match", reverted_fail: 1 }));
+      check();
     } finally { writeFileSync(driftFile, fixedDrift); }
   });
   const upgrades = join(scratch, "src/consumer-upgrades.ts"), fixedUpgrades = readFileSync(upgrades, "utf8");
-  proof.run("reject-unpublished-upgrade-declarations", () => {
+  mutationCase("reject-unpublished-upgrade-declarations", "^blank legacy releases", 1, (check) => {
     try {
       const from = '    if (getStringField(item, "release") === undefined && row.release === "Unreleased") continue;';
       assert.ok(fixedUpgrades.includes(from));
       writeFileSync(upgrades, fixedUpgrades.replace(from, ""));
-      fails("^blank legacy releases", 1, "test/release-rendering-attribution.test.ts");
-      console.log(JSON.stringify({ mutation: "reject-unpublished-upgrade-declarations", reverted_fail: 1 }));
+      check();
     } finally { writeFileSync(upgrades, fixedUpgrades); }
-  });
+  }, "test/release-rendering-attribution.test.ts");
   const usage = join(scratch, "docs/usage.md"), fixedUsage = readFileSync(usage, "utf8");
-  proof.run("unqualified-exit-code-documentation", () => {
+  mutationCase("unqualified-exit-code-documentation", "^stdout checks", 1, (check) => {
     try {
       const from = "File-output checks (`--check` with `--output`, including its default";
       assert.ok(fixedUsage.includes(from));
       writeFileSync(usage, fixedUsage.replace(from, "Every difference exits 1; (including its default"));
-      fails("^stdout checks", 1);
-      console.log(JSON.stringify({ mutation: "unqualified-exit-code-documentation", reverted_fail: 1 }));
+      check();
     } finally { writeFileSync(usage, fixedUsage); }
   });
-  mkdirSync(join(scratch, "scripts"), { recursive: true });
   const baselineFile = join(scratch, "scripts/proof-baseline.ts");
-  const fixedBaseline = readFileSync(resolve("scripts/proof-baseline.ts"), "utf8");
-  proof.run("unconditional-git-baseline", () => {
+  const fixedBaseline = readFileSync(baselineFile, "utf8");
+  mutationCase("unconditional-git-baseline", "^proof baseline falls back", 1, (check) => {
     try {
       const from = 'return { source: readFileSync(join(cwd, "src/cli.ts"), "utf8"), kind: "working-tree" };';
       assert.ok(fixedBaseline.includes(from));
       writeFileSync(baselineFile, fixedBaseline.replace(from, 'throw new Error("A Git base is required");'));
-      const result = spawnSync(process.execPath, ["--test", "--test-reporter=tap", "--test-name-pattern=^proof baseline falls back", "test/proof-baseline.test.ts"], { cwd: scratch, encoding: "utf8", timeout: 120000 });
-      assert.equal(result.status, 1, result.stdout + result.stderr);
-      assert.match(result.stdout, /ERR_ASSERTION|AssertionError/);
-      assert.match(result.stdout, /# fail 1\b/);
-      console.log(JSON.stringify({ mutation: "unconditional-git-baseline", reverted_fail: 1 }));
+      check();
     } finally { writeFileSync(baselineFile, fixedBaseline); }
-  });
+  }, "test/proof-baseline.test.ts");
   for (const mutation of [
     { name: "live-registry-reinterprets-frozen-done", path: "scripts/attribute-rendering-release.ts", from: 'isDoneStatus(frozen, boundary.context)', to: 'isDoneStatus(frozen, context)', pattern: "^frozen registry refuses demote", test: "test/rendering-release-registry.test.ts" },
     { name: "live-registry-reinterprets-frozen-nonchange", path: "scripts/attribute-rendering-release.ts", from: 'isNonChangeClosure(frozen, boundary.context)', to: 'isNonChangeClosure(frozen, context)', pattern: "^frozen registry allows a completed status renamed", test: "test/rendering-release-registry.test.ts" },
@@ -248,44 +249,41 @@ try {
     { name: "assert-extension-committed-version", path: "src/extension.ts", from: 'matches rendering profile ${drift.comparedVersion}', to: 'committed rendering ${drift.comparedVersion}', pattern: "^retained pre-2026", test: "test/check-generator-drift.test.ts" },
     { name: "consumer-tracker-instructions", path: "docs/consumer-upgrades.md", from: "run this query from its root", to: "run this query from a consumer root", pattern: "^package catalog documentation", test: "test/check-generator-drift.test.ts" },
   ]) {
-    proof.run(mutation.name, () => {
+    mutationCase(mutation.name, mutation.pattern, 1, (check) => {
       const path = join(scratch, mutation.path), fixed = readFileSync(path, "utf8");
       assert.ok(fixed.includes(mutation.from), mutation.name);
       try {
         writeFileSync(path, mutation.all ? fixed.replaceAll(mutation.from, mutation.to) : fixed.replace(mutation.from, mutation.to));
-        fails(mutation.pattern, 1, mutation.test);
-        console.log(JSON.stringify({ mutation: mutation.name, reverted_fail: 1 }));
+        check();
       } finally { writeFileSync(path, fixed); }
-    });
+    }, mutation.test);
   }
-  proof.run("remove-published-prepend-delivery", () => {
+  mutationCase("remove-published-prepend-delivery", "^package published prepend cleanup", 1, (check) => {
     const id = "pmc-no-empty-unreleased-337";
     const release = String(catalog.find((item) => item.id === id)!.release);
     /** Keep publication metadata mutations in native append-only history. */
     function setRelease(value: string | undefined): void {
       const result = runProofPm(["--path", pmRoot, "update", id, ...(value ? ["--release", value] : ["--unset", "release"])], {
-        cwd: scratch, encoding: "utf8", env: { PATH: process.env.PATH, HOME: scratch, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", PM_AUTHOR: "codex-changelog339-1111", PM_TELEMETRY_SOURCE_CONTEXT: "automation", DO_NOT_TRACK: "1" },
+        cwd: scratch, encoding: "utf8", env: proofEnv,
       });
       assert.equal(result.status, 0, result.stdout + result.stderr);
     }
     try {
       setRelease(undefined);
-      fails("^package published prepend cleanup", 1);
-      console.log(JSON.stringify({ mutation: "remove-published-prepend-delivery", reverted_fail: 1 }));
+      check();
     } finally { setRelease(release); }
   });
-  proof.run("revert-published-recovery-boundary", () => {
+  mutationCase("revert-published-recovery-boundary", "^published recovery", 1, (check) => {
     const path = join(scratch, "scripts/attribute-rendering-release.ts"), fixed = readFileSync(path, "utf8");
     const seam = /    if \(!boundary[\s\S]*?\n    }\n/.exec(fixed)?.[0];
     assert.ok(seam, "Missing attribution boundary guard");
     try {
       writeFileSync(path, fixed.replace(seam, ""));
-      fails("^published recovery", 1, "test/release-rendering-attribution.test.ts");
-      console.log(JSON.stringify({ mutation: "revert-published-recovery-boundary", reverted_fail: 1 }));
+      check();
     } finally { writeFileSync(path, fixed); }
-  });
+  }, "test/release-rendering-attribution.test.ts");
   for (const name of ["formatItem", "resolveEntryTitle", "groupByCategory", "groupByField", "collectBreakingItems"]) {
-    proof.run(`restore-current-contract-${name}`, () => {
+    mutationCase(`restore-current-contract-${name}`, "^published legacy contract", 1, (check) => {
       const start = fixedGenerator.indexOf(`function ${name}(`);
       assert.ok(start >= 0, name);
       const end = fixedGenerator.indexOf("\n}", start) + 2;
@@ -296,8 +294,7 @@ try {
       assert.notEqual(reverted, fixed, name);
       try {
         writeFileSync(generator, fixedGenerator.replace(fixed, reverted));
-        fails("^published legacy contract", 1);
-        console.log(JSON.stringify({ mutation: `restore-current-contract-${name}`, reverted_fail: 1 }));
+        check();
       } finally { writeFileSync(generator, fixedGenerator); }
     });
   }
@@ -307,5 +304,10 @@ try {
     assert.match(restored.stdout, new RegExp(`# pass ${passCount}\\b`));
     console.log(JSON.stringify({ fixed_pass: passCount, restored_pass: passCount }));
   });
+  assert.ok(proof.results.length, "No drift proof cases matched");
   proof.finish();
-} finally { rmSync(scratch, { recursive: true, force: true }); }
+}
+
+if (isMainInvocation(process.argv, import.meta.url)) {
+  await proveGeneratorDrift(process.argv.includes("--baseline-only") ? /^(fixed|restored)-controls$/ : undefined);
+}
