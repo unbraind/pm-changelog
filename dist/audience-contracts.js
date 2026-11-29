@@ -69,7 +69,7 @@ export function buildAudienceContracts(options) {
     const canonicalItems = [...items.values()].sort((left, right) => compareCanonicalKeys(left.id, right.id));
     const document = buildChangelogDocument({ ...options, items: canonicalItems, includeStatuses: undefined, entryFrom: "close_reason",
         statusSelection: options.statusSelection === undefined ? undefined : normalizeUnicodeOutput(new Map(options.statusSelection)),
-        omittedNonChangeIds: options.omittedNonChangeIds === undefined ? undefined : normalizeUnicodeOutput(new Set(options.omittedNonChangeIds)) });
+        omittedNonChangeIds: options.omittedNonChangeIds === undefined ? undefined : normalizeUnicodeOutput(new Set(options.omittedNonChangeIds)) }, "source-items");
     const ledger = [];
     const contracts = audiences.map((audience) => ({ audience, notes: [], omissions: [] }));
     for (const release of document.releases) {

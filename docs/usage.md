@@ -357,7 +357,13 @@ Emit a structured changelog document (releases -> sections -> items) for downstr
 npx pm-changelog --all-release-tags --changelog-json > changelog.json
 ```
 
-Surface breaking changes in a dedicated section. An item is treated as breaking when it carries a truthy `breaking` flag, an explicit `breaking` / `breaking-change` tag, or the standalone word `breaking` in its type or title. Negated/safe phrasings such as `non-breaking`, `not breaking` and `no breaking` are ignored, so describing a change as non-breaking never triggers the section. The breaking items still appear in their normal category below, so this is purely additive:
+Surface breaking changes in a dedicated section. An eligible item can signal a
+breaking change with a truthy `breaking` flag on the item or in its metadata,
+an explicit `breaking` or `breaking-change` tag, or the standalone word
+`breaking` in its type or title. Phrases such as `non-breaking`, `not breaking`,
+and `no breaking` are ignored when matching the word. Ordinary breaking items
+also appear in their normal category. Linked deliveries and SDK contract
+declarations each render once.
 
 ```bash
 npx pm-changelog --stdout --breaking-changes
@@ -484,7 +490,7 @@ and its history untouched in the tracker. Both flags are reported by `--explain`
 | `--since-version <v>` | - | Keep only releases at or newer than version `<v>` (`Unreleased` is always kept; history output only) |
 | `--changelog-json` | false | Print the full structured changelog document (releases -> sections -> items) as JSON to stdout. Distinct from `--json` (CI summary) |
 | `--explain` | false | Emit item-selection diagnostics (`selection_report`) showing stage counts, exclusion reasons, sample items, completion-timestamp attribution provenance (`attribution_provenance`: authoritative `completed_at` vs inferred fallback counts and sample ids), and actionable hints |
-| `--breaking-changes` | false | Emit an additional `Breaking Changes` section per release listing items detected as breaking (a truthy `breaking` flag, a `breaking`/`breaking-change` tag, or the standalone word `breaking` in type/title; negated phrasings like `non-breaking` are ignored) |
+| `--breaking-changes` | false | Show eligible breaking changes in a dedicated section per release. A linked delivery can qualify through either source record and appears once. SDK contract declarations keep their migration entry. |
 | `--dependency-updates` | false | Add a `### Dependencies` section (listed last) to each release, with one bullet per Dependabot commit (`<type>(deps\|deps-dev): bump …`) between the previous and current release tags; a pending release reads to `HEAD`, and a history-rewritten previous tag falls back to the window's time bounds. A release with no closed items but such commits still gets its version heading. Also emitted in `--changelog-json` and `--summary`, and accepted by `pm changelog export`. PR numbers link to GitHub only when `--item-url-base` is a `https://github.com/<owner>/<repo>/…` URL. Not combinable with `--group-by release` or `milestone` |
 | `--suggest-semver` | false | Print a suggested semver bump (`major`/`minor`/`patch`/`none`) as JSON to stdout; never writes the changelog. Computed from the same visible release sections as the output (respects `--limit`/`--since-version`). Also embedded in `--changelog-json` output |
 | `--body-preview <n>` | - | Append the first N characters of each item's body to its entry (single-lined, truncated with an ellipsis when longer). Loads bodies via `--include-body`; falls back to the item `description` when the body is empty |
@@ -654,3 +660,49 @@ and fails before writing output. The package's `changelog:check` runs this check
 Public GitHub issue references and neutral labels have no tracker links to check.
 The exported `checkItemLinks(markdown, pmRoot, itemUrlBase)` performs the same
 validation for programmatic consumers.
+
+## Linked GitHub deliveries
+
+If a closed delivery cites an imported issue by its `gh:owner/repo#N` tag or
+`github_url`, a native `related` dependency in either direction connects the two.
+When exactly one mirror and one delivery match and both qualify for the same release
+section, the delivery supplies the wording, category and position. For example,
+`--item-ref-style label` produces:
+
+```text
+- Preserve release dates (demo-delivery) (demo-mirror)
+```
+
+The default and `toon` styles link both tracker IDs when a tracker URL base is set.
+The `github` style keeps both IDs as labels. Structured changelog and summary
+rows keep the delivery's `id` and add `linked_issue: { mirror_id }`. A claim
+audit attributes the entry to both IDs. Importer citations are used for matching.
+Label grouping uses the delivery’s first non-citation label.
+
+An SDK caller can set `includeLinks: true` and provide `publicGithubRepositories`
+as a set of lowercase `owner/repo` keys after verifying their current public
+visibility. Matched public issues then have a `linked_issue.url` and a Markdown
+issue link. Label style and `--no-links` omit that URL. The CLI and extension
+expose the tracker IDs for paired sources because their importer records do not
+attest to repository visibility.
+
+A pair contributes the strongest eligible semver signal from either source and
+counts as one change. With
+`--breaking-changes`, the paired entry appears once under Breaking Changes in Markdown,
+in the structured release’s `breaking_changes` array, and in the summary. SDK contract
+declarations keep their migration entry. Each source follows the usual breaking rules,
+including the evidence requirement for factual issue closures.
+
+A paired entry uses the delivery’s authored SDK contract declaration when present
+and otherwise takes the mirror’s declaration, including legacy metadata. The
+delivery still supplies the title. The audit checks migration guidance for the
+published declaration and retains both items’ closure and test evidence.
+
+The mirror must have importer creation provenance and a matching source issue URL.
+Shared citations alone, other dependency kinds, unrelated links, and one-to-many
+matches keep their individual entries. Each record retains its own attribution when
+the release windows differ. A frozen milestone uses the relationship evidence
+from its capture, including captured competitors that were still open. Later
+additions, edits, and deletions do not change that decision.
+When upgrading, regenerate a checked-in changelog
+containing eligible pairs once. Older rendering profiles can reproduce the two original entries.
