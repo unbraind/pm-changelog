@@ -316,7 +316,8 @@ contains Dependabot merges, so each repository adopts it in one reviewed change.
 
 When an imported GitHub issue and its linked local delivery both qualify for the same
 release, the changelog uses the delivery wording once and includes both tracker IDs and
-the upstream issue. See [linked deliveries](docs/usage.md#linked-github-deliveries).
+the upstream issue. Eligible breaking signals from either source count once toward
+semver and the breaking highlights. See [linked deliveries](docs/usage.md#linked-github-deliveries).
 
 ### Release attribution: work that shipped before its tracker was closed
 

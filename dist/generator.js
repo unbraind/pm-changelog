@@ -2364,6 +2364,11 @@ const HEADING_EMOJI = {
     // breaking changes section
     "Breaking Changes": "💥",
 };
+/** Preserve the breaking classification of either source represented by an entry. */
+function isBreakingItem(item, context) {
+    const mirror = item[linkedMirror];
+    return hasBreakingSignal(item, context) || (mirror !== undefined && hasBreakingSignal(mirror, context));
+}
 /**
  * Detect whether a substantive item is a breaking change. Neutral closures
  * never signal a change. Signals (any one suffices):
@@ -2376,7 +2381,7 @@ const HEADING_EMOJI = {
  * as non-breaking no longer triggers a major-bump suggestion (GH #26).
  * Used only by the opt-in `--breaking-changes` / `--suggest-semver` features.
  */
-function isBreakingItem(item, context) {
+function hasBreakingSignal(item, context) {
     if (needsNeutralClosure(item, context))
         return false;
     if (isTruthyFlag(item.breaking))
@@ -2587,12 +2592,14 @@ export function suggestSemverForItems(items, context = {}) {
     let fix = 0;
     let other = 0;
     for (const item of items) {
-        if (isNonChangeClosure(item, context) || needsNeutralClosure(item, context))
+        if (isNonChangeClosure(item, context))
             continue;
         if (isBreakingItem(item, context)) {
             breaking++;
             continue;
         }
+        if (needsNeutralClosure(item, context))
+            continue;
         const category = classifyItem(item, context);
         if (category === "Added")
             feature++;

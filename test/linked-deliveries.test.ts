@@ -94,6 +94,71 @@ test("label grouping and breaking highlights emit the paired delivery once per r
   }
 });
 
+test("pairing preserves the eligible breaking classification of either source in every projection", () => {
+  const cases: { name: string; fields: Partial<PmItem>; breaking: boolean }[] = [
+    { name: "flag", fields: { breaking: true }, breaking: true },
+    { name: "legacy flag", fields: { breaking: " YES " }, breaking: true },
+    { name: "metadata", fields: { metadata: { breaking: 1 } }, breaking: true },
+    { name: "tag", fields: { tags: [" BREAKING_CHANGE "] }, breaking: true },
+    { name: "title", fields: { title: "Breaking input changes" }, breaking: true },
+    { name: "type", fields: { type: "Breaking migration" }, breaking: true },
+    { name: "negation", fields: { title: "This is not a breaking change" }, breaking: false },
+    { name: "neutral issue", fields: { type: "Issue", close_reason: "Investigation complete", breaking: true }, breaking: false },
+    { name: "false flag", fields: { breaking: "false", metadata: { breaking: 0 } }, breaking: false },
+  ];
+  const repairedMirror = { ...mirror, close_reason: "Fixed input handling" };
+  const repairDelivery = { ...delivery, close_reason: "Fixed delivery" };
+  for (const [index, source] of [repairedMirror, repairDelivery].entries()) {
+    for (const { name, fields, breaking } of cases) {
+      const changed = { ...source, ...fields, tags: [...source.tags!, ...(fields.tags ?? [])] };
+      const items = index === 0 ? [changed, delivery] : [mirror, changed];
+      const context = `${index === 0 ? "mirror" : "delivery"}: ${name}`;
+      assert.equal(suggestSemver({ items: [changed] }).counts.breaking, Number(breaking), context);
+      for (const records of [items, [...items].reverse()]) {
+        const options = { items: records, entryFrom: "close_reason" as const, breakingChanges: true, suggestSemver: true };
+        const { markdown, itemCount } = createChangelog(options);
+        const document = buildChangelogDocument(options);
+        const [summary] = createChangelogSummary(options);
+        const audit = auditChangelogClaims(options);
+        assert.equal(itemCount, 1, context);
+        assert.equal(markdown.includes("### Breaking Changes\n"), breaking, context);
+        assert.equal(markdown.split("\n").filter(line => line.startsWith("- ")).length, 1, context);
+        assert.equal(markdown.includes("- Fixed input handling"), false, context);
+        assert.equal(document.item_count, 1, context);
+        assert.deepEqual(document.releases[0].breaking_changes?.map(row => [row.id, row.linked_issue]),
+          breaking ? [[delivery.id, linked]] : [], context);
+        assert.equal(document.suggested_semver?.counts.breaking, Number(breaking), context);
+        assert.deepEqual(document.suggested_semver, suggestSemver(options), context);
+        assert.equal(document.suggested_semver?.bump === "major", breaking, context);
+        assert.equal(summary.category === "Breaking Changes", breaking, context);
+        assert.equal(summary.id, delivery.id, context);
+        assert.deepEqual(summary.linked_issue, linked, context);
+        assert.equal(audit.claim_count, 1, context);
+        assert.equal(audit.claims[0].section === "Breaking Changes", breaking, context);
+        assert.deepEqual(audit.claims[0].items, [delivery.id, mirror.id], context);
+      }
+    }
+  }
+
+  const breakingMirror = { ...repairedMirror, breaking: true };
+  const neutralDelivery = { ...delivery, type: "Issue", close_reason: "Investigation complete" };
+  assert.equal(suggestSemver({ items: [breakingMirror, neutralDelivery] }).bump, "major");
+  assert.equal(suggestSemver({ items: [breakingMirror, { ...repairDelivery, breaking: true }] }).counts.breaking, 1);
+  assert.equal(suggestSemver({ items: [{ ...breakingMirror, close_reason: "Not planned" }, delivery] }).bump, "minor");
+  const split = {
+    items: [breakingMirror, { ...delivery, release: "2.0.0" }],
+    releaseWindows: [{ heading: "2.0.0", releaseTag: "v2.0.0" }, { heading: "1.0.0", releaseTag: "v1.0.0" }],
+  };
+  assert.equal(suggestSemver(split).bump, "major");
+  assert.equal(suggestSemver({ ...split, limit: 1 }).bump, "minor");
+
+  const declared = { ...delivery, contract_change: { before: "Allowed", after: "Refused", migrate: "Handle the refusal" } };
+  const contract = buildChangelogDocument({ items: [breakingMirror, declared], breakingChanges: true, suggestSemver: true });
+  assert.deepEqual(contract.releases[0].breaking_changes, []);
+  assert.equal(contract.releases[0].sections[0].heading, "Changed (SDK contract)");
+  assert.equal(contract.suggested_semver?.bump, "major");
+});
+
 test("split releases and filtered, non-change or active records retain their original attribution", () => {
   const rows = identities([mirror, { ...delivery, release: "2.0.0" }]);
   assert.deepEqual(rows, [["2.0.0", delivery.id, undefined], ["1.0.0", mirror.id, undefined]]);
@@ -157,7 +222,7 @@ test("a native non-Git tracker renders the same pair through the CLI, extension,
   await runCreate({ id: delivery.id, type: "Feature", title: delivery.title, status: "closed", closeReason: "Delivered", createMode: "progressive", tags: delivery.tags![0] }, { path: root, author: "fixture" });
   const env = { ...process.env, PM_PATH: root, PM_GLOBAL_PATH: join(cwd, "global"), PM_TELEMETRY_DISABLED: "1", PM_SENTRY_DISABLED: "1" };
   execFileSync(process.execPath, [resolve("node_modules/@unbrained/pm-cli/dist/cli.js"), "--pm-path", root,
-    "create", "--id", mirror.id!, "--type", "Issue", "--title", mirror.title, "--status", "closed", "--close-reason", "Delivered",
+    "create", "--id", mirror.id!, "--type", "Issue", "--title", "Breaking upstream input", "--status", "closed", "--close-reason", "Fixed input handling",
     "--create-mode", "progressive", "--github-url", url + "?view=source", "--dep", `id=${delivery.id},kind=related`], { cwd, env: { ...env, PM_AUTHOR: "pm-github" } });
   const cli = (flags: string[]) => execFileSync(process.execPath, [resolve("dist/cli.js"), "--pm-root", root, ...flags], { cwd, encoding: "utf8", env });
   const doc = JSON.parse(cli(["--changelog-json"]));
@@ -182,6 +247,9 @@ test("a native non-Git tracker renders the same pair through the CLI, extension,
   assert.equal(replay.releaseMembership.size, 2);
   assert.equal(createChangelog(replay).itemCount, 1);
   assert.match(cli(["--milestones", "--stdout"]), /Curated delivery \(demo-delivery\) \(demo-mirror\)/);
+  const replayDocument = JSON.parse(cli(["--milestones", "--changelog-json", "--breaking-changes", "--suggest-semver"]));
+  assert.equal(replayDocument.suggested_semver.bump, "major");
+  assert.deepEqual(replayDocument.releases[0].breaking_changes.map((row: { id: string }) => row.id), [delivery.id]);
 
   // Both completion dates precede the first tag, but only the delivery was in its Git tree.
   initGitFixture(cwd);

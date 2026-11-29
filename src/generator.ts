@@ -2571,6 +2571,12 @@ const HEADING_EMOJI: Record<string, string> = {
   "Breaking Changes": "💥",
 };
 
+/** Preserve the breaking classification of either source represented by an entry. */
+function isBreakingItem(item: DeliveryEntry, context: ChangelogStatusContext): boolean {
+  const mirror = item[linkedMirror];
+  return hasBreakingSignal(item, context) || (mirror !== undefined && hasBreakingSignal(mirror, context));
+}
+
 /**
  * Detect whether a substantive item is a breaking change. Neutral closures
  * never signal a change. Signals (any one suffices):
@@ -2583,7 +2589,7 @@ const HEADING_EMOJI: Record<string, string> = {
  * as non-breaking no longer triggers a major-bump suggestion (GH #26).
  * Used only by the opt-in `--breaking-changes` / `--suggest-semver` features.
  */
-function isBreakingItem(item: PmItem, context: ChangelogStatusContext): boolean {
+function hasBreakingSignal(item: PmItem, context: ChangelogStatusContext): boolean {
   if (needsNeutralClosure(item, context)) return false;
   if (isTruthyFlag(item.breaking)) return true;
   if (isTruthyFlag(item.metadata?.["breaking"])) return true;
@@ -2808,11 +2814,12 @@ export function suggestSemverForItems(items: PmItem[], context: ChangelogStatusC
   let fix = 0;
   let other = 0;
   for (const item of items) {
-    if (isNonChangeClosure(item, context) || needsNeutralClosure(item, context)) continue;
+    if (isNonChangeClosure(item, context)) continue;
     if (isBreakingItem(item, context)) {
       breaking++;
       continue;
     }
+    if (needsNeutralClosure(item, context)) continue;
     const category = classifyItem(item, context);
     if (category === "Added") feature++;
     else if (category === "Fixed") fix++;

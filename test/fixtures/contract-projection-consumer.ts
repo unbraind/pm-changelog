@@ -82,5 +82,13 @@ assert.equal(packedDocument.item_count, 1);
 assert.deepEqual(packedDocument.releases[0].sections[0].items[0].linked_issue, { mirror_id: "fixture-mirror", url });
 assert.deepEqual(JSON.parse(run(["--input", input, "--changelog-json"], false)), JSON.parse(JSON.stringify(packedDocument)));
 assert.equal(run(["--input", input, "--stdout"], false), createChangelog({ items: paired }).markdown);
+const breakingPair = [paired[0], { ...paired[1], close_reason: "Fixed input handling", breaking: true }];
+writeFileSync(input, JSON.stringify(breakingPair));
+const packedBreaking = buildChangelogDocument({ items: breakingPair, breakingChanges: true, suggestSemver: true });
+assert.equal(packedBreaking.suggested_semver?.bump, "major");
+assert.deepEqual(packedBreaking.releases[0].breaking_changes?.map(row => [row.id, row.linked_issue]),
+  [["fixture-delivery", { mirror_id: "fixture-mirror", url }]]);
+assert.deepEqual(JSON.parse(run(["--input", input, "--changelog-json", "--breaking-changes", "--suggest-semver"], false)),
+  JSON.parse(JSON.stringify(packedBreaking)));
 assert.equal(existsSync(join(cwd, ".git")), false);
 console.log("packed projections passed: SDK, CLI, host, Markdown, JSON, TOON, non-git tracker");
