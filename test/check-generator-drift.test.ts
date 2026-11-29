@@ -337,7 +337,7 @@ test("historical dependency profiles reproduce published subject-matcher bytes i
   const modern = published.replace("- Bump lower fixture", "- Bump mixed fixture (#3)\n- Bump upper fixture (#2)\n- Bump lower fixture");
   for (const extra of [{}, { releaseWindows: [{ heading: "1.0.0", releaseTag: "v1.0.0" }] }]) {
     const options = { items, gitCwd: cwd, version: "1.0.0", dependencyUpdates: true, ...extra };
-    for (const profile of HISTORICAL_RENDERING_VERSIONS) assert.equal(createChangelog(options, undefined, profile).markdown, profile === "2026.11.12" ? modern : published, profile);
+    for (const profile of HISTORICAL_RENDERING_VERSIONS) assert.equal(createChangelog(options, undefined, profile).markdown, ["2026.11.29", "2026.11.12"].includes(profile) ? modern : published, profile);
     const current = createChangelog(options).markdown;
     assert.equal(current, modern);
     assert.deepEqual(diagnoseCheckDrift(published, current, RENDERING_VERSION, HISTORICAL_RENDERING_VERSIONS.map((version) => ({ version,
@@ -532,12 +532,12 @@ test("rendering history survives later version bumps and never upgrades equal or
     { classification: "rendering_changed", changedIn: "2026.11.7", comparedVersion: "2026.11.6" });
   assert.deepEqual(diagnoseCheckDrift(current, current, "2026.11.12", [profile]), { classification: "tracker_changed" });
   assert.deepEqual(diagnoseCheckDrift(old, current, "2026.11.12", [{ ...profile, version: "2026.11.12" }]), { classification: "tracker_changed" });
-  assert.deepEqual(HISTORICAL_RENDERING_VERSIONS, ["2026.11.12", "2026.11.11", "2026.11.10", "2026.11.7", "2026.11.6"]);
+  assert.deepEqual(HISTORICAL_RENDERING_VERSIONS, ["2026.11.29", "2026.11.12", "2026.11.11", "2026.11.10", "2026.11.7", "2026.11.6"]);
   const tried: string[] = [];
   const profiles = HISTORICAL_RENDERING_VERSIONS.map((version) => ({ version, changedIn: RENDERING_PROFILES[version].changedIn,
-    render: () => { tried.push(version); return version === "2026.11.12" || version === "2026.11.11" || version === "2026.11.10" ? current : old; } }));
+    render: () => { tried.push(version); return ["2026.11.29", "2026.11.12", "2026.11.11", "2026.11.10"].includes(version) ? current : old; } }));
   assert.equal(diagnoseCheckDrift(old, current, RENDERING_VERSION, profiles).comparedVersion, "2026.11.7");
-  assert.deepEqual(tried, ["2026.11.12", "2026.11.11", "2026.11.10", "2026.11.7"]);
+  assert.deepEqual(tried, ["2026.11.29", "2026.11.12", "2026.11.11", "2026.11.10", "2026.11.7"]);
   assert.equal(diagnoseCheckDrift("different", current, RENDERING_VERSION, profiles).classification, "tracker_changed");
 });
 

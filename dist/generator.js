@@ -14,9 +14,9 @@ import { isNonChangeClosure, needsNeutralClosure, countNonChangeClosures, isDone
 import { builtinItemFolder, resolveItemFolder } from "./item-links.js";
 /** Rendering contract revision. Bump on every output-affecting change and retain
  * the preceding rules in this shared pipeline for exact check diagnostics. */
-export const RENDERING_VERSION = "2026.11.29";
-/** Previous output contract rendered mirror and delivery as separate entries. */
-export const PREVIOUS_RENDERING_VERSION = "2026.11.12";
+export const RENDERING_VERSION = "2026.11.29-1";
+/** Previous output contract matched some title keywords alongside type and tags. */
+export const PREVIOUS_RENDERING_VERSION = "2026.11.29";
 /** Dependabot's squash-merged subjects: a conventional-commit type, a `deps` or
  * `deps-dev` scope, and the `bump` verb (`build(deps-dev): bump jscpd from …`,
  * `chore(deps): bump the codeql-action group with 2 updates`). The type, scope
@@ -30,12 +30,13 @@ const LEGACY_DEPENDABOT_SUBJECT = /^[\w-]+\((?:deps|deps-dev)\): bump /;
 /** Retained output contracts in the same generator. Never remove older ordering
  * comparisons when advancing the current/previous Markdown rendering revisions. */
 export const RENDERING_PROFILES = {
-    "2026.11.29": { linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, changedIn: "2026.11.29" },
-    "2026.11.12": { linkedDeliveries: false, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, changedIn: "2026.11.29" },
-    "2026.11.11": { linkedDeliveries: false, dependencySubject: LEGACY_DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, changedIn: "2026.11.12" },
-    "2026.11.10": { linkedDeliveries: false, dependencySubject: LEGACY_DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: false, completionOrder: true, emptyUnreleased: false, changedIn: "2026.11.11" },
-    "2026.11.7": { linkedDeliveries: false, dependencySubject: LEGACY_DEPENDABOT_SUBJECT, contractFormatting: false, modernMarkdown: false, completionOrder: true, emptyUnreleased: true, changedIn: "2026.11.10" },
-    "2026.11.6": { linkedDeliveries: false, dependencySubject: LEGACY_DEPENDABOT_SUBJECT, contractFormatting: false, modernMarkdown: false, completionOrder: false, emptyUnreleased: true, changedIn: "2026.11.7" },
+    "2026.11.29-1": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, changedIn: "2026.11.29-1" },
+    "2026.11.29": { metadataFirst: false, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, changedIn: "2026.11.29-1" },
+    "2026.11.12": { metadataFirst: false, linkedDeliveries: false, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, changedIn: "2026.11.29" },
+    "2026.11.11": { metadataFirst: false, linkedDeliveries: false, dependencySubject: LEGACY_DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, changedIn: "2026.11.12" },
+    "2026.11.10": { metadataFirst: false, linkedDeliveries: false, dependencySubject: LEGACY_DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: false, completionOrder: true, emptyUnreleased: false, changedIn: "2026.11.11" },
+    "2026.11.7": { metadataFirst: false, linkedDeliveries: false, dependencySubject: LEGACY_DEPENDABOT_SUBJECT, contractFormatting: false, modernMarkdown: false, completionOrder: true, emptyUnreleased: true, changedIn: "2026.11.10" },
+    "2026.11.6": { metadataFirst: false, linkedDeliveries: false, dependencySubject: LEGACY_DEPENDABOT_SUBJECT, contractFormatting: false, modernMarkdown: false, completionOrder: false, emptyUnreleased: true, changedIn: "2026.11.7" },
 };
 /** Older profiles survive subsequent current/previous rendering-version bumps. */
 export const HISTORICAL_RENDERING_VERSIONS = Object.keys(RENDERING_PROFILES)
@@ -316,7 +317,7 @@ export function createChangelog(options, onClaim, renderingVersion = RENDERING_V
             // The entry carries the only published declaration. The mirror still supplies ordinary evidence.
             return [item, { ...mirror, contract_change: undefined, metadata: { ...mirror.metadata, contract_change: undefined } }];
         });
-        onClaim({ ...source, items: claimItems, category: source.kind === "item" ? classifyItem(source.items[0], options) : undefined, line: physicalLines - source.claim.split("\n").length + 1 });
+        onClaim({ ...source, items: claimItems, category: source.kind === "item" ? classifyItem(source.items[0], options, renderingVersion) : undefined, line: physicalLines - source.claim.split("\n").length + 1 });
     };
     if (sections.length === 0) {
         if (options.includeEmpty && RENDERING_PROFILES[renderingVersion].emptyUnreleased && !isDeliberateEmptySuppression(options)) {
@@ -1947,7 +1948,7 @@ function pickContributor(value) {
 function groupByCategory(items, context, renderingVersion = RENDERING_VERSION) {
     const grouped = new Map();
     for (const item of items) {
-        const category = RENDERING_PROFILES[renderingVersion].contractFormatting && readContractChange(item) ? "Changed (SDK contract)" : classifyItem(item, context);
+        const category = RENDERING_PROFILES[renderingVersion].contractFormatting && readContractChange(item) ? "Changed (SDK contract)" : classifyItem(item, context, renderingVersion);
         const categoryItems = grouped.get(category) ?? [];
         categoryItems.push(item);
         grouped.set(category, categoryItems);
@@ -1955,6 +1956,9 @@ function groupByCategory(items, context, renderingVersion = RENDERING_VERSION) {
     return grouped;
 }
 const BUG_LIKE_ITEM_TYPES = new Set(["issue", "bug", "bugfix", "defect"]);
+const SECURITY_NEEDLES = ["security", "cve", "vulnerability"];
+const DEPRECATED_NEEDLES = ["deprecated", "deprecation"];
+const FIXED_NEEDLES = ["fix", "fixed", "bug", "bugfix", "hotfix", "regression"];
 const ADDED_NEEDLES = ["feature", "feat", "added", "add", "new"];
 const CHANGED_NEEDLES = ["change", "changed", "refactor", "update", "updated", "improve"];
 const REMOVED_NEEDLES = ["removed", "remove", "deleted", "delete"];
@@ -1966,7 +1970,7 @@ const REMOVED_NEEDLES = ["removed", "remove", "deleted", "delete"];
  * consulted only as a fallback, because descriptive prose collides with command
  * names and would misfile a defect in `pm update` as a "Changed" entry.
  */
-function classifyItem(item, context) {
+function classifyItem(item, context, renderingVersion = RENDERING_VERSION) {
     if (needsNeutralClosure(item, context))
         return "Closed";
     // Strip CLI-flag-like tokens from titles before scanning. Without this, an
@@ -1996,18 +2000,20 @@ function classifyItem(item, context) {
     const tags = Array.isArray(item.tags) ? item.tags : [];
     const strongValues = [item.type, ...tags].filter(value => typeof value === "string").join(" ").toLowerCase();
     const titleValue = sanitizedTitle.toLowerCase();
-    const allValues = `${strongValues} ${titleValue}`.trim();
+    // Older rendering profiles mixed the title into three high-priority checks.
+    const metadataFirst = RENDERING_PROFILES[renderingVersion].metadataFirst;
+    const priorityValues = metadataFirst ? strongValues : `${strongValues} ${titleValue}`;
     const itemType = typeof item.type === "string" ? item.type.trim().toLowerCase() : "";
-    if (hasAny(allValues, ["security", "cve", "vulnerability"]))
+    if (hasAny(priorityValues, SECURITY_NEEDLES))
         return "Security";
-    if (hasAny(allValues, ["deprecated", "deprecation"]))
+    if (hasAny(priorityValues, DEPRECATED_NEEDLES))
         return "Deprecated";
     // Treat Removed as a strong signal by default. Title-only remove/delete terms
     // are evaluated later, after Added/Changed defaults, so command/feature names
     // like "remove-type" don't eclipse explicit non-removal intent.
     if (hasAny(strongValues, REMOVED_NEEDLES))
         return "Removed";
-    if (hasAny(allValues, ["fix", "fixed", "bug", "bugfix", "hotfix", "regression"]))
+    if (hasAny(priorityValues, FIXED_NEEDLES))
         return "Fixed";
     if (hasAny(strongValues, ADDED_NEEDLES))
         return "Added";
@@ -2024,16 +2030,30 @@ function classifyItem(item, context) {
     if (BUG_LIKE_ITEM_TYPES.has(itemType)) {
         return "Fixed";
     }
-    if (hasAny(titleValue, ADDED_NEEDLES)) {
+    const prose = metadataFirst ? withoutDocumentNames(titleValue) : titleValue;
+    if (hasAny(prose, SECURITY_NEEDLES))
+        return "Security";
+    if (hasAny(prose, DEPRECATED_NEEDLES))
+        return "Deprecated";
+    if (hasAny(prose, FIXED_NEEDLES))
+        return "Fixed";
+    if (hasAny(prose, ADDED_NEEDLES)) {
         return "Added";
     }
-    if (hasAny(titleValue, CHANGED_NEEDLES)) {
+    if (hasAny(prose, CHANGED_NEEDLES)) {
         return "Changed";
     }
-    if (hasAny(titleValue, REMOVED_NEEDLES)) {
+    if (hasAny(prose, REMOVED_NEEDLES)) {
         return "Removed";
     }
     return "Other";
+}
+/** Ignore document paths and hyphenated names used as shorthand for those files. */
+function withoutDocumentNames(title) {
+    const withoutPaths = title.replace(/(?<![\w./\\-])[\w./\\-]+\.(?:mdx?|rst|adoc|txt)\b/g, " ");
+    // Match a whole list in one pass, including when there is no trailing noun.
+    // "dependency-security and algorithm-portfolio docs" names two documents.
+    return withoutPaths.replace(/\b\w+(?:-\w+)+(?:(?:,\s*(?:and\s+)?|\s+and\s+)\w+(?:-\w+)+)*(?:\s+(docs?|files?)\b)?/g, (names, noun) => noun ? " " : names);
 }
 function hasAny(value, needles) {
     return needles.some((needle) => new RegExp(`\\b${escapeRegExp(needle)}\\b`).test(value));

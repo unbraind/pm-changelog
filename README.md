@@ -129,6 +129,12 @@ even when their title, tags or metadata contain breaking signals.
 JSON receipts/documents expose `excluded_non_change_count`, counted across input
 before status/time/release filters. SDK generation/write results expose
 `excludedNonChangeCount`. All projections omit the same non-change items.
+For category grouping, explicit type and tag keywords take precedence. A repaired
+Issue or Defect defaults to Fixed. Only then does the generator use title prose.
+For example, a Task tagged `feature` stays under Added when its title mentions
+deprecation. A release Task that only names the dependency-security doc stays
+under Other, while a `security` tag puts it under Security.
+
 Classification is deterministic and reads tracker data only. Existing tags and
 release files are unchanged; regenerating history applies these rules to that output.
 Prepending a new release preserves older sections unless explicitly regenerated.

@@ -1,0 +1,61 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { buildChangelogDocument, createChangelog, createChangelogSummary, lintChangelogEntries, suggestSemver } from "../src/generator.ts";
+import type { PmItem } from "../src/types.ts";
+
+// Exercise the public projections with a single row so duplicate or missing
+// entries fail alongside incorrect placement. Include controls for each tier.
+const cases: [string, string, Partial<PmItem>][] = [
+  ["Security", "Rotate the signing key", { tags: ["security"] }],
+  ["Security", "Deprecated client", { type: "Vulnerability" }],
+  ["Deprecated", "Security guide", { tags: ["deprecation"] }],
+  ["Removed", "Security setting", { tags: ["remove"] }],
+  ["Fixed", "Deprecated parser", { tags: ["regression"] }],
+  ["Added", "Fix the deprecated security command", { type: "Feature" }],
+  ["Changed", "Fix a bug in the old parser", { tags: ["refactor"] }],
+  ["Fixed", "Security setting fails", { type: "Issue", resolution: "Fixed the parser" }],
+  ["Fixed", "Deprecated API", { type: "Defect", resolution: "Fixed the parser" }],
+  ["Other", "Exclude the dependency-security doc from the tarball", { tags: ["release"] }],
+  ["Other", "Exclude the repository-specific dependency-security and algorithm-portfolio docs from the npm tarball to restore publication headroom", { tags: ["artifact", "npm", "package-size", "release"] }],
+  ["Other", "Read docs/security/DEPRECATED.md", { tags: ["release"] }],
+  ["Other", "Exclude the dependency guide from the tarball", { tags: ["release"] }],
+  ["Other", "Inspect --security --deprecated --fix", {}],
+  ["Closed", "Security regression", { type: "Issue", tags: ["security"] }],
+  ["Changed (SDK contract)", "Security setting", { contract_change: { before: "Optional", after: "Required" } }],
+  ["Security", "Address CVE-2026-1234", { tags: ["release"] }],
+  ["Deprecated", "Deprecated endpoints", {}],
+  ["Fixed", "Fix the parser", {}],
+  ["Added", "Add a parser", {}],
+  ["Changed", "Update docs/security.md", {}],
+  ["Removed", "Remove an endpoint", {}],
+];
+
+for (const [category, title, fields] of cases) {
+  test(`category precedence: ${category} for ${title}`, () => {
+    const options = { items: [{ id: "entry", type: "Task", status: "closed", title, ...fields }] };
+    const { markdown } = createChangelog(options);
+    assert.deepEqual(markdown.match(/^### .+$/gm), [`### ${category}`]);
+    const [{ sections }] = buildChangelogDocument(options).releases;
+    assert.deepEqual(sections.map(group => [group.heading, group.items.map(item => item.id)]), [[category, ["entry"]]]);
+    assert.deepEqual(createChangelogSummary(options).map(entry => entry.category), [category]);
+  });
+}
+
+test("semver and defect-title lint use the same category as the release entry", () => {
+  const items = [
+    { id: "feature", type: "Feature", status: "closed", title: "Deprecated client" },
+    { id: "issue", type: "Issue", status: "closed", title: "Security setting fails", resolution: "Fixed the parser" },
+  ];
+  assert.deepEqual(suggestSemver({ items }).counts, { breaking: 0, feature: 1, fix: 1, other: 0 });
+  assert.match(lintChangelogEntries({ items }).join("\n"), /defect_title: issue:/);
+});
+
+test("historical rendering retains the original section and claim category", () => {
+  const options = { items: [{ id: "feature", type: "Feature", status: "closed", title: "Deprecated client" }] };
+  for (const [version, category] of [[undefined, "Added"], ["2026.11.29", "Deprecated"]] as const) {
+    const claims: (string | undefined)[] = [];
+    const { markdown } = createChangelog(options, claim => claims.push(claim.category), version);
+    assert.deepEqual(markdown.match(/^### .+$/gm), [`### ${category}`]);
+    assert.deepEqual(claims, [category]);
+  }
+});
