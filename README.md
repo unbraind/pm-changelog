@@ -164,8 +164,9 @@ is appropriate as a workaround for omitted delivered work.
 
 File checks now accept missing or stale Unreleased notes. `--check` reports
 `pending_only` on stderr when the versioned sections and preamble match.
-Use `--check-pending` to require the complete generated file. Release
-preparation still writes the pending package version as a versioned section.
+Use `--check-pending` to require the complete generated file. Both checks accept
+CRLF and LF line endings, including files checked out with `core.autocrlf=true`.
+Release preparation still writes the pending package version as a versioned section.
 
 ### Without git
 

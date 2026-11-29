@@ -1,5 +1,6 @@
 import { linkedMirror, linkedIssueFields, projectLinkedDeliveries, type DeliveryEntry } from "./linked-deliveries.ts";
 import { isPendingOnlyDrift, retainedReferenceDefinitions, type PendingDriftProjection } from "./check-drift.ts";
+import { sameChangelogText } from "./line-endings.ts";
 import { normalizeUnicodeText } from "./output-unicode.ts";
 import { readContractChange } from "./contract-changes.ts";
 import type { ChangelogClaimSource } from "./types.ts";
@@ -873,7 +874,7 @@ export function mergeChangelog(
   return {
     markdown: next,
     action,
-    changed: next !== existing + "\n",
+    changed: !sameChangelogText(next, existing + "\n"),
   };
 }
 
@@ -1167,7 +1168,7 @@ function replaceChangelog(
     };
   }
 
-  const changed = generated !== existing + "\n";
+  const changed = !sameChangelogText(generated, existing + "\n");
   return {
     markdown: generated,
     action: changed ? "replaced" : "unchanged",

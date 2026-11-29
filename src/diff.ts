@@ -14,6 +14,8 @@
  * trimming) rather than pulled in from a new dependency.
  */
 
+import { normalizeLineEndings } from "./line-endings.ts";
+
 /** Rendering knobs for {@link createUnifiedDiff}. Every field is optional: the
  * defaults match what the `--check` failure path needs (3 lines of context,
  * 200-line cap) so the CLI call site stays declarative. */
@@ -90,7 +92,7 @@ export function createUnifiedDiff(
 ): UnifiedDiffResult {
   const contextLines = options.contextLines ?? DEFAULT_CONTEXT_LINES;
   const maxLines = options.maxLines ?? DEFAULT_MAX_DIFF_LINES;
-  const hunks = buildHunks(computeOps(splitLines(oldText), splitLines(newText)), contextLines);
+  const hunks = buildHunks(computeOps(splitLines(normalizeLineEndings(oldText)), splitLines(normalizeLineEndings(newText))), contextLines);
   if (hunks.length === 0) {
     return { text: "", truncated: false, omittedLines: 0 };
   }

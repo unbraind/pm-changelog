@@ -13,6 +13,7 @@
  * (a longest-common-subsequence pass over lines, with shared prefix/suffix
  * trimming) rather than pulled in from a new dependency.
  */
+import { normalizeLineEndings } from "./line-endings.js";
 /** Default cap on emitted hunk lines. Exported so the `--check` truncation
  * notice can name the cap instead of hard-coding a second copy of the number. */
 export const DEFAULT_MAX_DIFF_LINES = 200;
@@ -31,7 +32,7 @@ const MAX_LCS_CELLS = 4_000_000;
 export function createUnifiedDiff(oldText, newText, options = {}) {
     const contextLines = options.contextLines ?? DEFAULT_CONTEXT_LINES;
     const maxLines = options.maxLines ?? DEFAULT_MAX_DIFF_LINES;
-    const hunks = buildHunks(computeOps(splitLines(oldText), splitLines(newText)), contextLines);
+    const hunks = buildHunks(computeOps(splitLines(normalizeLineEndings(oldText)), splitLines(normalizeLineEndings(newText))), contextLines);
     if (hunks.length === 0) {
         return { text: "", truncated: false, omittedLines: 0 };
     }

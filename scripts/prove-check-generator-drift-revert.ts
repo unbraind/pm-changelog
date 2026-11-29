@@ -118,8 +118,8 @@ async function runCases(scratch: string, only?: RegExp): Promise<void> {
     { name: "stdin-input-loss", from: "if (options.stdin === true)", to: "if (false)", pattern: "^stdin regeneration" },
     { name: "posix-only-windows-command", from: 'const shell = platform === "win32" ? "powershell" : "posix";', to: 'const shell = "posix";', pattern: "^win32 regeneration" },
     { name: "unnormalized-host-options", from: 'const normalized = key.replace(/^--/, "").replace(/[-_]/g, "").toLowerCase();', to: "const normalized = key;", pattern: "^canonical host option registry" },
-    { name: "same-version-upgrade-attribution", from: "revisions.previous !== revisions.current && committed === previous()", to: "committed === previous()", pattern: "^same-version reorder" },
-    { name: "unproved-upgrade-attribution", from: "revisions.previous !== revisions.current && committed === previous()", to: "revisions.previous !== revisions.current", pattern: "^same-version reorder" },
+    { name: "same-version-upgrade-attribution", from: "revisions.previous !== revisions.current && sameChangelogText(committed, previous())", to: "sameChangelogText(committed, previous())", pattern: "^same-version reorder" },
+    { name: "unproved-upgrade-attribution", from: "revisions.previous !== revisions.current && sameChangelogText(committed, previous())", to: "revisions.previous !== revisions.current", pattern: "^same-version reorder" },
     { name: "detached-multiline-details", from: continuationLoop, to: '    while (index + 1 < lines.length && /^(?: {2,}|\\t)\\S/.test(lines[index + 1]!)) block.push(lines[++index]!);', pattern: "^blank-separated multiline" },
     { name: "detached-lazy-continuations", from: 'const lazy = next === index + 1 &&', to: 'const lazy = false &&', pattern: "^lazy paragraph continuations" },
   ]) {
@@ -165,7 +165,7 @@ async function runCases(scratch: string, only?: RegExp): Promise<void> {
   });
   mutationCase("remove-historical-rendering-match", "^retained pre-2026", 1, (check) => {
     try {
-      const from = "committed === profile.render()";
+      const from = "sameChangelogText(committed, profile.render())";
       assert.ok(fixedDrift.includes(from));
       writeFileSync(driftFile, fixedDrift.replace(from, "false"));
       check();

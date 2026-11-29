@@ -1,5 +1,6 @@
 import { linkedMirror, linkedIssueFields, projectLinkedDeliveries } from "./linked-deliveries.js";
 import { isPendingOnlyDrift, retainedReferenceDefinitions } from "./check-drift.js";
+import { sameChangelogText } from "./line-endings.js";
 import { normalizeUnicodeText } from "./output-unicode.js";
 import { readContractChange } from "./contract-changes.js";
 import { spawnSync } from "node:child_process";
@@ -739,7 +740,7 @@ export function mergeChangelog(existingMarkdown, generatedMarkdown, options = {}
     return {
         markdown: next,
         action,
-        changed: next !== existing + "\n",
+        changed: !sameChangelogText(next, existing + "\n"),
     };
 }
 /** Build the canonical, unbounded `pm list` argv used to read a workspace.
@@ -1004,7 +1005,7 @@ function replaceChangelog(existingMarkdown, generatedMarkdown) {
             changed: true,
         };
     }
-    const changed = generated !== existing + "\n";
+    const changed = !sameChangelogText(generated, existing + "\n");
     return {
         markdown: generated,
         action: changed ? "replaced" : "unchanged",
