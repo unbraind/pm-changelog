@@ -1,5 +1,6 @@
 import { RelationshipGraph, isExternalDependencySourceKind, resolveCanonicalRelationshipKind } from "@unbrained/pm-cli/sdk";
 import { isDoneStatus } from "./closure-policy.js";
+import { readContractChange } from "./contract-changes.js";
 /** Only the release projection can attach a mirror to a delivery. Input JSON cannot supply this key. */
 export const linkedMirror = Symbol("linked GitHub issue");
 const ISSUE_URL = /^https?:\/\/(?:www\.)?github\.com\/([\w.-]+\/[\w.-]+)\/(?:issues|pull)\/([1-9]\d*)\/?(?:[?#].*)?$/i;
@@ -113,7 +114,11 @@ export function projectLinkedDeliveries(sections, items, context) {
             if (!references.get(delivery)?.has(url)
                 || !(edges.get(mirror).some(edge => edge.id === id) || edges.get(delivery).some(edge => edge.id === mirror.id)))
                 continue;
-            replacements.set(delivery, { ...delivery, [linkedMirror]: mirror, linked_issue: { mirror_id: mirror.id, url } });
+            const inheritedContract = readContractChange(delivery) === undefined ? readContractChange(mirror) : undefined;
+            const entry = { ...delivery, [linkedMirror]: mirror, linked_issue: { mirror_id: mirror.id, url } };
+            if (inheritedContract)
+                entry.contract_change = inheritedContract;
+            replacements.set(delivery, entry);
             omitted.add(mirror);
         }
         return { ...section, items: section.items.filter(item => !omitted.has(item)).map(item => replacements.get(item) ?? item) };

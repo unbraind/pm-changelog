@@ -560,7 +560,7 @@ export interface ChangelogAttributionProvenance {
   inferred_sample: string[];
 }
 
-/** One rendered release-note line and its original tracker sources. */
+/** One rendered release-note line with tracker evidence and the declaration it publishes. */
 export interface ChangelogClaimSource {
   /** Semantic item category before conventional headings or custom grouping. */
   category?: string;

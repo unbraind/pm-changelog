@@ -308,7 +308,13 @@ export function createChangelog(options, onClaim, renderingVersion = RENDERING_V
         while (scannedLines < source.line) {
             physicalLines += lines[scannedLines++].split("\n").length;
         }
-        const claimItems = source.items.flatMap((item) => item[linkedMirror] ? [item, item[linkedMirror]] : [item]);
+        const claimItems = source.items.flatMap((item) => {
+            const mirror = item[linkedMirror];
+            if (!mirror)
+                return [item];
+            // The entry carries the only published declaration. The mirror still supplies ordinary evidence.
+            return [item, { ...mirror, contract_change: undefined, metadata: { ...mirror.metadata, contract_change: undefined } }];
+        });
         onClaim({ ...source, items: claimItems, category: source.kind === "item" ? classifyItem(source.items[0], options) : undefined, line: physicalLines - source.claim.split("\n").length + 1 });
     };
     if (sections.length === 0) {

@@ -74,7 +74,8 @@ for (const format of ["json", "toon"]) {
 const url = "https://github.com/example/project/issues/42";
 const paired = [
   { ...native, id: "fixture-delivery", tags: ["gh:example/project#42"] },
-  { ...neutral, id: "fixture-mirror", author: "pm-github", github_url: url, dependencies: [{ id: "fixture-delivery", kind: "related" }] },
+  { ...neutral, id: "fixture-mirror", author: "pm-github", github_url: url, contract_change: undefined,
+    dependencies: [{ id: "fixture-delivery", kind: "related" }] },
 ];
 writeFileSync(input, JSON.stringify(paired));
 const packedDocument = buildChangelogDocument({ items: paired });
@@ -90,5 +91,11 @@ assert.deepEqual(packedBreaking.releases[0].breaking_changes?.map(row => [row.id
   [["fixture-delivery", { mirror_id: "fixture-mirror", url }]]);
 assert.deepEqual(JSON.parse(run(["--input", input, "--changelog-json", "--breaking-changes", "--suggest-semver"], false)),
   JSON.parse(JSON.stringify(packedBreaking)));
+const contractPair = [paired[0], { ...paired[1], contract_change: declaration }];
+writeFileSync(input, JSON.stringify(contractPair));
+const packedContract = buildChangelogDocument({ items: contractPair });
+assert.deepEqual(packedContract.releases[0].sections.map(section => [section.heading, section.items[0].contract_change]),
+  [["Changed (SDK contract)", declaration]]);
+assert.deepEqual(JSON.parse(run(["--input", input, "--changelog-json"], false)), JSON.parse(JSON.stringify(packedContract)));
 assert.equal(existsSync(join(cwd, ".git")), false);
 console.log("packed projections passed: SDK, CLI, host, Markdown, JSON, TOON, non-git tracker");

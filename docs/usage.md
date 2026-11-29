@@ -684,6 +684,11 @@ in the structured release’s `breaking_changes` array, and in the summary. SDK 
 declarations keep their migration entry. Each source follows the usual breaking rules,
 including the evidence requirement for factual issue closures.
 
+A paired entry uses the delivery’s authored SDK contract declaration when present
+and otherwise takes the mirror’s declaration, including legacy metadata. The
+delivery still supplies the title. The audit checks migration guidance for the
+published declaration and retains both items’ closure and test evidence.
+
 The mirror must have importer creation provenance and a matching source issue URL.
 Shared citations alone, other dependency kinds, unrelated links, and one-to-many
 matches keep their individual entries. Each record retains its own attribution when

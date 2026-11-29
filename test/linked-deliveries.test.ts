@@ -159,6 +159,64 @@ test("pairing preserves the eligible breaking classification of either source in
   assert.equal(contract.suggested_semver?.bump, "major");
 });
 
+test("a paired entry publishes and audits one declaration with delivery-first precedence", () => {
+  const upstream = { api: " upstream ", before: "Old mirror shape", after: "New mirror shape", migrate: "Switch the upstream input" };
+  const curated = { api: "curated", before: "Old delivery shape", after: "New delivery shape", migrate: "Switch the delivery input" };
+  const empty = { before: "", after: "", migrate: "" };
+  const baseDelivery = { ...delivery, close_reason: "Delivered PR #7", tests: [{ command: "check-delivery" }] };
+  const baseMirror = { ...mirror, close_reason: "Delivered PR #8", tests: [{ command: "check-mirror" }] };
+  const receipts = [
+    { item: delivery.id!, command: "check-delivery", outcome: "passed" as const, reference: "delivery-run" },
+    { item: mirror.id!, command: "check-mirror", outcome: "passed" as const, reference: "mirror-run" },
+  ];
+  const cases: { local: Partial<PmItem>; upstream: Partial<PmItem>; selected: typeof empty & { api?: string }; gaps: string[] }[] = [
+    { local: {}, upstream: { contract_change: upstream }, selected: { ...upstream, api: "upstream" }, gaps: [] },
+    { local: {}, upstream: { contract_change: null, metadata: { contract_change: upstream } }, selected: { ...upstream, api: "upstream" }, gaps: [] },
+    { local: { contract_change: curated }, upstream: { contract_change: {} }, selected: curated, gaps: [] },
+    { local: { metadata: { contract_change: curated } }, upstream: { metadata: { contract_change: {} } }, selected: curated, gaps: [] },
+    { local: { contract_change: curated }, upstream: { contract_change: upstream }, selected: curated, gaps: [] },
+    { local: { contract_change: {} }, upstream: { contract_change: upstream }, selected: empty, gaps: ["contract_change", "migration"] },
+    { local: { contract_change: null }, upstream: { contract_change: upstream }, selected: empty, gaps: ["contract_change", "migration"] },
+    { local: {}, upstream: { metadata: { contract_change: { before: upstream.before } } }, selected: { ...empty, before: upstream.before }, gaps: ["contract_change", "migration"] },
+  ];
+  for (const { local, upstream: report, selected, gaps } of cases) {
+    const rows = [{ ...baseDelivery, ...local }, { ...baseMirror, ...report }];
+    const original = structuredClone(rows);
+    for (const items of [rows, [...rows].reverse()]) {
+      for (const sectionBy of ["category", "type", "status", "label"] as const) {
+        const options = { items, sectionBy, entryFrom: "close_reason" as const, breakingChanges: true };
+        const generated = createChangelog(options);
+        assert.equal(generated.itemCount, 1);
+        assert.deepEqual(generated.markdown.split("\n").filter(line => line.startsWith("- ")), [
+          `- Curated delivery: ${selected.before || String.raw`\[missing before\]`} → ${selected.after || String.raw`\[missing after\]`}. Migrate: ${selected.migrate || String.raw`\[missing migration\]`} (demo-delivery) (demo-mirror) ([#42](${url}))`,
+        ]);
+        const [release] = buildChangelogDocument(options).releases;
+        assert.deepEqual(release.breaking_changes, []);
+        const [section] = release.sections;
+        assert.equal(section.heading, "Changed (SDK contract)");
+        assert.equal(section.items[0].id, delivery.id);
+        assert.deepEqual(section.items[0].contract_change, selected);
+        const [summary] = createChangelogSummary(options);
+        assert.deepEqual([summary.title, summary.category], [delivery.title, section.heading]);
+        const audit = auditChangelogClaims(options, receipts);
+        assert.equal(audit.unsupported_count, gaps.length ? 1 : 0);
+        assert.deepEqual(audit.claims.map(claim => [claim.items, claim.gaps]), [[[delivery.id, mirror.id], gaps]]);
+        assert.deepEqual(audit.evidence.map(row => row.tests), [["check-delivery"], ["check-mirror"]]);
+        const toon = decode(formatClaimAudit(audit, "toon")) as { claims: { gaps: string }[] };
+        assert.deepEqual(JSON.parse(toon.claims[0].gaps), gaps);
+      }
+    }
+    assert.deepEqual(rows, original);
+  }
+
+  const split = auditChangelogClaims({ groupBy: "release", items: [
+    { ...baseDelivery, release: "2.0.0", contract_change: curated },
+    { ...baseMirror, contract_change: {} },
+  ] }, receipts);
+  assert.deepEqual(split.claims.map(claim => [claim.items, claim.gaps]),
+    [[[delivery.id], []], [[mirror.id], ["contract_change", "migration"]]]);
+});
+
 test("split releases and filtered, non-change or active records retain their original attribution", () => {
   const rows = identities([mirror, { ...delivery, release: "2.0.0" }]);
   assert.deepEqual(rows, [["2.0.0", delivery.id, undefined], ["1.0.0", mirror.id, undefined]]);
