@@ -78,6 +78,21 @@ test("same-release native citation uses the delivery and retains mirror, tracker
   }
 });
 
+test("a pair preserves unrelated rows rendered in the same release", () => {
+  const unrelated = { ...delivery, id: "demo-unrelated", title: "Keep the status badge", tags: ["ui"] };
+  const reference = { ...publicLinks, items: [unrelated], groupBy: "release" as const };
+  const before = createChangelog(reference).markdown.split("\n").filter(line => line.startsWith("- "));
+  for (const items of [[mirror, delivery, unrelated], [unrelated, delivery, mirror]]) {
+    const options = { ...reference, items };
+    const after = createChangelog(options);
+    assert.equal(after.itemCount, 2);
+    assert.equal(after.markdown.split("\n").filter(line => line === before[0]).length, 1);
+    assert.deepEqual(buildChangelogDocument(options).releases.flatMap(release => release.sections.flatMap(section => section.items))
+      .find(row => row.id === unrelated.id), buildChangelogDocument(reference).releases[0].sections[0].items[0]);
+    assert.equal(createChangelogSummary(options).find(row => row.id === unrelated.id)?.linked_issue, undefined);
+  }
+});
+
 test("label grouping and breaking highlights emit the paired delivery once per release in every format", () => {
   const feature = { ...delivery, tags: ["api", ...delivery.tags!, "other"] };
   assert.deepEqual(identities([mirror, feature], { sectionBy: "label" }), [["1.0.0", delivery.id, linked]]);
