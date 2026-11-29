@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { link, mkdir, open, readFile, readdir, rmdir, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { EXIT_CODE, PmCliError, listAllComplete, normalizeStatusInput, readSettings, resolveRuntimeStatusRegistry, SETTINGS_DEFAULTS } from "@unbrained/pm-cli/sdk";
-import { relatedDependencies, releaseIssueUrl } from "./linked-deliveries.js";
+import { frozenPairingSource, relatedDependencies, releaseIssueUrl } from "./linked-deliveries.js";
 import { sourceReleaseSections } from "./generator.js";
 import { isNonChangeClosure } from "./closure-policy.js";
 /** A recoverable release-source failure, shared by CLI and SDK callers. */
@@ -265,7 +265,9 @@ export function resolveTrackerReleaseHistory(milestones, currentItems, registry 
         for (const frozen of milestone.items) {
             if (claims.get(frozen.id)?.milestone !== milestone)
                 continue;
-            items.push({ ...frozen, release: undefined, metadata: { ...frozen.metadata, release: undefined } });
+            const item = { ...frozen, release: undefined, metadata: { ...frozen.metadata, release: undefined },
+                [frozenPairingSource]: { rows: milestone.items, original: frozen } };
+            items.push(item);
             membership.set(frozen.id, heading);
             statusSelection.set(frozen.id, true);
         }

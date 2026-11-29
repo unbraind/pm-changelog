@@ -315,9 +315,9 @@ contains Dependabot merges, so each repository adopts it in one reviewed change.
 - `github` — render a public GitHub issue/PR link derived from the item's `gh:owner/repo#number` provenance tag (written by [pm-github](https://github.com/unbraind/pm-github)); items without a valid provenance tag fall back to a neutral label.
 
 When an imported GitHub issue and its linked local delivery both qualify for the same
-release, the changelog uses the delivery wording once and includes both tracker IDs and
-the upstream issue. Eligible breaking signals from either source count once toward
-semver and the breaking highlights. See [linked deliveries](docs/usage.md#linked-github-deliveries).
+release, the changelog uses the delivery wording once and includes both tracker IDs.
+The SDK can include the upstream link with verified public repository scope.
+Both records contribute to one semver recommendation and breaking highlight. See [linked deliveries](docs/usage.md#linked-github-deliveries).
 
 ### Release attribution: work that shipped before its tracker was closed
 

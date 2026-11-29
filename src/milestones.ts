@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { EXIT_CODE, PmCliError, listAllComplete, normalizeStatusInput, readSettings, resolveRuntimeStatusRegistry, SETTINGS_DEFAULTS } from "@unbrained/pm-cli/sdk";
 import type { RuntimeStatusRegistry } from "@unbrained/pm-cli/sdk";
 import type { ChangelogReleaseWindow, PmItem } from "./types.ts";
-import { relatedDependencies, releaseIssueUrl } from "./linked-deliveries.ts";
+import { frozenPairingSource, relatedDependencies, releaseIssueUrl, type PairingItem } from "./linked-deliveries.ts";
 import { sourceReleaseSections } from "./generator.ts";
 import { isNonChangeClosure } from "./closure-policy.ts";
 
@@ -295,7 +295,9 @@ export function resolveTrackerReleaseHistory(milestones: readonly ReleaseMilesto
     windows.unshift({ heading, releaseTag: milestone.name });
     for (const frozen of milestone.items) {
       if (claims.get(frozen.id!)?.milestone !== milestone) continue;
-      items.push({ ...frozen, release: undefined, metadata: { ...frozen.metadata, release: undefined } });
+      const item: PairingItem = { ...frozen, release: undefined, metadata: { ...frozen.metadata, release: undefined },
+        [frozenPairingSource]: { rows: milestone.items, original: frozen } };
+      items.push(item);
       membership.set(frozen.id!, heading);
       statusSelection.set(frozen.id!, true);
     }

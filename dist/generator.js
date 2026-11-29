@@ -629,7 +629,7 @@ export function formatSummaryLine(entry) {
     const versionLabel = entry.version ?? releaseHeadingLabel(entry.heading);
     const idSuffix = entry.id ? ` (${entry.id})` : "";
     const mirror = entry.linked_issue;
-    const references = mirror ? ` (${mirror.mirror_id}) ${mirror.url}` : "";
+    const references = mirror ? ` (${mirror.mirror_id})${mirror.url ? ` ${mirror.url}` : ""}` : "";
     return `[${versionLabel}] ${entry.category}: ${entry.title}${idSuffix}${references}`;
 }
 /** Project an item onto one `--summary` row, keeping its title single-lined so
@@ -1101,7 +1101,7 @@ function hasExcludedTag(item, excludeTags) {
     // array), which `--section-by label` already tolerates. Treat anything that is
     // not an array as untagged rather than throwing mid-generation.
     const tags = Array.isArray(item.tags) ? item.tags : [];
-    return tags.some((tag) => excludeTags.has(String(tag).trim().toLowerCase()));
+    return tags.some((tag) => typeof tag === "string" && excludeTags.has(tag.trim().toLowerCase()));
 }
 /**
  * OPT-IN (`--respect-item-release`): apply an item's declared `release` as the
@@ -1992,7 +1992,8 @@ function classifyItem(item, context) {
     //    command names — "pm update doesn't accept …" is a defect in the `pm
     //    update` command, not a "Changed" entry — so the title is only consulted
     //    as a fallback, after the bug-like type default.
-    const strongValues = [item.type, ...(item.tags ?? [])].filter(Boolean).join(" ").toLowerCase();
+    const tags = Array.isArray(item.tags) ? item.tags : [];
+    const strongValues = [item.type, ...tags].filter(value => typeof value === "string").join(" ").toLowerCase();
     const titleValue = sanitizedTitle.toLowerCase();
     const allValues = `${strongValues} ${titleValue}`.trim();
     const itemType = typeof item.type === "string" ? item.type.trim().toLowerCase() : "";
@@ -2604,14 +2605,14 @@ export function suggestSemverForItems(items, context = {}) {
             breaking++;
             continue;
         }
-        if (needsNeutralClosure(item, context))
-            continue;
-        const category = classifyItem(item, context);
-        if (category === "Added")
+        const mirror = item[linkedMirror];
+        const sources = mirror ? [item, mirror] : [item];
+        const categories = sources.filter(source => !needsNeutralClosure(source, context)).map(source => classifyItem(source, context));
+        if (categories.includes("Added"))
             feature++;
-        else if (category === "Fixed")
+        else if (categories.includes("Fixed"))
             fix++;
-        else
+        else if (categories.length)
             other++;
     }
     let bump;
@@ -2646,14 +2647,14 @@ const GITHUB_PROVENANCE_TAG = /^gh:([^/\s#]+)\/([^/\s#]+)#(\d+)$/;
 /** Parse the first well-formed `gh:owner/repo#number` provenance tag on an item.
  * Returns `undefined` when no tag matches (unsynced items, or malformed tags). */
 function parseGithubProvenance(tags) {
-    if (!tags)
+    if (!Array.isArray(tags))
         return undefined;
     for (const raw of tags) {
-        const match = GITHUB_PROVENANCE_TAG.exec(raw.trim());
+        const match = typeof raw === "string" && GITHUB_PROVENANCE_TAG.exec(raw.trim());
         if (!match)
             continue;
         const number = Number(match[3]);
-        if (Number.isInteger(number) && number > 0) {
+        if (Number.isSafeInteger(number) && number > 0) {
             return { owner: match[1], repo: match[2], number };
         }
     }
@@ -2666,7 +2667,7 @@ function formatEntryReferences(item, options) {
         return formatItemId(item, options);
     const tracker = options.itemRefStyle === "github" ? { ...options, itemRefStyle: "label" } : options;
     const { url } = item.linked_issue;
-    const upstream = options.itemRefStyle === "label" ? ` (${url})` : ` ([#${url.split("/").at(-1)}](${url}))`;
+    const upstream = url ? ` ([#${url.split("/").at(-1)}](${url}))` : "";
     return formatItemId(item, tracker) + formatItemId(mirror, tracker) + upstream;
 }
 /** Neutral `(id)` label — never a link. */

@@ -670,15 +670,24 @@ section, the delivery supplies the wording, category and position. For example,
 `--item-ref-style label` produces:
 
 ```text
-- Preserve release dates (demo-delivery) (demo-mirror) (https://github.com/example/project/issues/42)
+- Preserve release dates (demo-delivery) (demo-mirror)
 ```
 
 The default and `toon` styles link both tracker IDs when a tracker URL base is set.
-The `github` style keeps both IDs as labels alongside a single public issue link.
-Structured changelog and summary rows keep the delivery's `id` and add
-`linked_issue: { mirror_id, url }`. A claim audit attributes the entry to both IDs.
-Label grouping uses the delivery’s first label. An eligible breaking signal on either
-source contributes one breaking change to the semver suggestion. With
+The `github` style keeps both IDs as labels. Structured changelog and summary
+rows keep the delivery's `id` and add `linked_issue: { mirror_id }`. A claim
+audit attributes the entry to both IDs. Importer citations are used for matching.
+Label grouping uses the delivery’s first non-citation label.
+
+An SDK caller can set `includeLinks: true` and provide `publicGithubRepositories`
+as a set of lowercase `owner/repo` keys after verifying their current public
+visibility. Matched public issues then have a `linked_issue.url` and a Markdown
+issue link. Label style and `--no-links` omit that URL. The CLI and extension
+expose the tracker IDs for paired sources because their importer records do not
+attest to repository visibility.
+
+A pair contributes the strongest eligible semver signal from either source and
+counts as one change. With
 `--breaking-changes`, the paired entry appears once under Breaking Changes in Markdown,
 in the structured release’s `breaking_changes` array, and in the summary. SDK contract
 declarations keep their migration entry. Each source follows the usual breaking rules,
@@ -692,5 +701,8 @@ published declaration and retains both items’ closure and test evidence.
 The mirror must have importer creation provenance and a matching source issue URL.
 Shared citations alone, other dependency kinds, unrelated links, and one-to-many
 matches keep their individual entries. Each record retains its own attribution when
-the release windows differ. When upgrading, regenerate a checked-in changelog
+the release windows differ. A frozen milestone uses the relationship evidence
+from its capture, including captured competitors that were still open. Later
+additions, edits, and deletions do not change that decision.
+When upgrading, regenerate a checked-in changelog
 containing eligible pairs once. Older rendering profiles can reproduce the two original entries.

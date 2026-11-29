@@ -3,9 +3,11 @@ import { isDoneStatus } from "./closure-policy.js";
 import { readContractChange } from "./contract-changes.js";
 /** Only the release projection can attach a mirror to a delivery. Input JSON cannot supply this key. */
 export const linkedMirror = Symbol("linked GitHub issue");
+/** Replay rows point to the complete capture used for their ambiguity decision. */
+export const frozenPairingSource = Symbol("frozen linked-delivery source");
 const ISSUE_URL = /^https?:\/\/(?:www\.)?github\.com\/([\w.-]+\/[\w.-]+)\/(?:issues|pull)\/([1-9]\d*)\/?(?:[?#].*)?$/i;
 const ISSUE_TAG = /^gh:([\w.-]+\/[\w.-]+)#([1-9]\d*)$/i;
-/** Normalize a complete web locator or tag to the same public issue URL, without query or fragment. */
+/** Normalize a complete web locator or tag to the same canonical issue URL, without query or fragment. */
 function issueUrl(value, pattern) {
     const match = typeof value === "string" && pattern.exec(value.trim());
     if (!match || !Number.isSafeInteger(Number(match[2])) || match[1].split("/").some(part => part === "." || part === ".."))
@@ -25,13 +27,15 @@ export function relatedDependencies(item) {
 function importerCreated(item) {
     return item.author === "pm-github" || item.github_import === true;
 }
-/** Keep only the canonical public locator for a citation or a fully attributed importer mirror. */
+/** Keep only the canonical locator for a citation or a fully attributed importer mirror. */
 export function releaseIssueUrl(item) {
     const url = issueUrl(item.github_url, ISSUE_URL);
     if (url && importerCreated(item)) {
         if (item.github_link_only !== undefined && item.github_link_only !== false)
             return undefined;
-        if (item.github_number !== undefined && String(item.github_number) !== url.split("/").at(-1))
+        const number = item.github_number;
+        const expected = url.split("/").at(-1);
+        if (number !== undefined && number !== expected && number !== Number(expected))
             return undefined;
     }
     return url;
@@ -91,11 +95,38 @@ function candidatePairs(items) {
     }
     return { candidates, owners, mirrors, edges, references };
 }
-/** Fold a unique native citation only when both source occurrences survived assignment to this release. */
-export function projectLinkedDeliveries(sections, items, context) {
-    const { candidates, owners, mirrors, edges, references } = candidatePairs(items);
-    if (!candidates.size)
-        return sections;
+/** Publish a paired locator only when links are requested and the caller verified the repository. */
+function publishedIssueUrl(url, options) {
+    return options.includeLinks && options.itemRefStyle !== "label"
+        && options.publicGithubRepositories?.has(url.split("/").slice(3, 5).join("/")) ? url : undefined;
+}
+/** Recognize an authored GitHub URL even when it points to a repository or a nested issue view. */
+function isGithubLocator(value) {
+    if (typeof value !== "string" || !URL.canParse(value))
+        return false;
+    const host = new URL(value).hostname.toLowerCase().replace(/\.$/, "");
+    return host === "github.com" || host.endsWith(".github.com");
+}
+/** Use the curated fields and publish only a verified upstream URL. Citation tags are relationship evidence. */
+function pairedEntry(delivery, mirror, url, options) {
+    const published = publishedIssueUrl(url, options);
+    const inheritedContract = readContractChange(delivery) === undefined ? readContractChange(mirror) : undefined;
+    const entry = {
+        ...delivery,
+        [linkedMirror]: mirror,
+        linked_issue: { mirror_id: mirror.id, ...(published ? { url: published } : {}) },
+        github_url: undefined,
+        tags: Array.isArray(delivery.tags) ? delivery.tags.filter(tag => typeof tag === "string" && !/^gh:/i.test(tag.trim())) : undefined,
+        url: isGithubLocator(delivery.url) ? undefined : delivery.url,
+    };
+    if (inheritedContract)
+        entry.contract_change = inheritedContract;
+    return entry;
+}
+/** Fold unique pairs within each evidence scope. Captures own their complete graph, including unclaimed rows. */
+export function projectLinkedDeliveries(sections, items, options) {
+    const live = items.filter(item => !item[frozenPairingSource]);
+    const scopes = new Map();
     return sections.map(section => {
         const byId = new Map();
         for (const item of section.items)
@@ -103,28 +134,36 @@ export function projectLinkedDeliveries(sections, items, context) {
         const replacements = new Map();
         const omitted = new Set();
         for (const mirror of section.items) {
-            const id = candidates.get(mirror);
-            if (!id || owners.get(id).size !== 1 || byId.get(mirror.id) !== mirror)
+            const frozen = mirror[frozenPairingSource];
+            const rows = frozen?.rows ?? live;
+            let scope = scopes.get(rows);
+            if (!scope) {
+                scope = candidatePairs(rows);
+                scopes.set(rows, scope);
+            }
+            const originalMirror = frozen?.original ?? mirror;
+            const id = scope.candidates.get(originalMirror);
+            if (!id || scope.owners.get(id).size !== 1 || byId.get(mirror.id) !== mirror)
                 continue;
             const delivery = byId.get(id);
-            if (!delivery || !isDoneStatus(mirror, context) || !isDoneStatus(delivery, context))
+            if (!delivery || !isDoneStatus(mirror, options) || !isDoneStatus(delivery, options))
+                continue;
+            const frozenDelivery = delivery[frozenPairingSource];
+            if (frozenDelivery?.rows !== frozen?.rows)
                 continue;
             // Reopened records can occur more than once in history. Use the edge and citation on these occurrences.
-            const url = mirrors.get(mirror);
-            if (!references.get(delivery)?.has(url)
-                || !(edges.get(mirror).some(edge => edge.id === id) || edges.get(delivery).some(edge => edge.id === mirror.id)))
+            const originalDelivery = frozenDelivery?.original ?? delivery;
+            const url = scope.mirrors.get(originalMirror);
+            if (!scope.references.get(originalDelivery)?.has(url)
+                || !(scope.edges.get(originalMirror).some(edge => edge.id === id) || scope.edges.get(originalDelivery).some(edge => edge.id === mirror.id)))
                 continue;
-            const inheritedContract = readContractChange(delivery) === undefined ? readContractChange(mirror) : undefined;
-            const entry = { ...delivery, [linkedMirror]: mirror, linked_issue: { mirror_id: mirror.id, url } };
-            if (inheritedContract)
-                entry.contract_change = inheritedContract;
-            replacements.set(delivery, entry);
+            replacements.set(delivery, pairedEntry(delivery, mirror, url, options));
             omitted.add(mirror);
         }
-        return { ...section, items: section.items.filter(item => !omitted.has(item)).map(item => replacements.get(item) ?? item) };
+        return replacements.size ? { ...section, items: section.items.filter(item => !omitted.has(item)).map(item => replacements.get(item) ?? item) } : section;
     });
 }
-/** Add native mirror identity and canonical upstream URL only to paired structured entries. */
+/** Add native mirror identity and any verified upstream URL only to paired structured entries. */
 export function linkedIssueFields(item) {
     return item[linkedMirror] ? { linked_issue: item.linked_issue } : {};
 }

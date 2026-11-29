@@ -64,11 +64,11 @@ export interface PmItem {
     completed_at?: string;
     due_date?: string;
 }
-/** Public source references added to a curated release entry that represents a mirror. */
+/** Tracker identity and an optional verified public URL for a paired delivery. */
 export interface ChangelogEntryReferences {
     linked_issue?: {
         mirror_id: string;
-        url: string;
+        url?: string;
     };
 }
 /** OPT-IN (`--summary`): a compact one-line-per-change entry for quick agent
@@ -133,6 +133,9 @@ export interface ChangelogStatusContext {
 /** Everything shaping a rendering. Opt-in presentation never bypasses closure evidence or non-change exclusions. */
 export interface GenerateChangelogOptions extends ChangelogStatusContext {
     items: PmItem[];
+    /** Lowercase owner/repo keys whose public visibility the SDK caller has verified.
+     * Linked issue URLs require this scope and includeLinks, and label style omits them. */
+    publicGithubRepositories?: ReadonlySet<string>;
     /** OPT-IN: prefer close_reason for entry prose; blank/absent values use title. */
     entryFrom?: ChangelogEntryFrom;
     title?: string;

@@ -20,7 +20,9 @@ const delivery: PmItem = { id: "demo-delivery", type: "Feature", title: "Curated
 const edge = { kind: "related", id: delivery.id! };
 const mirror: PmItem = { id: "demo-mirror", type: "Issue", title: "Original issue", author: "pm-github", github_url: url,
   github_number: 42, github_link_only: false, tags: ["gh:example/project#42"], dependencies: [edge], release: "1.0.0", status: "closed" };
-const linked = { mirror_id: mirror.id, url };
+const linked = { mirror_id: mirror.id };
+const publicLinked = { ...linked, url };
+const publicLinks = { includeLinks: true, publicGithubRepositories: new Set(["example/project"]) };
 
 /** Require the ordinary text, structured release and compact summary to agree on each release's entries. */
 function identities(items: PmItem[], settings: Partial<GenerateChangelogOptions> = {}) {
@@ -43,10 +45,10 @@ test("same-release native citation uses the delivery and retains mirror, tracker
     { ...delivery, tags: undefined, github_url: url.toUpperCase() + "/", dependencies: [{ id: mirror.id, kind: "related_to", source_kind: "local" }] },
   ]]) {
     const before = structuredClone(items);
-    assert.deepEqual(identities(items), [["1.0.0", delivery.id, linked]]);
-    const options = { items, entryFrom: "close_reason" as const, groupBy: "release" as const };
+    assert.deepEqual(identities(items, publicLinks), [["1.0.0", delivery.id, publicLinked]]);
+    const options = { ...publicLinks, items, entryFrom: "close_reason" as const, groupBy: "release" as const };
     const generated = createChangelog(options);
-    assert.deepEqual(JSON.parse(JSON.stringify(generated.sections))[0].items[0].linked_issue, linked);
+    assert.deepEqual(JSON.parse(JSON.stringify(generated.sections))[0].items[0].linked_issue, publicLinked);
     const text = generated.markdown;
     assert.deepEqual(text.trimEnd().split("\n"), ["# Changelog", "", "## 1.0.0", "", "### Added", "",
       `- Shipped the change (demo-delivery) (demo-mirror) ([#42](${url}))`]);
@@ -55,7 +57,7 @@ test("same-release native citation uses the delivery and retains mirror, tracker
     assert.deepEqual(suggestSemver(options).counts, { breaking: 0, feature: 1, fix: 0, other: 0 });
     for (const itemRefStyle of ["auto", "label", "toon", "github"] as const) {
       const line = createChangelog({ ...options, itemRefStyle, itemUrlBase: "https://example.org/tracker" }).markdown;
-      assert.equal(line.split(url).length, 2);
+      assert.equal(line.split(url).length, itemRefStyle === "label" ? 1 : 2);
       if (itemRefStyle === "auto" || itemRefStyle === "toon") {
         assert.ok(line.includes("/tracker/issues/demo-mirror.toon")); assert.ok(line.includes("/tracker/features/demo-delivery.toon"));
       } else {
@@ -188,7 +190,7 @@ test("a paired entry publishes and audits one declaration with delivery-first pr
         const generated = createChangelog(options);
         assert.equal(generated.itemCount, 1);
         assert.deepEqual(generated.markdown.split("\n").filter(line => line.startsWith("- ")), [
-          `- Curated delivery: ${selected.before || String.raw`\[missing before\]`} → ${selected.after || String.raw`\[missing after\]`}. Migrate: ${selected.migrate || String.raw`\[missing migration\]`} (demo-delivery) (demo-mirror) ([#42](${url}))`,
+          `- Curated delivery: ${selected.before || String.raw`\[missing before\]`} → ${selected.after || String.raw`\[missing after\]`}. Migrate: ${selected.migrate || String.raw`\[missing migration\]`} (demo-delivery) (demo-mirror)`,
         ]);
         const [release] = buildChangelogDocument(options).releases;
         assert.deepEqual(release.breaking_changes, []);
@@ -269,6 +271,120 @@ test("historical source occurrences cannot borrow a later citation or related ed
     assert.equal(rows.length, 3);
     assert.ok(rows.slice(1).every(row => row[0] === "0.9.0" && row[2] === undefined));
   }
+});
+
+test("frozen milestones retain captured uniqueness and ambiguity despite changes to live rows", async t => {
+  const root = mkdtempSync(join(tmpdir(), "changelog-pair-history-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const store = new DirectoryReleaseMilestoneStore(root);
+  const competitor = { ...delivery, id: "demo-competitor", status: "open", dependencies: [{ kind: "related", id: mirror.id }] };
+  const unique = await createReleaseMilestone(store, "1.0.0", { capturedAt: "2026-11-28T00:00:00Z", items: [mirror, delivery] });
+  const ambiguous = await createReleaseMilestone(store, "2.0.0", {
+    capturedAt: "2026-11-29T00:00:00Z", items: [mirror, delivery, competitor],
+  });
+  for (const [capture, count] of [[unique, 1], [ambiguous, 2]] as const) {
+    const baseline = buildChangelogDocument(resolveTrackerReleaseHistory([capture], [])).releases[0];
+    assert.equal(baseline.item_count, count);
+    for (const current of [[], [competitor], [{ ...competitor, status: "closed" }], [{ ...competitor, tags: [] }],
+      [{ ...mirror, dependencies: [] }, { ...delivery, title: "Later edit" }, competitor]]) {
+      const history = resolveTrackerReleaseHistory([capture], current);
+      const document = buildChangelogDocument(history);
+      assert.deepEqual(document.releases.find(release => release.version === capture.name), baseline);
+      assert.equal(createChangelogSummary(history).filter(entry => entry.version === capture.name).length, count);
+      assert.equal(explainChangelogSelection(history).stage_counts.visible_items, document.item_count);
+    }
+  }
+  const splitCapture = await createReleaseMilestone(store, "3.0.0", {
+    capturedAt: "2026-11-30T00:00:00Z", items: [mirror, { ...delivery, status: "open" }],
+  });
+  const closedDelivery = await createReleaseMilestone(store, "4.0.0", {
+    capturedAt: "2026-12-01T00:00:00Z", items: [mirror, delivery],
+  });
+  const history = resolveTrackerReleaseHistory([splitCapture, closedDelivery], []);
+  assert.equal(createChangelog({ ...history, releaseWindows: undefined }).itemCount, 2);
+});
+
+test("a paired reference redacts unknown GitHub scope across styles and projections", () => {
+  const secret = "example/nonpublic-fixture";
+  const location = `https://github.com/${secret}/issues/42`;
+  const report = { ...mirror, github_url: location, tags: [`gh:${secret}#42`] };
+  const local = { ...delivery, github_url: location, url: location + "?view=detail", tags: [`gh:${secret}#42`, "public-label"] };
+  for (const itemRefStyle of ["auto", "label", "toon", "github"] as const) {
+    for (const includeLinks of [false, true]) {
+      const options = { items: [report, local], itemRefStyle, includeLinks, sectionBy: "label" as const,
+        publicGithubRepositories: new Set(["example/project", secret + "-public"]) };
+      const markdown = createChangelog(options);
+      const document = buildChangelogDocument(options);
+      const summary = createChangelogSummary(options);
+      const audit = auditChangelogClaims(options);
+      for (const output of [JSON.stringify(markdown), JSON.stringify(document), JSON.stringify(summary),
+        formatSummaryLine(summary[0]), formatClaimAudit(audit, "json"), formatClaimAudit(audit, "toon")]) {
+        assert.equal(output.includes(secret), false);
+        assert.equal(output.includes("demo-mirror"), true);
+      }
+      assert.deepEqual(document.releases[0].sections.map(section => [section.heading, section.items[0].tags]), [["public-label", ["public-label"]]]);
+      assert.deepEqual(document.releases[0].sections[0].items[0].linked_issue, linked);
+    }
+  }
+  for (const authoredUrl of [location + "/comments", `https://api.github.com/repos/${secret}/issues/42`, `https://github.com./${secret}`]) {
+    const options = { items: [report, { ...local, url: authoredUrl }], includeLinks: true };
+    assert.equal(buildChangelogDocument(options).releases[0].sections[0].items[0].url, undefined);
+    assert.equal(createChangelog(options).markdown.includes(secret), false);
+  }
+  assert.deepEqual(createChangelogSummary({ items: [mirror, delivery], includeLinks: true })[0].linked_issue, linked);
+  const options = { ...publicLinks, items: [mirror, delivery] };
+  assert.deepEqual(createChangelogSummary(options)[0].linked_issue, publicLinked);
+  for (const flags of [{ includeLinks: false }, { itemRefStyle: "label" as const }]) {
+    assert.deepEqual(createChangelogSummary({ ...options, ...flags })[0].linked_issue, linked);
+  }
+  for (const ordinary of ["https://example.org/release", "legacy note"]) {
+    assert.equal(buildChangelogDocument({ items: [mirror, { ...delivery, url: ordinary }] }).releases[0].sections[0].items[0].url, ordinary);
+  }
+});
+
+test("one paired entry retains the strongest eligible non-breaking semver contribution", () => {
+  const classes = [
+    { type: "Issue", close_reason: "Investigation complete", bump: "none" },
+    { type: "Task", close_reason: "Completed the task", bump: "patch" },
+    { type: "Issue", close_reason: "Fixed the input", bump: "patch" },
+    { type: "Feature", close_reason: "Delivered PR #7", bump: "minor" },
+  ] as const;
+  for (const [left, fromMirror] of classes.entries()) {
+    for (const [right, fromDelivery] of classes.entries()) {
+      const options = { items: [{ ...mirror, ...fromMirror }, { ...delivery, ...fromDelivery }], suggestSemver: true };
+      const document = buildChangelogDocument(options);
+      const expected = Math.max(left, right);
+      assert.equal(document.item_count, 1);
+      assert.deepEqual(document.suggested_semver, suggestSemver(options));
+      assert.equal(document.suggested_semver?.bump, classes[expected].bump);
+      assert.deepEqual(document.suggested_semver?.counts,
+        { breaking: 0, feature: Number(expected === 3), fix: Number(expected === 2), other: Number(expected === 1) });
+    }
+  }
+});
+
+test("nonprimitive GitHub identifiers and tags are inert in SDK and stdin exports", () => {
+  const invalid = { toString: "invalid", valueOf: "invalid" };
+  const badNumbers = [invalid, [42], { valueOf: 42 }, false, null, 0, 42.5, 43, "042", " 42 "];
+  const records = badNumbers.map((github_number, i) => ({ ...mirror, id: `demo-invalid-${i}`, github_number }));
+  for (const malformed of records) {
+    assert.equal(buildChangelogDocument({ items: [malformed] }).item_count, 1);
+    assert.equal(buildChangelogDocument({ items: [malformed, delivery] }).item_count, 2);
+  }
+  for (const number of [undefined, 42, "42"]) {
+    assert.equal(buildChangelogDocument({ items: [{ ...mirror, github_number: number }, delivery] }).item_count, 1);
+  }
+  const tagged = { ...delivery, tags: [invalid, ...delivery.tags!] as unknown as string[] };
+  const tagMap = { ...delivery, id: "demo-invalid-tags", tags: invalid as unknown as string[] };
+  assert.equal(createChangelog({ items: [tagMap], itemRefStyle: "github" }).itemCount, 1);
+  assert.equal(buildChangelogDocument({ items: [mirror, tagged] }).item_count, 1);
+  const opts = { items: [...records, tagged], excludeTags: ["skip"], itemRefStyle: "github" as const };
+  assert.equal(createChangelog(opts).itemCount, records.length + 1);
+  const args = [resolve("dist/cli.js"), "--stdin", "--changelog-json", "--exclude-tag", "skip", "--item-ref-style", "github"];
+  const output = execFileSync(process.execPath, args, {
+    input: JSON.stringify(opts.items), encoding: "utf8", env: { ...process.env, PM_TELEMETRY_DISABLED: "1", PM_SENTRY_DISABLED: "1" },
+  });
+  assert.equal(JSON.parse(output).item_count, records.length + 1);
 });
 
 test("a native non-Git tracker renders the same pair through the CLI, extension, export and frozen milestones", async t => {

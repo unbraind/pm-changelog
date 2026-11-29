@@ -741,7 +741,7 @@ export function formatSummaryLine(entry: ChangelogSummaryEntry): string {
   const versionLabel = entry.version ?? releaseHeadingLabel(entry.heading);
   const idSuffix = entry.id ? ` (${entry.id})` : "";
   const mirror = entry.linked_issue;
-  const references = mirror ? ` (${mirror.mirror_id}) ${mirror.url}` : "";
+  const references = mirror ? ` (${mirror.mirror_id})${mirror.url ? ` ${mirror.url}` : ""}` : "";
   return `[${versionLabel}] ${entry.category}: ${entry.title}${idSuffix}${references}`;
 }
 
@@ -1273,7 +1273,7 @@ function hasExcludedTag(item: PmItem, excludeTags: Set<string>): boolean {
   // array), which `--section-by label` already tolerates. Treat anything that is
   // not an array as untagged rather than throwing mid-generation.
   const tags = Array.isArray(item.tags) ? item.tags : [];
-  return tags.some((tag) => excludeTags.has(String(tag).trim().toLowerCase()));
+  return tags.some((tag) => typeof tag === "string" && excludeTags.has(tag.trim().toLowerCase()));
 }
 
 /**
@@ -2191,7 +2191,8 @@ function classifyItem(item: PmItem, context: ChangelogStatusContext): Category {
   //    command names — "pm update doesn't accept …" is a defect in the `pm
   //    update` command, not a "Changed" entry — so the title is only consulted
   //    as a fallback, after the bug-like type default.
-  const strongValues = [item.type, ...(item.tags ?? [])].filter(Boolean).join(" ").toLowerCase();
+  const tags = Array.isArray(item.tags) ? item.tags : [];
+  const strongValues = [item.type, ...tags].filter(value => typeof value === "string").join(" ").toLowerCase();
   const titleValue = sanitizedTitle.toLowerCase();
   const allValues = `${strongValues} ${titleValue}`.trim();
   const itemType = typeof item.type === "string" ? item.type.trim().toLowerCase() : "";
@@ -2824,11 +2825,12 @@ export function suggestSemverForItems(items: PmItem[], context: ChangelogStatusC
       breaking++;
       continue;
     }
-    if (needsNeutralClosure(item, context)) continue;
-    const category = classifyItem(item, context);
-    if (category === "Added") feature++;
-    else if (category === "Fixed") fix++;
-    else other++;
+    const mirror = (item as DeliveryEntry)[linkedMirror];
+    const sources = mirror ? [item, mirror] : [item];
+    const categories = sources.filter(source => !needsNeutralClosure(source, context)).map(source => classifyItem(source, context));
+    if (categories.includes("Added")) feature++;
+    else if (categories.includes("Fixed")) fix++;
+    else if (categories.length) other++;
   }
 
   let bump: SemverBump;
@@ -2864,12 +2866,12 @@ const GITHUB_PROVENANCE_TAG = /^gh:([^/\s#]+)\/([^/\s#]+)#(\d+)$/;
 function parseGithubProvenance(
   tags: string[] | undefined,
 ): { owner: string; repo: string; number: number } | undefined {
-  if (!tags) return undefined;
+  if (!Array.isArray(tags)) return undefined;
   for (const raw of tags) {
-    const match = GITHUB_PROVENANCE_TAG.exec(raw.trim());
+    const match = typeof raw === "string" && GITHUB_PROVENANCE_TAG.exec(raw.trim());
     if (!match) continue;
     const number = Number(match[3]);
-    if (Number.isInteger(number) && number > 0) {
+    if (Number.isSafeInteger(number) && number > 0) {
       return { owner: match[1], repo: match[2], number };
     }
   }
@@ -2882,7 +2884,7 @@ function formatEntryReferences(item: DeliveryEntry, options: GenerateChangelogOp
   if (!mirror) return formatItemId(item, options);
   const tracker = options.itemRefStyle === "github" ? { ...options, itemRefStyle: "label" as const } : options;
   const { url } = item.linked_issue!;
-  const upstream = options.itemRefStyle === "label" ? ` (${url})` : ` ([#${url.split("/").at(-1)}](${url}))`;
+  const upstream = url ? ` ([#${url.split("/").at(-1)}](${url}))` : "";
   return formatItemId(item, tracker) + formatItemId(mirror, tracker) + upstream;
 }
 
