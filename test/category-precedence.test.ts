@@ -44,16 +44,17 @@ for (const [category, title, fields] of cases) {
   });
 }
 
+const categoryKeywords = {
+  Security: ["security", "cve", "vulnerability"],
+  Deprecated: ["deprecated", "deprecation"],
+  Fixed: ["fix", "fixed", "bug", "bugfix", "hotfix", "regression"],
+  Added: ["feature", "feat", "added", "add", "new"],
+  Changed: ["change", "changed", "refactor", "update", "updated", "improve"],
+  Removed: ["removed", "remove", "deleted", "delete"],
+};
+
 test("document filtering preserves every category keyword in descriptive compounds", () => {
-  const keywords = {
-    Security: ["security", "cve", "vulnerability"],
-    Deprecated: ["deprecated", "deprecation"],
-    Fixed: ["fix", "fixed", "bug", "bugfix", "hotfix", "regression"],
-    Added: ["feature", "feat", "added", "add", "new"],
-    Changed: ["change", "changed", "refactor", "update", "updated", "improve"],
-    Removed: ["removed", "remove", "deleted", "delete"],
-  };
-  for (const [category, words] of Object.entries(keywords)) {
+  for (const [category, words] of Object.entries(categoryKeywords)) {
     for (const word of words) {
       for (const compound of [`${word}-sensitive`, `tenant-${word}`]) {
         for (const noun of ["doc", "docs", "file", "files"]) {
@@ -81,6 +82,54 @@ test("document filtering matches complete filenames and a confirmed shorthand", 
   ]) {
     const items = [{ id: "entry", type: "Task", status: "closed", title }];
     assert.equal(createChangelogSummary({ items })[0]?.category, category, title);
+  }
+});
+
+test("quoted document paths remove every category keyword from the full filename", () => {
+  const delimiters = [["`", "`"], ["``", "``"], ['"', '"'], ["'", "'"], ["“", "”"], ["‘", "’"]];
+  for (const words of Object.values(categoryKeywords)) {
+    for (const word of words) {
+      for (const extension of ["md", "MDX", "rst", "adoc", "txt"]) {
+        for (const [open, close] of delimiters) {
+          const title = `Inspect ${open}docs/${word} handbook/maintenance guide.${extension}${close}`;
+          const items = [{ id: "entry", type: "Task", status: "closed", title }];
+          assert.equal(createChangelogSummary({ items })[0]?.category, "Other", title);
+        }
+      }
+    }
+  }
+});
+
+test("quoted document filtering keeps adjacent prose and incomplete names", () => {
+  for (const [title, expected] of [
+    ["Inspect `security guide.md`", "Other"],
+    ['Inspect the example “see `security guide.md` for details”', "Other"],
+    ['Inspect "security --option=guide.md"', "Other"],
+    ['Run --config="notes guide.md",security check', "Other"],
+    ['Inspect "security team/first aid.md" and document the vulnerability', "Security"],
+    ['Inspect `security.md-shaped files`', "Security"],
+    ['Inspect "security-sensitive files"', "Security"],
+    ['Inspect "security guide.md.backup"', "Security"],
+    ['Inspect `security guide.md``', "Security"],
+    ['Inspect "security guide.md', "Security"],
+  ]) {
+    const options = { items: [{ id: "entry", type: "Task", status: "closed", title }] };
+    assert.deepEqual(createChangelog(options).markdown.match(/^### .+$/gm), [`### ${expected}`], title);
+    assert.equal(buildChangelogDocument(options).releases[0]?.sections[0]?.heading, expected, title);
+    assert.equal(createChangelogSummary(options)[0]?.category, expected, title);
+  }
+});
+
+test("command-flag-only category keywords were already ignored by the previous profile", () => {
+  for (const title of [
+    ...Object.values(categoryKeywords).flatMap(words => words.map(word => `Run --${word} check`)),
+    "Run --url=docs/security.md,deprecated check",
+    'Run --config="notes.md",security check',
+  ]) {
+    const options = { items: [{ id: "entry", type: "Task", status: "closed", title }] };
+    const earlier = createChangelog(options, undefined, "2026.11.29").markdown;
+    assert.match(earlier, /^### Other$/m, title);
+    assert.equal(createChangelog(options).markdown, earlier, title);
   }
 });
 

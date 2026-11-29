@@ -630,6 +630,32 @@ test("package catalog documentation links every rendering action to its package 
 });
 
 
+test("category precedence upgrade action covers document-only changes and existing flag handling", async () => {
+  const items = (await listAllComplete({}, { pmRoot: resolve(".agents/pm") })).items;
+  const item = items.find(entry => entry.id === "pmc-github-7ddbccc1c082-340");
+  assert.ok(item);
+  const report = buildConsumerUpgrades({
+    items: [{ ...item, status: "closed", close_reason: "Fixed category precedence", release: RENDERING_VERSION }],
+    audience: "operator", from: PREVIOUS_RENDERING_VERSION, to: RENDERING_VERSION,
+  });
+  const step = report.steps.find(action => action.id === "regenerate-category-precedence-340");
+  assert.ok(step);
+  assert.match(step.body ?? "", /type or tags/);
+  assert.match(step.body ?? "", /dependency-security\.md/);
+  assert.match(step.body ?? "", /quoted filename security guide\.md/);
+  assert.match(step.body ?? "", /--security were already ignored/);
+});
+
+test("category precedence upgrade guidance distinguishes filenames from standalone flags", () => {
+  const usage = readFileSync(resolve("docs/consumer-upgrades.md"), "utf8");
+  const paragraph = usage.split("\n\n").find(text => text.includes("2026.11.29-1")) ?? "";
+  assert.match(paragraph, /conflicts with their type or tags/);
+  assert.match(paragraph, /dependency-security\.md/);
+  assert.match(paragraph, /"security guide\.md"/);
+  assert.match(paragraph, /--security.*were\s+already ignored/);
+  assert.match(paragraph, /needs no regeneration/);
+});
+
 test("package published prepend cleanup obligation carries its 2026.11.11 delivery", async () => {
   const report = await readConsumerUpgrades(resolve(".agents/pm"), { audience: "operator", from: "2026.11.10", to: "2026.11.11" });
   const action = report.steps.find((step) => step.id === "regenerate-changelog-prepend-cleanup-337");

@@ -2187,7 +2187,11 @@ function classifyItem(item: PmItem, context: ChangelogStatusContext, renderingVe
   //
   // Tags and type still contribute their full token, so an explicit
   // `feature`/`added` tag still wins regardless of title content.
-  const sanitizedTitle = item.title.replace(/(?<![\w-])-{1,2}[a-z0-9][\w-]*(?:=\S*)?/gi, " ");
+  const metadataFirst = RENDERING_PROFILES[renderingVersion].metadataFirst;
+  // Preserve token boundaries so a quoted path inside a flag value stays
+  // attached to that flag when the entire value is filtered below.
+  const title = metadataFirst ? item.title.replace(QUOTED_DOCUMENT_PATH, '""') : item.title;
+  const sanitizedTitle = title.replace(/(?<![\w-])-{1,2}[a-z0-9][\w-]*(?:=\S*)?/gi, " ");
   // Two signal tiers:
   //  - STRONG: item type + tags. These are author-controlled, deliberate
   //    classification metadata, so an explicit `refactor` tag (or a bug-like
@@ -2200,7 +2204,6 @@ function classifyItem(item: PmItem, context: ChangelogStatusContext, renderingVe
   const strongValues = [item.type, ...tags].filter(value => typeof value === "string").join(" ").toLowerCase();
   const titleValue = sanitizedTitle.toLowerCase();
   // Older rendering profiles mixed the title into three high-priority checks.
-  const metadataFirst = RENDERING_PROFILES[renderingVersion].metadataFirst;
   const priorityValues = metadataFirst ? strongValues : `${strongValues} ${titleValue}`;
   const itemType = typeof item.type === "string" ? item.type.trim().toLowerCase() : "";
 
@@ -2240,12 +2243,23 @@ function classifyItem(item: PmItem, context: ChangelogStatusContext, renderingVe
   return "Other";
 }
 
+const DOCUMENT_EXTENSION = "\\.(?:mdx?|rst|adoc|txt)";
+const BARE_DOCUMENT_PATH = new RegExp(
+  "(?<![\\w./\\\\-])[\\w./\\\\-]+" + DOCUMENT_EXTENSION + "(?![\\w/\\\\-]|\\.\\w)", "gi",
+);
+const QUOTED_DOCUMENT_PATH = new RegExp([
+  // A Markdown code span closes with the same number of backticks as it opens.
+  "(?<![\\w`])(`+)(?!`)[^`\\r\\n]+" + DOCUMENT_EXTENSION + "[ \\t]*\\1(?!`)",
+  ...[["\"", "\""], ["'", "'"], ["“", "”"], ["‘", "’"]].map(([open, close]) =>
+    "(?<!\\w)" + open + "[^" + close + "\\r\\n]+" + DOCUMENT_EXTENSION + "[ \\t]*" + close + "(?!\\w)"),
+].join("|"), "gi");
+
 /** Remove identifiable document references before interpreting title prose. */
 function withoutDocumentNames(title: string): string {
-  const withoutPaths = title.replace(/(?<![\w./\\-])[\w./\\-]+\.(?:mdx?|rst|adoc|txt)(?![\w/\\-]|\.\w)/g, " ");
+  const withoutPaths = title.replace(BARE_DOCUMENT_PATH, " ");
   // Issue #340 names DEVELOPMENT_DEPENDENCY_SECURITY.md by its short name.
   // Recognize that alias when followed by the document noun or a list of docs.
-  return withoutPaths.replace(/(?<![\w-])dependency-security(?=(?:(?:,\s*(?:and\s+)?|\s+and\s+)[\w-]+)*\s+docs?\b)/g, " ");
+  return withoutPaths.replace(/(?<![\w-])dependency-security(?=(?:(?:,\s*(?:and\s+)?|\s+and\s+)[\w-]+)*\s+docs?\b)/gi, " ");
 }
 
 function hasAny(value: string, needles: string[]): boolean {
