@@ -133,7 +133,9 @@ For category grouping, explicit type and tag keywords take precedence. A repaire
 Issue or Defect defaults to Fixed. Only then does the generator use title prose.
 For example, a Task tagged `feature` stays under Added when its title mentions
 deprecation. A release Task that only names the dependency-security doc stays
-under Other, while a `security` tag puts it under Security.
+under Other, while a `security` tag puts it under Security. Explicit document
+filenames are excluded from title matching. A phrase such as “security-sensitive
+files” still counts as Security when the item has no category metadata.
 
 Classification is deterministic and reads tracker data only. Existing tags and
 release files are unchanged; regenerating history applies these rules to that output.

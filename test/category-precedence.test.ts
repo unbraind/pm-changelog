@@ -25,6 +25,7 @@ const cases: [string, string, Partial<PmItem>][] = [
   ["Security", "Address CVE-2026-1234", { tags: ["release"] }],
   ["Security", "Harden security-sensitive files against symlink attacks", {}],
   ["Security", "Harden security-sensitive docs", {}],
+  ["Security", "Restrict access to security-sensitive files", {}],
   ["Deprecated", "Deprecated endpoints", {}],
   ["Fixed", "Fix the parser", {}],
   ["Added", "Add a parser", {}],
@@ -42,6 +43,46 @@ for (const [category, title, fields] of cases) {
     assert.deepEqual(createChangelogSummary(options).map(entry => entry.category), [category]);
   });
 }
+
+test("document filtering preserves every category keyword in descriptive compounds", () => {
+  const keywords = {
+    Security: ["security", "cve", "vulnerability"],
+    Deprecated: ["deprecated", "deprecation"],
+    Fixed: ["fix", "fixed", "bug", "bugfix", "hotfix", "regression"],
+    Added: ["feature", "feat", "added", "add", "new"],
+    Changed: ["change", "changed", "refactor", "update", "updated", "improve"],
+    Removed: ["removed", "remove", "deleted", "delete"],
+  };
+  for (const [category, words] of Object.entries(keywords)) {
+    for (const word of words) {
+      for (const compound of [`${word}-sensitive`, `tenant-${word}`]) {
+        for (const noun of ["doc", "docs", "file", "files"]) {
+          const title = `Restrict access to ${compound} ${noun} described in notes/security.md`;
+          const items = [{ id: "entry", type: "Task", status: "closed", title }];
+          assert.equal(createChangelogSummary({ items })[0]?.category, category, title);
+        }
+      }
+    }
+  }
+});
+
+test("document filtering matches complete filenames and a confirmed shorthand", () => {
+  for (const [title, category] of [
+    ["Inspect docs/tenant-security.MDX.", "Other"],
+    ["Inspect docs/tenant-deprecated.rst", "Other"],
+    ["Inspect docs/tenant-fix.adoc", "Other"],
+    ["Inspect docs/tenant-feature.txt", "Other"],
+    ["Inspect docs/tenant-update.md", "Other"],
+    ["Inspect docs/tenant-remove.md", "Other"],
+    ["Inspect security.md-shaped files", "Security"],
+    ["Inspect security.md.backup files", "Security"],
+    ["Exclude the tenant-dependency-security doc from the tarball", "Security"],
+    ["Exclude the dependency-security, algorithm-portfolio, and lifecycle-reference docs from the tarball", "Other"],
+  ]) {
+    const items = [{ id: "entry", type: "Task", status: "closed", title }];
+    assert.equal(createChangelogSummary({ items })[0]?.category, category, title);
+  }
+});
 
 test("semver and defect-title lint use the same category as the release entry", () => {
   const items = [

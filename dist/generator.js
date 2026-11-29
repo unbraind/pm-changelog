@@ -2048,13 +2048,12 @@ function classifyItem(item, context, renderingVersion = RENDERING_VERSION) {
     }
     return "Other";
 }
-/** Ignore document paths and hyphenated names used as shorthand for those files. */
+/** Remove identifiable document references before interpreting title prose. */
 function withoutDocumentNames(title) {
-    const withoutPaths = title.replace(/(?<![\w./\\-])[\w./\\-]+\.(?:mdx?|rst|adoc|txt)\b/g, " ");
-    // Match a whole list in one pass, including when there is no trailing noun.
-    // In "dependency-security and algorithm-portfolio docs", the suffixes are
-    // part of the names. Keep the leading word for descriptions like "security-sensitive docs".
-    return withoutPaths.replace(/\b\w+(?:-\w+)+(?:(?:,\s*(?:and\s+)?|\s+and\s+)\w+(?:-\w+)+)*(?:\s+(docs?)\b)?/g, (names, docs) => docs ? names.replace(/-\w+/g, "") : names);
+    const withoutPaths = title.replace(/(?<![\w./\\-])[\w./\\-]+\.(?:mdx?|rst|adoc|txt)(?![\w/\\-]|\.\w)/g, " ");
+    // Issue #340 names DEVELOPMENT_DEPENDENCY_SECURITY.md by its short name.
+    // Recognize that alias when followed by the document noun or a list of docs.
+    return withoutPaths.replace(/(?<![\w-])dependency-security(?=(?:(?:,\s*(?:and\s+)?|\s+and\s+)[\w-]+)*\s+docs?\b)/g, " ");
 }
 function hasAny(value, needles) {
     return needles.some((needle) => new RegExp(`\\b${escapeRegExp(needle)}\\b`).test(value));

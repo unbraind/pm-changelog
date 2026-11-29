@@ -7,13 +7,13 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#340","github_author:unbraind"
 created_at: "2026-11-11T08:05:31Z"
-updated_at: "2026-11-29T21:00:49.787Z"
+updated_at: "2026-11-29T21:48:22.543Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #340. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #340. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #340. Required fields can be filled after triage.
-comments[9]{created_at,author,text}:
+comments[12]{created_at,author,text}:
   "2026-11-29T19:55:04.956Z",codex-agent,"Confirmed with the shipped SDK at 9776e9f. A release-tagged Task naming the dependency-security doc renders as Security while its neutral sibling renders as Other. A feature tag loses to deprecated prose, a refactor tag loses to fix prose, and a repaired Issue loses to security prose. The explicit security tag control renders as Security. Plan: order all category signals by source, keep genuine title fallbacks and exact historical rendering, and verify consumer projections."
   "2026-11-29T19:59:19.981Z",codex-agent,"Behavioral revert in a disposable source copy: restoring only classifyItem from 9776e9f failed 13 of 24 category-precedence tests (11 controls passed). Failures covered both reported doc titles, the security/deprecation/fix precedence collisions, the bug-like type default, public projections and semver/lint. Restoring the fixed function passed 24/24."
   "2026-11-29T20:05:23.215Z",codex-agent,Declared the operator regeneration action for this rendering revision. Apply the rendering-change tag at verified closure so release preparation can attribute the action to its actual delivery.
@@ -23,6 +23,9 @@ comments[9]{created_at,author,text}:
   "2026-11-29T20:52:45.025Z",codex-agent,"Behavioral review proof for PRRT_kwDOSfkApc69SGsm (comment 4733103919): both new fallback cases failed on the prior implementation (0/2). The fix reserves bare-name shorthand for docs, keeps leading adjective keywords, and preserves explicit document-path stripping. The category file passes 26/26 after restoration."
   "2026-11-29T20:56:43.489Z",codex-agent,"PR https://github.com/unbraind/pm-changelog/pull/398 at bdae315 passed Node 22 and Node 26 CI: https://github.com/unbraind/pm-changelog/actions/runs/46308232034. The npm release job passed 1243/1243 and met the coverage thresholds across 32 source files. CodeQL passed: https://github.com/unbraind/pm-changelog/actions/runs/46308232259. Greptile scored 4/5 on this head; its reproduced document-adjective finding is covered by the two regression cases."
   "2026-11-29T21:00:29.249Z",codex-agent,"On the review correction, the pinned pm test run passed 26/26. The revised package installed through npm and Bun, matched the built classifier bytes, and passed seven projections per runtime using five tracker records, including both adjective cases. Typecheck, test typecheck and docstring (66 files, 326 declarations) passed. The packed privacy scan passed all 123 files and Oxlint introduced zero warnings."
+  "2026-11-29T21:25:13.403Z",codex-agent,"Re-review of PR #398: both threads identify the same rule. Only recognizable document references should be removed from the title fallback. Both exact examples lose Security on the pushed head. The saved correction retains leading words but still strips trailing category terms before docs. Preserve ordinary hyphenated prose across every category and recognize the original confirmed filename shorthand explicitly."
+  "2026-11-29T21:27:03.403Z",codex-agent,"Behavioral revert for PRRT_kwDOSfkApc69SGsm and PRRT_kwDOSfkApc69SZbN: replacing only withoutDocumentNames in a disposable source copy with the pushed implementation failed 4/4 tests, including both exact review examples. Replacing it with the saved local implementation failed both adversarial cases and passed the two review examples. Restoring the fixed implementation passed 4/4 and the full category suite passed 29/29. The matrix covers 208 descriptive titles across all 26 recognized keywords, both compound positions and four document or file nouns. Additional controls distinguish supported filename extensions, prose continuations, the precise shorthand and neighboring compounds."
+  "2026-11-29T21:48:13.024Z",codex-agent,"Review correction passed 707/707 targeted tests in 26 files with zero skips, the linked category test (29/29), build, source and test typechecks, and the docstring gate (66 files and 326 declarations). Oxlint has the same three existing warnings as main. The package scan passed all 123 files. npm and Bun installations of the same archive each passed seven records across six SDK, CLI and audit projections. The patch stays inside the prior PR paths. Both review examples reproduce the same filtering defect and share the corrective commit."
 files[6]{path,scope}:
   scripts/prove-contract-changes-revert.ts,project
   src/generator.ts,project
