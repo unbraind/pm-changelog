@@ -80,6 +80,10 @@ Fail CI if the committed changelog is stale:
 npx pm-changelog --mode prepend --version "$GITHUB_REF_NAME" --check
 ```
 
+`--check` and `--check-pending` compare CRLF and LF as the same line ending.
+A CRLF-only checkout passes without rewriting the file or reporting drift. If
+content changes, the unified diff shows the changed lines with LF line endings.
+
 File-output checks classify differences in both the message and the `--json`
 receipt. The default treats a missing or stale `## Unreleased` section as pending.
 Bracketed labels such as `## [Unreleased]` and `## \[Unreleased\]` identify the same section.

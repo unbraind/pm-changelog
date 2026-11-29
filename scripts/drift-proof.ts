@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import type { SpawnSyncReturns } from "node:child_process";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { normalizeLineEndings } from "../src/line-endings.ts";
 
 /** Canonicalize checkout text in the disposable package before reading seams or running controls. */
 export function normalizeDriftProofInputs(scratch: string): void {
@@ -10,7 +11,8 @@ export function normalizeDriftProofInputs(scratch: string): void {
     if (entry.isDirectory()) normalizeDriftProofInputs(path);
     if (!entry.isFile() || !/\.(?:ts|md|json|ya?ml)$/.test(entry.name)) continue;
     const source = readFileSync(path, "utf8");
-    if (source.includes("\r\n")) writeFileSync(path, source.replaceAll("\r\n", "\n"));
+    const normalized = normalizeLineEndings(source);
+    if (source !== normalized) writeFileSync(path, normalized);
   }
 }
 

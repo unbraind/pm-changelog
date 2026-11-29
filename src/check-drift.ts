@@ -1,3 +1,4 @@
+import { normalizeLineEndings, sameChangelogText } from "./line-endings.ts";
 import { fromMarkdown } from "mdast-util-from-markdown";
 
 /** Failure categories describe observable output, never a successful check. */
@@ -16,8 +17,8 @@ export interface PendingDriftProjection {
  * A missing file must still be created, even for an empty release history. */
 export function isPendingOnlyDrift(committed: string | undefined, generated: string, withoutPending: (markdown: string) => PendingDriftProjection): boolean {
   if (committed === undefined) return false;
-  const existing = withoutPending(committed);
-  const candidate = withoutPending(generated);
+  const existing = withoutPending(normalizeLineEndings(committed));
+  const candidate = withoutPending(normalizeLineEndings(generated));
   if (existing.markdown !== candidate.markdown) return false;
   const definitions = existing.linkedDefinitions();
   return definitions !== undefined && definitions === candidate.linkedDefinitions();
@@ -125,24 +126,26 @@ export interface RenderingRevisions { current: string; previous: string }
 
 /** Compare entry units without losing section boundaries or continuation prose. */
 export function isEntryReorder(committed: string, generated: string): boolean {
-  return committed !== generated && canonicalEntryOrder(committed) === canonicalEntryOrder(generated);
+  const before = normalizeLineEndings(committed);
+  const after = normalizeLineEndings(generated);
+  return before !== after && canonicalEntryOrder(before) === canonicalEntryOrder(after);
 }
 
 /** An upgrade needs different revisions AND an exact previous-renderer match.
  * A current-version/manual/timestamp reorder supplies neither proof on its own. */
 export function classifyCheckDrift(committed: string, generated: string, previous: () => string, revisions: RenderingRevisions): CheckDriftClassification {
-  const upgrade = revisions.previous !== revisions.current && committed === previous();
+  const upgrade = revisions.previous !== revisions.current && sameChangelogText(committed, previous());
   if (isEntryReorder(committed, generated)) return upgrade ? "reorder_only" : "tracker_changed";
-  return committed !== generated && upgrade ? "rendering_changed" : "tracker_changed";
+  return upgrade && !sameChangelogText(committed, generated) ? "rendering_changed" : "tracker_changed";
 }
 
 /** One retained comparison profile with the upgrade that changed its output. */
 export interface HistoricalRenderingComparison { version: string; changedIn: string; render: () => string }
 /** Exact historical matches retain their upgrade evidence beyond the last release. */
 export function diagnoseCheckDrift(committed: string, generated: string, current: string, comparisons: readonly HistoricalRenderingComparison[]): { classification: CheckDriftClassification; changedIn?: string; comparedVersion?: string } {
-  if (committed !== generated) {
+  if (!sameChangelogText(committed, generated)) {
     for (const profile of comparisons) {
-      if (profile.version !== current && committed === profile.render()) {
+      if (profile.version !== current && sameChangelogText(committed, profile.render())) {
         return { classification: "rendering_changed", changedIn: profile.changedIn, comparedVersion: profile.version };
       }
     }

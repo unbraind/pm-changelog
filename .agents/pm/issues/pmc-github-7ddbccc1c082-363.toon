@@ -7,13 +7,31 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#363","github_author:unbraind"
 created_at: "2026-11-17T05:45:35Z"
-updated_at: "2026-11-26T14:11:41.174Z"
+updated_at: "2026-11-29T18:16:49.832Z"
 author: pm-github
-deferred_fields[4]{field,reason}:
+deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #363. Required fields can be filled after triage.
-  assignee,Imported from GitHub issue #363. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #363. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #363. Required fields can be filled after triage.
+comments[4]{created_at,author,text}:
+  "2026-11-29T17:27:29.940Z",codex-agent,"Reproduced on main 339c253 with the shipped CLI and a real Git checkout using core.autocrlf=true. All seven generated lines matched after CRLF conversion, yet --check --json exited 1 with tracker_changed and a seven-line replacement hunk. PR #396 for #346 already merged. Extract its CRLF conversion for the file comparison, historical diagnosis and unified diff while preserving checkout bytes in read-only checks."
+  "2026-11-29T17:34:07.060Z",codex-agent,"The independent pm-ops wrapper passed its generated LF file, failed with exit 1 after changing only line endings, and the corrected package checker accepted the same content. Follow-up: https://github.com/unbraind/pm-ops/issues/338. Current public pm-slack, pm-review and pm-gantt-chart wrappers delegate the final check to pm-changelog."
+  "2026-11-29T18:12:09.802Z",codex-agent,"Behavioral revert in a disposable copy: changed only normalizeLineEndings to return its input and rebuilt dist. All five focused tests failed with ERR_ASSERTION: Git autocrlf exit, real-edit diff, mixed-ending SDK verdict, reorder/historical diagnosis and installed host receipts. Restoring the function and rebuilding returned 5/5 passing, zero skipped. The original focused run also passed 5/5. The source checkout was not mutated by the proof."
+  "2026-11-29T18:16:41.336Z",codex-agent,"All 693 tests in 28 touched, referencing and retention/identity files passed at CI quick depth with two workers, isolated Git configuration and zero skips. Pinned pm test executed its linked command, 1/1 passed (5 tests). The three updated historical-attribution proof seams each passed 1 fixed, failed 1 mutated, and passed 1 restored. Typecheck, test compilation, docstring lint (325 declarations in 66 files), package privacy scan (123 files, zero findings), and changelog generation with link validation passed. The same package archive passed 24/24 consumer checks across npm and Bun installs with Node and Bun runtimes. Coverage and full release gates are delegated to CI; the deep Bun release gate runs on main, scheduled or manual events. Downstream item pmc-8nml tracks pm-ops#338."
+files[8]{path,scope}:
+  scripts/drift-proof.ts,project
+  scripts/project-changelog.ts,project
+  scripts/prove-check-generator-drift-revert.ts,project
+  src/check-drift.ts,project
+  src/diff.ts,project
+  src/generator.ts,project
+  src/line-endings.ts,project
+  test/check-line-endings.test.ts,project
+tests[1]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-concurrency=2 test/check-line-endings.test.ts,project,600,codex-agent,"2026-11-29T17:35:42.974Z",local_mutation,fix/check-ignores-crlf-only-difference
+docs[2]{path,scope}:
+  docs/usage.md,project
+  README.md,project
 github_close_reason: ""
 github_closed_at: ""
 github_created_at: "2026-11-17T05:45:35Z"
