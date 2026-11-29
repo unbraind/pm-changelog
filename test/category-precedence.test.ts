@@ -23,6 +23,8 @@ const cases: [string, string, Partial<PmItem>][] = [
   ["Closed", "Security regression", { type: "Issue", tags: ["security"] }],
   ["Changed (SDK contract)", "Security setting", { contract_change: { before: "Optional", after: "Required" } }],
   ["Security", "Address CVE-2026-1234", { tags: ["release"] }],
+  ["Security", "Harden security-sensitive files against symlink attacks", {}],
+  ["Security", "Harden security-sensitive docs", {}],
   ["Deprecated", "Deprecated endpoints", {}],
   ["Fixed", "Fix the parser", {}],
   ["Added", "Add a parser", {}],

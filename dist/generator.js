@@ -2052,8 +2052,9 @@ function classifyItem(item, context, renderingVersion = RENDERING_VERSION) {
 function withoutDocumentNames(title) {
     const withoutPaths = title.replace(/(?<![\w./\\-])[\w./\\-]+\.(?:mdx?|rst|adoc|txt)\b/g, " ");
     // Match a whole list in one pass, including when there is no trailing noun.
-    // "dependency-security and algorithm-portfolio docs" names two documents.
-    return withoutPaths.replace(/\b\w+(?:-\w+)+(?:(?:,\s*(?:and\s+)?|\s+and\s+)\w+(?:-\w+)+)*(?:\s+(docs?|files?)\b)?/g, (names, noun) => noun ? " " : names);
+    // In "dependency-security and algorithm-portfolio docs", the suffixes are
+    // part of the names. Keep the leading word for descriptions like "security-sensitive docs".
+    return withoutPaths.replace(/\b\w+(?:-\w+)+(?:(?:,\s*(?:and\s+)?|\s+and\s+)\w+(?:-\w+)+)*(?:\s+(docs?)\b)?/g, (names, docs) => docs ? names.replace(/-\w+/g, "") : names);
 }
 function hasAny(value, needles) {
     return needles.some((needle) => new RegExp(`\\b${escapeRegExp(needle)}\\b`).test(value));
