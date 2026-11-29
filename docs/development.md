@@ -87,6 +87,12 @@ versioned sections remain available with `--include-empty`. Run
 only the generator's empty-section filter fails all three tagged controls with
 `--include-empty`, while the fixed and restored implementations pass.
 
+Run `node scripts/prove-check-generator-drift-revert.ts` to check generator
+drift mutations. The proof converts CRLF text to LF in its disposable package.
+Each case runs its selected test file and name pattern before the mutation,
+checks the expected assertion failure count, restores the target, and runs
+the same selection again. Use `--baseline-only` for the two whole-suite controls.
+
 Package-version lookup fixtures use `resolveReleaseContext`'s optional
 `packageSearchBoundary` to own the whole lookup tree. It is an inclusive
 ancestor of `cwd`; metadata above it is ignored and an unrelated boundary
