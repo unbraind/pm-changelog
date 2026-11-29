@@ -1,0 +1,24 @@
+import { type Dependency } from "@unbrained/pm-cli/sdk";
+import type { ChangelogEntryReferences, ChangelogSection, ChangelogStatusContext, PmItem } from "./types.ts";
+/** Only the release projection can attach a mirror to a delivery. Input JSON cannot supply this key. */
+export declare const linkedMirror: unique symbol;
+/** Internal rendering row with the source evidence for a paired entry. */
+export interface DeliveryEntry extends PmItem, ChangelogEntryReferences {
+    [linkedMirror]?: PmItem;
+}
+/** Read only local related dependencies. Unknown fields and malformed older input are inert. */
+export declare function relatedDependencies(item: PmItem): Dependency[];
+/** Keep only the canonical public locator for a citation or a fully attributed importer mirror. */
+export declare function releaseIssueUrl(item: PmItem): string | undefined;
+/** Fold a unique native citation only when both source occurrences survived assignment to this release. */
+export declare function projectLinkedDeliveries(sections: ChangelogSection[], items: readonly PmItem[], context: ChangelogStatusContext): ChangelogSection[];
+/** Add native mirror identity and canonical upstream URL only to paired structured entries. */
+export declare function linkedIssueFields(item: DeliveryEntry): {
+    linked_issue: {
+        mirror_id: string;
+        url: string;
+    };
+} | {
+    linked_issue?: undefined;
+};
+//# sourceMappingURL=linked-deliveries.d.ts.map

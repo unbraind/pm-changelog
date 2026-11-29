@@ -1,0 +1,59 @@
+id: pmc-github-7ddbccc1c082-390
+title: Render a linked GitHub issue mirror and local delivery once per release
+description: "GH issue #390: https://github.com/unbraind/pm-changelog/issues/390 · author @unbraind · created 2026-11-27T22:32:52Z · updated 2026-11-27T22:32:52Z"
+type: Issue
+pm_format_version: 4
+status: open
+priority: 2
+tags[2]: "gh:unbraind/pm-changelog#390","github_author:unbraind"
+created_at: "2026-11-27T22:32:52Z"
+updated_at: "2026-11-29T10:25:09.117Z"
+author: pm-github
+deferred_fields[3]{field,reason}:
+  acceptance_criteria,Imported from GitHub issue #390. Required fields can be filled after triage.
+  deadline,Imported from GitHub issue #390. Required fields can be filled after triage.
+  estimated_minutes,Imported from GitHub issue #390. Required fields can be filled after triage.
+comments[7]{created_at,author,text}:
+  "2026-11-29T09:35:12.729Z",codex-agent,"Reproduced on c905b0e through the shipped CLI with two closed records in 1.0.0, matching GitHub citation and an explicit related dependency: Added showed the delivery while Closed also showed the mirror. Preserve release assignment and collapse only a proven one-to-one pair in the shared rendering path."
+  "2026-11-29T09:49:09.806Z",codex-agent,Declared the operator regeneration action in change_facets. The catalog requires items tagged rendering-change to be eligible for publication. This item stays open for review; apply rendering-change at verified closure so the release job can attribute the action. The former rendering profile retains separate entries.
+  "2026-11-29T09:51:14.873Z",codex-agent,"Behavioral revert proof: 12 independent mutations in a disposable package copy each failed its selected regression with an assertion. Same-release coverage caught no folding, mirror prose, dropped structured references, and lost audit source. Split-release coverage caught cross-release pairing. Control cases caught tag-only pairing and accepting other dependency kinds. Ambiguity tests caught first-of-many and multiple-mirror selection. Historical occurrence tests caught borrowed edges. Native tracker tests caught early folding before milestone ownership or Git tag verification. All production functions were restored in the copy."
+  "2026-11-29T09:51:59.149Z",codex-agent,"Tested a single verified npm pack artifact (119 files) with two independent consumer installs. npm with Node and Bun with Bun each passed 3 checks: installed SDK output, standalone structured JSON and Markdown. The content/privacy scan passed all 119 files. Pinned linked-test execution passed (1 command); the focused suite covers 6 cases."
+  "2026-11-29T10:04:41.923Z",codex-agent,"Final behavioral revert proof: each of 15 isolated function changes produced an assertion failure. The changes disabled pairing, crossed releases, trusted a tag without an edge, trusted unrelated edges, picked the first of many deliveries, accepted multiple mirrors, borrowed a historical edge, used mirror prose, dropped structured references, dropped an audit source, repeated a multi-label entry, repeated a breaking entry, lost milestone ownership, persisted a raw issue URL, or grouped before Git attribution. Restoring the implementation passed all 7 regression cases. The non-Git baseline differential on 268 items matched the SDK result and all three CLI byte streams; 546 tracker artifacts were unchanged."
+  "2026-11-29T10:18:49.919Z",codex-agent,"The pinned build, test compilation, typecheck and docstring gate passed (64 files and 315 declarations). The linked pm test passed 1/1 with 7 cases. The entire render-drift catalog file passed 29/29 after keeping this review item open. With fresh release tags the generator updated only the provisional November 27 heading to its published November 28 UTC tag date. Both package managers passed all three consumer checks on the regenerated tarball; the package privacy scan passed all 119 files. Tarball SHA-256 a322e77141253746a43d195a5752097d4afd58d162b6ac74696e3795967bf079."
+  "2026-11-29T10:25:09.076Z",codex-agent,"The targeted run exercised 1,025 existing cases in 48 test files, with 1,024 passing initially and only the open-item catalog mismatch failing. All 29 in the affected file passed after correcting the tracker tag, with no skipped cases in either run. The seven new behavioral cases passed through the linked test on the final fixture. CI-style tracker health accepted the existing advisory baseline in an isolated home."
+files[11]{path,scope}:
+  src/agent-contract-drift.ts,project
+  src/audience-contracts.ts,project
+  src/generator.ts,project
+  src/linked-deliveries.ts,project
+  src/milestones.ts,project
+  src/release-membership.ts,project
+  src/types.ts,project
+  test/check-generator-drift.test.ts,project
+  test/cli-coverage.test.ts,project
+  test/fixtures/contract-projection-consumer.ts,project
+  test/linked-deliveries.test.ts,project
+tests[1]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-concurrency=2 test/linked-deliveries.test.ts,project,240,codex-agent,"2026-11-29T09:46:21.023Z",local_mutation,feat/render-mirror-and-delivery-once
+docs[2]{path,scope}:
+  docs/usage.md,project
+  README.md,project
+change_facets[1]:
+  - audience: operator
+    text: Regenerate changelogs containing same-release GitHub mirrors and linked deliveries.
+    breaking: true
+    upgrade_actions[1]:
+      - id: regenerate-linked-deliveries-390
+        title: Regenerate changelogs containing linked GitHub deliveries
+        requires: []
+github_close_reason: ""
+github_closed_at: ""
+github_created_at: "2026-11-27T22:32:52Z"
+github_link_only: false
+github_number: 390
+github_release: ""
+github_state: open
+github_state_reason: unspecified
+github_updated_at: "2026-11-27T22:32:52Z"
+github_url: "https://github.com/unbraind/pm-changelog/issues/390"
+body: "A GitHub issue mirror and a locally curated delivery item can both be eligible for the same release. The issue mirror preserves GitHub source history, and the delivery item preserves the curated description of what shipped. pm-github is adding a native `related` edge between them in unbraind/pm-github#296.\n\nWhen both records are closed and selected for the same release, render one changelog entry using the curated delivery where possible and retaining the upstream issue and tracker references. Keep each record's original attribution when they fall in different releases. Shared `gh:` tags, unrelated `related` edges, and ambiguous groups should never collapse entries on their own.\n\nCover a same-release linked pair, a pair split across releases, unrelated items carrying the same tag, and multiple curated items linked to one mirror. Keep text and structured release output consistent."

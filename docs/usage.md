@@ -654,3 +654,29 @@ and fails before writing output. The package's `changelog:check` runs this check
 Public GitHub issue references and neutral labels have no tracker links to check.
 The exported `checkItemLinks(markdown, pmRoot, itemUrlBase)` performs the same
 validation for programmatic consumers.
+
+## Linked GitHub deliveries
+
+If a closed delivery cites an imported issue by its `gh:owner/repo#N` tag or
+`github_url`, a native `related` dependency in either direction connects the two.
+When exactly one mirror and one delivery match and both qualify for the same release
+section, the delivery supplies the wording, category and position. For example,
+`--item-ref-style label` produces:
+
+```text
+- Preserve release dates (demo-delivery) (demo-mirror) (https://github.com/example/project/issues/42)
+```
+
+The default and `toon` styles link both tracker IDs when a tracker URL base is set.
+The `github` style keeps both IDs as labels alongside a single public issue link.
+Structured changelog and summary rows keep the delivery's `id` and add
+`linked_issue: { mirror_id, url }`. A claim audit attributes the entry to both IDs.
+Label grouping uses the delivery’s first label. When a breaking delivery qualifies for
+the requested Breaking Changes list, its single entry appears there, including in the
+structured release’s `breaking_changes` array and the summary.
+
+The mirror must have importer creation provenance and a matching source issue URL.
+Shared citations alone, other dependency kinds, unrelated links, and one-to-many
+matches keep their individual entries. Each record retains its own attribution when
+the release windows differ. When upgrading, regenerate a checked-in changelog
+containing eligible pairs once. Older rendering profiles can reproduce the two original entries.

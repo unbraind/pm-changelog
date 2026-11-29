@@ -6,7 +6,7 @@
 
 > Release note (issue 384): file checks now accept changes confined to Unreleased and report pending_only. Versioned sections are still checked exactly. Use --check-pending for a strict check including Unreleased.
 
-## 2026.11.27 - 2026-11-27
+## 2026.11.27 - 2026-11-28
 
 No changes.
 

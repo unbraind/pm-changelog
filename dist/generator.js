@@ -1,3 +1,4 @@
+import { linkedMirror, linkedIssueFields, projectLinkedDeliveries } from "./linked-deliveries.js";
 import { isPendingOnlyDrift, retainedReferenceDefinitions } from "./check-drift.js";
 import { normalizeUnicodeText } from "./output-unicode.js";
 import { readContractChange } from "./contract-changes.js";
@@ -12,9 +13,9 @@ import { isNonChangeClosure, needsNeutralClosure, countNonChangeClosures, isDone
 import { builtinItemFolder, resolveItemFolder } from "./item-links.js";
 /** Rendering contract revision. Bump on every output-affecting change and retain
  * the preceding rules in this shared pipeline for exact check diagnostics. */
-export const RENDERING_VERSION = "2026.11.12";
-/** Previous output contract: dependency matching was case-sensitive. */
-export const PREVIOUS_RENDERING_VERSION = "2026.11.11";
+export const RENDERING_VERSION = "2026.11.29";
+/** Previous output contract rendered mirror and delivery as separate entries. */
+export const PREVIOUS_RENDERING_VERSION = "2026.11.12";
 /** Dependabot's squash-merged subjects: a conventional-commit type, a `deps` or
  * `deps-dev` scope, and the `bump` verb (`build(deps-dev): bump jscpd from …`,
  * `chore(deps): bump the codeql-action group with 2 updates`). The type, scope
@@ -28,11 +29,12 @@ const LEGACY_DEPENDABOT_SUBJECT = /^[\w-]+\((?:deps|deps-dev)\): bump /;
 /** Retained output contracts in the same generator. Never remove older ordering
  * comparisons when advancing the current/previous Markdown rendering revisions. */
 export const RENDERING_PROFILES = {
-    "2026.11.12": { dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, changedIn: "2026.11.12" },
-    "2026.11.11": { dependencySubject: LEGACY_DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, changedIn: "2026.11.12" },
-    "2026.11.10": { dependencySubject: LEGACY_DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: false, completionOrder: true, emptyUnreleased: false, changedIn: "2026.11.11" },
-    "2026.11.7": { dependencySubject: LEGACY_DEPENDABOT_SUBJECT, contractFormatting: false, modernMarkdown: false, completionOrder: true, emptyUnreleased: true, changedIn: "2026.11.10" },
-    "2026.11.6": { dependencySubject: LEGACY_DEPENDABOT_SUBJECT, contractFormatting: false, modernMarkdown: false, completionOrder: false, emptyUnreleased: true, changedIn: "2026.11.7" },
+    "2026.11.29": { linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, changedIn: "2026.11.29" },
+    "2026.11.12": { linkedDeliveries: false, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, changedIn: "2026.11.29" },
+    "2026.11.11": { linkedDeliveries: false, dependencySubject: LEGACY_DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, changedIn: "2026.11.12" },
+    "2026.11.10": { linkedDeliveries: false, dependencySubject: LEGACY_DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: false, completionOrder: true, emptyUnreleased: false, changedIn: "2026.11.11" },
+    "2026.11.7": { linkedDeliveries: false, dependencySubject: LEGACY_DEPENDABOT_SUBJECT, contractFormatting: false, modernMarkdown: false, completionOrder: true, emptyUnreleased: true, changedIn: "2026.11.10" },
+    "2026.11.6": { linkedDeliveries: false, dependencySubject: LEGACY_DEPENDABOT_SUBJECT, contractFormatting: false, modernMarkdown: false, completionOrder: false, emptyUnreleased: true, changedIn: "2026.11.7" },
 };
 /** Older profiles survive subsequent current/previous rendering-version bumps. */
 export const HISTORICAL_RENDERING_VERSIONS = Object.keys(RENDERING_PROFILES)
@@ -306,7 +308,8 @@ export function createChangelog(options, onClaim, renderingVersion = RENDERING_V
         while (scannedLines < source.line) {
             physicalLines += lines[scannedLines++].split("\n").length;
         }
-        onClaim({ ...source, category: source.kind === "item" ? classifyItem(source.items[0], options) : undefined, line: physicalLines - source.claim.split("\n").length + 1 });
+        const claimItems = source.items.flatMap((item) => item[linkedMirror] ? [item, item[linkedMirror]] : [item]);
+        onClaim({ ...source, items: claimItems, category: source.kind === "item" ? classifyItem(source.items[0], options) : undefined, line: physicalLines - source.claim.split("\n").length + 1 });
     };
     if (sections.length === 0) {
         if (options.includeEmpty && RENDERING_PROFILES[renderingVersion].emptyUnreleased && !isDeliberateEmptySuppression(options)) {
@@ -340,18 +343,16 @@ export function createChangelog(options, onClaim, renderingVersion = RENDERING_V
             // OPT-IN (`--breaking-changes`): a dedicated heading listing breaking items
             // up front. Undeclared items also appear in their ordinary group below;
             // contract declarations retain a single migration-bearing entry.
-            if (options.breakingChanges) {
-                const breaking = collectBreakingItems(section.items, options, renderingVersion);
-                if (breaking.length > 0) {
-                    lines.push(`### ${maybeEmoji("Breaking Changes", options)}`, "");
-                    for (const item of breaking) {
-                        lines.push(`- ${formatItem(item, options, renderingVersion)}`);
-                        emitClaim({ line: lines.length, release: section.heading, section: "Breaking Changes", claim: lines[lines.length - 1], kind: "item", items: [item] });
-                    }
-                    lines.push("");
+            const presentation = sectionPresentation(section, sectionBy, options, renderingVersion);
+            if (presentation.breaking?.length) {
+                lines.push(`### ${maybeEmoji("Breaking Changes", options)}`, "");
+                for (const item of presentation.breaking) {
+                    lines.push(`- ${formatItem(item, options, renderingVersion)}`);
+                    emitClaim({ line: lines.length, release: section.heading, section: "Breaking Changes", claim: lines[lines.length - 1], kind: "item", items: [item] });
                 }
+                lines.push("");
             }
-            for (const group of groupSectionItems(section, sectionBy, options, renderingVersion)) {
+            for (const group of presentation.groups) {
                 lines.push(`### ${maybeEmoji(group.heading, options)}`, "");
                 for (const item of group.items) {
                     lines.push(`- ${formatItem(item, options, renderingVersion)}`);
@@ -475,9 +476,10 @@ export function assertRequestedRelease(options) {
  * shared prevents agent-facing formats from drifting when visibility rules
  * evolve.
  */
-function selectChangelogSections(options, renderingVersion = RENDERING_VERSION) {
+function selectChangelogSections(options, renderingVersion = RENDERING_VERSION, projection = "entries") {
     const items = filterItems(options, renderingVersion);
-    const sections = buildEnrichedSections(items, options, renderingVersion);
+    const sourceSections = buildEnrichedSections(items, options, renderingVersion);
+    const sections = projection === "entries" && RENDERING_PROFILES[renderingVersion].linkedDeliveries ? projectLinkedDeliveries(sourceSections, options.items, options) : sourceSections;
     const candidateSections = selectCandidateSections(sections, options, renderingVersion);
     return {
         items,
@@ -502,11 +504,19 @@ function selectCandidateSections(sections, options, renderingVersion = RENDERING
         || (section.dependencyCommits?.length ?? 0) > 0
         || (options.includeEmpty && (RENDERING_PROFILES[renderingVersion].emptyUnreleased || sectionVersionKey(section.heading) !== undefined)));
 }
+/** A paired breaking delivery owns its requested Breaking Changes slot. All formats
+ * use this partition so the same delivery cannot also produce a regular entry. */
+function sectionPresentation(section, sectionBy, options, renderingVersion = RENDERING_VERSION) {
+    const breaking = options.breakingChanges ? collectBreakingItems(section.items, options, renderingVersion) : undefined;
+    const pairedBreaking = new Set(breaking?.filter((item) => item[linkedMirror]));
+    const regular = pairedBreaking.size ? section.items.filter(item => !pairedBreaking.has(item)) : section.items;
+    return { breaking, pairedBreaking, groups: groupSectionItems(regular, sectionBy, options, renderingVersion) };
+}
 /** Build the canonical ordered groups for one visible release section. */
-function groupSectionItems(section, sectionBy, options, renderingVersion = RENDERING_VERSION) {
+function groupSectionItems(items, sectionBy, options, renderingVersion = RENDERING_VERSION) {
     if (sectionBy !== "category")
-        return groupByField(section.items, sectionBy, options, renderingVersion);
-    const grouped = groupByCategory(section.items, options, renderingVersion);
+        return groupByField(items, sectionBy, options, renderingVersion);
+    const grouped = groupByCategory(items, options, renderingVersion);
     const result = [];
     for (const category of CATEGORY_ORDER) {
         const categoryItems = grouped.get(category);
@@ -526,11 +536,13 @@ function groupSectionItems(section, sectionBy, options, renderingVersion = RENDE
  * and from the `changelog export --format json` payload (which wraps markdown).
  * It applies the same filtering, limiting and grouping as the markdown path so
  * the two stay in sync, but emits structured data instead of rendered text.
+ * Source-item attribution ledgers request each eligible record to retain its individual declarations.
  */
-export function buildChangelogDocument(options) {
-    const { visibleSections, sectionBy } = selectChangelogSections(options);
+export function buildChangelogDocument(options, projection = "entries") {
+    const { visibleSections, sectionBy } = selectChangelogSections(options, RENDERING_VERSION, projection);
     const releases = visibleSections.map((section) => {
-        const sectionGroups = groupSectionItems(section, sectionBy, options)
+        const presentation = sectionPresentation(section, sectionBy, options);
+        const sectionGroups = presentation.groups
             .map((group) => ({ heading: group.heading, items: group.items.map((item) => toDocumentItem(item, options)) }));
         return {
             heading: section.heading,
@@ -538,9 +550,7 @@ export function buildChangelogDocument(options) {
             item_count: section.items.length,
             sections: sectionGroups,
             contributors: options.contributors ? collectContributors(section.items) : undefined,
-            breaking_changes: options.breakingChanges
-                ? collectBreakingItems(section.items, options).map((item) => toDocumentItem(item, options))
-                : undefined,
+            breaking_changes: presentation.breaking?.map(item => toDocumentItem(item, options)),
             dependencies: section.dependencyCommits?.map((commit) => ({
                 subject: commit.subject,
                 description: commit.description,
@@ -583,7 +593,10 @@ export function createChangelogSummary(options) {
     for (const section of visibleSections) {
         const version = sectionVersionKey(section.heading);
         if (section.items.length > 0) {
-            for (const group of groupSectionItems(section, sectionBy, options)) {
+            const presentation = sectionPresentation(section, sectionBy, options);
+            for (const item of presentation.pairedBreaking)
+                entries.push(toSummaryEntry(section.heading, version, "Breaking Changes", item, options));
+            for (const group of presentation.groups) {
                 for (const item of group.items) {
                     entries.push(toSummaryEntry(section.heading, version, group.heading, item, options));
                 }
@@ -609,13 +622,16 @@ export function createChangelogSummary(options) {
 export function formatSummaryLine(entry) {
     const versionLabel = entry.version ?? releaseHeadingLabel(entry.heading);
     const idSuffix = entry.id ? ` (${entry.id})` : "";
-    return `[${versionLabel}] ${entry.category}: ${entry.title}${idSuffix}`;
+    const mirror = entry.linked_issue;
+    const references = mirror ? ` (${mirror.mirror_id}) ${mirror.url}` : "";
+    return `[${versionLabel}] ${entry.category}: ${entry.title}${idSuffix}${references}`;
 }
 /** Project an item onto one `--summary` row, keeping its title single-lined so
  * each entry stays exactly one line. Bound contract fields here, where the
  * declaration is known, without changing caller-supplied summary formatting. */
 function toSummaryEntry(heading, version, category, item, options) {
     const entry = {
+        ...linkedIssueFields(item),
         heading,
         version,
         category,
@@ -638,6 +654,7 @@ function toSummaryEntry(heading, version, category, item, options) {
 function toDocumentItem(item, options) {
     const contract = readContractChange(item);
     return {
+        ...linkedIssueFields(item),
         ...(contract ? { contract_change: contract } : {}),
         id: item.id,
         title: resolveEntryTitle(item, options),
@@ -1139,6 +1156,10 @@ function buildSections(items, options, renderingVersion = RENDERING_VERSION) {
             items,
         },
     ];
+}
+/** Supply uncombined source occurrences while Git verifies each record's release membership. */
+export function sourceReleaseSections(options) {
+    return buildSections(filterItems(options), options);
 }
 /**
  * Bucket items into release windows, declaration first, verified membership
@@ -1856,8 +1877,11 @@ function groupByField(items, sectionBy, context, renderingVersion = RENDERING_VE
                 push("Unlabeled", item);
             }
             else {
-                for (const tag of tags)
+                for (const tag of tags) {
                     push(tag, item);
+                    if (item[linkedMirror])
+                        break;
+                }
             }
         }
     }
@@ -2258,7 +2282,7 @@ function formatItem(item, options, renderingVersion = RENDERING_VERSION) {
     const title = contract
         ? `${formatContractText(item.title)}: ${formatContractText(contract.before || "[missing before]")} → ${formatContractText(contract.after || "[missing after]")}. Migrate: ${formatContractText(contract.migrate || "[missing migration]")}`
         : escapeItemTitleMarkdown(resolveEntryTitle(item, options, renderingVersion));
-    const id = formatItemId(item, options);
+    const id = formatEntryReferences(item, options);
     const metadata = formatItemMetadata(item, options);
     const link = options.includeLinks ? formatLink(item.url) : "";
     const preview = formatBodyPreview(item, options);
@@ -2489,7 +2513,7 @@ export function explainChangelogSelection(options) {
     const excludedByReleaseWindow = hasReleaseWindows
         ? afterItemRelease.filter((item) => !assignedToReleaseWindows.has(item))
         : [];
-    const candidateSections = selectCandidateSections(sections, options);
+    const candidateSections = selectCandidateSections(projectLinkedDeliveries(sections, options.items, options), options);
     const visibleSections = limitSections(candidateSections, options);
     const visibleSectionRefs = new Set(visibleSections);
     const hiddenByVisibility = candidateSections
@@ -2621,6 +2645,16 @@ function parseGithubProvenance(tags) {
         }
     }
     return undefined;
+}
+/** Preserve both tracker IDs and the upstream issue in the requested reference style. */
+function formatEntryReferences(item, options) {
+    const mirror = item[linkedMirror];
+    if (!mirror)
+        return formatItemId(item, options);
+    const tracker = options.itemRefStyle === "github" ? { ...options, itemRefStyle: "label" } : options;
+    const { url } = item.linked_issue;
+    const upstream = options.itemRefStyle === "label" ? ` (${url})` : ` ([#${url.split("/").at(-1)}](${url}))`;
+    return formatItemId(item, tracker) + formatItemId(mirror, tracker) + upstream;
 }
 /** Neutral `(id)` label — never a link. */
 function labelItemRef(id) {

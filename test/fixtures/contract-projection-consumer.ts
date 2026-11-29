@@ -71,5 +71,16 @@ for (const format of ["json", "toon"]) {
   if (format === "json") assert.deepEqual(JSON.parse(output), report);
   else assert.deepEqual(toonClaims(output), report.claims);
 }
+const url = "https://github.com/example/project/issues/42";
+const paired = [
+  { ...native, id: "fixture-delivery", tags: ["gh:example/project#42"] },
+  { ...neutral, id: "fixture-mirror", author: "pm-github", github_url: url, dependencies: [{ id: "fixture-delivery", kind: "related" }] },
+];
+writeFileSync(input, JSON.stringify(paired));
+const packedDocument = buildChangelogDocument({ items: paired });
+assert.equal(packedDocument.item_count, 1);
+assert.deepEqual(packedDocument.releases[0].sections[0].items[0].linked_issue, { mirror_id: "fixture-mirror", url });
+assert.deepEqual(JSON.parse(run(["--input", input, "--changelog-json"], false)), JSON.parse(JSON.stringify(packedDocument)));
+assert.equal(run(["--input", input, "--stdout"], false), createChangelog({ items: paired }).markdown);
 assert.equal(existsSync(join(cwd, ".git")), false);
 console.log("packed projections passed: SDK, CLI, host, Markdown, JSON, TOON, non-git tracker");

@@ -1,0 +1,198 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import test from "node:test";
+import { decode } from "@toon-format/toon";
+import { runCreate, runInit, runUpdate, schemaAddField } from "@unbrained/pm-cli/sdk";
+import { activateExtensionForTest, runRegisteredCommandForTest } from "@unbrained/pm-cli/sdk/testing";
+import { fixtureEnvironment, initGitFixture } from "./git-fixture.ts";
+import extension from "../src/extension.ts";
+import { auditChangelogClaims, buildAudienceContracts, buildChangelogDocument, createChangelog, createChangelogSummary,
+  createReleaseMilestone, DirectoryReleaseMilestoneStore, explainChangelogSelection, formatClaimAudit, formatSummaryLine,
+  readTrackerReleaseSnapshot, resolveGitReleaseMembership, resolveTrackerReleaseHistory, suggestSemver } from "../src/index.ts";
+import type { GenerateChangelogOptions, PmItem } from "../src/types.ts";
+
+const url = "https://github.com/example/project/issues/42";
+const delivery: PmItem = { id: "demo-delivery", type: "Feature", title: "Curated delivery", close_reason: "Shipped the change",
+  tags: ["GH:Example/Project#42"], release: "1.0.0", status: "closed" };
+const edge = { kind: "related", id: delivery.id! };
+const mirror: PmItem = { id: "demo-mirror", type: "Issue", title: "Original issue", author: "pm-github", github_url: url,
+  github_number: 42, github_link_only: false, tags: ["gh:example/project#42"], dependencies: [edge], release: "1.0.0", status: "closed" };
+const linked = { mirror_id: mirror.id, url };
+
+/** Require the ordinary text, structured release and compact summary to agree on each release's entries. */
+function identities(items: PmItem[], settings: Partial<GenerateChangelogOptions> = {}) {
+  const options = { items, groupBy: "release" as const, ...settings };
+  const generated = createChangelog(options);
+  const document = buildChangelogDocument(options);
+  const summary = createChangelogSummary(options);
+  assert.equal(generated.itemCount, document.item_count);
+  assert.equal(generated.itemCount, generated.markdown.split("\n").filter(line => line.startsWith("- ")).length);
+  assert.equal(summary.length, document.item_count);
+  const rows = document.releases.flatMap(release => release.sections.flatMap(section =>
+    section.items.map(item => [release.heading, item.id, item.linked_issue])));
+  assert.deepEqual(summary.map(entry => [entry.heading, entry.id, entry.linked_issue]), rows);
+  return rows;
+}
+
+test("same-release native citation uses the delivery and retains mirror, tracker and public issue references", () => {
+  for (const items of [[mirror, delivery], [delivery, mirror], [
+    { ...mirror, author: undefined, github_import: true, github_number: undefined, dependencies: [], github_url: url + "?view=compact" },
+    { ...delivery, tags: undefined, github_url: url.toUpperCase() + "/", dependencies: [{ id: mirror.id, kind: "related_to", source_kind: "local" }] },
+  ]]) {
+    const before = structuredClone(items);
+    assert.deepEqual(identities(items), [["1.0.0", delivery.id, linked]]);
+    const options = { items, entryFrom: "close_reason" as const, groupBy: "release" as const };
+    const generated = createChangelog(options);
+    assert.deepEqual(JSON.parse(JSON.stringify(generated.sections))[0].items[0].linked_issue, linked);
+    const text = generated.markdown;
+    assert.match(text, /### Added\n\n- Shipped the change \(demo-delivery\) \(demo-mirror\) \(\[#42\]/);
+    assert.ok(text.includes(url)); assert.doesNotMatch(text, /Original issue/);
+    assert.equal(formatSummaryLine(createChangelogSummary(options)[0]!), `[1.0.0] Added: Shipped the change (demo-delivery) (demo-mirror) ${url}`);
+    assert.equal(explainChangelogSelection(options).stage_counts.visible_items, 1);
+    assert.deepEqual(suggestSemver(options).counts, { breaking: 0, feature: 1, fix: 0, other: 0 });
+    for (const itemRefStyle of ["auto", "label", "toon", "github"] as const) {
+      const line = createChangelog({ ...options, itemRefStyle, itemUrlBase: "https://example.org/tracker" }).markdown;
+      assert.equal(line.split(url).length, 2);
+      if (itemRefStyle === "auto" || itemRefStyle === "toon") {
+        assert.ok(line.includes("/tracker/issues/demo-mirror.toon")); assert.ok(line.includes("/tracker/features/demo-delivery.toon"));
+      } else {
+        assert.ok(line.includes("(demo-delivery) (demo-mirror)")); assert.ok(!line.includes(".toon"));
+      }
+    }
+    const audit = auditChangelogClaims(options);
+    assert.equal(audit.claim_count, 1);
+    assert.deepEqual(audit.claims[0]!.items, [delivery.id, mirror.id]);
+    const toon = decode(formatClaimAudit(audit, "toon")) as { claims: { items: string; claim: string }[] };
+    const json = JSON.parse(formatClaimAudit(audit, "json"));
+    assert.equal(toon.claims.length, json.claim_count);
+    assert.equal(toon.claims[0].claim, json.claims[0].claim);
+    assert.deepEqual(JSON.parse(toon.claims[0].items), json.claims[0].items);
+    assert.deepEqual(items, before);
+    assert.equal(createChangelog(options, undefined, "2026.11.12").itemCount, 2);
+    assert.deepEqual(buildAudienceContracts({ items }).ledger.map(row => row.item).sort(), [delivery.id, mirror.id]);
+  }
+});
+
+test("label grouping and breaking highlights emit the paired delivery once per release in every format", () => {
+  const feature = { ...delivery, tags: ["api", ...delivery.tags!, "other"] };
+  assert.deepEqual(identities([mirror, feature], { sectionBy: "label" }), [["1.0.0", delivery.id, linked]]);
+  assert.equal(createChangelogSummary({ items: [mirror, feature], sectionBy: "label" })[0].category, "api");
+  for (const sectionBy of ["category", "type", "status", "label"] as const) {
+    const options = { items: [mirror, { ...feature, breaking: true }], sectionBy, breakingChanges: true };
+    const markdown = createChangelog(options).markdown;
+    assert.equal(markdown.split("Curated delivery").length, 2);
+    assert.match(markdown, /### Breaking Changes\n\n- Curated delivery/);
+    const release = buildChangelogDocument(options).releases[0];
+    assert.deepEqual(release.sections, []);
+    assert.deepEqual(release.breaking_changes?.map(row => [row.id, row.linked_issue]), [[delivery.id, linked]]);
+    assert.deepEqual(createChangelogSummary(options).map(row => [row.category, row.id, row.linked_issue]), [["Breaking Changes", delivery.id, linked]]);
+    assert.equal(suggestSemver(options).bump, "major");
+    assert.equal(auditChangelogClaims(options).claim_count, 1);
+  }
+});
+
+test("split releases and filtered, non-change or active records retain their original attribution", () => {
+  const rows = identities([mirror, { ...delivery, release: "2.0.0" }]);
+  assert.deepEqual(rows, [["2.0.0", delivery.id, undefined], ["1.0.0", mirror.id, undefined]]);
+  const items = [mirror, delivery].map(item => ({ ...item, release: undefined }));
+  const releaseWindows = [{ heading: "Unreleased" }, { heading: "1.0.0", releaseTag: "v1.0.0" }];
+  assert.deepEqual(identities(items, { releaseWindows, releaseMembership: new Map([[mirror.id!, "1.0.0"], [delivery.id!, "Unreleased"]]) }),
+    [["Unreleased", delivery.id, undefined], ["1.0.0", mirror.id, undefined]]);
+  assert.deepEqual(identities([{ ...mirror, status: "open" }, delivery]), [["1.0.0", delivery.id, undefined]]);
+  assert.deepEqual(identities([{ ...mirror, close_reason: "Not planned" }, delivery]), [["1.0.0", delivery.id, undefined]]);
+  for (const active of [mirror, delivery]) assert.equal(identities([mirror, delivery].map(item => item === active ? { ...item, status: "open" } : item),
+    { includeStatuses: ["open", "closed"] }).length, 2);
+});
+
+test("shared tags, unrelated edges and unproven mirrors preserve the original release bytes", () => {
+  const cases: PmItem[][] = [
+    [{ ...mirror, dependencies: [] }, delivery], [mirror, { ...delivery, tags: ["gh:example/another#42"] }],
+    [{ ...mirror, dependencies: [{ ...edge, kind: "blocks" }] }, delivery],
+    [{ ...mirror, dependencies: [null, {}, { ...edge, id: "" }, { ...edge, id: mirror.id }, { ...edge, source_kind: "global" }, { ...edge, source_kind: 1 }] }, delivery],
+    [mirror, { ...delivery, author: "pm-github", github_url: url.replace("42", "43") }],
+    [{ ...mirror, author: "editor" }, delivery], [{ ...mirror, github_link_only: true }, delivery], [{ ...mirror, github_link_only: "true" }, delivery],
+    [{ ...mirror, github_number: 7 }, delivery], [{ ...mirror, github_url: undefined }, delivery],
+    ...["https://github.com/../project/issues/42", "https://github.com/example/./issues/42", url + "999999999999999999", url + "/files"].map(github_url => [{ ...mirror, github_url }, delivery]),
+    [mirror, { ...delivery, tags: [""], github_url: "https://example.org/example/project/issues/42" }],
+    [mirror, { ...delivery, id: undefined }],
+  ];
+  for (const items of cases) {
+    assert.equal(createChangelog({ items }).markdown, createChangelog({ items }, undefined, "2026.11.12").markdown);
+    assert.equal(identities(items).length, 2);
+  }
+});
+
+test("ambiguous one-to-many and many-to-one groups retain every eligible item in either order", () => {
+  const second = { ...delivery, id: "demo-second" };
+  const many = [{ ...mirror, dependencies: [edge, { ...edge, id: second.id }] }, delivery, second];
+  const shared = [mirror, { ...mirror, id: "demo-another-mirror", github_url: url.replace("42", "43"), github_number: 43 },
+    { ...delivery, tags: [...delivery.tags!, "gh:example/project#43"] }];
+  for (const items of [many, [...many].reverse(), shared, [...shared].reverse(), [mirror, delivery, { ...delivery }], [mirror, { ...mirror }, delivery]]) {
+    assert.equal(identities(items).length, 3);
+    assert.ok(identities(items).every(row => row[2] === undefined));
+  }
+  assert.equal(identities([many[0], delivery, { ...second, status: "open" }]).length, 2);
+});
+
+test("historical source occurrences cannot borrow a later citation or related edge", () => {
+  const oldMirror = { ...mirror, dependencies: [], release: "0.9.0" };
+  const oldDelivery = { ...delivery, release: "0.9.0" };
+  for (const historic of [[oldMirror, oldDelivery], [{ ...oldMirror, dependencies: [edge] }, { ...oldDelivery, tags: [] }], [oldMirror, { ...oldDelivery, author: "pm-github" }]]) {
+    const rows = identities([...historic, mirror, delivery]);
+    assert.deepEqual(rows[0], ["1.0.0", delivery.id, linked]);
+    assert.equal(rows.length, 3);
+    assert.ok(rows.slice(1).every(row => row[0] === "0.9.0" && row[2] === undefined));
+  }
+});
+
+test("a native non-Git tracker renders the same pair through the CLI, extension, export and frozen milestones", async t => {
+  const cwd = mkdtempSync(join(tmpdir(), "changelog-citation-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const root = join(cwd, ".agents/pm");
+  await runInit("demo", { path: root }, { defaults: true, agentGuidance: "skip" });
+  await schemaAddField("github_url", { type: "string" }, { pmRoot: root });
+  await runCreate({ id: delivery.id, type: "Feature", title: delivery.title, status: "closed", closeReason: "Delivered", createMode: "progressive", tags: delivery.tags![0] }, { path: root, author: "fixture" });
+  const env = { ...process.env, PM_PATH: root, PM_GLOBAL_PATH: join(cwd, "global"), PM_TELEMETRY_DISABLED: "1", PM_SENTRY_DISABLED: "1" };
+  execFileSync(process.execPath, [resolve("node_modules/@unbrained/pm-cli/dist/cli.js"), "--pm-path", root,
+    "create", "--id", mirror.id!, "--type", "Issue", "--title", mirror.title, "--status", "closed", "--close-reason", "Delivered",
+    "--create-mode", "progressive", "--github-url", url + "?view=source", "--dep", `id=${delivery.id},kind=related`], { cwd, env: { ...env, PM_AUTHOR: "pm-github" } });
+  const cli = (flags: string[]) => execFileSync(process.execPath, [resolve("dist/cli.js"), "--pm-root", root, ...flags], { cwd, encoding: "utf8", env });
+  const doc = JSON.parse(cli(["--changelog-json"]));
+  assert.equal(doc.item_count, 1, JSON.stringify((await readTrackerReleaseSnapshot(root)).items));
+  assert.deepEqual(doc.releases[0].sections[0].items[0].linked_issue, linked);
+  const activation = await activateExtensionForTest(extension, { name: "pm-changelog", capabilities: ["commands", "schema", "renderers", "importers"] });
+  assert.deepEqual(activation.failed, []);
+  const markdown = cli(["--stdout"]);
+  for (const command of ["changelog generate", "changelog export"]) {
+    const { result } = await runRegisteredCommandForTest(activation.commands, { command, pmRoot: root, options: command === "changelog generate" ? { stdout: true } : {} });
+    assert.ok(result && typeof result === "object" && "changelog" in result);
+    assert.equal(result.changelog, markdown);
+  }
+  const snapshot = await readTrackerReleaseSnapshot(root);
+  assert.equal(snapshot.items.find(item => item.id === mirror.id)!.github_url, url);
+  const capture = await createReleaseMilestone(new DirectoryReleaseMilestoneStore(root), "first", { ...snapshot,
+    items: snapshot.items.map(item => item.id === mirror.id ? { ...item, author: "fixture", github_import: true } : item) });
+  assert.doesNotMatch(JSON.stringify(capture), /view=source/);
+  await runUpdate(delivery.id!, { title: "Later edit" }, { path: root, author: "fixture" });
+  const replay = resolveTrackerReleaseHistory([capture], (await readTrackerReleaseSnapshot(root)).items);
+  assert.equal(replay.releaseMembership.get(mirror.id!), replay.releaseMembership.get(delivery.id!));
+  assert.equal(replay.releaseMembership.size, 2);
+  assert.equal(createChangelog(replay).itemCount, 1);
+  assert.match(cli(["--milestones", "--stdout"]), /Curated delivery \(demo-delivery\) \(demo-mirror\)/);
+
+  // Both completion dates precede the first tag, but only the delivery was in its Git tree.
+  initGitFixture(cwd);
+  const git = (...args: string[]) => execFileSync("git", args, { cwd, env: fixtureEnvironment(), stdio: "pipe" });
+  git("add", ".agents/pm/features", ".agents/pm/settings.json", ".agents/pm/schema");
+  git("-c", "user.name=unbrained", "-c", "user.email=1153461+unbraind@users.noreply.github.com", "commit", "-m", "Release delivery");
+  git("tag", "v1.0.0");
+  const items = [...snapshot.items];
+  const boundary = new Date(Date.now() + 60000).toISOString();
+  const releaseWindows = [{ heading: "Unreleased", since: boundary }, { heading: "1.0.0", releaseTag: "v1.0.0", until: boundary }];
+  const membership = await resolveGitReleaseMembership({ items, releaseWindows }, root);
+  assert.equal(membership.get(mirror.id!), "Unreleased");
+  assert.deepEqual(identities(items, { releaseWindows, releaseMembership: membership }), [["Unreleased", mirror.id, undefined], ["1.0.0", delivery.id, undefined]]);
+});

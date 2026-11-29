@@ -309,12 +309,14 @@ contains Dependabot merges, so each repository adopts it in one reviewed change.
 
 `--item-ref-style` controls how pm item IDs render as references:
 
-- `auto` (default) — an internal `.toon` blob link when `--item-url-base` is set, otherwise a neutral `(id)` label. Byte-for-byte identical to prior behavior.
+- `auto` (default) — an internal `.toon` blob link when `--item-url-base` is set, otherwise a neutral `(id)` label.
 - `label` — always a neutral `(id)` label, never a link. Use for changelogs published to a public registry, where `.agents/pm/...` blob URLs leak tracker structure and may 404.
 - `toon` — force the internal `.toon` blob link (requires `--item-url-base`; falls back to a label when it is unset).
 - `github` — render a public GitHub issue/PR link derived from the item's `gh:owner/repo#number` provenance tag (written by [pm-github](https://github.com/unbraind/pm-github)); items without a valid provenance tag fall back to a neutral label.
 
-See [Usage](docs/usage.md#opt-in-enhancements) for details.
+When an imported GitHub issue and its linked local delivery both qualify for the same
+release, the changelog uses the delivery wording once and includes both tracker IDs and
+the upstream issue. See [linked deliveries](docs/usage.md#linked-github-deliveries).
 
 ### Release attribution: work that shipped before its tracker was closed
 

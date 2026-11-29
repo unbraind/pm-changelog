@@ -35,6 +35,12 @@ export interface PmItem {
   files?: unknown;
   tests?: unknown;
   links?: unknown;
+  /** Native dependencies and importer provenance used when projecting linked deliveries. */
+  dependencies?: unknown;
+  github_url?: unknown;
+  github_number?: unknown;
+  github_import?: unknown;
+  github_link_only?: unknown;
   /** Long-form prose. In pm workspaces the item body is stored in
    * `description`; `body` is frequently empty. The opt-in `--body-preview`
    * feature falls back to this when `body` is empty. Never affects default
@@ -68,10 +74,15 @@ export interface PmItem {
   due_date?: string;
 }
 
+/** Public source references added to a curated release entry that represents a mirror. */
+export interface ChangelogEntryReferences {
+  linked_issue?: { mirror_id: string; url: string };
+}
+
 /** OPT-IN (`--summary`): a compact one-line-per-change entry for quick agent
  * scanning. Each entry pairs a release heading with the category/group and the
  * item title/id, so agents can ingest changes without parsing full markdown. */
-export interface ChangelogSummaryEntry {
+export interface ChangelogSummaryEntry extends ChangelogEntryReferences {
   /** Release heading (e.g. "1.2.0 - 2026-05-17" or "Unreleased - 2026-05-17"). */
   heading: string;
   /** Normalized version key (e.g. "1.2.0"), or undefined for Unreleased. */
@@ -388,14 +399,14 @@ export interface DependencyCommit {
  * every grouping mode reduces to before markdown is emitted. */
 export interface ChangelogSection {
   heading: string;
-  items: PmItem[];
+  items: (PmItem & ChangelogEntryReferences)[];
   /** Parsed non-merge Dependabot commits selected by the itemless default or
    * explicit dependencyUpdates, when gitCwd is provided. */
   dependencyCommits?: DependencyCommit[];
 }
 
 /** A single item as it appears in the structured `--changelog-json` document. */
-export interface ChangelogDocumentItem {
+export interface ChangelogDocumentItem extends ChangelogEntryReferences {
   /** Present only for declared changes, including empty strings for missing evidence. */
   contract_change?: ContractChange;
   id?: string;

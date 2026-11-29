@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { parseItemDocument, readSettingsWithMetadata, SETTINGS_DEFAULTS } from "@unbrained/pm-cli/sdk";
-import { createChangelog } from "./generator.js";
+import { sourceReleaseSections } from "./generator.js";
 /**
  * Verify timestamp-derived release placement against the tracked item state
  * in each Git tag. A completion made on an unmerged branch can precede a
@@ -49,7 +49,7 @@ async function resolveGitReleaseEvidence(options, pmRoot, preserveHistory) {
     }
     const trackerPath = relative(cwd, realpathSync(pmRoot)).split(sep).join("/");
     const trackerPrefix = trackerPath ? `${trackerPath}/` : "";
-    const sections = createChangelog({ ...options, releaseMembership: undefined }).sections;
+    const sections = sourceReleaseSections({ ...options, releaseMembership: undefined });
     let pending = [];
     for (const window of [...windows].reverse()) {
         const original = sections.find((section) => section.heading === window.heading).items;
