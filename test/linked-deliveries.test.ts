@@ -48,8 +48,8 @@ test("same-release native citation uses the delivery and retains mirror, tracker
     const generated = createChangelog(options);
     assert.deepEqual(JSON.parse(JSON.stringify(generated.sections))[0].items[0].linked_issue, linked);
     const text = generated.markdown;
-    assert.match(text, /### Added\n\n- Shipped the change \(demo-delivery\) \(demo-mirror\) \(\[#42\]/);
-    assert.ok(text.includes(url)); assert.doesNotMatch(text, /Original issue/);
+    assert.deepEqual(text.trimEnd().split("\n"), ["# Changelog", "", "## 1.0.0", "", "### Added", "",
+      `- Shipped the change (demo-delivery) (demo-mirror) ([#42](${url}))`]);
     assert.equal(formatSummaryLine(createChangelogSummary(options)[0]!), `[1.0.0] Added: Shipped the change (demo-delivery) (demo-mirror) ${url}`);
     assert.equal(explainChangelogSelection(options).stage_counts.visible_items, 1);
     assert.deepEqual(suggestSemver(options).counts, { breaking: 0, feature: 1, fix: 0, other: 0 });

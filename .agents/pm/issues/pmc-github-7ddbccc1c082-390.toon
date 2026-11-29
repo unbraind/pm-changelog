@@ -7,13 +7,13 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#390","github_author:unbraind"
 created_at: "2026-11-27T22:32:52Z"
-updated_at: "2026-11-29T10:25:09.117Z"
+updated_at: "2026-11-29T10:31:39.116Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #390. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #390. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #390. Required fields can be filled after triage.
-comments[7]{created_at,author,text}:
+comments[9]{created_at,author,text}:
   "2026-11-29T09:35:12.729Z",codex-agent,"Reproduced on c905b0e through the shipped CLI with two closed records in 1.0.0, matching GitHub citation and an explicit related dependency: Added showed the delivery while Closed also showed the mirror. Preserve release assignment and collapse only a proven one-to-one pair in the shared rendering path."
   "2026-11-29T09:49:09.806Z",codex-agent,Declared the operator regeneration action in change_facets. The catalog requires items tagged rendering-change to be eligible for publication. This item stays open for review; apply rendering-change at verified closure so the release job can attribute the action. The former rendering profile retains separate entries.
   "2026-11-29T09:51:14.873Z",codex-agent,"Behavioral revert proof: 12 independent mutations in a disposable package copy each failed its selected regression with an assertion. Same-release coverage caught no folding, mirror prose, dropped structured references, and lost audit source. Split-release coverage caught cross-release pairing. Control cases caught tag-only pairing and accepting other dependency kinds. Ambiguity tests caught first-of-many and multiple-mirror selection. Historical occurrence tests caught borrowed edges. Native tracker tests caught early folding before milestone ownership or Git tag verification. All production functions were restored in the copy."
@@ -21,6 +21,8 @@ comments[7]{created_at,author,text}:
   "2026-11-29T10:04:41.923Z",codex-agent,"Final behavioral revert proof: each of 15 isolated function changes produced an assertion failure. The changes disabled pairing, crossed releases, trusted a tag without an edge, trusted unrelated edges, picked the first of many deliveries, accepted multiple mirrors, borrowed a historical edge, used mirror prose, dropped structured references, dropped an audit source, repeated a multi-label entry, repeated a breaking entry, lost milestone ownership, persisted a raw issue URL, or grouped before Git attribution. Restoring the implementation passed all 7 regression cases. The non-Git baseline differential on 268 items matched the SDK result and all three CLI byte streams; 546 tracker artifacts were unchanged."
   "2026-11-29T10:18:49.919Z",codex-agent,"The pinned build, test compilation, typecheck and docstring gate passed (64 files and 315 declarations). The linked pm test passed 1/1 with 7 cases. The entire render-drift catalog file passed 29/29 after keeping this review item open. With fresh release tags the generator updated only the provisional November 27 heading to its published November 28 UTC tag date. Both package managers passed all three consumer checks on the regenerated tarball; the package privacy scan passed all 119 files. Tarball SHA-256 a322e77141253746a43d195a5752097d4afd58d162b6ac74696e3795967bf079."
   "2026-11-29T10:25:09.076Z",codex-agent,"The targeted run exercised 1,025 existing cases in 48 test files, with 1,024 passing initially and only the open-item catalog mismatch failing. All 29 in the affected file passed after correcting the tracker tag, with no skipped cases in either run. The seven new behavioral cases passed through the linked test on the final fixture. CI-style tracker health accepted the existing advisory baseline in an isolated home."
+  "2026-11-29T10:30:25.541Z",codex-agent,Code scanning flagged the regression test's URL substring assertion. Verify the complete rendered entry and destination so an enclosing or extended URL cannot satisfy the test. The product renderer already emits a canonical link.
+  "2026-11-29T10:31:33.654Z",codex-agent,"CodeQL review thread PRRT_kwDOSfkApc69NN9-: the same-release regression now compares the whole Markdown heading and entry, including the exact link destination. Extending just the rendered upstream path by one segment failed this assertion. Restoring the renderer passed all seven linked cases. This adds a sixteenth detected behavioral reversion. Typecheck, test compilation and the docstring gate passed."
 files[11]{path,scope}:
   src/agent-contract-drift.ts,project
   src/audience-contracts.ts,project
