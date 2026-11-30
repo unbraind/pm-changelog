@@ -1991,7 +1991,7 @@ function classifyItem(item, context, renderingVersion = RENDERING_VERSION) {
     const metadataFirst = RENDERING_PROFILES[renderingVersion].metadataFirst;
     // Preserve token boundaries so a quoted path inside a flag value stays
     // attached to that flag when the entire value is filtered below.
-    const title = metadataFirst ? item.title.replace(QUOTED_DOCUMENT_PATH, '""') : item.title;
+    const title = metadataFirst ? withoutQuotedDocumentPaths(item.title) : item.title;
     const sanitizedTitle = title.replace(/(?<![\w-])-{1,2}[a-z0-9][\w-]*(?:=\S*)?/gi, " ");
     // Two signal tiers:
     //  - STRONG: item type + tags. These are author-controlled, deliberate
@@ -2053,11 +2053,18 @@ function classifyItem(item, context, renderingVersion = RENDERING_VERSION) {
 }
 const DOCUMENT_EXTENSION = "\\.(?:mdx?|rst|adoc|txt)";
 const BARE_DOCUMENT_PATH = new RegExp("(?<![\\w./\\\\-])[\\w./\\\\-]+" + DOCUMENT_EXTENSION + "(?![\\w/\\\\-]|\\.\\w)", "gi");
+// A distinct quote marker starts a nested reference. Apostrophes within a
+// filename word are allowed, such as "security team's handbook.md".
+const QUOTED_PATH_CONTENT = "(?:[^`\"'“”‘’\\r\\n]|(?<=\\w)['’](?=\\w))+";
 const QUOTED_DOCUMENT_PATH = new RegExp([
     // A Markdown code span closes with the same number of backticks as it opens.
-    "(?<![\\w`])(`+)(?!`)[^`\\r\\n]+" + DOCUMENT_EXTENSION + "[ \\t]*\\1(?!`)",
-    ...[["\"", "\""], ["'", "'"], ["“", "”"], ["‘", "’"]].map(([open, close]) => "(?<!\\w)" + open + "[^" + close + "\\r\\n]+" + DOCUMENT_EXTENSION + "[ \\t]*" + close + "(?!\\w)"),
+    "(?<![`])(`+)(?!`)" + QUOTED_PATH_CONTENT + DOCUMENT_EXTENSION + "[ \\t]*\\1(?!`)",
+    ...[["\"", "\""], ["'", "'"], ["“", "”"], ["‘", "’"]].map(([open, close]) => "(?<!\\w)" + open + QUOTED_PATH_CONTENT + DOCUMENT_EXTENSION + "[ \\t]*" + close + "(?!\\w)"),
 ].join("|"), "gi");
+/** Mask full quoted paths while leaving prose with multiple filenames for bare-path filtering. */
+function withoutQuotedDocumentPaths(title) {
+    return title.replace(QUOTED_DOCUMENT_PATH, reference => [...reference.matchAll(BARE_DOCUMENT_PATH)].length > 1 ? reference : '""');
+}
 /** Remove identifiable document references before interpreting title prose. */
 function withoutDocumentNames(title) {
     const withoutPaths = title.replace(BARE_DOCUMENT_PATH, " ");

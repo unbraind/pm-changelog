@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildChangelogDocument, createChangelog, createChangelogSummary, lintChangelogEntries, suggestSemver } from "../src/generator.ts";
+import { listAllComplete } from "@unbrained/pm-cli/sdk";
+import { buildConsumerUpgrades } from "../src/consumer-upgrades.ts";
+import { buildChangelogDocument, createChangelog, createChangelogSummary, lintChangelogEntries, PREVIOUS_RENDERING_VERSION, RENDERING_VERSION, suggestSemver } from "../src/generator.ts";
 import type { PmItem } from "../src/types.ts";
 
 // Exercise the public projections with a single row so duplicate or missing
@@ -105,6 +107,7 @@ test("quoted document filtering keeps adjacent prose and incomplete names", () =
     ["Inspect `security guide.md`", "Other"],
     ['Inspect the example “see `security guide.md` for details”', "Other"],
     ['Inspect "security --option=guide.md"', "Other"],
+    ["Inspect \"security team's handbook.md\"", "Other"],
     ['Run --config="notes guide.md",security check', "Other"],
     ['Inspect "security team/first aid.md" and document the vulnerability', "Security"],
     ['Inspect `security.md-shaped files`', "Security"],
@@ -117,6 +120,22 @@ test("quoted document filtering keeps adjacent prose and incomplete names", () =
     assert.deepEqual(createChangelog(options).markdown.match(/^### .+$/gm), [`### ${expected}`], title);
     assert.equal(buildChangelogDocument(options).releases[0]?.sections[0]?.heading, expected, title);
     assert.equal(createChangelogSummary(options)[0]?.category, expected, title);
+  }
+});
+
+test("quoted prose retains category keywords around nested document references", () => {
+  for (const [category, words] of Object.entries(categoryKeywords)) {
+    for (const word of words) {
+      for (const title of [
+        'Review ‘' + word + ' guidance in `setup.md` and README.md’',
+        'Review “' + word + ' guidance in "setup guide.md" and README.md”',
+        'Review "' + word + ' guidance in setup.md and README.md"',
+        'Review `' + word + ' guidance in "setup guide.md" and README.md`',
+      ]) {
+        const options = { items: [{ id: "entry", type: "Task", status: "closed", title }] };
+        assert.equal(createChangelogSummary(options)[0]?.category, category, title);
+      }
+    }
   }
 });
 
@@ -150,4 +169,20 @@ test("historical rendering retains the original section and claim category", () 
     assert.deepEqual(markdown.match(/^### .+$/gm), [`### ${category}`]);
     assert.deepEqual(claims, [category]);
   }
+});
+
+test("category precedence upgrade action covers document-only changes and existing flag handling", async () => {
+  const items = (await listAllComplete({}, { pmRoot: ".agents/pm" })).items;
+  const item = items.find(entry => entry.id === "pmc-github-7ddbccc1c082-340");
+  assert.ok(item);
+  const report = buildConsumerUpgrades({
+    items: [{ ...item, status: "closed", close_reason: "Fixed category precedence", release: RENDERING_VERSION }],
+    audience: "operator", from: PREVIOUS_RENDERING_VERSION, to: RENDERING_VERSION,
+  });
+  const step = report.steps.find(action => action.id === "regenerate-category-precedence-340");
+  assert.ok(step);
+  assert.match(step.body ?? "", /type or tags/);
+  assert.match(step.body ?? "", /dependency-security\.md/);
+  assert.match(step.body ?? "", /quoted filename security guide\.md/);
+  assert.match(step.body ?? "", /--security were already ignored/);
 });
