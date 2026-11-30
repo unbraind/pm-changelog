@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { cpSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { scaledBudget } from "../scripts/acceptance-process.ts";
-import { proofEnvironment } from "../scripts/proof-workspace.ts";
+import { proofEnvironment, proofHasBun } from "../scripts/proof-workspace.ts";
 import { normalizeLineEndings } from "../src/line-endings.ts";
 
 test("proof subprocesses use a regular empty Git config inside their workspace", (t) => {
@@ -20,9 +21,17 @@ test("proof subprocesses use a regular empty Git config inside their workspace",
   assert.equal(git.status, 0, git.error?.message ?? git.stderr);
 });
 
+test("the Bun probe distinguishes a Node-only environment from a required Bun gate", (t) => {
+  const missing = mkdtempSync(join(tmpdir(), "pm-proof-no-bun-"));
+  t.after(() => rmSync(missing, { recursive: true, force: true }));
+  assert.equal(proofHasBun({ PATH: missing }), false);
+  assert.throws(() => proofHasBun({ PATH: missing, PM_TEST_REQUIRE_BUN: "1" }), /requires Bun/);
+});
+
 const cases = [
   { script: "prove-contract-changes-revert.ts", rule: "shared entry-source policy", target: "src/generator.ts" },
   { script: "prove-agent-contract-drift-revert.ts", rule: "complete release replay", target: "src/agent-contract-drift.ts" },
+  { script: "prove-agent-contract-drift-revert.ts", rule: "producer bounds", target: "src/agent-contract-drift.ts" },
   { script: "prove-stable-fixture-hygiene.ts", rule: "stale-packed-dist", target: "scripts/accept-stable-review.ts" },
 ];
 
@@ -49,7 +58,16 @@ for (const { script, rule, target } of cases) {
     assert.ok(receipt.fixed_pass);
     assert.ok(receipt.behavioral_revert_fail ?? receipt.reverted_fail);
     assert.ok(receipt.restored_pass);
+    assert.equal(receipt.restored_sha256, createHash("sha256").update(crlf, "utf8").digest("hex"));
     assert.equal(readFileSync(file, "utf8"), crlf);
-    if (rule === "stale-packed-dist") assert.deepEqual(records.slice(1).map(({ installer }) => installer), ["npm", "bun"]);
+    if (rule === "stale-packed-dist") {
+      const bun = process.env.PM_TEST_REQUIRE_BUN === "1" || proofHasBun(process.env);
+      assert.deepEqual(records.slice(1).map(({ installer }) => installer), bun ? ["npm", "bun"] : ["npm"]);
+      for (const result of records.slice(1)) {
+        assert.equal(result.node_check, true);
+        assert.equal(result.bun_check, bun);
+        assert.equal(result.projections, bun ? 7 : 5);
+      }
+    }
   });
 }

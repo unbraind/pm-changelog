@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { proofEnvironment, readProofSource } from "./proof-workspace.ts";
+import { proofEnvironment, readProofSource, restoreProofSource } from "./proof-workspace.ts";
 
 const selectedRule = process.argv[2];
 let tested = false;
@@ -86,6 +86,7 @@ try {
       reverted = 'import { needsNeutralClosure } from "./closure-policy.ts";\n' + reverted;
     }
     if (proof.rule === "contract field isolation") reverted = reverted.replace("return `${title}${id}${metadata}${link}${preview}`;", "return `${merged}${id}${metadata}${link}${preview}`;");
+    let restored_sha256: string;
     try {
       writeFileSync(path, reverted);
       if (proof.rebuild) build();
@@ -94,13 +95,13 @@ try {
       assert.equal(result.signal, null, `revert must fail normally: ${proof.rule}`);
       assert.match(result.stdout + result.stderr, /ERR_ASSERTION|AssertionError|extension_item_field_unknown/, `behavioral failure: ${proof.rule}`);
     } finally {
-      writeFileSync(path, original);
+      restored_sha256 = restoreProofSource(path, original);
       if (proof.rebuild) build();
     }
     const restored = run(proof.pattern, testFile);
     assert.equal(restored.status, 0, `restored: ${proof.rule}\n${restored.stdout}${restored.stderr}`);
     assert.match(restored.stdout, /^# pass [1-9]\d*$/m);
-    console.log(JSON.stringify({ rule: proof.rule, fixed_pass: 1, behavioral_revert_fail: 1, restored_pass: 1 }));
+    console.log(JSON.stringify({ rule: proof.rule, fixed_pass: 1, behavioral_revert_fail: 1, restored_pass: 1, restored_sha256 }));
   }
   assert.ok(tested, "No contract-change proof matched the selected rule");
 } finally {

@@ -5,7 +5,7 @@ import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } fr
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fixedRunFailureSummary } from "./fixed-run-diagnostic.ts";
-import { proofEnvironment, readProofSource } from "./proof-workspace.ts";
+import { proofEnvironment, readProofSource, restoreProofSource } from "./proof-workspace.ts";
 
 // CI passes no arguments and proves every case. Exact local rule filters save CPU; unknown rules refuse.
 const selectedRules = process.argv.slice(2);
@@ -33,14 +33,15 @@ try {
     const fixedRun = run();
     assert.equal(fixedRun.status, 0, fixedRunFailureSummary(fixedRun.stdout + fixedRun.stderr));
     assert.match(fixedRun.stdout, /# pass 1\b/);
+    let restored_sha256: string;
     try {
       writeFileSync(path, source.replace(pattern, 'export function buildAgentContractDrift(options: AgentContractDriftOptions): AgentContractDriftReport {\n  return { schema_version: 1, from: options.from, to: options.to, complete: true, definitions: [], baseline: [], changes: [], unchanged: [], omissions: [] };\n}\n\n/** Certified'));
       const reverted = run(); assert.notEqual(reverted.status, 0); assert.match(reverted.stdout + reverted.stderr, /AssertionError|ERR_ASSERTION/);
-    } finally { writeFileSync(path, original); }
+    } finally { restored_sha256 = restoreProofSource(path, original); }
     const restoredRun = run();
     assert.equal(restoredRun.status, 0, fixedRunFailureSummary(restoredRun.stdout + restoredRun.stderr));
     assert.match(restoredRun.stdout, /# pass 1\b/);
-    console.log(JSON.stringify({ rule: replayRule, fixed_pass: 1, behavioral_revert_fail: 1, restored_pass: 1, disposable_copy: true }));
+    console.log(JSON.stringify({ rule: replayRule, fixed_pass: 1, behavioral_revert_fail: 1, restored_pass: 1, restored_sha256, disposable_copy: true }));
   }
   /** Replace exactly one named function; all other fixed functions and schemas remain unchanged. */
   const functionText = (module: string, name: string): string => {
@@ -124,16 +125,17 @@ try {
     const fixedResult = spawnSync(process.execPath, args, options);
     assert.equal(fixedResult.status, 0, fixedRunFailureSummary(fixedResult.stdout + fixedResult.stderr));
     assert.match(fixedResult.stdout, /tests [1-9]/);
+    let restored_sha256: string;
     try {
       writeFileSync(path, fixed.replace(fixedFunction, revertedFunction));
       const reverted = spawnSync(process.execPath, args, options);
       assert.notEqual(reverted.status, 0, `${mutant.name} must fail on behavioral revert`);
       assert.match(reverted.stdout + reverted.stderr, /AssertionError|ERR_ASSERTION/);
-    } finally { writeFileSync(path, original); }
+    } finally { restored_sha256 = restoreProofSource(path, original); }
     const restoredResult = spawnSync(process.execPath, args, options);
     assert.equal(restoredResult.status, 0, fixedRunFailureSummary(restoredResult.stdout + restoredResult.stderr));
     assert.match(restoredResult.stdout, /tests [1-9]/);
-    console.log(JSON.stringify({ function: mutant.name, rule: mutant.rule, fixed_pass: true, behavioral_revert_fail: true, restored_pass: true, pure_source_tests: true }));
+    console.log(JSON.stringify({ function: mutant.name, rule: mutant.rule, fixed_pass: true, behavioral_revert_fail: true, restored_pass: true, restored_sha256, pure_source_tests: true }));
   }
   assert.ok(selectedRules.every((rule) => testedRules.has(rule)), "Every explicitly selected revert rule must exist and execute");
 } finally { rmSync(scratch, { recursive: true, force: true }); }

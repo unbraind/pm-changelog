@@ -22,6 +22,7 @@ const classifyCheckDrift = (committed: string, generated: string, previous: () =
 const CLI = resolve("src/cli.ts");
 const PM = resolve("node_modules/.bin/pm");
 const { extensionRegenerationCommand } = extensionTestSurface;
+const powerShellPrefix = "& ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(";
 const quotedTitle = String.raw`Notes "quoted" 'literal' $variable & %PATH% \"tail\" ™`;
 
 /** Validate copied guidance using its reported shell, including quoted host words. */
@@ -29,20 +30,26 @@ function assertCopiedCommand(command: string, argv: string[], shell: Regeneratio
   assert.equal(command, regenerationCommand({}, argv, shell === "powershell" ? "win32" : "linux").command);
 }
 
-/** Select the actual command interpreter rather than Node's default cmd.exe on Windows. */
-function copiedCommandInvocation(command: string, shell: RegenerationGuidance["shell"]): [string, string[]] {
+/** Select the reported interpreter and launch the fixture by filename. */
+function copiedCommandInvocation(script: string, shell: RegenerationGuidance["shell"]): [string, string[]] {
   return shell === "powershell"
-    ? [process.platform === "win32" ? "powershell.exe" : process.env.PM_TEST_POWERSHELL ?? "pwsh", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", command]]
-    : ["sh", ["-c", command]];
+    ? [process.platform === "win32" ? "powershell.exe" : process.env.PM_TEST_POWERSHELL ?? "pwsh", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script]]
+    : ["sh", [script]];
 }
 
-/** Execute the advertised command in the interpreter the receipt actually reports. */
+/** Execute the copied text as a disposable script using the advertised shell. */
 function runCopiedCommand(command: string, shell: RegenerationGuidance["shell"], cwd: string, env = process.env) {
-  const [executable, args] = copiedCommandInvocation(command, shell);
-  // PowerShell Core on a POSIX host can also exercise the native argument
-  // mode that Windows PowerShell 5.1 uses unconditionally.
-  if (shell === "powershell" && process.platform !== "win32") args[args.length - 1] = "$PSNativeCommandArgumentPassing = 'Legacy'; " + command;
-  return spawnSync(executable, args, { cwd, env, encoding: "utf8" });
+  const scratch = mkdtempSync(join(tmpdir(), "pm-copied-command-"));
+  const script = join(scratch, shell === "powershell" ? "copied.ps1" : "copied.sh");
+  const [executable, args] = copiedCommandInvocation(script, shell);
+  // PowerShell Core on a POSIX host can also exercise 5.1's native argument mode.
+  const preamble = process.platform === "win32" ? "" : "$PSNativeCommandArgumentPassing = 'Legacy'\n";
+  try {
+    writeFileSync(script, shell === "powershell"
+      ? `$ErrorActionPreference = 'Stop'\n${preamble}${command}\nexit $LASTEXITCODE\n`
+      : command + "\n");
+    return spawnSync(executable, args, { cwd, env, encoding: "utf8" });
+  } finally { rmSync(scratch, { recursive: true, force: true, maxRetries: 5 }); }
 }
 
 /** Build a genuine plain-directory tracker and drive the production CLI. */
@@ -97,6 +104,7 @@ test("real non-git tracker: a current-rendering reorder is tracker_changed and s
   assert.ok(!guidance.regeneration_argv.includes("--check-pending"));
   assert.match(guidance.message, /this is a one-time regeneration after a pm-changelog upgrade/);
   assertCopiedCommand(guidance.regeneration_command, guidance.regeneration_argv, guidance.regeneration_shell);
+  if (process.platform === "win32") writeFileSync(join(f.cwd, "node.exe"), "invalid working-directory executable");
   const regenerated = runCopiedCommand(guidance.regeneration_command, guidance.regeneration_shell, f.cwd);
   assert.equal(regenerated.status, 0, regenerated.stderr);
   assert.equal(readFileSync(f.output, "utf8"), current);
@@ -256,15 +264,64 @@ test("empty and nonempty status lists round-trip through regeneration guidance",
 test("win32 regeneration gives PowerShell-safe quotes and lossless argv", () => {
   const guidance = regenerationCommand({ output: "release notes' \"quoted\".md", title: "$literal` and 'quotes'", check: true }, ["C:\\Tools\\node.exe", "D:\\install\\node_modules\\@unbrained\\pm-cli\\dist\\cli.js"], "win32");
   assert.equal(guidance.shell, "powershell");
-  assert.match(guidance.command!, /^& node --input-type=commonjs -e /);
-  assert.deepEqual(JSON.parse(Buffer.from(guidance.command!.split(" ").at(-1)!, "base64").toString("utf8")), guidance.argv);
+  assert.ok(guidance.command!.startsWith(powerShellPrefix));
+  assert.deepEqual(JSON.parse(Buffer.from(guidance.command!.split(" ").at(-1)!, "base64").toString("utf8")), guidance.argv.slice(1));
   assert.deepEqual(guidance.argv, ["C:\\Tools\\node.exe", "D:\\install\\node_modules\\@unbrained\\pm-cli\\dist\\cli.js", "--output=release notes' \"quoted\".md", "--title=$literal` and 'quotes'"]);
   assert.ok(guidance.message.includes(guidance.argv_json));
   const fact = "regeneration_argv=";
   const reported = redactUrlCredentialsInText(fact + guidance.argv_json);
   assert.deepEqual(JSON.parse(reported.slice(fact.length)), guidance.argv);
-  const credentials = regenerationCommand({ url: "https://fixture:password@example.invalid/path" }, guidance.argv.slice(0, 2), "win32");
-  assert.match(redactUrlCredentialsInText(fact + credentials.argv_json), /\[redacted\]@example\.invalid/);
+  assert.match(guidance.command!, /spawnSync\(process\.execPath, args,/);
+  const launcher = guidance.command!.match(/FromBase64String\('([a-z0-9+/=]+)'\)/i)?.[1];
+  assert.ok(launcher);
+  assert.equal(Buffer.from(launcher, "base64").toString("utf8"), guidance.argv[0]);
+  for (const relative of ["node", ".\\node.exe", "\\node.exe", "C:node.exe", "bin/node"]) {
+    const pinned = regenerationCommand({}, [relative, guidance.argv[1]], "win32");
+    assert.equal(pinned.argv[0], process.execPath);
+    assert.ok(pinned.command!.includes(Buffer.from(process.execPath, "utf8").toString("base64")));
+  }
+});
+
+test("regeneration screens credentials before any replay representation", () => {
+  const credential = "https://fixture:replay-secret@example.invalid/path";
+  for (const platform of ["linux", "win32"] as const) {
+    for (const options of [{ "item-url-base": credential }, { "item-url-base": "https:/fixture:replay-secret@example.invalid" },
+      { "item-url-base": "https:f\tixture:replay-\tsecret@example.invalid" }, { "pm-arg": ["--path", `--url=${credential}`] },
+      { title: `Notes ${credential}` }, { title: "Notes https:/fixture:replay-secret@example.invalid" },
+      { "pm-arg": ["--url=https:f\tixture:replay-\tsecret@example.invalid"] }, { title: "https:fixture:replay-secret@example.invalid" },
+      { "pm-arg": ["--url=https://fixture:replay-secret%40example.invalid"] }, { stdin: true, "item-url-base": credential }]) {
+      const guidance = regenerationCommand(options, ["node", CLI], platform);
+      assert.equal(guidance.command, undefined);
+      assert.deepEqual(guidance.argv, []);
+      assert.equal(guidance.argv_json, "[]");
+      assert.equal(guidance.input_required, true);
+      assert.match(guidance.message, /credentials supplied privately/);
+    }
+    const clean = regenerationCommand({ output: "C:\\fixture\\@scope\\notes.md", "item-url-base": "https://example.invalid/path" }, ["node", CLI], platform);
+    assert.ok(clean.command);
+    assert.ok(clean.argv.includes("--output=C:\\fixture\\@scope\\notes.md"));
+  }
+});
+
+test("standalone diagnostics withhold a credential-bearing regeneration", async (t) => {
+  const f = await fixture(t);
+  const credential = "https://fixture:replay-secret@example.invalid/path";
+  const args = ["--item-url-base", credential, "--mode", "prepend"];
+  assert.equal(f.run(args).status, 0);
+  const current = readFileSync(f.output, "utf8");
+  writeFileSync(f.output, current.replace("# Changelog\n", "# Changelog\n\n## Unreleased\n\nNo changes.\n"));
+  for (const extra of [[], ["--json"]]) {
+    const checked = f.run([...args, "--check-pending", ...extra]);
+    assert.equal(checked.status, 1, checked.stderr);
+    assert.match(checked.stdout + checked.stderr, /credentials supplied privately/);
+    assert.doesNotMatch(checked.stdout + checked.stderr, /replay-secret/);
+    if (extra.length) {
+      const json = JSON.parse(checked.stdout);
+      assert.equal(json.regeneration_command, undefined);
+      assert.deepEqual(json.regeneration_argv, []);
+      assert.equal(json.regeneration_input_required, true);
+    }
+  }
 });
 
 test("copied-command fixtures support reported POSIX and PowerShell shells", () => {
@@ -274,15 +331,16 @@ test("copied-command fixtures support reported POSIX and PowerShell shells", () 
     const prefix = platform === "win32" ? [host.bin, ...host.argsPrefix] : ["pm"];
     assert.deepEqual(guidance.argv, [...prefix, "--path", "project root", "changelog", "generate", "--output=notes' quoted.md"]);
     assertCopiedCommand(guidance.command!, guidance.argv, guidance.shell);
-    const [interpreter, args] = copiedCommandInvocation(guidance.command!, guidance.shell);
-    assert.equal(args.at(-1), guidance.command);
+    const script = guidance.shell === "powershell" ? "copied.ps1" : "copied.sh";
+    const [interpreter, args] = copiedCommandInvocation(script, guidance.shell);
+    assert.equal(args.at(-1), script);
     if (guidance.shell === "powershell") {
       assert.ok(["powershell.exe", "pwsh", process.env.PM_TEST_POWERSHELL].includes(interpreter));
-      assert.ok(args.includes("-Command"));
-      assert.match(guidance.command!, /^& node --input-type=commonjs -e /);
+      assert.ok(args.includes("-File"));
+      assert.ok(guidance.command!.startsWith(powerShellPrefix));
     } else {
       assert.equal(interpreter, "sh");
-      assert.deepEqual(args.slice(0, 1), ["-c"]);
+      assert.deepEqual(args, [script]);
     }
   }
 });
@@ -479,7 +537,7 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
       assertCopiedCommand(command, argv, shell);
     } else {
       // The pinned PM host prints errors as diagnostics in its default TOON mode.
-      const prefix = shell === "powershell" ? "& node --input-type=commonjs -e " : "pm --path ";
+      const prefix = shell === "powershell" ? powerShellPrefix : "pm --path ";
       const line = raw.split(/\r?\n/).map((text) => text.trim()).find((text) => text.startsWith(prefix));
       assert.ok(line, raw);
       command = line;

@@ -21,6 +21,7 @@ jobs:
     timeout-minutes: ${{ matrix.node-version == 22 && 15 || 25 }}
     env:
       PM_TEST_DEPTH: quick
+      PM_TEST_REQUIRE_BUN: "1"
     strategy:
       fail-fast: false
       matrix:
@@ -151,6 +152,7 @@ jobs:
     env:
       PM_TELEMETRY_DISABLED: "1"
       PM_SENTRY_DISABLED: "1"
+      PM_TEST_REQUIRE_BUN: "1"
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -173,7 +175,7 @@ jobs:
         run: npm run build
 
       - name: Run copied commands in Windows PowerShell
-        run: node --test --test-concurrency=2 "--test-name-pattern=regeneration model|registered generate checks|real non-git tracker. a current-rendering reorder" test/check-generator-drift.test.ts
+        run: node --test --test-concurrency=2 "--test-name-pattern=regeneration model|registered generate checks|real non-git tracker. a current-rendering reorder|standalone diagnostics withhold|win32 regeneration|regeneration screens credentials|copied-command fixtures" test/check-generator-drift.test.ts
 
       - name: Run independent proofs from CRLF copies
         run: node --test --test-concurrency=2 test/independent-proof-portability.test.ts

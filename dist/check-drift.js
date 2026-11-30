@@ -175,19 +175,32 @@ export function canonicalRegenerationOptions(options, flags) {
 /** Encode the argument vector as data so both PowerShell 5.1 and 7 hand
  * Node a quote-free payload. Node then launches the real executable without
  * a shell, preserving empty values, Unicode, and embedded quotes. */
-function powerShellRegenerationCommand(argv) {
+function powerShellRegenerationCommand([runtime, ...args]) {
     const script = [
-        "const [file, ...args] = JSON.parse(Buffer.from(process.argv[1], 'base64').toString('utf8'));",
-        "const result = require('node:child_process').spawnSync(file, args, { stdio: 'inherit' });",
+        "const args = JSON.parse(Buffer.from(process.argv[1], 'base64').toString('utf8'));",
+        "const result = require('node:child_process').spawnSync(process.execPath, args, { stdio: 'inherit' });",
         "if (result.error) throw result.error;",
         "process.exitCode = result.status ?? 1;",
     ].join(" ");
     const quote = (arg) => "'" + arg.replaceAll("'", "''") + "'";
-    return "& node --input-type=commonjs -e " + quote(script) + " " + Buffer.from(JSON.stringify(argv), "utf8").toString("base64");
+    const executable = Buffer.from(runtime, "utf8").toString("base64");
+    const payload = Buffer.from(JSON.stringify(args), "utf8").toString("base64");
+    return `& ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${executable}'))) --input-type=commonjs -e ${quote(script)} ${payload}`;
+}
+/** Screen each replay word before it reaches text, JSON, or an encoded payload.
+ * A drive prefix on a filesystem path is independent of URL userinfo. */
+function carriesRegenerationCredentials(arg) {
+    const value = arg.replace(/^(?:--[^=\s]+=[ \t]*)+/, "").replace(/^[a-z]:(?=[\\/](?![\\/]))/i, "");
+    const url = URL.parse(value);
+    if (url?.username || url?.password)
+        return true;
+    const userinfoInAuthority = /(?:[\\/]{2}|(?:https?|wss?|ftp):[\\/])[^\\/?#]*(?:@|%40)/i;
+    const userinfoWithoutSlashes = /(?:^|[\s=])[^:\s\\/@]+:[^\\/\s]*(?:@|%40)/i;
+    return userinfoInAuthority.test(value) || userinfoWithoutSlashes.test(value);
 }
 /** Build from parsed flags, never process.argv or an inferred host entrypoint.
  * Equals syntax keeps leading-dash option values intact, notably --pm-arg pairs.
- * Receipts always include argv, and Windows text explicitly targets PowerShell. */
+ * Windows text targets PowerShell. Receipts omit replay words that contain credentials. */
 export function regenerationCommand(options, invocation, platform = process.platform) {
     const args = [];
     for (const [name, value] of Object.entries(options)) {
@@ -199,13 +212,22 @@ export function regenerationCommand(options, invocation, platform = process.plat
             for (const entry of Array.isArray(value) ? value : [value])
                 args.push(`--${name}=${entry}`);
     }
-    const argv = [...invocation, ...args];
     const shell = platform === "win32" ? "powershell" : "posix";
+    const runtime = invocation[0] ?? "";
+    const absoluteRuntime = runtime === process.execPath || /^(?:[a-z]:[\\/]|\\\\[^\\])/i.test(runtime);
+    const prefix = shell === "powershell" && !absoluteRuntime
+        ? [process.execPath, ...invocation.slice(1)]
+        : invocation;
+    const argv = [...prefix, ...args];
+    if (argv.some(carriesRegenerationCredentials)) {
+        return { argv: [], argv_json: "[]", input_required: true, shell,
+            message: "Regeneration requires the original options with credentials supplied privately. Rerun without --check or --check-pending." };
+    }
     // A scoped package in a generated Windows path resembles URL userinfo to
     // PM's diagnostic projection. JSON escapes preserve those path bytes.
     // Keep the user-supplied flags visible to the normal projection.
     const argv_json = shell === "powershell"
-        ? "[" + [...invocation.map((arg) => JSON.stringify(arg).replaceAll("@", "\\u0040")), ...args.map((arg) => JSON.stringify(arg))].join(", ") + "]"
+        ? "[" + [...prefix.map((arg) => JSON.stringify(arg).replaceAll("@", "\\u0040")), ...args.map((arg) => JSON.stringify(arg))].join(", ") + "]"
         : JSON.stringify(argv);
     if (options.stdin === true)
         return { argv, argv_json, input_required: true, shell,

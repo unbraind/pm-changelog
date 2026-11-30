@@ -5,7 +5,7 @@ import { cpSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { scaledBudget } from "./acceptance-process.ts";
-import { proofEnvironment, readProofSource } from "./proof-workspace.ts";
+import { proofEnvironment, readProofSource, restoreProofSource } from "./proof-workspace.ts";
 
 const selectedMutation = process.argv[2];
 let tested = false;
@@ -34,15 +34,16 @@ try {
     };
     const fixed = run();
     assert.equal(fixed.status, 0, fixed.error?.message ?? fixed.stdout + fixed.stderr);
+    let restored_sha256: string;
     try {
       writeFileSync(file, source.replace(mutation.from, mutation.to));
       const reverted = run();
       assert.equal(reverted.status, 1, reverted.error?.message ?? reverted.stdout + reverted.stderr);
       assert.match(reverted.stdout + reverted.stderr, mutation.failure);
-    } finally { writeFileSync(file, original); }
+    } finally { restored_sha256 = restoreProofSource(file, original); }
     const restored = run();
     assert.equal(restored.status, 0, restored.error?.message ?? restored.stdout + restored.stderr);
-    console.log(JSON.stringify({ mutation: mutation.name, fixed_pass: true, reverted_fail: true, restored_pass: true }));
+    console.log(JSON.stringify({ mutation: mutation.name, fixed_pass: true, reverted_fail: true, restored_pass: true, restored_sha256 }));
     if (mutation.name === "stale-packed-dist") console.log(restored.stdout.trim());
   }
   assert.ok(tested, "No fixture hygiene proof matched the selected mutation");

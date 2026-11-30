@@ -55,7 +55,7 @@ export declare function canonicalRegenerationOptions(options: Readonly<Record<st
 }[]): RegenerationOptions;
 /** Build from parsed flags, never process.argv or an inferred host entrypoint.
  * Equals syntax keeps leading-dash option values intact, notably --pm-arg pairs.
- * Receipts always include argv, and Windows text explicitly targets PowerShell. */
+ * Windows text targets PowerShell. Receipts omit replay words that contain credentials. */
 export declare function regenerationCommand(options: RegenerationOptions, invocation: readonly string[], platform?: NodeJS.Platform): RegenerationGuidance;
 /** A tracker reorder is distinct from a proved upgrade, even with equal lines. */
 export declare function trackerReorderExplanation(committed: string, generated: string): string;

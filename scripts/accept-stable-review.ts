@@ -8,7 +8,7 @@ import { dirname, join, resolve } from "node:path";
 import { PmClient, runInit } from "@unbrained/pm-cli/sdk";
 import { initGitFixture } from "../test/git-fixture.ts";
 import { scaledBudget, selectCommand } from "./acceptance-process.ts";
-import { proofEnvironment } from "./proof-workspace.ts";
+import { proofEnvironment, proofHasBun } from "./proof-workspace.ts";
 
 const scratch = mkdtempSync(join(tmpdir(), "pm-stable-review-pack-"));
 const repository = resolve(import.meta.dirname, "..");
@@ -21,12 +21,13 @@ function run(binary: string, args: string[], cwd: string): string {
   return execFileSync(command.command, command.args, { cwd, env: childEnv, shell: command.shell, encoding: "utf8", stdio: "pipe", timeout: scaledBudget(240000), maxBuffer: 8 * 1024 * 1024 });
 }
 try {
+  const bunAvailable = proofHasBun(childEnv);
   run("npm", ["run", "build"], repository);
   const packed = JSON.parse(run("npm", ["pack", "--ignore-scripts", "--json", "--pack-destination", scratch], repository)) as { filename: string }[];
   assert.equal(packed.length, 1);
   const archive = join(scratch, packed[0].filename);
   const sha512 = createHash("sha512").update(readFileSync(archive)).digest("hex");
-  for (const installer of ["npm", "bun"]) {
+  for (const installer of bunAvailable ? ["npm", "bun"] : ["npm"]) {
     const cwd = join(scratch, installer);
     const root = join(cwd, ".agents/pm");
     await runInit("stable", { path: root }, { defaults: true, agentGuidance: "skip" });
@@ -54,23 +55,24 @@ try {
       const options = { items: ["2026.11.7-2", "2026.11.7", "2026.11.7-rc.1"].map(release => ({ id: release, title: release, status: "closed", release })), respectItemRelease: true, includeEmpty: true, dependencyUpdates: false, limit: 1, releaseWindows: resolveReleaseTagWindows({ cwd: process.cwd() }) };
       console.log(JSON.stringify([createChangelog(options).markdown, buildChangelogDocument(options), createChangelogSummary(options)]));`;
     const views = () => [
-      run("node", ["--input-type=module", "-e", sdk], cwd),
-      run("bun", ["-e", sdk], cwd),
-      run("node", [...standalone, "--stdout"], cwd),
-      run("bun", [...standalone, "--format", "json"], cwd),
-      run("node", [...hosted, "--stdout"], cwd),
-      run("node", [...hosted, "--changelog-json", "--json"], cwd),
-      run("node", [...hosted, "--summary", "--explain-selection"], cwd),
+      run(process.execPath, ["--input-type=module", "-e", sdk], cwd),
+      ...(bunAvailable ? [run("bun", ["-e", sdk], cwd)] : []),
+      run(process.execPath, [...standalone, "--stdout"], cwd),
+      ...(bunAvailable ? [run("bun", [...standalone, "--format", "json"], cwd)] : []),
+      run(process.execPath, [...hosted, "--stdout"], cwd),
+      run(process.execPath, [...hosted, "--changelog-json", "--json"], cwd),
+      run(process.execPath, [...hosted, "--summary", "--explain-selection"], cwd),
     ];
     const before = views();
-    assert.match(before[2], /## 2026\.11\.7-2/);
-    assert.match(before[2], /delivered-0/);
-    assert.doesNotMatch(before[2], /delivered-[12]/);
-    run("node", [...standalone, "--mode", "replace", "--output", "CHANGELOG.md"], cwd);
+    const standaloneMarkdown = before[bunAvailable ? 2 : 1];
+    assert.match(standaloneMarkdown, /## 2026\.11\.7-2/);
+    assert.match(standaloneMarkdown, /delivered-0/);
+    assert.doesNotMatch(standaloneMarkdown, /delivered-[12]/);
+    run(process.execPath, [...standalone, "--mode", "replace", "--output", "CHANGELOG.md"], cwd);
     run("git", ["tag", "2026.11.7-2"], cwd);
     assert.deepEqual(views(), before, `${installer} alias publication`);
-    run("node", [...standalone, "--mode", "replace", "--output", "CHANGELOG.md", "--check"], cwd);
-    run("bun", [...standalone, "--mode", "replace", "--output", "CHANGELOG.md", "--check"], cwd);
-    console.log(JSON.stringify({ installer, projections: before.length, alias_invariant: true, node_check: true, bun_check: true, archive_sha512: sha512 }));
+    run(process.execPath, [...standalone, "--mode", "replace", "--output", "CHANGELOG.md", "--check"], cwd);
+    if (bunAvailable) run("bun", [...standalone, "--mode", "replace", "--output", "CHANGELOG.md", "--check"], cwd);
+    console.log(JSON.stringify({ installer, projections: before.length, alias_invariant: true, node_check: true, bun_check: bunAvailable, archive_sha512: sha512 }));
   }
 } finally { rmSync(scratch, { recursive: true, force: true }); }
