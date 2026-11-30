@@ -2069,9 +2069,20 @@ const QUOTED_DOCUMENT_PATH = new RegExp([
     "(?<![`])(`+)(?!`)" + QUOTED_PATH_CONTENT + DOCUMENT_EXTENSION + "[ \\t]*\\1(?!`)",
     ...[["\"", "\""], ["'", "'"], ["“", "”"], ["‘", "’"]].map(([open, close]) => "(?<!\\w)" + open + QUOTED_PATH_CONTENT + DOCUMENT_EXTENSION + "[ \\t]*" + close + "(?!\\w)"),
 ].join("|"), "giu");
+// A standalone function word inside a quotation marks prose around document
+// references, not a filename part. Quoted names that contain such a word are
+// deliberately treated as prose: their words stay visible for classification.
+const PROSE_CONNECTIVE = /\b(?:and|or|in|into|of|to|for|the|a|an|with|from|by|on|at|about|see)\b/iu;
+/** Report whether a quoted span is prose around document references rather than one complete quoted document filename. */
+function isQuotedProse(reference) {
+    // Several document names, or a standalone function word, mark prose:
+    // “security guidance in setup.md” keeps its words around the document
+    // token, while “security guide.md” is one complete quoted filename.
+    return [...reference.matchAll(BARE_DOCUMENT_PATH)].length > 1 || PROSE_CONNECTIVE.test(reference);
+}
 /** Mask full quoted paths while leaving prose with multiple filenames for bare-path filtering. */
 function withoutQuotedDocumentPaths(title) {
-    return title.replace(QUOTED_DOCUMENT_PATH, reference => [...reference.matchAll(BARE_DOCUMENT_PATH)].length > 1 ? reference : '""');
+    return title.replace(QUOTED_DOCUMENT_PATH, reference => isQuotedProse(reference) ? reference : '""');
 }
 /** Remove identifiable document references before interpreting title prose. */
 function withoutDocumentNames(title) {

@@ -120,6 +120,8 @@ test("quoted document paths remove every category keyword from the full filename
 test("quoted document filtering keeps adjacent prose and incomplete names", () => {
   for (const [title, expected] of [
     ["Inspect `security guide.md`", "Other"],
+    ["Inspect \"security guide.md\"", "Other"],
+    ["Review \"security guidance in setup.md\"", "Security"],
     ["Inspect docs/security-日本語.md", "Other"],
     ["Inspect `docs/security-日本語.md`", "Other"],
     ['Inspect the example “see `security guide.md` for details”', "Other"],
@@ -153,6 +155,9 @@ test("quoted prose retains category keywords around nested document references",
         'Review “' + word + ' guidance in "setup guide.md" and README.md”',
         'Review "' + word + ' guidance in setup.md and README.md"',
         'Review `' + word + ' guidance in "setup guide.md" and README.md`',
+        'Review "' + word + ' guidance in setup.md"',
+        'Review ‘' + word + ' guidance in setup.md’',
+        'Review "' + word + ' checklist of the release notes.md"',
       ]) {
         const options = { items: [{ id: "entry", type: "Task", status: "closed", title }] };
         assert.equal(createChangelogSummary(options)[0]?.category, category, title);
