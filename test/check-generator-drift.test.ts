@@ -303,6 +303,18 @@ test("regeneration screens credentials before any replay representation", () => 
   }
 });
 
+test("regeneration screens credentials in bounded time on long separator runs", () => {
+  const entry = new URL("../src/check-drift.ts", import.meta.url).href;
+  const script = `import assert from "node:assert/strict";
+    import { regenerationCommand } from ${JSON.stringify(entry)};
+    const title = "!:" + "=!:".repeat(240_000);
+    const guidance = regenerationCommand({ title }, [process.execPath, "cli.js"], "linux");
+    assert.equal(guidance.argv[2], "--title=" + title);
+    assert.ok(guidance.command);`;
+  const result = spawnSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8", timeout: 30_000 });
+  assert.equal(result.status, 0, result.error?.message ?? result.stderr);
+});
+
 test("standalone diagnostics withhold a credential-bearing regeneration", async (t) => {
   const f = await fixture(t);
   const credential = "https://fixture:replay-secret@example.invalid/path";

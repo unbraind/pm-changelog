@@ -213,9 +213,15 @@ function carriesRegenerationCredentials(arg: string): boolean {
   const value = arg.replace(/^(?:--[^=\s]+=[ \t]*)+/, "").replace(/^[a-z]:(?=[\\/](?![\\/]))/i, "");
   const url = URL.parse(value);
   if (url?.username || url?.password) return true;
-  const userinfoInAuthority = /(?:[\\/]{2}|(?:https?|wss?|ftp):[\\/])[^\\/?#]*(?:@|%40)/i;
-  const userinfoWithoutSlashes = /(?:^|[\s=])[^:\s\\/@]+:[^\\/\s]*(?:@|%40)/i;
-  return userinfoInAuthority.test(value) || userinfoWithoutSlashes.test(value);
+  const authorityParts = value.split(/(?:https?|wss?|ftp):[\\/]+|[\\/]{2}/i);
+  if (authorityParts.slice(1).some((part) => {
+    const [authority] = part.split(/[\\/?#]/, 1);
+    return authority.includes("@") || authority.includes("%40");
+  })) return true;
+  return value.split(/[\\/\s]+/).some((word) => {
+    const colon = word.indexOf(":", 1);
+    return colon !== -1 && (word.includes("@", colon + 1) || word.includes("%40", colon + 1));
+  });
 }
 
 /** Build from parsed flags, never process.argv or an inferred host entrypoint.
