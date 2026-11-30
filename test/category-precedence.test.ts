@@ -118,6 +118,10 @@ test("quoted document paths remove every category keyword from the full filename
     // A connective glued into a hyphenated compound stays a filename part.
     (word: string, extension: string) => `docs/${word} handbook/how-to guide.${extension}`,
     (word: string, extension: string) => `docs/${word}-of-the-week.${extension}`,
+    // Connectives inside path components belong to the filename token.
+    (word: string, extension: string) => `docs/${word} handbook/guide.in.${extension}`,
+    (word: string, extension: string) => `docs/${word} in progress/guide.${extension}`,
+    (word: string, extension: string) => `docs/${word}-handbook/of/guide.${extension}`,
   ];
   for (const words of Object.values(categoryKeywords)) {
     for (const word of words) {
@@ -150,6 +154,10 @@ test("quoted document filtering keeps adjacent prose and incomplete names", () =
     ["Inspect “security チーム’ handbook.md”", "Other"],
     ["Inspect \"security-cafe\u0301's guide.md\"", "Other"],
     ["Inspect `docs/security handbook/how-to guide.md`", "Other"],
+    ["Inspect `docs/feature handbook/guide.in.md`", "Other"],
+    ["Inspect \"docs/security in progress/security.md\"", "Other"],
+    ["Inspect \"docs/security-handbook/of/security.md\"", "Other"],
+    ["Inspect \"docs/security-of/security.md\"", "Other"],
     ["Inspect \"docs/security-of-the-week.md\"", "Other"],
     ['Run --config="notes guide.md",security check', "Other"],
     ['Inspect "security team/first aid.md" and document the vulnerability', "Security"],

@@ -2286,14 +2286,49 @@ const QUOTED_DOCUMENT_PATH = new RegExp([
 // word character or hyphen adjacent to the connective. Quoted names that
 // contain a standalone connective are deliberately treated as prose: their
 // words stay visible for classification.
-const PROSE_CONNECTIVE = /(?<![\p{L}\p{M}\p{N}\w-])(?:and|or|in|into|of|to|for|the|a|an|with|from|by|on|at|about|see)(?![\p{L}\p{M}\p{N}\w-])/iu;
+const PROSE_CONNECTIVE = /(?<![\p{L}\p{M}\p{N}\w-])(?:and|or|in|into|of|to|for|the|a|an|with|from|by|on|at|about|see)(?![\p{L}\p{M}\p{N}\w-])/giu;
+// A word beside a connective is any run of non-whitespace, so path
+// punctuation (dots, slashes, hyphens, brackets) stays attached to it.
+const WORD_CHAR = /[^\s]/u;
+
+/** Report whether the word at the given offsets is filename material rather than prose. */
+function isFilenameMaterial(original: string, masked: string, start: number, end: number): boolean {
+  // A document token stripped for neighbour testing, or a word glued to or
+  // containing a path separator, belongs to a path component chain
+  // (docs/feature in progress/security.md, guide.in.md), not to prose.
+  if (masked[start] === " " && original[start] !== " ") return true;
+  if (original[start - 1] === "/") return true;
+  return original.slice(start, end).includes("/");
+}
 
 /** Report whether a quoted span is prose around document references rather than one complete quoted document filename. */
 function isQuotedProse(reference: string): boolean {
-  // Several document names, or a standalone function word, mark prose:
-  // “security guidance in setup.md” keeps its words around the document
-  // token, while “security guide.md” is one complete quoted filename.
-  return [...reference.matchAll(BARE_DOCUMENT_PATH)].length > 1 || PROSE_CONNECTIVE.test(reference);
+  // Several document names, or a standalone function word with prose
+  // neighbours, mark prose: “security guidance in setup.md” keeps its words
+  // around the document token, while “security guide.md” is one complete
+  // quoted filename. Masking with spaces keeps every offset stable.
+  if ([...reference.matchAll(BARE_DOCUMENT_PATH)].length > 1) return true;
+  const masked = reference.replace(BARE_DOCUMENT_PATH, token => " ".repeat(token.length));
+  // A connective decides prose only outside every path token: a connective
+  // with filename material on both sides (a stripped document token or a
+  // word glued to a path separator) sits inside a path component chain, so
+  // the whole quoted reference is one filename and masks completely.
+  for (const connective of masked.matchAll(PROSE_CONNECTIVE)) {
+    const start = connective.index ?? 0;
+    const end = start + connective[0].length;
+    let leftEnd = start;
+    while (leftEnd > 0 && /\s/.test(reference[leftEnd - 1])) leftEnd--;
+    let leftStart = leftEnd;
+    while (leftStart > 0 && WORD_CHAR.test(reference[leftStart - 1])) leftStart--;
+    let rightStart = end;
+    while (rightStart < reference.length && /\s/.test(reference[rightStart])) rightStart++;
+    let rightEnd = rightStart;
+    while (rightEnd < reference.length && WORD_CHAR.test(reference[rightEnd])) rightEnd++;
+    const leftMaterial = leftStart < leftEnd && isFilenameMaterial(reference, masked, leftStart, leftEnd);
+    const rightMaterial = rightStart < rightEnd && isFilenameMaterial(reference, masked, rightStart, rightEnd);
+    if (!leftMaterial || !rightMaterial) return true;
+  }
+  return false;
 }
 
 /** Mask full quoted paths while leaving prose with multiple filenames for bare-path filtering. */
