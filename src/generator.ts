@@ -2249,15 +2249,19 @@ const DOCUMENT_EXTENSION = "\\.(?:mdx?|rst|adoc|txt)";
 // docs/security-cafe\u0301.md is one complete path whose words never leak
 // into category prose. Common filename punctuation (+, @, &, %, #, !, ~, =,
 // ^, $, brackets, braces, parentheses and the apostrophe) belongs to the
-// same token; whitespace, quotes and prose separators (comma, colon,
-// semicolon) do not.
+// same token, so security(2).md and data[1].md are complete names. Prose
+// delimiters that merely surround a filename — closing brackets,
+// parentheses and braces, and an exclamation mark — never extend one, so
+// the boundary sets exclude them and (docs/security.md) still filters whole.
 const DOCUMENT_PUNCTUATION = "+@&%#!=~^$'()\\[\\]{}";
-// The trailing boundary keeps the same punctuation without the apostrophe: a
-// possessive "'s" after a complete filename stays prose.
-const TRAILING_PATH_BOUNDARY = "+@&%#!=~^$()\\[\\]{}";
+// Boundaries list only punctuation that extends a filename token. The
+// apostrophe leads a token (teams'-handbook.md) while a possessive after a
+// complete filename ("guide.md's") stays prose.
+const LEADING_PATH_BOUNDARY = "+@&%#~=^$'";
+const TRAILING_PATH_BOUNDARY = "+@&%#~=^$";
 const DOCUMENT_PATH_CHARS = "\\p{L}\\p{M}\\p{N}\\w./\\\\" + DOCUMENT_PUNCTUATION + "-";
 const BARE_DOCUMENT_PATH = new RegExp(
-  "(?<!" + "[" + DOCUMENT_PATH_CHARS + "])[" + DOCUMENT_PATH_CHARS + "]+" + DOCUMENT_EXTENSION +
+  "(?<![\\p{L}\\p{M}\\p{N}\\w./\\\\" + LEADING_PATH_BOUNDARY + "-])[" + DOCUMENT_PATH_CHARS + "]+" + DOCUMENT_EXTENSION +
     "(?![\\p{L}\\p{M}\\p{N}\\w/\\\\" + TRAILING_PATH_BOUNDARY + "-]|\\.[\\p{L}\\p{M}\\p{N}\\w])", "giu",
 );
 // A distinct quote marker starts a nested reference. Apostrophes attached to
