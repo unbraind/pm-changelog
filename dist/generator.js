@@ -2097,12 +2097,12 @@ const PROSE_CONNECTIVE = /(?<![\p{L}\p{M}\p{N}\w-])(?:and|or|in|into|of|to|for|t
 const WORD_CHAR = /[^\s]/u;
 /** Report whether the word at the given offsets is filename material rather than prose. */
 function isFilenameMaterial(original, masked, start, end) {
-    // A document token stripped for neighbour testing, or a word glued to or
-    // containing a path separator, belongs to a path component chain
-    // (docs/feature in progress/security.md, guide.in.md), not to prose.
+    // A document token stripped for neighbour testing, or a word containing a
+    // path separator (docs/feature, feature-handbook/of), belongs to a path
+    // component chain, not to prose. A word walk absorbs separators, so the
+    // includes test also covers words glued to one (docs/feature in
+    // progress/security.md).
     if (masked[start] === " " && original[start] !== " ")
-        return true;
-    if (original[start - 1] === "/")
         return true;
     return original.slice(start, end).includes("/");
 }
@@ -2120,7 +2120,7 @@ function isQuotedProse(reference) {
     // word glued to a path separator) sits inside a path component chain, so
     // the whole quoted reference is one filename and masks completely.
     for (const connective of masked.matchAll(PROSE_CONNECTIVE)) {
-        const start = connective.index ?? 0;
+        const start = connective.index;
         const end = start + connective[0].length;
         let leftEnd = start;
         while (leftEnd > 0 && /\s/.test(reference[leftEnd - 1]))
