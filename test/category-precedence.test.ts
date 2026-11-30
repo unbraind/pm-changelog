@@ -81,10 +81,14 @@ test("document filtering matches complete filenames and a confirmed shorthand", 
     ["Inspect docs/tenant-セキュリティ.md", "Other"],
     ["Inspect docs/security-café.md", "Other"],
     ["Inspect docs/security-cafe\u0301.md", "Other"],
+    ["Inspect docs/security+guide.md", "Other"],
+    ["Inspect docs/security@tenant.md", "Other"],
+    ["Inspect security-team's-handbook.md", "Other"],
     ["Inspect security.md-shaped files", "Security"],
     ["Inspect security.md.backup files", "Security"],
     ["Inspect security.md日本語 files", "Security"],
     ["Inspect security.md\u0301 files", "Security"],
+    ["Inspect security.md+draft files", "Security"],
     ["Exclude the tenant-dependency-security doc from the tarball", "Security"],
     ["Exclude the dependency-security, algorithm-portfolio, and lifecycle-reference docs from the tarball", "Other"],
   ]) {
@@ -101,6 +105,7 @@ test("quoted document paths remove every category keyword from the full filename
     (word: string, extension: string) => `docs/日本語-${word}/ガイド.${extension}`,
     (word: string, extension: string) => `docs/${word} handbook/café-guide.${extension}`,
     (word: string, extension: string) => `docs/${word} handbook/cafe\u0301-guide.${extension}`,
+    (word: string, extension: string) => `docs/${word}+checklist@tenant.${extension}`,
   ];
   for (const words of Object.values(categoryKeywords)) {
     for (const word of words) {
