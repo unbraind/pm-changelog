@@ -89,6 +89,10 @@ test("document filtering matches complete filenames and a confirmed shorthand", 
     ["Inspect {docs/security.md}", "Other"],
     ["Inspect docs/security.md!", "Other"],
     ["Inspect security(2).md", "Other"],
+    ["Inspect security.md[backup] files", "Security"],
+    ["Inspect security.md(2) files", "Security"],
+    ["Inspect security.md{draft} files", "Security"],
+    ["Inspect security.mdx-notes files", "Security"],
     ["Inspect security.md-shaped files", "Security"],
     ["Inspect security.md.backup files", "Security"],
     ["Inspect security.md日本語 files", "Security"],
@@ -111,6 +115,9 @@ test("quoted document paths remove every category keyword from the full filename
     (word: string, extension: string) => `docs/${word} handbook/café-guide.${extension}`,
     (word: string, extension: string) => `docs/${word} handbook/cafe\u0301-guide.${extension}`,
     (word: string, extension: string) => `docs/${word}+checklist@tenant.${extension}`,
+    // A connective glued into a hyphenated compound stays a filename part.
+    (word: string, extension: string) => `docs/${word} handbook/how-to guide.${extension}`,
+    (word: string, extension: string) => `docs/${word}-of-the-week.${extension}`,
   ];
   for (const words of Object.values(categoryKeywords)) {
     for (const word of words) {
@@ -142,6 +149,8 @@ test("quoted document filtering keeps adjacent prose and incomplete names", () =
     ["Inspect “security teams’ handbook.md”", "Other"],
     ["Inspect “security チーム’ handbook.md”", "Other"],
     ["Inspect \"security-cafe\u0301's guide.md\"", "Other"],
+    ["Inspect `docs/security handbook/how-to guide.md`", "Other"],
+    ["Inspect \"docs/security-of-the-week.md\"", "Other"],
     ['Run --config="notes guide.md",security check', "Other"],
     ['Inspect "security team/first aid.md" and document the vulnerability', "Security"],
     ['Inspect `security.md-shaped files`', "Security"],

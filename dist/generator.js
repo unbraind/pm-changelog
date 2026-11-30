@@ -2064,9 +2064,13 @@ const DOCUMENT_EXTENSION = "\\.(?:mdx?|rst|adoc|txt)";
 const DOCUMENT_PUNCTUATION = "+@&%#!=~^$'()\\[\\]{}";
 // Boundaries list only punctuation that extends a filename token. The
 // apostrophe leads a token (teams'-handbook.md) while a possessive after a
-// complete filename ("guide.md's") stays prose.
+// complete filename ("guide.md's") stays prose. An opening suffix delimiter
+// after an extension (security.md[backup], security.md(2)) marks a longer
+// filename whose stem merely starts with an extension, so it rejects the
+// match; closing delimiters stay valid around a complete reference
+// ([docs/security.md], (docs/security.md), {docs/security.md}).
 const LEADING_PATH_BOUNDARY = "+@&%#~=^$'";
-const TRAILING_PATH_BOUNDARY = "+@&%#~=^$";
+const TRAILING_PATH_BOUNDARY = "+@&%#~=^$([{";
 const DOCUMENT_PATH_CHARS = "\\p{L}\\p{M}\\p{N}\\w./\\\\" + DOCUMENT_PUNCTUATION + "-";
 const BARE_DOCUMENT_PATH = new RegExp("(?<![\\p{L}\\p{M}\\p{N}\\w./\\\\" + LEADING_PATH_BOUNDARY + "-])[" + DOCUMENT_PATH_CHARS + "]+" + DOCUMENT_EXTENSION +
     "(?![\\p{L}\\p{M}\\p{N}\\w/\\\\" + TRAILING_PATH_BOUNDARY + "-]|\\.[\\p{L}\\p{M}\\p{N}\\w])", "giu");
@@ -2081,9 +2085,13 @@ const QUOTED_DOCUMENT_PATH = new RegExp([
     ...[["\"", "\""], ["'", "'"], ["“", "”"], ["‘", "’"]].map(([open, close]) => "(?<!\\w)" + open + QUOTED_PATH_CONTENT + DOCUMENT_EXTENSION + "[ \\t]*" + close + "(?!\\w)"),
 ].join("|"), "giu");
 // A standalone function word inside a quotation marks prose around document
-// references, not a filename part. Quoted names that contain such a word are
-// deliberately treated as prose: their words stay visible for classification.
-const PROSE_CONNECTIVE = /\b(?:and|or|in|into|of|to|for|the|a|an|with|from|by|on|at|about|see)\b/iu;
+// references, not a filename part. A connective counts only outside a
+// filename token: words glued into hyphenated compounds such as how-to or
+// security-of-the-week stay filename parts, so the lookarounds reject any
+// word character or hyphen adjacent to the connective. Quoted names that
+// contain a standalone connective are deliberately treated as prose: their
+// words stay visible for classification.
+const PROSE_CONNECTIVE = /(?<![\p{L}\p{M}\p{N}\w-])(?:and|or|in|into|of|to|for|the|a|an|with|from|by|on|at|about|see)(?![\p{L}\p{M}\p{N}\w-])/iu;
 /** Report whether a quoted span is prose around document references rather than one complete quoted document filename. */
 function isQuotedProse(reference) {
     // Several document names, or a standalone function word, mark prose:
