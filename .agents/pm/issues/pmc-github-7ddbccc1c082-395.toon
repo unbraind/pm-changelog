@@ -7,13 +7,13 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#395","github_author:unbraind"
 created_at: "2026-11-29T15:12:57Z"
-updated_at: "2026-11-30T23:40:31.145Z"
+updated_at: "2026-11-30T23:54:56.074Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #395. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #395. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #395. Required fields can be filled after triage.
-comments[25]{created_at,author,text}:
+comments[26]{created_at,author,text}:
   "2026-11-30T19:58:05.491Z",codex-agent,Reproduced three LF-only mutation seams on equivalent CRLF source and quote loss with PowerShell Legacy native argument passing. Implementing exact copied argv through the shared CLI and extension guidance and exercising the independent behavioral proofs from CRLF copies.
   "2026-11-30T20:08:57.605Z",codex-agent,Recorded separate POSIX shell assumptions in the release preparation entry point under GitHub issue #403. Published-file comparison was tracked under #363 and the generator-drift proof under #346. The copied command launches the installed PM JavaScript entry directly on Windows. The independent proof cases restore the original checkout bytes.
   "2026-11-30T20:19:10.476Z",codex-agent,Behavioral revert proofs ran in disposable package copies. Restoring legacy PowerShell word quoting failed 2 assertions covering the exact standalone and hosted headings. Restoring the Windows pm shim invocation failed the launcher assertion. Removing CRLF normalization failed all 3 independent proof tests at their mutation seams. The unchanged target behavior remains under fixed and restored controls for each proof.
@@ -39,6 +39,7 @@ comments[25]{created_at,author,text}:
   "2026-11-30T23:34:01.938Z",codex-agent,On 47e59de CodeQL marked the original shell-command alert fixed and flagged a new polynomial regular expression in the credential screen. Replace the unbounded repeated matches with linear delimiter scans and test adversarial long literals through the same diagnostic builder. This stays within src/check-drift.ts and its existing regression file.
   "2026-11-30T23:36:37.752Z",codex-agent,"The isolated long-separator regression failed with ETIMEDOUT when the previous scan was restored. With delimiter splitting and linear substring checks, the 720 KB input retained its exact value and the focused credential checks passed 2/2. Typecheck, both builds, docstrings, package scan, and the linked registration test passed."
   "2026-11-30T23:40:22.707Z",codex-agent,"The full generator-drift file passed 32/32 with the linear scan, the registration reference passed 1/1, the pinned linked credential selection passed 2/2, and the regenerated changelog link check passed. The previous PR head passed Windows and Node 22, while Node 26 stopped at the stale generated declaration check after its release step. The rebuilt declarations are part of this follow-up, with an explicit fresh build parity check."
+  "2026-11-30T23:54:56.057Z",codex-agent,"Exact PR head 19694628a8eaffc322d958052ac2e28edeae95be passed GitHub CI before the cutoff. Node 22 passed 1228/1228. Node 26 passed the npm release gate with 1228/1228 tests, zero skips, 100 percent lines, branches, and functions across 32 sources, clean dist parity, and zero production audit vulnerabilities. Bun packed and bunx smoke and direct Bun CLI and SDK checks passed. Native Windows passed 16/16 across copied commands, independent CRLF proofs, and packed consumers. CI https://github.com/unbraind/pm-changelog/actions/runs/46538793241. CodeQL passed with no open alerts on this PR and Semgrep passed. CodeQL https://github.com/unbraind/pm-changelog/actions/runs/46538793347. Semgrep https://semgrep.dev/orgs/unbraind/projects/6270705/scans/280918957. The item is open and the claim has been released."
 files[12]{path,scope}:
   .github/workflows/ci.yml,project
   scripts/accept-stable-review.ts,project
