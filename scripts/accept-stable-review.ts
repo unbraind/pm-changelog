@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { devNull, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { PmClient, runInit } from "@unbrained/pm-cli/sdk";
@@ -45,7 +45,10 @@ try {
     const flags = ["--all-release-tags", "--include-empty", "--no-dependency-updates", "--respect-item-release", "--limit", "1"];
     const cli = join(cwd, "node_modules/pm-changelog/dist/cli.js");
     const pm = join(cwd, "node_modules/@unbrained/pm-cli/dist/cli.js");
-    const standalone = [cli, "--pm-root", root, "--pm-bin", pm, ...flags];
+    // Prove the installed launcher works even when the JavaScript entry
+    // cannot be executed as a binary, as on Windows.
+    if (process.platform !== "win32") chmodSync(pm, statSync(pm).mode & ~0o111);
+    const standalone = [cli, "--pm-root", root, ...flags];
     const hosted = [pm, "--path", root, "changelog", "generate", ...flags];
     const sdk = `import { resolveReleaseTagWindows, createChangelog, buildChangelogDocument, createChangelogSummary } from "pm-changelog";
       const options = { items: ["2026.11.7-2", "2026.11.7", "2026.11.7-rc.1"].map(release => ({ id: release, title: release, status: "closed", release })), respectItemRelease: true, includeEmpty: true, dependencyUpdates: false, limit: 1, releaseWindows: resolveReleaseTagWindows({ cwd: process.cwd() }) };
