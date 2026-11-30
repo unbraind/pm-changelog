@@ -5,8 +5,21 @@ type RowPosition = {
     section: string;
     row: number;
 };
-/** Evidence that two adjacent plain identifiers belong to one rendered entry. */
-type PairEvidence = (delivery: string, mirror: string, deliveryRow: string) => boolean;
+/** A physical transition can carry both item identities from a paired bullet. */
+type RowMove = {
+    item: string | null;
+    items?: string[];
+    before: RowPosition;
+    after: RowPosition;
+};
+/** The two identities and exact prose at an ambiguous paired trailer. */
+type PairedReference = {
+    ids: [string, string];
+    title: string;
+    linked: boolean;
+};
+/** A generated row needs current evidence. A committed row can use source evidence too. */
+type PairEvidence = (pair: PairedReference, committed: boolean) => boolean;
 /** Compare rendered item sets and pair row occurrences locally before finding release moves. */
 export declare function observeCheckDrift(committed: string, generated: string, recognizeDependencies?: boolean, hasPair?: PairEvidence): {
     items_added: number;
@@ -17,11 +30,7 @@ export declare function observeCheckDrift(committed: string, generated: string, 
     membership_changed: boolean;
     order_only: boolean;
     affected_sections: string[];
-    moved_rows: {
-        item: string | null;
-        before: RowPosition;
-        after: RowPosition;
-    }[];
+    moved_rows: RowMove[];
 };
 /** Build the same classification, diagnostic and recovery receipt for both file-check commands. */
 export declare function describeCheckDrift(committed: string, generated: string, options: WriteChangelogOptions, parsed: RegenerationOptions, invocation: readonly string[]): {
@@ -37,11 +46,7 @@ export declare function describeCheckDrift(committed: string, generated: string,
             membership_changed: boolean;
             order_only: boolean;
             affected_sections: string[];
-            moved_rows: {
-                item: string | null;
-                before: RowPosition;
-                after: RowPosition;
-            }[];
+            moved_rows: RowMove[];
         };
         rendering_version: string;
         previous_rendering_version: string;

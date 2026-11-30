@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import test from "node:test";
 import { describeCheckDrift, observeCheckDrift } from "../src/check-diagnostics.ts";
 import { createChangelog } from "../src/generator.ts";
-import type { PmItem } from "../src/types.ts";
+import type { PmItem, WriteChangelogOptions } from "../src/types.ts";
 
 /** Build a release with the generator's normal heading and row layout. */
 function release(name: string, ...rows: string[]): string {
@@ -241,4 +241,90 @@ test("drift keeps an unrelated mirror title distinct from a reconstructed delive
   assert.equal(drift.items_added, 0);
   assert.equal(drift.items_removed, 0);
   assert.equal(drift.membership_changed, false);
+});
+
+test("every identity in a paired row has release coordinates in either comparison direction", () => {
+  const members = ["pm-delivery", "pm-mirror"] as const;
+  const refs = members.map((id) => `([${id}](https://example.com/tasks/${id}.toon))`);
+  const coordinate = { section: "1.0.0", row: 1 };
+  const destination = { section: "2.0.0", row: 1 };
+  const paired = release("1.0.0", `Delivery ${refs.join(" ")}`) + release("2.0.0");
+  for (const [index, item] of members.entries()) {
+    const split = release("1.0.0", `Stays ${refs[1 - index]}`) + release("2.0.0", `Moves ${refs[index]}`);
+    for (const [before, after, from, to] of [[paired, split, coordinate, destination], [split, paired, destination, coordinate]] as const) {
+      const drift = observeCheckDrift(before, after);
+      assert.equal(drift.membership_changed, false, item);
+      assert.equal(drift.rows_reassigned, 1, item);
+      assert.deepEqual(drift.moved_rows[0], { item, before: from, after: to });
+    }
+  }
+  const whole = release("1.0.0") + release("2.0.0", `Delivery ${refs.join(" ")}`);
+  const drift = observeCheckDrift(paired, whole);
+  assert.equal(drift.rows_moved, 1);
+  assert.equal(drift.rows_reassigned, 1);
+  assert.deepEqual(drift.moved_rows, [{ item: members[0], items: [...members], before: coordinate, after: destination }]);
+});
+
+test("committed pair membership survives selection changes on either endpoint", () => {
+  for (const entryFrom of ["title", "close_reason"] as const) {
+    const items = deliveryItems();
+    const options = { items, version: "1.0.0", entryFrom };
+    const before = createChangelog(options).markdown;
+    assert.match(before, /\(pm-local\) \(pm-mirror\)/);
+    const describe = (current: WriteChangelogOptions) => describeCheckDrift(before, createChangelog(current).markdown, current, {}, ["pm-changelog"]).details.drift;
+    assert.equal(describe(options).membership_changed, false);
+    for (const [index, item] of items.entries()) {
+      const reopened = items.map((record, offset) => offset === index ? { ...record, status: "open" } : record);
+      const filtered = items.map((record, offset) => offset === index ? { ...record, tags: [...(record.tags ?? []), "hidden"] } : record);
+      const splitAndFiltered = filtered.map((record) => ({ ...record, dependencies: [] }));
+      for (const selected of [reopened, filtered, splitAndFiltered]) {
+        const drift = describe({ ...options, items: selected, excludeTags: ["hidden"] });
+        assert.equal(drift.items_added, 0, item.id);
+        assert.equal(drift.items_removed, 1, item.id);
+        assert.equal(drift.membership_changed, true, item.id);
+      }
+    }
+    const withoutPair = items.map(record => ({ ...record, tags: [...(record.tags ?? []), "hidden"] }));
+    const drift = describe({ ...options, items: withoutPair, excludeTags: ["hidden"] });
+    assert.equal(drift.items_added, 0);
+    assert.equal(drift.items_removed, 2);
+    assert.equal(drift.membership_changed, true);
+  }
+});
+
+test("paired diagnostics retain historical witnesses with repeated physical rows and source occurrences", () => {
+  const items = deliveryItems();
+  const options = { items, version: "1.0.0" };
+  const rendered = createChangelog(options).markdown;
+  const row = rendered.split("\n").find((line) => /\(pm-local\) \(pm-mirror\)/.test(line))!;
+  const committed = rendered.replace(row, `${row}\n${row}`);
+  const result = describeCheckDrift(committed, "", { ...options, items: [
+    { ...items[0]!, status: "open" },
+    { ...items[0]!, status: "open", title: "Later delivery revision" },
+    { ...items[1]!, status: "open" },
+  ] }, {}, ["pm-changelog"]).details.drift;
+  assert.equal(result.items_removed, 2);
+  assert.equal(result.items_added, 0);
+});
+
+test("cross-release samples describe paired and anonymous bullets without inflating physical counts", () => {
+  const pair = "Delivery ([pm-local](https://example.com/tasks/pm-local.toon)) ([pm-mirror](https://example.com/issues/pm-mirror.toon))";
+  const before = release("1.0.0", "Dependency note", pair) + release("2.0.0");
+  const after = release("1.0.0") + release("2.0.0", pair, "Dependency note");
+  const receipt = describeCheckDrift(before, after, { items: [] }, {}, ["pm-changelog"]);
+  assert.equal(receipt.details.drift.rows_reassigned, 2);
+  assert.equal(receipt.details.drift.moved_rows[0]?.item, null);
+  assert.deepEqual(receipt.details.drift.moved_rows[1]?.items, ["pm-local", "pm-mirror"]);
+  assert.match(receipt.message, /pm-local \+ pm-mirror 1.0.0 #2 → 2.0.0 #1/);
+});
+
+test("an ambiguous trailer cannot promote an unreadable renderer claim to a pair", () => {
+  const items = deliveryItems();
+  const local: PmItem = { ...items[0]!, id: "pm local" };
+  const mirror: PmItem = { ...items[1]!, dependencies: [{ id: local.id!, kind: "related" }] };
+  const ambiguous: PmItem = { id: "pm-other", title: "Reference (pm-local)", type: "Task", status: "closed", close_reason: "Implemented" };
+  const options = { items: [local, mirror, ambiguous], version: "1.0.0" };
+  const generated = createChangelog(options).markdown;
+  assert.match(generated, /Delivery \(pm local\) \(pm-mirror\)/);
+  assert.equal(describeCheckDrift(generated, generated, options, {}, ["pm-changelog"]).details.drift.membership_changed, false);
 });

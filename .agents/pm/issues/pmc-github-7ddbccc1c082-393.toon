@@ -7,13 +7,13 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#393","github_author:unbraind"
 created_at: "2026-11-29T09:32:37Z"
-updated_at: "2026-11-30T19:57:39.006Z"
+updated_at: "2026-11-30T21:07:44.780Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #393. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #393. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #393. Required fields can be filled after triage.
-comments[9]{created_at,author,text}:
+comments[12]{created_at,author,text}:
   "2026-11-30T18:11:00.729Z",codex-agent,"Reproduced on a real plain-directory tracker: swapping two published rows exits 1 with tracker_changed and a timestamp/manual reorder hint, but no section, moved rows or membership verdict. The registered command also places renderer facts and regeneration argv under verification errors. Plan: share the comparison and receipt across both command entry points, preserving classification and read-only semantics."
   "2026-11-30T18:16:24.905Z",codex-agent,"Confirmed four downstream wrappers own their stale-file decision after generating Markdown. Filed #401 to preserve the drift receipt in pm-ops, pm-slack, pm-gantt-chart and pm-review; this package work keeps those wrappers unchanged. The published package check itself is shared by npm and Bun."
   "2026-11-30T18:29:15.255Z",codex-agent,"Implemented a shared file-check receipt using rendered item identity sets and section-local row matching before release moves. The compact refusal puts exact counts first, followed by up to three section names and moves. Structured output keeps five samples each and separates renderer facts from verification errors. Order-only keeps tracker_changed unless a historical renderer matches, and supplies one replayable regeneration invocation. npm and Bun packed CLI smoke replays restored the original bytes."
@@ -23,13 +23,24 @@ comments[9]{created_at,author,text}:
   "2026-11-30T19:41:53.292Z",codex-agent,"Review thread PRRT_kwDOSfkApc69sdic: paired plain labels now require evidence emitted by the shared renderer. A title ending in an existing tracker-shaped name retains the same item identity across edits. Restoring the shared-prefix heuristic in a disposable copy failed the new assertion 1/1 and the restored control passed 1/1. The final linked diagnostic tests passed 13/13 and the named check-generator-drift file passed 29/29. Build, test compilation, typecheck and docstrings (332 declarations) passed."
   "2026-11-30T19:52:12.503Z",codex-agent,"Reproduced a second review case: removing the related edge from a previously paired release entry leaves both underlying items visible, but current-pair evidence alone mistakes the old delivery identity for a new item. Adding a paired-to-unpaired regression based on the real published row shape."
   "2026-11-30T19:57:30.218Z",codex-agent,"Review thread PRRT_kwDOSfkApc69s1Tf: the check recognizes previously paired rows whose related edge disappeared by matching the original delivery text and checking both visible items through native pairing logic. An unrelated mirror title stays a separate item. Disabling former-pair recognition failed the paired-to-unpaired assertion 1/1 in a disposable copy. The restored control passed 1/1. The linked diagnostic run passed 15/15, the named check-generator-drift file passed 29/29, and the final packed npm/Bun replays passed 2/2. Build, test compilation, typecheck, docstrings (332 declarations), and package scan (127 files) passed."
-files[6]{path,scope}:
-  src/check-diagnostics.ts,project
-  src/check-drift.ts,project
-  src/cli.ts,project
-  src/extension.ts,project
-  test/check-diagnostics.test.ts,project
-  test/check-generator-drift.test.ts,project
+  "2026-11-30T20:59:26.831Z",codex-agent,"Re-review rules: track release placement for every identity represented by a bullet, and recognize committed identities before applying current selection. Confirmed the primary-only row key drops a mirror-only release move. Confirmed selected-claim-only pair evidence drops a reopened delivery from the committed membership set. Scope is the shared diagnostic, its existing tests, built output and usage notes."
+  "2026-11-30T21:04:49.986Z",codex-agent,"Revert proof: PRRT_kwDOSfkApc69uHBR failed the paired release-placement matrix 1/1 when cross-release matching used only the physical row key. PRRT_kwDOSfkApc69uHBW failed the endpoint-selection matrix 1/1 when committed comparisons could use only currently rendered pairs. Restored controls passed 1/1 each. The linked diagnostic command passed 20/20. The placement matrix tests both endpoints in both directions and combined physical moves. The membership matrix covers reopen, filtering, simultaneous unlink and filtering, and both endpoints hidden. Additional controls retain duplicate witnesses and reject unrelated tracker-shaped title text."
+  "2026-11-30T21:07:36.668Z",codex-agent,"Re-review gates passed: build, test compilation, typecheck, docstring lint (335 declarations), package privacy scan (127 files), and the linked diagnostics (20/20). The named check-generator-drift, shipped-docs and verify-package files passed 78/78. Initial fetch found no origin/main commits behind this worktree. The two fixes are confined to already changed PR files."
+files[6]:
+  - path: src/check-diagnostics.ts
+    scope: project
+    note: Shared per-item release transitions and pre-filter committed pair evidence
+  - path: src/check-drift.ts
+    scope: project
+  - path: src/cli.ts
+    scope: project
+  - path: src/extension.ts
+    scope: project
+  - path: test/check-diagnostics.test.ts
+    scope: project
+    note: Paired release and selection matrices with independent revert proofs
+  - path: test/check-generator-drift.test.ts
+    scope: project
 tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=2 test/check-diagnostics.test.ts,project,codex-agent,"2026-11-30T18:19:47.917Z",local_mutation,feat/check-names-drifted-sections
 docs[2]{path,scope}:
