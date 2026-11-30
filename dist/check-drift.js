@@ -201,14 +201,20 @@ export function regenerationCommand(options, invocation, platform = process.plat
     }
     const argv = [...invocation, ...args];
     const shell = platform === "win32" ? "powershell" : "posix";
+    // A scoped package in a generated Windows path resembles URL userinfo to
+    // PM's diagnostic projection. JSON escapes preserve those path bytes.
+    // Keep the user-supplied flags visible to the normal projection.
+    const argv_json = shell === "powershell"
+        ? "[" + [...invocation.map((arg) => JSON.stringify(arg).replaceAll("@", "\\u0040")), ...args.map((arg) => JSON.stringify(arg))].join(", ") + "]"
+        : JSON.stringify(argv);
     if (options.stdin === true)
-        return { argv, input_required: true, shell,
-            message: `Regeneration requires the same stdin input or original pipe. Rerun the original pipe without --check or --check-pending; regeneration argv ${JSON.stringify(argv)}.` };
+        return { argv, argv_json, input_required: true, shell,
+            message: `Regeneration requires the same stdin input or original pipe. Rerun the original pipe without --check or --check-pending; regeneration argv ${argv_json}.` };
     const command = shell === "powershell"
         ? powerShellRegenerationCommand(argv)
         : argv.map((arg) => /^[a-zA-Z0-9_./:=@,+-]+$/.test(arg) ? arg : "'" + arg.replace(/'/g, "'\\''") + "'").join(" ");
-    return { argv, command, input_required: false, shell,
-        message: `Run ${command}${shell === "powershell" ? ` (PowerShell); argv ${JSON.stringify(argv)}` : ""}.` };
+    return { argv, argv_json, command, input_required: false, shell,
+        message: `Run ${command}${shell === "powershell" ? ` (PowerShell); argv ${argv_json}` : ""}.` };
 }
 /** A tracker reorder is distinct from a proved upgrade, even with equal lines. */
 export function trackerReorderExplanation(committed, generated) {

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import test from "node:test";
 import type { TestContext } from "node:test";
-import { listAllComplete, PmClient, PmCliError, runCreate, runInit, runUpdate, schemaAddField } from "@unbrained/pm-cli/sdk";
+import { listAllComplete, PmClient, PmCliError, redactUrlCredentialsInText, runCreate, runInit, runUpdate, schemaAddField } from "@unbrained/pm-cli/sdk";
 import { activateExtensionForTest, runRegisteredCommandForTest } from "@unbrained/pm-cli/sdk/testing";
 import { buildConsumerUpgrades, readConsumerUpgrades } from "../src/consumer-upgrades.ts";
 import { createChangelog, HISTORICAL_RENDERING_VERSIONS, RENDERING_PROFILES, mergeChangelog, PREVIOUS_RENDERING_VERSION, resolveInstalledPmCommand, RENDERING_VERSION, writeChangelog } from "../src/generator.ts";
@@ -254,12 +254,17 @@ test("empty and nonempty status lists round-trip through regeneration guidance",
 });
 
 test("win32 regeneration gives PowerShell-safe quotes and lossless argv", () => {
-  const guidance = regenerationCommand({ output: "release notes' \"quoted\".md", title: "$literal` and 'quotes'", check: true }, ["node", "C:\\Program Files\\pm\\cli.js"], "win32");
+  const guidance = regenerationCommand({ output: "release notes' \"quoted\".md", title: "$literal` and 'quotes'", check: true }, ["C:\\Tools\\node.exe", "D:\\install\\node_modules\\@unbrained\\pm-cli\\dist\\cli.js"], "win32");
   assert.equal(guidance.shell, "powershell");
   assert.match(guidance.command!, /^& node --input-type=commonjs -e /);
   assert.deepEqual(JSON.parse(Buffer.from(guidance.command!.split(" ").at(-1)!, "base64").toString("utf8")), guidance.argv);
-  assert.deepEqual(guidance.argv, ["node", "C:\\Program Files\\pm\\cli.js", "--output=release notes' \"quoted\".md", "--title=$literal` and 'quotes'"]);
-  assert.ok(guidance.message.includes(JSON.stringify(guidance.argv)));
+  assert.deepEqual(guidance.argv, ["C:\\Tools\\node.exe", "D:\\install\\node_modules\\@unbrained\\pm-cli\\dist\\cli.js", "--output=release notes' \"quoted\".md", "--title=$literal` and 'quotes'"]);
+  assert.ok(guidance.message.includes(guidance.argv_json));
+  const fact = "regeneration_argv=";
+  const reported = redactUrlCredentialsInText(fact + guidance.argv_json);
+  assert.deepEqual(JSON.parse(reported.slice(fact.length)), guidance.argv);
+  const credentials = regenerationCommand({ url: "https://fixture:password@example.invalid/path" }, guidance.argv.slice(0, 2), "win32");
+  assert.match(redactUrlCredentialsInText(fact + credentials.argv_json), /\[redacted\]@example\.invalid/);
 });
 
 test("copied-command fixtures support reported POSIX and PowerShell shells", () => {

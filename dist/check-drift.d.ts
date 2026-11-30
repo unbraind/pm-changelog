@@ -42,6 +42,7 @@ export type RegenerationOptions = Readonly<Record<string, string | number | bool
 /** A ready command or an explicit requirement to restore the original input. */
 export interface RegenerationGuidance {
     argv: string[];
+    argv_json: string;
     command?: string;
     input_required: boolean;
     shell: "posix" | "powershell";
