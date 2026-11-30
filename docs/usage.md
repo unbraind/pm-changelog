@@ -99,16 +99,31 @@ profile, the check uses that profile's section boundaries and whitespace rules.
 For a failing difference, an exact match to any older rendering profile reports `rendering_changed`
 and names the matched profile; profiles are tried newest first. Other differences,
 including entry-only reorders without that evidence, are `tracker_changed`.
-An unproved or same-version reorder explains that a `completed_at` edit or a
-manual reorder can cause it. Blank lines and indented details stay with their
-entry. File-output checks (`--check` with `--output`, including its default
+The counts show items added and removed, affected sections, and moved rows,
+including moves across releases. `membership_changed` compares the sets of
+rendered tracker references (plain IDs, TOON links, or GitHub issue links).
+A move between releases can leave that global set intact and still increment
+`rows_reassigned`. Dependency bullets and other rows without tracker
+references can appear in the move sample.
+An intra-section reorder reports `order_only: true` independently of the
+classification. Blank lines and indented details stay with their entry.
+Default text shows up to three section names and three moves after the counts.
+The standalone `--json` receipt includes the structured `drift` object at the
+top level. A pm host with structured error details includes it under
+`details.drift` in `--json` and explicit
+`--output-format toon` errors. Each structured sample contains up to five
+entries, with reassigned rows first and one-based bullet positions within each
+release. A preamble-only edit can have zero affected release sections.
+
+File-output checks (`--check` with `--output`, including its default
 `CHANGELOG.md`) exit **1** for drift in versioned sections or the preamble, and for
 a missing file. Use `--check-pending` (SDK `checkPending: true`) to include
 Unreleased in the same read-only check. `--stdout` takes precedence:
 even with `--check`, it prints the generated output without comparing or writing
 the file and exits **0** when generation succeeds.
 
-Generator drift includes a regeneration invocation built from parsed options,
+A verified renderer upgrade or an order-only difference includes a regeneration
+invocation built from parsed options,
 with canonical flag names. `--check`, `--check-pending`, `--github-output` and
 `--github-step-summary` are omitted so local regeneration needs no CI output files. Repeated `--pm-arg` values use
 `--pm-arg=value` spelling so leading dashes remain values. The tool never infers
@@ -119,7 +134,8 @@ lossless JSON argv. For stdin, no standalone command is advertised: rerun the
 original input pipe without `--check` or `--check-pending`, supplying the same input to the emitted
 argv. `--no-check-diff` hides only the diff.
 
-The receipt includes `rendering_version` and `previous_rendering_version`.
+The structured receipt includes `rendering_version` and `previous_rendering_version`.
+Review item additions, removals, and reassignments as tracker changes before regenerating.
 `RENDERING_VERSION` in `src/generator.ts` identifies the output contract,
 independently of dependency-only package releases. Every output-affecting change
 must bump it and preserve the immediately preceding rules in the shared

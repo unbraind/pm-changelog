@@ -12,6 +12,7 @@ import { createChangelog, HISTORICAL_RENDERING_VERSIONS, RENDERING_PROFILES, mer
 import { diagnoseCheckDrift, classifyCheckDrift as classify, regenerationCommand, canonicalRegenerationOptions, isEntryReorder } from "../src/check-drift.ts";
 import type { RegenerationGuidance } from "../src/check-drift.ts";
 import type { GenerateChangelogOptions } from "../src/types.ts";
+import { observeCheckDrift } from "../src/check-diagnostics.ts";
 import { cliTestSurface } from "../src/cli.ts";
 import extension from "../src/extension.ts";
 import { fixtureEnvironment, initGitFixture } from "./git-fixture.ts";
@@ -75,8 +76,19 @@ test("real non-git tracker: a current-rendering reorder is tracker_changed and s
   assert.equal(receipt.classification, "tracker_changed");
   assert.equal(receipt.rendering_version, RENDERING_VERSION);
   assert.equal(receipt.previous_rendering_version, PREVIOUS_RENDERING_VERSION);
-  assert.equal(receipt.regeneration_command, undefined);
+  assert.equal(receipt.drift.membership_changed, false);
+  assert.equal(receipt.drift.order_only, true);
+  assert.deepEqual(receipt.drift.affected_sections, ["1.2.0 - 2026-11-01"]);
+  assert.deepEqual(receipt.drift.moved_rows.map(({ before, after }: { before: { row: number }; after: { row: number } }) =>
+    [before.row, after.row]), [[1, 2], [2, 1]]);
+  assert.match(result.stderr, /0 added, 0 removed, sections changed: 1, rows moved: 2 .*Membership changed: false. Order-only: true./);
+  assert.match(result.stderr, /Moved: check-.*1.2.0 - 2026-11-01 #1 → #2/);
   assert.equal(readFileSync(f.output, "utf8"), committed, "check never writes");
+  assertCopiedCommand(receipt.regeneration_command, receipt.regeneration_argv, receipt.regeneration_shell);
+  const fixed = runCopiedCommand(receipt.regeneration_command, receipt.regeneration_shell, f.cwd);
+  assert.equal(fixed.status, 0, fixed.stderr);
+  assert.equal(readFileSync(f.output, "utf8"), current);
+  assert.equal(f.run(["--check"]).status, 0);
   writeFileSync(f.output, current.replace("# Changelog\n", "# Changelog\n\n## Unreleased\n\nNo changes.\n"));
   const upgrade = f.run(["--check-pending", "--mode", "prepend", "--json"]);
   assert.equal(upgrade.status, 1);
@@ -173,11 +185,15 @@ test("in-process checks expose all three diagnoses on the same real tracker", as
     writeFileSync(f.output, original.replace(entries.join("\n"), [...entries].reverse().join("\n")));
     const reorder = await check();
     assert.equal(reorder.classification, "tracker_changed");
-    assert.equal(reorder.regeneration_command, undefined);
+    assertCopiedCommand(reorder.regeneration_command, reorder.regeneration_argv, reorder.regeneration_shell);
+    assert.equal(reorder.drift.order_only, true);
     writeFileSync(f.output, original.replace("# Changelog\n", "# Changelog\n\n## Unreleased\n\nNo changes.\n"));
     assert.equal((await check(["--check-pending", "--mode", "prepend"])).classification, "rendering_changed");
     await f.add("check-new");
-    assert.equal((await check()).classification, "tracker_changed");
+    const membership = await check();
+    assert.equal(membership.classification, "tracker_changed");
+    assert.equal(membership.drift.membership_changed, true);
+    assert.equal(membership.regeneration_command, undefined);
   } finally {
     process.stdout.write = stdout; process.stderr.write = stderr; process.exitCode = exitCode;
   }
@@ -392,9 +408,28 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
     assert.equal(error.exitCode, 1);
     assert.equal(error.code, "tracker_changed");
     assert.match(error.message, /completed_at edit or manual reorder/);
-    assert.equal(error.context.required, undefined);
+    assert.match(error.context.required!, /--release-version=1.2.0/);
+    assert.deepEqual(error.context.details?.drift, observeCheckDrift(readFileSync(f.output, "utf8"), current));
     return true;
   });
+  const hostArgs = ["--path", f.pmRoot, "changelog", "generate", "--release-version=1.2.0", "--date=2026-11-01", "--output=CHANGELOG.md", "--check"];
+  const host = (args: string[]) => spawnSync(process.execPath, [PM, ...args], { cwd: f.cwd, encoding: "utf8" });
+  const hostText = host(hostArgs);
+  assert.equal(hostText.status, 1, hostText.stderr);
+  const failureText = hostText.stdout + hostText.stderr;
+  assert.match(failureText, /Membership changed: false. Order-only: true./);
+  assert.match(failureText, /Moved: /);
+  assert.doesNotMatch(failureText, /Verification errors:|Details:/);
+  const hostJson = host(["--json", ...hostArgs]);
+  assert.equal(hostJson.status, 1, hostJson.stderr);
+  const payload = JSON.parse(hostJson.stdout || hostJson.stderr);
+  assert.deepEqual(payload.details.drift, observeCheckDrift(readFileSync(f.output, "utf8"), current));
+  assert.equal(payload.details.rendering_version, RENDERING_VERSION);
+  assert.ok(payload.details.regeneration_argv.includes("--release-version=1.2.0"));
+  assert.doesNotMatch(hostJson.stdout + hostJson.stderr, /verification_errors/);
+  const hostToon = host(["--output-format", "toon", ...hostArgs]);
+  assert.equal(hostToon.status, 1, hostToon.stderr);
+  assert.match(hostToon.stdout + hostToon.stderr, /"order_only": true/);
   writeFileSync(f.output, current.replace("# Changelog\n", "# Changelog\n\n## Unreleased\n\nNo changes.\n"));
   await assert.rejects(() => run({ checkPending: true, mode: "prepend" }), (error: unknown) => {
     assert.ok(error instanceof PmCliError);
@@ -403,7 +438,8 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
     assert.ok(error.context.required!.includes("--release-version=1.2.0"));
     assert.ok(!error.context.required!.includes("--releaseVersion"));
     assert.ok(!error.context.required!.includes("custom-extension-host.js"));
-    const argv = JSON.parse(error.context.verification_errors!.find((line) => line.startsWith("regeneration_argv="))!.slice("regeneration_argv=".length));
+    assert.equal(error.context.verification_errors, undefined);
+    const argv = error.context.details?.regeneration_argv as string[];
     const shell = regenerationCommand({}, argv).shell;
     assertCopiedCommand(error.context.required!, argv, shell);
     assert.deepEqual(argv.slice(0, 3), ["pm", "--path", f.pmRoot]);
@@ -514,7 +550,9 @@ test("retained pre-2026.11.7 ordering is rendering_changed with its original upg
     assert.equal(error.code, "rendering_changed");
     assert.equal(error.exitCode, 1);
     assert.match(error.message, /rendering changed in 2026\.11\.7/);
-    assert.ok(error.context.verification_errors?.includes("rendering_changed_in=2026.11.7"));
+    assert.equal(error.context.details?.rendering_changed_in, "2026.11.7");
+    assert.equal(error.context.details?.compared_rendering_version, "2026.11.6");
+    assert.equal(error.context.verification_errors, undefined);
     assert.match(error.message, /matches rendering profile 2026\.11\.6/);
     assert.doesNotMatch(error.message, /committed rendering/);
     return true;

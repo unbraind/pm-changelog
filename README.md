@@ -166,6 +166,9 @@ File checks now accept missing or stale Unreleased notes. `--check` reports
 `pending_only` on stderr when the versioned sections and preamble match.
 Use `--check-pending` to require the complete generated file. Both checks accept
 CRLF and LF line endings, including files checked out with `core.autocrlf=true`.
+Failed checks report whether item membership changed, name affected releases, and
+show a bounded sample of moved rows. Order-only drift includes a regeneration
+command, and `--json` exposes the structured receipt.
 Release preparation still writes the pending package version as a versioned section.
 
 ### Without git

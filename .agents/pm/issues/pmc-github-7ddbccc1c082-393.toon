@@ -1,0 +1,44 @@
+id: pmc-github-7ddbccc1c082-393
+title: "changelog --check names the drifted sections, a bounded sample of moved rows and an explicit membership verdict"
+description: "GH issue #393: https://github.com/unbraind/pm-changelog/issues/393 · author @unbraind · created 2026-11-29T09:32:37Z · updated 2026-11-29T09:35:31Z"
+type: Issue
+pm_format_version: 4
+status: open
+priority: 2
+tags[2]: "gh:unbraind/pm-changelog#393","github_author:unbraind"
+created_at: "2026-11-29T09:32:37Z"
+updated_at: "2026-11-30T19:26:41.504Z"
+author: pm-github
+deferred_fields[3]{field,reason}:
+  acceptance_criteria,Imported from GitHub issue #393. Required fields can be filled after triage.
+  deadline,Imported from GitHub issue #393. Required fields can be filled after triage.
+  estimated_minutes,Imported from GitHub issue #393. Required fields can be filled after triage.
+comments[5]{created_at,author,text}:
+  "2026-11-30T18:11:00.729Z",codex-agent,"Reproduced on a real plain-directory tracker: swapping two published rows exits 1 with tracker_changed and a timestamp/manual reorder hint, but no section, moved rows or membership verdict. The registered command also places renderer facts and regeneration argv under verification errors. Plan: share the comparison and receipt across both command entry points, preserving classification and read-only semantics."
+  "2026-11-30T18:16:24.905Z",codex-agent,"Confirmed four downstream wrappers own their stale-file decision after generating Markdown. Filed #401 to preserve the drift receipt in pm-ops, pm-slack, pm-gantt-chart and pm-review; this package work keeps those wrappers unchanged. The published package check itself is shared by npm and Bun."
+  "2026-11-30T18:29:15.255Z",codex-agent,"Implemented a shared file-check receipt using rendered item identity sets and section-local row matching before release moves. The compact refusal puts exact counts first, followed by up to three section names and moves. Structured output keeps five samples each and separates renderer facts from verification errors. Order-only keeps tracker_changed unless a historical renderer matches, and supplies one replayable regeneration invocation. npm and Bun packed CLI smoke replays restored the original bytes."
+  "2026-11-30T19:15:55.779Z",codex-agent,"Revert proof in disposable package copies: using equal counts for membership, dropping affected release names, dropping cross-release pairing, lifting the structured cap, lifting the text cap, suppressing order-only, withholding regeneration guidance and putting renderer context back under verification errors each caused one targeted assertion failure. Fixed and restored diagnostic controls passed 11/11. The rebuilt restored pm host control passed 1/1 across default text, JSON and explicit TOON. The linked pm test passed 11/11."
+  "2026-11-30T19:26:20.910Z",codex-agent,"Local gates: node --test --test-concurrency=2 on 43 named files reported 768 passes and one 600-second portability timeout. The same fresh-clone and source-archive assertion passed 1/1 when retried with PM_TEST_TIME_SCALE=3 and one worker. The final linked diagnostic run passed 11/11. Build, test compilation, typecheck, docstrings (331 declarations), package privacy scan (127 files), packed npm/Bun executable replay (2/2), changelog regeneration and changelog check passed. PR CI owns the npm release gate and coverage. The full Bun release matrix runs on main."
+files[6]{path,scope}:
+  src/check-diagnostics.ts,project
+  src/check-drift.ts,project
+  src/cli.ts,project
+  src/extension.ts,project
+  test/check-diagnostics.test.ts,project
+  test/check-generator-drift.test.ts,project
+tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=2 test/check-diagnostics.test.ts,project,codex-agent,"2026-11-30T18:19:47.917Z",local_mutation,feat/check-names-drifted-sections
+docs[2]{path,scope}:
+  docs/usage.md,project
+  README.md,project
+github_close_reason: ""
+github_closed_at: ""
+github_created_at: "2026-11-29T09:32:37Z"
+github_link_only: false
+github_number: 393
+github_release: ""
+github_state: open
+github_state_reason: unspecified
+github_updated_at: "2026-11-29T09:35:31Z"
+github_url: "https://github.com/unbraind/pm-changelog/issues/393"
+body: "`changelog generate --check` now classifies drift (`pending_only`, `tracker_changed`), but a refusal still does not say **what** drifted. A consumer therefore cannot tell an order-only difference from a release-attribution defect without regenerating the file and diffing it by hand.\n\n**Reproduction (pm-changelog 2026.11.27, rendering_version 2026.11.12).** In the downstream repository unbraind/pm-cli, copy `CHANGELOG.md`, swap the first two entries of the released `## 2026.11.27` section, and run the pm-cli check command against the copy:\n\n```\npm changelog generate --output <copy> --title Changelog --mode replace --all-release-tags --status closed --exclude-tag changelog-exclude --item-url-base <base> --check\n```\n\nIt exits 1 with:\n\n```\nDrift classification: tracker_changed. Entry order differs without proof of a rendering-version upgrade; a completed_at edit or manual reorder can cause this.\n```\n\nThe refusal names neither the section (`2026.11.27`) nor the two moved rows, and gives no membership verdict. The same message would cover an item that silently moved between releases, which needs the opposite response.\n\n**Acceptance criteria** (from pm-cli's tracker item pm-2f80fn):\n1. The refusal states, as an explicit boolean, whether any item entered or left the changelog. It is computed, not inferred from counts.\n2. It names the affected release sections and gives a bounded sample of moved rows with their before and after positions (and section, when an item changed release).\n3. Counts come first and the sample is capped, so the diagnostic stays within the host's output budget.\n4. A regeneration whose only difference is intra-section row order is reported as order-only in the refusal text and in a structured field.\n\nDownstream tracker: [pm-2f80fn](https://github.com/unbraind/pm-cli/blob/main/.agents/pm/issues/pm-2f80fn.toon).\n\n**Related output defect (same refusal):** `dist/extension.js` passes `rendering_version=…`, `previous_rendering_version=…`, `rendering_changed_in=…` and `regeneration_argv=…` as `verification_errors`, so the pm host prints facts under a **Verification errors:** heading. These are context, not failed verifications. Report them as structured details (or a dedicated drift object) so the only entries under that heading are real findings, such as the moved rows above."
