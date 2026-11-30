@@ -2053,9 +2053,11 @@ function classifyItem(item, context, renderingVersion = RENDERING_VERSION) {
 }
 const DOCUMENT_EXTENSION = "\\.(?:mdx?|rst|adoc|txt)";
 const BARE_DOCUMENT_PATH = new RegExp("(?<![\\w./\\\\-])[\\w./\\\\-]+" + DOCUMENT_EXTENSION + "(?![\\w/\\\\-]|\\.\\w)", "gi");
-// A distinct quote marker starts a nested reference. Apostrophes within a
-// filename word are allowed, such as "security team's handbook.md".
-const QUOTED_PATH_CONTENT = "(?:[^`\"'“”‘’\\r\\n]|(?<=\\w)['’](?=\\w))+";
+// A distinct quote marker starts a nested reference. Apostrophes attached to
+// a filename word are allowed, including plural possessives such as
+// "security teams' handbook.md"; a quote character never bridges into
+// another quoted reference.
+const QUOTED_PATH_CONTENT = "(?:[^`\"'“”‘’\\r\\n]|(?<=\\w)['’](?![\"'“”‘’`\\r\\n]))+";
 const QUOTED_DOCUMENT_PATH = new RegExp([
     // A Markdown code span closes with the same number of backticks as it opens.
     "(?<![`])(`+)(?!`)" + QUOTED_PATH_CONTENT + DOCUMENT_EXTENSION + "[ \\t]*\\1(?!`)",
