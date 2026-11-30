@@ -7,13 +7,13 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#393","github_author:unbraind"
 created_at: "2026-11-29T09:32:37Z"
-updated_at: "2026-11-30T21:07:44.780Z"
+updated_at: "2026-11-30T21:27:30.658Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #393. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #393. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #393. Required fields can be filled after triage.
-comments[12]{created_at,author,text}:
+comments[15]{created_at,author,text}:
   "2026-11-30T18:11:00.729Z",codex-agent,"Reproduced on a real plain-directory tracker: swapping two published rows exits 1 with tracker_changed and a timestamp/manual reorder hint, but no section, moved rows or membership verdict. The registered command also places renderer facts and regeneration argv under verification errors. Plan: share the comparison and receipt across both command entry points, preserving classification and read-only semantics."
   "2026-11-30T18:16:24.905Z",codex-agent,"Confirmed four downstream wrappers own their stale-file decision after generating Markdown. Filed #401 to preserve the drift receipt in pm-ops, pm-slack, pm-gantt-chart and pm-review; this package work keeps those wrappers unchanged. The published package check itself is shared by npm and Bun."
   "2026-11-30T18:29:15.255Z",codex-agent,"Implemented a shared file-check receipt using rendered item identity sets and section-local row matching before release moves. The compact refusal puts exact counts first, followed by up to three section names and moves. Structured output keeps five samples each and separates renderer facts from verification errors. Order-only keeps tracker_changed unless a historical renderer matches, and supplies one replayable regeneration invocation. npm and Bun packed CLI smoke replays restored the original bytes."
@@ -26,6 +26,9 @@ comments[12]{created_at,author,text}:
   "2026-11-30T20:59:26.831Z",codex-agent,"Re-review rules: track release placement for every identity represented by a bullet, and recognize committed identities before applying current selection. Confirmed the primary-only row key drops a mirror-only release move. Confirmed selected-claim-only pair evidence drops a reopened delivery from the committed membership set. Scope is the shared diagnostic, its existing tests, built output and usage notes."
   "2026-11-30T21:04:49.986Z",codex-agent,"Revert proof: PRRT_kwDOSfkApc69uHBR failed the paired release-placement matrix 1/1 when cross-release matching used only the physical row key. PRRT_kwDOSfkApc69uHBW failed the endpoint-selection matrix 1/1 when committed comparisons could use only currently rendered pairs. Restored controls passed 1/1 each. The linked diagnostic command passed 20/20. The placement matrix tests both endpoints in both directions and combined physical moves. The membership matrix covers reopen, filtering, simultaneous unlink and filtering, and both endpoints hidden. Additional controls retain duplicate witnesses and reject unrelated tracker-shaped title text."
   "2026-11-30T21:07:36.668Z",codex-agent,"Re-review gates passed: build, test compilation, typecheck, docstring lint (335 declarations), package privacy scan (127 files), and the linked diagnostics (20/20). The named check-generator-drift, shipped-docs and verify-package files passed 78/78. Initial fetch found no origin/main commits behind this worktree. The two fixes are confined to already changed PR files."
+  "2026-11-30T21:21:16.936Z",codex-agent,"Exact-head review identified a regression within the same identity class: a still-verified pair must survive prose edits. Historical reconstruction still requires a matching title when there is no verified current pair. The generated view still requires its exact renderer claim."
+  "2026-11-30T21:25:00.893Z",codex-agent,"PRRT_kwDOSfkApc69vIRe: a verified current pair now matches the committed identities across edits to title or closure prose. Requiring an exact committed title again failed the new regression 1/1 and the restored control passed 1/1. Exact-head CI for the preceding commit passed 1239 tests and found one missed diagnostic branch. A named regression now exercises a known delivery and missing mirror record without inventing a pair. The linked diagnostic command passed 22/22. Thresholds retain repository defaults."
+  "2026-11-30T21:27:27.391Z",codex-agent,"Prose follow-up gates passed after the prior CI branch miss: build, test compilation, typecheck, docstring lint (335 declarations), package privacy scan (127 files), linked diagnostics (22/22), and the named host and standalone drift file (29/29). Commit remains within the existing PR files."
 files[6]:
   - path: src/check-diagnostics.ts
     scope: project

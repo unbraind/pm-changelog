@@ -268,7 +268,9 @@ function renderedPairEvidence(options) {
     });
     return (pair, committed) => {
         const key = JSON.stringify(pair.ids);
-        if (current.get(key)?.has(pair.title))
+        const titles = current.get(key);
+        // Verified identities survive editorial changes in the committed prose.
+        if (titles && (committed || titles.has(pair.title)))
             return true;
         if (!committed)
             return false;

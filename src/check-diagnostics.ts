@@ -282,7 +282,9 @@ function renderedPairEvidence(options: WriteChangelogOptions): PairEvidence {
 
   return (pair, committed) => {
     const key = JSON.stringify(pair.ids);
-    if (current.get(key)?.has(pair.title)) return true;
+    const titles = current.get(key);
+    // Verified identities survive editorial changes in the committed prose.
+    if (titles && (committed || titles.has(pair.title))) return true;
     if (!committed) return false;
     if (!former.has(key)) {
       former.set(key, new Set<string>());

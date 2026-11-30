@@ -328,3 +328,34 @@ test("an ambiguous trailer cannot promote an unreadable renderer claim to a pair
   assert.match(generated, /Delivery \(pm local\) \(pm-mirror\)/);
   assert.equal(describeCheckDrift(generated, generated, options, {}, ["pm-changelog"]).details.drift.membership_changed, false);
 });
+
+test("verified pairs keep their identities across committed prose changes", () => {
+  for (const entryFrom of ["title", "close_reason"] as const) {
+    const items = deliveryItems();
+    const before = createChangelog({ items, version: "1.0.0", entryFrom }).markdown;
+    for (const wording of ["Updated delivery", "New wording (pm-other)", "Updated `(pm-other)`"]) {
+      const updated = { ...items[0]!, title: wording, close_reason: wording };
+      const options = { items: [updated, items[1]!], version: "1.0.0", entryFrom };
+      const after = createChangelog(options).markdown;
+      assert.notEqual(before, after);
+      assert.match(after, /\(pm-local\) \(pm-mirror\)/);
+      const { drift } = describeCheckDrift(before, after, options, {}, ["pm-changelog"]).details;
+      assert.equal(drift.items_added, 0, wording);
+      assert.equal(drift.items_removed, 0, wording);
+      assert.equal(drift.membership_changed, false, wording);
+      assert.equal(drift.order_only, false, wording);
+    }
+  }
+});
+
+test("committed title references do not imply a pair when the mirror record is absent", () => {
+  const local = deliveryItems()[0]!;
+  const formerlyVisible: PmItem = { id: "pm-absent", title: "Mention (pm-local)", type: "Task", status: "closed", close_reason: "Implemented" };
+  const options = { items: [local], version: "1.0.0" };
+  const before = createChangelog({ ...options, items: [local, formerlyVisible] }).markdown;
+  const after = createChangelog(options).markdown;
+  const { drift } = describeCheckDrift(before, after, options, {}, ["pm-changelog"]).details;
+  assert.equal(drift.items_added, 0);
+  assert.equal(drift.items_removed, 1);
+  assert.equal(drift.membership_changed, true);
+});
