@@ -1,6 +1,6 @@
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { diagnoseCheckDrift, isEntryReorder, regenerationCommand, type RegenerationOptions } from "./check-drift.ts";
-import { HISTORICAL_RENDERING_VERSIONS, normalizeReleaseHeadingKey, PREVIOUS_RENDERING_VERSION, RENDERING_PROFILES, RENDERING_VERSION, writeChangelog } from "./generator.ts";
+import { createChangelog, HISTORICAL_RENDERING_VERSIONS, normalizeReleaseHeadingKey, PREVIOUS_RENDERING_VERSION, RENDERING_PROFILES, RENDERING_VERSION, writeChangelog } from "./generator.ts";
 import { normalizeLineEndings } from "./line-endings.ts";
 import { normalizeUnicodeText } from "./output-unicode.ts";
 import type { WriteChangelogOptions } from "./types.ts";
@@ -18,6 +18,8 @@ type RowPosition = { section: string; row: number };
 type Row = { key: string; ids: string[]; position: RowPosition };
 /** Distinct section occurrences preserve duplicate headings in existing Markdown. */
 type Section = { name: string; text: string; rows: Row[] };
+/** Evidence that two adjacent plain identifiers belong to one rendered entry. */
+type PairEvidence = (delivery: string, mirror: string) => boolean;
 
 /** Generated identifiers can be plain labels, TOON links, or GitHub links. */
 const TRACKER_ID = String.raw`[\p{L}\p{N}](?:[^\s()[\]\\]|\\[\\\x60*_[\]()#|>])*`;
@@ -35,16 +37,16 @@ function decodeTrackerRef(value: string): string {
 }
 
 /** Read generated tracker references ahead of optional metadata, link and preview. */
-function rowItemIds(line: string): string[] {
+function rowItemIds(line: string, hasPair: PairEvidence | undefined): string[] {
   const ref = [...line.matchAll(TERMINAL_REF)].at(-1);
   if (!ref) return [];
   const pair = [...line.matchAll(PAIRED_REFS)].at(-1);
   if (pair && pair.index + pair[0].length === ref.index + ref[0].length) {
     const first = decodeTrackerRef((pair[1] ?? pair[2])!);
     const second = decodeTrackerRef((pair[3] ?? pair[4])!);
-    // Unlinked mirror pairs use adjacent refs in the same native tracker namespace.
-    const namespace = /^[\p{L}\p{N}]+-/u.exec(first)?.[0];
-    if (pair[1] || pair[5] || (namespace && second.startsWith(namespace))) {
+    // A title can end in a tracker-shaped parenthesis. Require explicit
+    // generated links or the same pair reported by the renderer's claim.
+    if (pair[1] || (pair[3] && pair[5]) || hasPair?.(first, second)) {
       return [first, second];
     }
   }
@@ -52,7 +54,7 @@ function rowItemIds(line: string): string[] {
 }
 
 /** Read only top-level changelog bullets, leaving fences and nested prose out of row coordinates. */
-function readSections(markdown: string, recognizeDependencies: boolean): { sections: Map<string, Section>; outsideSections: string[] } {
+function readSections(markdown: string, recognizeDependencies: boolean, hasPair: PairEvidence | undefined): { sections: Map<string, Section>; outsideSections: string[] } {
   const sections = new Map<string, Section>();
   const occurrences = new Map<string, number>();
   const outsideSections: string[] = [];
@@ -82,7 +84,7 @@ function readSections(markdown: string, recognizeDependencies: boolean): { secti
       for (const item of node.children) {
         const entry = markdown.slice(item.position!.start.offset!, item.position!.end.offset!);
         if (!entry.startsWith("- ")) continue;
-        const ids = dependencies ? [] : rowItemIds(entry.split("\n", 1)[0]!);
+        const ids = dependencies ? [] : rowItemIds(entry.split("\n", 1)[0]!, hasPair);
         // A paired mirror can be introduced or removed without changing the delivery row's identity.
         const key = JSON.stringify(ids[0] ?? [entry]);
         active.rows.push({ key, ids, position: { section: active.name, row: active.rows.length + 1 } });
@@ -120,9 +122,9 @@ function sampleLabel(value: string): string {
 }
 
 /** Compare rendered item sets and pair row occurrences locally before finding release moves. */
-export function observeCheckDrift(committed: string, generated: string, recognizeDependencies = true) {
-  const { sections: before, outsideSections: beforeOutside } = readSections(normalizeLineEndings(committed), recognizeDependencies);
-  const { sections: after, outsideSections: afterOutside } = readSections(normalizeLineEndings(generated), recognizeDependencies);
+export function observeCheckDrift(committed: string, generated: string, recognizeDependencies = true, hasPair?: PairEvidence) {
+  const { sections: before, outsideSections: beforeOutside } = readSections(normalizeLineEndings(committed), recognizeDependencies, hasPair);
+  const { sections: after, outsideSections: afterOutside } = readSections(normalizeLineEndings(generated), recognizeDependencies, hasPair);
   const beforeIds = new Set([...before.values()].flatMap(({ rows }) => rows.flatMap(({ ids }) => ids)));
   const afterIds = new Set([...after.values()].flatMap(({ rows }) => rows.flatMap(({ ids }) => ids)));
   const itemsAdded = [...afterIds].filter((id) => !beforeIds.has(id)).length;
@@ -205,12 +207,29 @@ function formatObservation(drift: ReturnType<typeof observeCheckDrift>): string 
   ].join("\n");
 }
 
+/** Collect paired claims through the same rendering path used by the writer. */
+function renderedPairs(options: WriteChangelogOptions): Set<string> {
+  const pairs = new Set<string>();
+  createChangelog(options, ({ kind, items }) => {
+    if (kind === "item" && items.length === 2) {
+      pairs.add(JSON.stringify([items[0]!.id!.toLowerCase(), items[1]!.id!.toLowerCase()]));
+    }
+  });
+  return pairs;
+}
+
 /** Build the same classification, diagnostic and recovery receipt for both file-check commands. */
 export function describeCheckDrift(
   committed: string, generated: string, options: WriteChangelogOptions,
   parsed: RegenerationOptions, invocation: readonly string[],
 ) {
-  const drift = observeCheckDrift(committed, generated, (options.sectionBy ?? "category") === "category");
+  let pairs: Set<string> | undefined;
+  /** Render the pair ledger only if an ambiguous trailer needs it. */
+  const hasPair: PairEvidence = (delivery, mirror) => {
+    pairs ??= renderedPairs(options);
+    return pairs.has(JSON.stringify([delivery, mirror]));
+  };
+  const drift = observeCheckDrift(committed, generated, (options.sectionBy ?? "category") === "category", hasPair);
   const { classification, changedIn, comparedVersion } = diagnoseCheckDrift(committed, generated, RENDERING_VERSION,
     HISTORICAL_RENDERING_VERSIONS.map((version) => ({
       version, changedIn: RENDERING_PROFILES[version].changedIn,

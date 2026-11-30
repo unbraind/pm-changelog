@@ -5,6 +5,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { describeCheckDrift, observeCheckDrift } from "../src/check-diagnostics.ts";
+import { createChangelog } from "../src/generator.ts";
+import type { PmItem } from "../src/types.ts";
 
 /** Build a release with the generator's normal heading and row layout. */
 function release(name: string, ...rows: string[]): string {
@@ -60,7 +62,6 @@ test("drift keeps rendered mirrors, duplicate breaking rows and optional entry t
   const old = release("1.0.0", "Delivery (pm-local)", `Mirror${mirror}`, "Delivery (pm-local)");
   const next = release("1.0.0", `Delivery (pm-local)${mirror}${issue} _type:Task_ [link](https://example.com/) — See also \\(text\\)`);
   assert.equal(observeCheckDrift(old, next).membership_changed, false);
-  assert.equal(observeCheckDrift(old, release("1.0.0", "Delivery (pm-local) (pm-mirror)")).membership_changed, false);
   assert.equal(observeCheckDrift(old, release("1.0.0", "Delivery ([pm-local](https://example.com/tasks/pm-local.toon))" + mirror)).membership_changed, false);
   assert.equal(observeCheckDrift(release("1.0.0", "Delivered (end-to-end) (pm-local)"),
     release("1.0.0", "Delivered (quickstart) (pm-local)")).membership_changed, false);
@@ -168,4 +169,38 @@ test("drift attaches trailing content whitespace to its release", () => {
   const before = release("1.0.0", "A (pm-alpha)").trimEnd() + "\n";
   assert.deepEqual(observeCheckDrift(before, before + "\n").affected_sections, ["1.0.0"]);
   assert.deepEqual(observeCheckDrift(before, before + "\n" + release("0.9.0", "New (pm-new)")).affected_sections, ["0.9.0"]);
+});
+
+
+test("drift treats a tracker-shaped title suffix as title text with or without a matching tracker item", () => {
+  const item: PmItem = { id: "pm-alpha", title: "Document integration (pm-cli)", type: "Task", status: "closed", close_reason: "Implemented change" };
+  const options = { items: [
+    { ...item, title: "Document integration (pm-sdk)" },
+    { id: "pm-cli", type: "Task", status: "open", title: "Existing source item" },
+  ], version: "1.0.0" };
+  const before = createChangelog({ ...options, items: [item, options.items[1]!] }).markdown;
+  const after = createChangelog(options).markdown;
+  const { drift } = describeCheckDrift(before, after, options, {}, ["pm-changelog"]).details;
+  assert.equal(drift.items_added, 0);
+  assert.equal(drift.items_removed, 0);
+  assert.equal(drift.membership_changed, false);
+  assert.equal(drift.order_only, false);
+});
+
+test("drift recognizes plain paired identifiers from the same renderer's claimed rows", () => {
+  const url = "https://github.com/example/project/issues/42";
+  const items: PmItem[] = [
+    { id: "pm-local", type: "Task", status: "closed", close_reason: "Implemented", title: "Delivery", tags: ["gh:example/project#42"] },
+    { id: "pm-mirror", type: "Issue", status: "closed", close_reason: "Fixed parser", title: "Mirror", author: "pm-github",
+      github_url: url, dependencies: [{ id: "pm-local", kind: "related" }] },
+  ];
+  const options = { items, version: "1.0.0" };
+  const before = createChangelog(options, undefined, "2026.11.12").markdown;
+  const after = createChangelog(options).markdown;
+  assert.match(after, /Delivery \(pm-local\) \(pm-mirror\)/);
+  assert.notEqual(before, after);
+  const { drift } = describeCheckDrift(before, after, options, {}, ["pm-changelog"]).details;
+  assert.equal(drift.items_added, 0);
+  assert.equal(drift.items_removed, 0);
+  assert.equal(drift.membership_changed, false);
 });

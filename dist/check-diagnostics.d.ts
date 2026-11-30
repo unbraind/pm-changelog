@@ -5,8 +5,10 @@ type RowPosition = {
     section: string;
     row: number;
 };
+/** Evidence that two adjacent plain identifiers belong to one rendered entry. */
+type PairEvidence = (delivery: string, mirror: string) => boolean;
 /** Compare rendered item sets and pair row occurrences locally before finding release moves. */
-export declare function observeCheckDrift(committed: string, generated: string, recognizeDependencies?: boolean): {
+export declare function observeCheckDrift(committed: string, generated: string, recognizeDependencies?: boolean, hasPair?: PairEvidence): {
     items_added: number;
     items_removed: number;
     sections_changed: number;
