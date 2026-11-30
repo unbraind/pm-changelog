@@ -1,11 +1,24 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { scaledBudget } from "../scripts/acceptance-process.ts";
+import { proofEnvironment } from "../scripts/proof-workspace.ts";
 import { normalizeLineEndings } from "../src/line-endings.ts";
+
+test("proof subprocesses use a regular empty Git config inside their workspace", (t) => {
+  const home = mkdtempSync(join(tmpdir(), "pm-proof-git-config-"));
+  t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 5 }));
+  const env = proofEnvironment(home);
+  assert.ok(env.GIT_CONFIG_GLOBAL);
+  assert.equal(dirname(env.GIT_CONFIG_GLOBAL), home);
+  assert.ok(statSync(env.GIT_CONFIG_GLOBAL).isFile());
+  assert.equal(readFileSync(env.GIT_CONFIG_GLOBAL, "utf8"), "");
+  const git = spawnSync("git", ["init", "--quiet"], { cwd: home, env, encoding: "utf8" });
+  assert.equal(git.status, 0, git.error?.message ?? git.stderr);
+});
 
 const cases = [
   { script: "prove-contract-changes-revert.ts", rule: "shared entry-source policy", target: "src/generator.ts" },

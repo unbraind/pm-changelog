@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { cloneGitFixture, initGitFixture, removeGitFixture } from "./git-fixture.ts";
+import { proofEnvironment } from "../scripts/proof-workspace.ts";
 
 /** Check persisted policy without supplying command-line overrides. */
 function assertForegroundPolicy(directory: string): void {
@@ -46,7 +47,7 @@ test("Git fixture removal handles an existing repository and repeated cleanup", 
 test("git fixtures ignore repository overrides for initialization, cloning and tag aliases", (t) => {
   const scratch = mkdtempSync(join(tmpdir(), "pm-git-location-"));
   t.after(() => removeGitFixture(scratch));
-  const env = { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
+  const env = proofEnvironment(scratch);
   const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, env, encoding: "utf8", stdio: "pipe" }).trim();
   const intended = join(scratch, "intended"), foreign = join(scratch, "foreign");
   for (const cwd of [intended, foreign]) {
