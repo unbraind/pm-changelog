@@ -16,12 +16,29 @@ type RowMove = {
 type PairedReference = {
     ids: [string, string];
     title: string;
+    singletonTitle: string;
     linked: boolean;
 };
 /** A generated row needs current evidence. A committed row can use source evidence too. */
-type PairEvidence = (pair: PairedReference, committed: boolean) => boolean;
+type PairEvidence = (pair: PairedReference, committed: boolean, independentDelivery: boolean) => boolean;
+/** Renderer proof of each physical bullet and the tracker identities it represents. */
+type RowClaim = {
+    kind: "item" | "dependency";
+    ids: string[];
+};
+/** Slot evidence is shared by the standalone CLI and pm host. */
+type RenderedEvidence = ReturnType<typeof indexClaims> & {
+    hasPair: PairEvidence;
+    issueId: (issue: string, title: string) => string | undefined;
+    hasSingleton: (id: string, title: string) => boolean;
+};
+/** Bind emitted renderer claims to their original bullet slots, even in a merged document. */
+declare function indexClaims(markdown: string, lines: Map<number, RowClaim>): {
+    claims: Map<string, RowClaim[]>;
+    kinds: Map<string, "dependency" | "item">;
+};
 /** Compare rendered item sets and pair row occurrences locally before finding release moves. */
-export declare function observeCheckDrift(committed: string, generated: string, recognizeDependencies?: boolean, hasPair?: PairEvidence): {
+export declare function observeCheckDrift(committed: string, generated: string, recognizeDependencies?: boolean, evidence?: RenderedEvidence): {
     items_added: number;
     items_removed: number;
     sections_changed: number;

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -7,6 +7,7 @@ import test from "node:test";
 import { describeCheckDrift, observeCheckDrift } from "../src/check-diagnostics.ts";
 import { createChangelog } from "../src/generator.ts";
 import type { PmItem, WriteChangelogOptions } from "../src/types.ts";
+import { initGitFixture } from "./git-fixture.ts";
 
 /** Build a release with the generator's normal heading and row layout. */
 function release(name: string, ...rows: string[]): string {
@@ -82,6 +83,11 @@ test("drift keeps prose and fences out of row membership and reports section-onl
   assert.deepEqual(drift.affected_sections, ["2.0.0", "1.0.0"]);
   assert.deepEqual(observeCheckDrift(before, before.replace("# Changelog", "# Release notes")).affected_sections, []);
   assert.deepEqual(observeCheckDrift(before, release("3.0.0", "New (pm-new)") + before).affected_sections, ["3.0.0"]);
+
+  const options = { items: [], title: "Changelog\n\n## Fixture notes\n\n- Unclaimed bullet" };
+  const rendered = createChangelog(options).markdown;
+  const preserved = describeCheckDrift(rendered, rendered, options, {}, ["pm-changelog"]).details.drift;
+  assert.equal(preserved.membership_changed, false);
 });
 
 test("drift matches normalized release names, and caps untrusted heading and row labels", () => {
@@ -344,6 +350,10 @@ test("verified pairs keep their identities across committed prose changes", () =
       assert.equal(drift.items_removed, 0, wording);
       assert.equal(drift.membership_changed, false, wording);
       assert.equal(drift.order_only, false, wording);
+      const alternate = after.replace(/ \(pm-mirror\)(?=\n)/, " (pm-mirror) _type:Task_");
+      assert.notEqual(alternate, after);
+      const retained = describeCheckDrift(before, alternate, options, {}, ["pm-changelog"]).details.drift;
+      assert.equal(retained.membership_changed, false, wording);
     }
   }
 });
@@ -358,4 +368,117 @@ test("committed title references do not imply a pair when the mirror record is a
   assert.equal(drift.items_added, 0);
   assert.equal(drift.items_removed, 1);
   assert.equal(drift.membership_changed, true);
+});
+
+test("committed pair membership survives a deleted delivery with surviving mirror evidence", () => {
+  for (const entryFrom of ["title", "close_reason"] as const) {
+    const [delivery, source] = deliveryItems();
+    for (const [id, dangling] of [["pm-local", true], ["pm-local", false], ["legacy", true]] as const) {
+      const currentMirror = { ...source!, author: dangling ? undefined : "pm-github", github_import: dangling, dependencies: [{ id, kind: "related" as const }] };
+      const items = [{ ...delivery!, id }, currentMirror];
+      const options = { items: [{ ...currentMirror, dependencies: dangling ? currentMirror.dependencies : [] }], version: "1.0.0", entryFrom };
+      const before = createChangelog({ ...options, items }).markdown;
+      const after = createChangelog(options).markdown;
+      const drift = describeCheckDrift(before, after, options, {}, ["pm-changelog"]).details.drift;
+      assert.equal(drift.items_added, 0);
+      assert.equal(drift.items_removed, 1);
+      assert.equal(drift.membership_changed, true);
+    }
+  }
+});
+
+test("current pairing cannot rewrite an old mirror title into a historical release placement", () => {
+  for (const title of ["Independent issue (pm-local)", "Delivery (pm-local)"]) {
+    const [delivery, source] = deliveryItems();
+    const mirror = { ...source!, title, release: "2.0.0" };
+    const options = { items: [{ ...delivery!, release: "2.0.0" }, mirror], groupBy: "release" as const };
+    const before = createChangelog({ ...options, items: [{ ...delivery!, release: "1.0.0" }, mirror] }).markdown;
+    const after = createChangelog(options).markdown;
+    const drift = describeCheckDrift(before, after, options, {}, ["pm-changelog"]).details.drift;
+    assert.equal(drift.membership_changed, false, title);
+    assert.equal(drift.rows_reassigned, 1, title);
+    assert.deepEqual(drift.moved_rows[0], { item: "pm-local", before: { section: "1.0.0", row: 1 }, after: { section: "2.0.0", row: 1 } }, title);
+
+    assert.equal(describeCheckDrift(after, after, options, {}, ["pm-changelog"]).details.drift.membership_changed, false);
+
+    const historicalMirror = createChangelog({ ...options, items: [mirror] }).markdown;
+    const updated = { ...options, items: [{ ...delivery!, title: "Later delivery", release: "2.0.0" }, mirror] };
+    const added = describeCheckDrift(historicalMirror, createChangelog(updated).markdown, updated, {}, ["pm-changelog"]).details.drift;
+    assert.equal(added.items_added, 1, title);
+    assert.equal(added.rows_reassigned, 0, title);
+  }
+});
+
+test("shared GitHub references preserve distinct tracker occurrences across titles and filters", () => {
+  for (const secondTitle of ["Second change", "First change"]) {
+    const base = { type: "Task", status: "closed", close_reason: "Implemented change", tags: ["gh:example/project#42"] };
+    const first = { ...base, id: "pm-first", title: "First change" };
+    const second = { ...base, id: "pm-second", title: secondTitle };
+    const options = { items: [first, second], version: "1.0.0", itemRefStyle: "github" as const };
+    const before = createChangelog(options).markdown;
+    assert.equal([...before.matchAll(/issues\/42/g)].length, 2);
+    for (const kept of [first, second]) {
+      const current = { ...options, items: [kept] };
+      const after = createChangelog(current).markdown;
+      for (const drift of [
+        describeCheckDrift(before, after, current, {}, ["pm-changelog"]).details.drift,
+        observeCheckDrift(before, after),
+      ]) {
+        assert.equal(drift.items_added, 0);
+        assert.equal(drift.items_removed, 1);
+        assert.equal(drift.membership_changed, true);
+      }
+    }
+  }
+  const reference = " ([#42](https://github.com/example/project/issues/42))";
+  const firstRelease = release("1.0.0", "Same text" + reference);
+  const secondRelease = release("2.0.0", "Same text" + reference);
+  assert.equal(observeCheckDrift(firstRelease + secondRelease, secondRelease).rows_reassigned, 0,
+    "a citation already present in the surviving release cannot be an incoming move");
+
+  const records = ["Alpha", "Beta"].map((title, index) => ({
+    id: `pm-${title.toLowerCase()}`, title, type: "Task", status: "closed",
+    close_reason: "Implemented change", tags: ["gh:example/project#42", `slot-${index}`],
+  }));
+  const uncited = { type: "Task", status: "closed", title: "Uncited change", close_reason: "Implemented change" };
+  const options = { items: [...records, uncited, { ...uncited, id: "pm-uncited" }], version: "1.0.0", itemRefStyle: "github" as const };
+  const old = createChangelog({ ...options, excludeTags: ["slot-1"] }).markdown;
+  const current = { ...options, excludeTags: ["slot-0"] };
+  const drift = describeCheckDrift(old, createChangelog(current).markdown, current, {}, ["pm-changelog"]).details.drift;
+  assert.equal(drift.items_added, 1);
+  assert.equal(drift.items_removed, 1);
+  assert.equal(drift.membership_changed, true);
+});
+
+test("Git dependency bullets stay out of item membership for every section grouping", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "pm-check-dependency-kind-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  initGitFixture(cwd, ["-b", "main"]);
+  const commit = (subject: string) => execFileSync("git", [
+    "-c", "user.name=unbrained", "-c", "user.email=1153461+unbraind@users.noreply.github.com",
+    "commit", "--allow-empty", "-m", subject,
+  ], { cwd, stdio: "pipe" });
+  commit("Fixture start");
+  const items = [{ id: "pm-custom", type: "Dependencies", status: "closed", title: "Actual tracker task", close_reason: "Implemented" }];
+  const layouts = (["category", "type", "status", "label"] as const).map((sectionBy) => ({
+    items: items.map((item) => ({ ...item, tags: ["Dependencies"] })),
+    version: "1.0.0", gitCwd: cwd, dependencyUpdates: true, sectionBy,
+  }));
+  const committed = layouts.map((options) => createChangelog(options).markdown);
+  commit("build(deps): bump client to v2 (lts)");
+  for (const [index, options] of layouts.entries()) {
+    const generated = createChangelog(options).markdown;
+    assert.match(generated, /- Bump client to v2 \(lts\)/);
+    const drift = describeCheckDrift(committed[index]!, generated, options, {}, ["pm-changelog"]).details.drift;
+    assert.equal(drift.items_added, 0, options.sectionBy);
+    assert.equal(drift.items_removed, 0, options.sectionBy);
+    assert.equal(drift.membership_changed, false, options.sectionBy);
+    const withoutCustom = { ...options, items: [] };
+    const dropped = describeCheckDrift(generated, createChangelog(withoutCustom).markdown, withoutCustom, {}, ["pm-changelog"]).details.drift;
+    assert.equal(dropped.items_removed, 1, options.sectionBy);
+    const filtered = { ...options, excludeTags: ["Dependencies"] };
+    const simultaneous = describeCheckDrift(committed[index]!, createChangelog(filtered).markdown, filtered, {}, ["pm-changelog"]).details.drift;
+    assert.equal(simultaneous.items_removed, 1, options.sectionBy);
+    assert.equal(simultaneous.items_added, 0, options.sectionBy);
+  }
 });
