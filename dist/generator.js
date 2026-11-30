@@ -2052,17 +2052,18 @@ function classifyItem(item, context, renderingVersion = RENDERING_VERSION) {
     return "Other";
 }
 const DOCUMENT_EXTENSION = "\\.(?:mdx?|rst|adoc|txt)";
-// Unicode letters and numbers are filename characters, so a document named
-// with non-ASCII words such as docs/security-日本語.md is one complete path
-// whose words never leak into category prose.
-const DOCUMENT_PATH_CHARS = "\\p{L}\\p{N}\\w./\\\\-";
+// Unicode letters, marks and numbers are filename characters, so a document
+// named with non-ASCII words such as docs/security-日本語.md or a decomposed
+// docs/security-cafe\u0301.md is one complete path whose words never leak
+// into category prose.
+const DOCUMENT_PATH_CHARS = "\\p{L}\\p{M}\\p{N}\\w./\\\\-";
 const BARE_DOCUMENT_PATH = new RegExp("(?<![" + DOCUMENT_PATH_CHARS + "])[" + DOCUMENT_PATH_CHARS + "]+" + DOCUMENT_EXTENSION +
-    "(?![\\p{L}\\p{N}\\w/\\\\-]|\\.[\\p{L}\\p{N}\\w])", "giu");
+    "(?![\\p{L}\\p{M}\\p{N}\\w/\\\\-]|\\.[\\p{L}\\p{M}\\p{N}\\w])", "giu");
 // A distinct quote marker starts a nested reference. Apostrophes attached to
 // a filename word are allowed, including Unicode possessives such as
-// “security チーム’ handbook.md”; a quote character never bridges into
-// another quoted reference.
-const QUOTED_PATH_CONTENT = "(?:[^`\"'“”‘’\\r\\n]|(?<=[\\p{L}\\p{N}\\w])['’](?![\"'“”‘’`\\r\\n]))+";
+// “security チーム’ handbook.md” and a decomposed “security-cafe\u0301’s
+// guide.md”; a quote character never bridges into another quoted reference.
+const QUOTED_PATH_CONTENT = "(?:[^`\"'“”‘’\\r\\n]|(?<=[\\p{L}\\p{M}\\p{N}\\w])['’](?![\"'“”‘’`\\r\\n]))+";
 const QUOTED_DOCUMENT_PATH = new RegExp([
     // A Markdown code span closes with the same number of backticks as it opens.
     "(?<![`])(`+)(?!`)" + QUOTED_PATH_CONTENT + DOCUMENT_EXTENSION + "[ \\t]*\\1(?!`)",
