@@ -2296,10 +2296,10 @@ function isFilenameMaterial(original: string, masked: string, start: number, end
   // A document token stripped for neighbour testing, or a word containing a
   // path separator (docs/feature, feature-handbook/of), belongs to a path
   // component chain, not to prose. A word walk absorbs separators, so the
-  // includes test also covers words glued to one (docs/feature in
+  // separator test also covers words glued to one (docs/feature in
   // progress/security.md).
   if (masked[start] === " " && original[start] !== " ") return true;
-  return original.slice(start, end).includes("/");
+  return /[/\\]/u.test(original.slice(start, end));
 }
 
 /** Report whether a quoted span is prose around document references rather than one complete quoted document filename. */

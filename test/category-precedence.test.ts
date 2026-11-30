@@ -156,6 +156,7 @@ test("quoted document filtering keeps adjacent prose and incomplete names", () =
     ["Inspect `docs/security handbook/how-to guide.md`", "Other"],
     ["Inspect `docs/feature handbook/guide.in.md`", "Other"],
     ["Inspect \"docs/security in progress/security.md\"", "Other"],
+    ['Inspect "docs\\security in progress\\guide.md"', "Other"],
     ["Inspect \"docs/security-handbook/of/security.md\"", "Other"],
     ["Inspect \"docs/security-of/security.md\"", "Other"],
     ["Inspect \"docs/security-of-the-week.md\"", "Other"],
