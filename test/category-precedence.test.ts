@@ -77,8 +77,11 @@ test("document filtering matches complete filenames and a confirmed shorthand", 
     ["Inspect docs/tenant-feature.txt", "Other"],
     ["Inspect docs/tenant-update.md", "Other"],
     ["Inspect docs/tenant-remove.md", "Other"],
+    ["Inspect docs/tenant-security-日本語.md", "Other"],
+    ["Inspect docs/tenant-セキュリティ.md", "Other"],
     ["Inspect security.md-shaped files", "Security"],
     ["Inspect security.md.backup files", "Security"],
+    ["Inspect security.md日本語 files", "Security"],
     ["Exclude the tenant-dependency-security doc from the tarball", "Security"],
     ["Exclude the dependency-security, algorithm-portfolio, and lifecycle-reference docs from the tarball", "Other"],
   ]) {
@@ -89,13 +92,20 @@ test("document filtering matches complete filenames and a confirmed shorthand", 
 
 test("quoted document paths remove every category keyword from the full filename", () => {
   const delimiters = [["`", "`"], ["``", "``"], ['"', '"'], ["'", "'"], ["“", "”"], ["‘", "’"]];
+  const filenameBodies = [
+    (word: string, extension: string) => `docs/${word} handbook/maintenance guide.${extension}`,
+    (word: string, extension: string) => `docs/${word} handbook/maintenance guide-日本語.${extension}`,
+    (word: string, extension: string) => `docs/日本語-${word}/ガイド.${extension}`,
+  ];
   for (const words of Object.values(categoryKeywords)) {
     for (const word of words) {
       for (const extension of ["md", "MDX", "rst", "adoc", "txt"]) {
         for (const [open, close] of delimiters) {
-          const title = `Inspect ${open}docs/${word} handbook/maintenance guide.${extension}${close}`;
-          const items = [{ id: "entry", type: "Task", status: "closed", title }];
-          assert.equal(createChangelogSummary({ items })[0]?.category, "Other", title);
+          for (const body of filenameBodies) {
+            const title = `Inspect ${open}${body(word, extension)}${close}`;
+            const items = [{ id: "entry", type: "Task", status: "closed", title }];
+            assert.equal(createChangelogSummary({ items })[0]?.category, "Other", title);
+          }
         }
       }
     }
@@ -105,12 +115,15 @@ test("quoted document paths remove every category keyword from the full filename
 test("quoted document filtering keeps adjacent prose and incomplete names", () => {
   for (const [title, expected] of [
     ["Inspect `security guide.md`", "Other"],
+    ["Inspect docs/security-日本語.md", "Other"],
+    ["Inspect `docs/security-日本語.md`", "Other"],
     ['Inspect the example “see `security guide.md` for details”', "Other"],
     ['Inspect "security --option=guide.md"', "Other"],
     ["Inspect \"security team's handbook.md\"", "Other"],
     ["Inspect \"security teams' handbook.md\"", "Other"],
     ["Inspect 'security teams' handbook.md'", "Other"],
     ["Inspect “security teams’ handbook.md”", "Other"],
+    ["Inspect “security チーム’ handbook.md”", "Other"],
     ['Run --config="notes guide.md",security check', "Other"],
     ['Inspect "security team/first aid.md" and document the vulnerability', "Security"],
     ['Inspect `security.md-shaped files`', "Security"],
