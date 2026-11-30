@@ -7,13 +7,13 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#340","github_author:unbraind"
 created_at: "2026-11-11T08:05:31Z"
-updated_at: "2026-11-30T09:00:49.875Z"
+updated_at: "2026-11-30T09:29:11.000Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #340. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #340. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #340. Required fields can be filled after triage.
-comments[30]{created_at,author,text}:
+comments[31]{created_at,author,text}:
   "2026-11-29T19:55:04.956Z",codex-agent,"Confirmed with the shipped SDK at 9776e9f. A release-tagged Task naming the dependency-security doc renders as Security while its neutral sibling renders as Other. A feature tag loses to deprecated prose, a refactor tag loses to fix prose, and a repaired Issue loses to security prose. The explicit security tag control renders as Security. Plan: order all category signals by source, keep genuine title fallbacks and exact historical rendering, and verify consumer projections."
   "2026-11-29T19:59:19.981Z",codex-agent,"Behavioral revert in a disposable source copy: restoring only classifyItem from 9776e9f failed 13 of 24 category-precedence tests (11 controls passed). Failures covered both reported doc titles, the security/deprecation/fix precedence collisions, the bug-like type default, public projections and semver/lint. Restoring the fixed function passed 24/24."
   "2026-11-29T20:05:23.215Z",codex-agent,Declared the operator regeneration action for this rendering revision. Apply the rendering-change tag at verified closure so release preparation can attribute the action to its actual delivery.
@@ -44,6 +44,7 @@ comments[30]{created_at,author,text}:
   "2026-11-30T08:26:48.675Z",pi-glm,"Quoted-prose round gates after merging origin/main (dependency bumps only, no tracker changes): 595/595 across the twenty generator-referencing, audit and shipped-docs suites, 34/34 category precedence, 30/30 drift checks, 9/9 drift-proof portability (668 targeted tests, zero skips). Source and test typechecks passed, the docstring gate documented 66 files and 327 declarations, and the changelog check passed. Committed dist matches a fresh build. Coverage and the full npm and Bun release gates stay with exact-head CI."
   "2026-11-30T09:00:40.929Z",pi-glm,"Greptile found on the pushed head that bare filenames containing punctuation (+, @, and similar) matched only their guide.md suffix, so docs/security+guide.md leaked the filename words into Security. The bare path token now consumes common filename punctuation (+, @, &, %, #, !, ~, =, ^, $, brackets, braces, parentheses and the apostrophe) with the same characters in the leading boundary, so the complete filename matches from its first character; whitespace, quotes and prose separators (comma, colon, semicolon) still end a token, and punctuation after the extension (security.md+draft) stays a non-document mirroring the security.md-shaped control. A possessive apostrophe after a complete filename stays prose (the guide.md's rotation still removes the filename), and an apostrophe inside a bare token (security-team's-handbook.md) now matches completely. Revert proof: restoring only the punctuation-blind classes failed the bare-filename test (1/3 of the selected document tests; the quoted punctuation matrix is the control because quoted content always accepted these characters). Restored, the category suite passed 34/34 with the quoted matrix at 4680 filenames including the docs/+checklist@tenant body."
   "2026-11-30T09:00:49.849Z",pi-glm,"Filename-punctuation round gates: 595/595 across the twenty generator-referencing, audit and shipped-docs suites, 34/34 category precedence, 30/30 drift checks, 9/9 drift-proof portability (668 targeted tests, zero skips). Source and test typechecks passed, the docstring gate documented 66 files and 327 declarations, and the changelog check passed. Committed dist matches a fresh build. Coverage and the full npm and Bun release gates stay with exact-head CI."
+  "2026-11-30T09:29:08.748Z",pi-glm,"Exact-head CI flagged the runtime .replace of the apostrophe inside the punctuation round as an incomplete-sanitization alert (CodeQL high). The trailing boundary now uses its own literal punctuation constant instead of deriving it by replace; the compiled bare-path regex is byte-identical to the previous push, and the behavior checks, the full targeted suites (595/595, 34/34, 30/30, 9/9), typechecks and the docstring gate all pass on the refactored source."
 files[6]{path,scope}:
   scripts/prove-contract-changes-revert.ts,project
   src/generator.ts,project

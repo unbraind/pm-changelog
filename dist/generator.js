@@ -2060,11 +2060,12 @@ const DOCUMENT_EXTENSION = "\\.(?:mdx?|rst|adoc|txt)";
 // same token; whitespace, quotes and prose separators (comma, colon,
 // semicolon) do not.
 const DOCUMENT_PUNCTUATION = "+@&%#!=~^$'()\\[\\]{}";
+// The trailing boundary keeps the same punctuation without the apostrophe: a
+// possessive "'s" after a complete filename stays prose.
+const TRAILING_PATH_BOUNDARY = "+@&%#!=~^$()\\[\\]{}";
 const DOCUMENT_PATH_CHARS = "\\p{L}\\p{M}\\p{N}\\w./\\\\" + DOCUMENT_PUNCTUATION + "-";
 const BARE_DOCUMENT_PATH = new RegExp("(?<!" + "[" + DOCUMENT_PATH_CHARS + "])[" + DOCUMENT_PATH_CHARS + "]+" + DOCUMENT_EXTENSION +
-    // A possessive apostrophe after a complete filename stays prose, so the
-    // trailing boundary excludes it while the token class keeps it inside.
-    "(?![\\p{L}\\p{M}\\p{N}\\w/\\\\" + DOCUMENT_PUNCTUATION.replace("'", "") + "-]|\\.[\\p{L}\\p{M}\\p{N}\\w])", "giu");
+    "(?![\\p{L}\\p{M}\\p{N}\\w/\\\\" + TRAILING_PATH_BOUNDARY + "-]|\\.[\\p{L}\\p{M}\\p{N}\\w])", "giu");
 // A distinct quote marker starts a nested reference. Apostrophes attached to
 // a filename word are allowed, including Unicode possessives such as
 // “security チーム’ handbook.md” and a decomposed “security-cafe\u0301’s
