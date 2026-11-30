@@ -2,8 +2,9 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 import { diagnoseCheckDrift, isEntryReorder, regenerationCommand, type RegenerationOptions } from "./check-drift.ts";
 import { createChangelog, HISTORICAL_RENDERING_VERSIONS, normalizeReleaseHeadingKey, PREVIOUS_RENDERING_VERSION, RENDERING_PROFILES, RENDERING_VERSION, writeChangelog } from "./generator.ts";
 import { normalizeLineEndings } from "./line-endings.ts";
+import { projectLinkedDeliveries, relatedDependencies } from "./linked-deliveries.ts";
 import { normalizeUnicodeText } from "./output-unicode.ts";
-import type { WriteChangelogOptions } from "./types.ts";
+import type { PmItem, WriteChangelogOptions } from "./types.ts";
 
 /** The structured receipt retains at most this many sections and moves each. */
 const SAMPLE_LIMIT = 5;
@@ -19,7 +20,7 @@ type Row = { key: string; ids: string[]; position: RowPosition };
 /** Distinct section occurrences preserve duplicate headings in existing Markdown. */
 type Section = { name: string; text: string; rows: Row[] };
 /** Evidence that two adjacent plain identifiers belong to one rendered entry. */
-type PairEvidence = (delivery: string, mirror: string) => boolean;
+type PairEvidence = (delivery: string, mirror: string, deliveryRow: string) => boolean;
 
 /** Generated identifiers can be plain labels, TOON links, or GitHub links. */
 const TRACKER_ID = String.raw`[\p{L}\p{N}](?:[^\s()[\]\\]|\\[\\\x60*_[\]()#|>])*`;
@@ -28,7 +29,7 @@ const ISSUE_REF = String.raw` \(\[#[0-9]+\]\((https://github\.com/[^/\s]+/[^/\s]
 // Generated metadata, links and previews have distinct prefixes and escape
 // embedded references. A prefix check avoids scanning the whole trailer for every candidate.
 const ROW_TRAILER = String.raw`(?=$| _| \[link\]\(| — )`;
-const PAIRED_REFS = new RegExp(TRACKER_REF + TRACKER_REF + "(?:" + ISSUE_REF + ")?" + ROW_TRAILER, "gu");
+const PAIRED_REFS = new RegExp("(" + TRACKER_REF + ")" + TRACKER_REF + "(?:" + ISSUE_REF + ")?" + ROW_TRAILER, "gu");
 const TERMINAL_REF = new RegExp("(?:" + TRACKER_REF + "|" + ISSUE_REF + ")" + ROW_TRAILER, "gu");
 
 /** Undo Markdown escaping and use the tracker’s lowercased identifier spelling. */
@@ -42,11 +43,12 @@ function rowItemIds(line: string, hasPair: PairEvidence | undefined): string[] {
   if (!ref) return [];
   const pair = [...line.matchAll(PAIRED_REFS)].at(-1);
   if (pair && pair.index + pair[0].length === ref.index + ref[0].length) {
-    const first = decodeTrackerRef((pair[1] ?? pair[2])!);
-    const second = decodeTrackerRef((pair[3] ?? pair[4])!);
+    const [, deliveryRef, deliveryLink, deliveryLabel, mirrorLink, mirrorLabel, upstream] = pair;
+    const first = decodeTrackerRef((deliveryLink ?? deliveryLabel)!);
+    const second = decodeTrackerRef((mirrorLink ?? mirrorLabel)!);
     // A title can end in a tracker-shaped parenthesis. Require explicit
     // generated links or the same pair reported by the renderer's claim.
-    if (pair[1] || (pair[3] && pair[5]) || hasPair?.(first, second)) {
+    if (deliveryLink || (mirrorLink && upstream) || hasPair?.(first, second, line.slice(0, pair.index + deliveryRef!.length))) {
       return [first, second];
     }
   }
@@ -207,15 +209,40 @@ function formatObservation(drift: ReturnType<typeof observeCheckDrift>): string 
   ].join("\n");
 }
 
-/** Collect paired claims through the same rendering path used by the writer. */
-function renderedPairs(options: WriteChangelogOptions): Set<string> {
+/** Use the writer's claimed rows and native pairing rules as evidence for ambiguous labels. */
+function renderedPairEvidence(options: WriteChangelogOptions): PairEvidence {
   const pairs = new Set<string>();
-  createChangelog(options, ({ kind, items }) => {
-    if (kind === "item" && items.length === 2) {
+  const singles = new Map<string, { item: PmItem; rows: Set<string> }>();
+  createChangelog(options, ({ kind, items, claim }) => {
+    if (kind !== "item") return;
+    if (items.length === 2) {
       pairs.add(JSON.stringify([items[0]!.id!.toLowerCase(), items[1]!.id!.toLowerCase()]));
+      return;
     }
+    const item = items[0]!;
+    if (!item.id) return;
+    const id = item.id.toLowerCase();
+    const ref = [...claim.matchAll(TERMINAL_REF)].at(-1);
+    if (!ref) return;
+    const entry = singles.get(id) ?? { item, rows: new Set<string>() };
+    entry.rows.add(claim.slice(0, ref.index + ref[0].length));
+    singles.set(id, entry);
   });
-  return pairs;
+
+  return (delivery, mirror, deliveryRow) => {
+    if (pairs.has(JSON.stringify([delivery, mirror]))) return true;
+    const local = singles.get(delivery);
+    const upstream = singles.get(mirror);
+    if (!local?.rows.has(deliveryRow) || !upstream) return false;
+
+    // The committed row can outlive its related edge. Restore that edge in
+    // memory for this exact delivery row and validate both sides with the writer.
+    const items = [local.item, {
+      ...upstream.item,
+      dependencies: [...relatedDependencies(upstream.item), { id: local.item.id!, kind: "related" as const }],
+    }];
+    return projectLinkedDeliveries([{ heading: "", items }], items, options)[0]!.items.length === 1;
+  };
 }
 
 /** Build the same classification, diagnostic and recovery receipt for both file-check commands. */
@@ -223,11 +250,11 @@ export function describeCheckDrift(
   committed: string, generated: string, options: WriteChangelogOptions,
   parsed: RegenerationOptions, invocation: readonly string[],
 ) {
-  let pairs: Set<string> | undefined;
-  /** Render the pair ledger only if an ambiguous trailer needs it. */
-  const hasPair: PairEvidence = (delivery, mirror) => {
-    pairs ??= renderedPairs(options);
-    return pairs.has(JSON.stringify([delivery, mirror]));
+  let verifyPair: PairEvidence | undefined;
+  /** Collect claims only when an ambiguous trailer needs a tracker witness. */
+  const hasPair: PairEvidence = (delivery, mirror, row) => {
+    verifyPair ??= renderedPairEvidence(options);
+    return verifyPair(delivery, mirror, row);
   };
   const drift = observeCheckDrift(committed, generated, (options.sectionBy ?? "category") === "category", hasPair);
   const { classification, changedIn, comparedVersion } = diagnoseCheckDrift(committed, generated, RENDERING_VERSION,

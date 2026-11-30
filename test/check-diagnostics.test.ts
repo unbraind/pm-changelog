@@ -187,18 +187,56 @@ test("drift treats a tracker-shaped title suffix as title text with or without a
   assert.equal(drift.order_only, false);
 });
 
-test("drift recognizes plain paired identifiers from the same renderer's claimed rows", () => {
+/** Build a genuine linked-delivery pair in the generator's native item shape. */
+function deliveryItems(): PmItem[] {
   const url = "https://github.com/example/project/issues/42";
-  const items: PmItem[] = [
+  return [
     { id: "pm-local", type: "Task", status: "closed", close_reason: "Implemented", title: "Delivery", tags: ["gh:example/project#42"] },
     { id: "pm-mirror", type: "Issue", status: "closed", close_reason: "Fixed parser", title: "Mirror", author: "pm-github",
       github_url: url, dependencies: [{ id: "pm-local", kind: "related" }] },
   ];
-  const options = { items, version: "1.0.0" };
+}
+
+test("drift recognizes plain paired identifiers from the same renderer's claimed rows", () => {
+  const options = { items: deliveryItems(), version: "1.0.0" };
   const before = createChangelog(options, undefined, "2026.11.12").markdown;
   const after = createChangelog(options).markdown;
   assert.match(after, /Delivery \(pm-local\) \(pm-mirror\)/);
   assert.notEqual(before, after);
+  const { drift } = describeCheckDrift(before, after, options, {}, ["pm-changelog"]).details;
+  assert.equal(drift.items_added, 0);
+  assert.equal(drift.items_removed, 0);
+  assert.equal(drift.membership_changed, false);
+});
+
+
+test("drift keeps global membership when a committed pair becomes two rows", () => {
+  const items = deliveryItems();
+  const before = createChangelog({ items, version: "1.0.0" }).markdown;
+  const options = { items: [{ ...items[0]! }, { ...items[1]!, dependencies: [] }], version: "1.0.0" };
+  const after = createChangelog(options).markdown;
+  assert.match(before, /Delivery \(pm-local\) \(pm-mirror\)/);
+  assert.match(after, /- Delivery \(pm-local\)\n/);
+  assert.match(after, /- Mirror \(pm-mirror\)/);
+  const { drift } = describeCheckDrift(before, after, options, {}, ["pm-changelog"]).details;
+  assert.equal(drift.items_added, 0);
+  assert.equal(drift.items_removed, 0);
+  assert.equal(drift.membership_changed, false);
+  assert.equal(drift.order_only, false);
+});
+
+test("drift keeps an unrelated mirror title distinct from a reconstructed delivery pair", () => {
+  const [delivery, mirror] = deliveryItems();
+  const local: PmItem = { ...delivery!, tags: ["breaking"] };
+  const oldMirror: PmItem = { ...mirror!, dependencies: [], title: "Delivery (pm-local)" };
+  const anonymous: PmItem = { type: "Task", status: "closed", close_reason: "Implemented change", title: "No reference" };
+  const legacy: PmItem = { ...anonymous, id: "legacy id", title: "Opaque reference" };
+  const options = { items: [local, { ...oldMirror, title: "Independent report" }, anonymous, legacy],
+    version: "1.0.0", contributors: true, breakingChanges: true };
+  const before = createChangelog({ ...options, items: [local, oldMirror, anonymous, legacy] }).markdown;
+  const after = createChangelog(options).markdown;
+  assert.match(before, /Delivery \(pm-local\) \(pm-mirror\)/);
+  assert.match(after, /### Contributors/);
   const { drift } = describeCheckDrift(before, after, options, {}, ["pm-changelog"]).details;
   assert.equal(drift.items_added, 0);
   assert.equal(drift.items_removed, 0);

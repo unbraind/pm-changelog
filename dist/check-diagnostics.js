@@ -2,6 +2,7 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 import { diagnoseCheckDrift, isEntryReorder, regenerationCommand } from "./check-drift.js";
 import { createChangelog, HISTORICAL_RENDERING_VERSIONS, normalizeReleaseHeadingKey, PREVIOUS_RENDERING_VERSION, RENDERING_PROFILES, RENDERING_VERSION, writeChangelog } from "./generator.js";
 import { normalizeLineEndings } from "./line-endings.js";
+import { projectLinkedDeliveries, relatedDependencies } from "./linked-deliveries.js";
 import { normalizeUnicodeText } from "./output-unicode.js";
 /** The structured receipt retains at most this many sections and moves each. */
 const SAMPLE_LIMIT = 5;
@@ -16,7 +17,7 @@ const ISSUE_REF = String.raw ` \(\[#[0-9]+\]\((https://github\.com/[^/\s]+/[^/\s
 // Generated metadata, links and previews have distinct prefixes and escape
 // embedded references. A prefix check avoids scanning the whole trailer for every candidate.
 const ROW_TRAILER = String.raw `(?=$| _| \[link\]\(| — )`;
-const PAIRED_REFS = new RegExp(TRACKER_REF + TRACKER_REF + "(?:" + ISSUE_REF + ")?" + ROW_TRAILER, "gu");
+const PAIRED_REFS = new RegExp("(" + TRACKER_REF + ")" + TRACKER_REF + "(?:" + ISSUE_REF + ")?" + ROW_TRAILER, "gu");
 const TERMINAL_REF = new RegExp("(?:" + TRACKER_REF + "|" + ISSUE_REF + ")" + ROW_TRAILER, "gu");
 /** Undo Markdown escaping and use the tracker’s lowercased identifier spelling. */
 function decodeTrackerRef(value) {
@@ -29,11 +30,12 @@ function rowItemIds(line, hasPair) {
         return [];
     const pair = [...line.matchAll(PAIRED_REFS)].at(-1);
     if (pair && pair.index + pair[0].length === ref.index + ref[0].length) {
-        const first = decodeTrackerRef((pair[1] ?? pair[2]));
-        const second = decodeTrackerRef((pair[3] ?? pair[4]));
+        const [, deliveryRef, deliveryLink, deliveryLabel, mirrorLink, mirrorLabel, upstream] = pair;
+        const first = decodeTrackerRef((deliveryLink ?? deliveryLabel));
+        const second = decodeTrackerRef((mirrorLink ?? mirrorLabel));
         // A title can end in a tracker-shaped parenthesis. Require explicit
         // generated links or the same pair reported by the renderer's claim.
-        if (pair[1] || (pair[3] && pair[5]) || hasPair?.(first, second)) {
+        if (deliveryLink || (mirrorLink && upstream) || hasPair?.(first, second, line.slice(0, pair.index + deliveryRef.length))) {
             return [first, second];
         }
     }
@@ -193,23 +195,51 @@ function formatObservation(drift) {
         ...(moves.length ? [`Moved: ${moves.join(" | ")}${drift.rows_moved > TEXT_LIMIT ? " | …" : ""}.`] : []),
     ].join("\n");
 }
-/** Collect paired claims through the same rendering path used by the writer. */
-function renderedPairs(options) {
+/** Use the writer's claimed rows and native pairing rules as evidence for ambiguous labels. */
+function renderedPairEvidence(options) {
     const pairs = new Set();
-    createChangelog(options, ({ kind, items }) => {
-        if (kind === "item" && items.length === 2) {
+    const singles = new Map();
+    createChangelog(options, ({ kind, items, claim }) => {
+        if (kind !== "item")
+            return;
+        if (items.length === 2) {
             pairs.add(JSON.stringify([items[0].id.toLowerCase(), items[1].id.toLowerCase()]));
+            return;
         }
+        const item = items[0];
+        if (!item.id)
+            return;
+        const id = item.id.toLowerCase();
+        const ref = [...claim.matchAll(TERMINAL_REF)].at(-1);
+        if (!ref)
+            return;
+        const entry = singles.get(id) ?? { item, rows: new Set() };
+        entry.rows.add(claim.slice(0, ref.index + ref[0].length));
+        singles.set(id, entry);
     });
-    return pairs;
+    return (delivery, mirror, deliveryRow) => {
+        if (pairs.has(JSON.stringify([delivery, mirror])))
+            return true;
+        const local = singles.get(delivery);
+        const upstream = singles.get(mirror);
+        if (!local?.rows.has(deliveryRow) || !upstream)
+            return false;
+        // The committed row can outlive its related edge. Restore that edge in
+        // memory for this exact delivery row and validate both sides with the writer.
+        const items = [local.item, {
+                ...upstream.item,
+                dependencies: [...relatedDependencies(upstream.item), { id: local.item.id, kind: "related" }],
+            }];
+        return projectLinkedDeliveries([{ heading: "", items }], items, options)[0].items.length === 1;
+    };
 }
 /** Build the same classification, diagnostic and recovery receipt for both file-check commands. */
 export function describeCheckDrift(committed, generated, options, parsed, invocation) {
-    let pairs;
-    /** Render the pair ledger only if an ambiguous trailer needs it. */
-    const hasPair = (delivery, mirror) => {
-        pairs ??= renderedPairs(options);
-        return pairs.has(JSON.stringify([delivery, mirror]));
+    let verifyPair;
+    /** Collect claims only when an ambiguous trailer needs a tracker witness. */
+    const hasPair = (delivery, mirror, row) => {
+        verifyPair ??= renderedPairEvidence(options);
+        return verifyPair(delivery, mirror, row);
     };
     const drift = observeCheckDrift(committed, generated, (options.sectionBy ?? "category") === "category", hasPair);
     const { classification, changedIn, comparedVersion } = diagnoseCheckDrift(committed, generated, RENDERING_VERSION, HISTORICAL_RENDERING_VERSIONS.map((version) => ({
