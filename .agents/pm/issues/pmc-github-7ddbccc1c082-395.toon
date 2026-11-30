@@ -7,13 +7,35 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#395","github_author:unbraind"
 created_at: "2026-11-29T15:12:57Z"
-updated_at: "2026-11-29T15:14:03.708Z"
+updated_at: "2026-11-30T20:35:19.664Z"
 author: pm-github
-deferred_fields[4]{field,reason}:
+deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #395. Required fields can be filled after triage.
-  assignee,Imported from GitHub issue #395. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #395. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #395. Required fields can be filled after triage.
+comments[4]{created_at,author,text}:
+  "2026-11-30T19:58:05.491Z",codex-agent,Reproduced three LF-only mutation seams on equivalent CRLF source and quote loss with PowerShell Legacy native argument passing. Implementing exact copied argv through the shared CLI and extension guidance and exercising the independent behavioral proofs from CRLF copies.
+  "2026-11-30T20:08:57.605Z",codex-agent,Recorded separate POSIX shell assumptions in the release preparation entry point under GitHub issue #403. Published-file comparison was tracked under #363 and the generator-drift proof under #346. The copied command launches the installed PM JavaScript entry directly on Windows. The independent proof cases restore the original checkout bytes.
+  "2026-11-30T20:19:10.476Z",codex-agent,Behavioral revert proofs ran in disposable package copies. Restoring legacy PowerShell word quoting failed 2 assertions covering the exact standalone and hosted headings. Restoring the Windows pm shim invocation failed the launcher assertion. Removing CRLF normalization failed all 3 independent proof tests at their mutation seams. The unchanged target behavior remains under fixed and restored controls for each proof.
+  "2026-11-30T20:35:10.149Z",codex-agent,"Local gates passed on the named files. The reference and identity/privacy batch passed 416/416 at the repository quick depth, and the focused PowerShell Legacy selection passed 5/5. The first linked run passed 36/38 and hit two subprocess deadlines. Both timed-out cases passed the pinned CLI retry with PM_TEST_TIME_SCALE=3, including the CRLF stale packed proof and both npm and Bun consumers. Build, typecheck, test compilation, docstrings, workflow YAML, and the 123-file package allowlist and privacy scan passed. CI owns full release and coverage gates."
+files[11]{path,scope}:
+  .github/workflows/ci.yml,project
+  scripts/accept-stable-review.ts,project
+  scripts/proof-workspace.ts,project
+  scripts/prove-agent-contract-drift-revert.ts,project
+  scripts/prove-contract-changes-revert.ts,project
+  scripts/prove-stable-fixture-hygiene.ts,project
+  src/check-drift.ts,project
+  src/extension.ts,project
+  test/check-generator-drift.test.ts,project
+  test/contract-projections.test.ts,project
+  test/independent-proof-portability.test.ts,project
+tests[2]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-concurrency=2 test/check-generator-drift.test.ts test/contract-projections.test.ts test/independent-proof-portability.test.ts,project,1200,codex-agent,"2026-11-30T20:09:02.423Z",local_mutation,fix/windows-copied-regeneration-commands
+  "node --test --test-concurrency=2 \"--test-name-pattern=packed contract projections run without Bun installed|CRLF proof: stale-packed-dist\" test/contract-projections.test.ts test/independent-proof-portability.test.ts",project,1200,codex-agent,"2026-11-30T20:26:55.676Z",local_mutation,fix/windows-copied-regeneration-commands
+docs[2]{path,scope}:
+  docs/stable-check-evidence.md,project
+  docs/usage.md,project
 github_close_reason: ""
 github_closed_at: ""
 github_created_at: "2026-11-29T15:12:57Z"

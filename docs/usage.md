@@ -114,10 +114,15 @@ with canonical flag names. `--check`, `--check-pending`, `--github-output` and
 `--pm-arg=value` spelling so leading dashes remain values. The tool never infers
 an executable from an embedding host's argv. The JSON receipt includes
 `regeneration_argv`, `regeneration_shell` and `regeneration_input_required`.
-POSIX is the default shell; win32 guidance supplies a PowerShell form and its
-lossless JSON argv. For stdin, no standalone command is advertised: rerun the
-original input pipe without `--check` or `--check-pending`, supplying the same input to the emitted
-argv. `--no-check-diff` hides only the diff.
+On Windows, copy the command into Windows PowerShell 5.1 or PowerShell 7
+with Node available. The command carries the argv as UTF-8 data and launches
+the executable directly, preserving embedded quotes and bypassing package
+manager shell shims. The pm extension includes the command in its default
+diagnostic and provides `regeneration_argv` and `regeneration_shell` facts
+in the error context.
+On POSIX, copy the command into a POSIX shell. For stdin, rerun the
+original input pipe without `--check` or `--check-pending`, supplying the
+same input to the emitted argv. `--no-check-diff` hides only the diff.
 
 The receipt includes `rendering_version` and `previous_rendering_version`.
 `RENDERING_VERSION` in `src/generator.ts` identifies the output contract,

@@ -190,6 +190,20 @@ export function canonicalRegenerationOptions(options: Readonly<Record<string, un
   return result;
 }
 
+/** Encode the argument vector as data so both PowerShell 5.1 and 7 hand
+ * Node a quote-free payload. Node then launches the real executable without
+ * a shell, preserving empty values, Unicode, and embedded quotes. */
+function powerShellRegenerationCommand(argv: readonly string[]): string {
+  const script = [
+    "const [file, ...args] = JSON.parse(Buffer.from(process.argv[1], 'base64').toString('utf8'));",
+    "const result = require('node:child_process').spawnSync(file, args, { stdio: 'inherit' });",
+    "if (result.error) throw result.error;",
+    "process.exitCode = result.status ?? 1;",
+  ].join(" ");
+  const quote = (arg: string): string => "'" + arg.replaceAll("'", "''") + "'";
+  return "& node --input-type=commonjs -e " + quote(script) + " " + Buffer.from(JSON.stringify(argv), "utf8").toString("base64");
+}
+
 /** Build from parsed flags, never process.argv or an inferred host entrypoint.
  * Equals syntax keeps leading-dash option values intact, notably --pm-arg pairs.
  * Receipts always include argv, and Windows text explicitly targets PowerShell. */
@@ -205,7 +219,7 @@ export function regenerationCommand(options: RegenerationOptions, invocation: re
   if (options.stdin === true) return { argv, input_required: true, shell,
     message: `Regeneration requires the same stdin input or original pipe. Rerun the original pipe without --check or --check-pending; regeneration argv ${JSON.stringify(argv)}.` };
   const command = shell === "powershell"
-    ? "& " + argv.map((arg) => "'" + arg.replace(/'/g, "''") + "'").join(" ")
+    ? powerShellRegenerationCommand(argv)
     : argv.map((arg) => /^[a-zA-Z0-9_./:=@,+-]+$/.test(arg) ? arg : "'" + arg.replace(/'/g, "'\\''") + "'").join(" ");
   return { argv, command, input_required: false, shell,
     message: `Run ${command}${shell === "powershell" ? ` (PowerShell); argv ${JSON.stringify(argv)}` : ""}.` };

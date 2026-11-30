@@ -2,13 +2,15 @@ import { testDepth } from "./support/depth.ts";
 /** Adversarial projection parity, including historical nulls and packed consumers. */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import test from "node:test";
 import { decode, encode } from "@toon-format/toon";
 import { auditChangelogClaims, buildChangelogDocument, createChangelog, createChangelogSummary, formatClaimAudit, formatSummaryLine } from "../src/index.ts";
 import type { PmItem } from "../src/index.ts";
+import { scaledBudget, selectCommand } from "../scripts/acceptance-process.ts";
+import { proofEnvironment } from "../scripts/proof-workspace.ts";
 
 const declaration = { before: "Allowed", after: "Refused", migrate: "Handle the refusal" };
 const base: PmItem = { id: "fixture-projection", title: "Contract", type: "Task", status: "closed", close_reason: "Delivered PR #12" };
@@ -85,11 +87,12 @@ test("packed contract projections agree in Node and available Bun SDK, CLI and h
   const cwd = mkdtempSync(join(tmpdir(), "pm-contract-packed-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const home = join(cwd, "home"); mkdirSync(home);
-  const childEnv = { PATH: process.env.PATH, HOME: home, NPM_CONFIG_USERCONFIG: "/dev/null", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", DO_NOT_TRACK: "1", GIT_CEILING_DIRECTORIES: tmpdir() };
+  const childEnv = { ...proofEnvironment(home), GIT_CEILING_DIRECTORIES: tmpdir() };
   /** Run real package tools without inherited credentials and surface assertion failures. */
   const run = (binary: string, args: string[], directory: string) => {
-    const result = spawnSync(binary, args, { cwd: directory, env: childEnv, encoding: "utf8", timeout: 120000 });
-    assert.equal(result.status, 0, result.stdout + result.stderr);
+    const command = selectCommand(binary, args, { platform: process.platform, execPath: process.execPath, npmExecPath: process.env.npm_execpath, exists: existsSync });
+    const result = spawnSync(command.command, command.args, { cwd: directory, env: childEnv, shell: command.shell, encoding: "utf8", timeout: scaledBudget(120000) });
+    assert.equal(result.status, 0, result.error?.message ?? result.stdout + result.stderr);
     return result.stdout;
   };
   const packed = JSON.parse(run("npm", ["pack", "--ignore-scripts", "--json", "--pack-destination", cwd], resolve("."))) as { filename: string }[];
@@ -117,17 +120,26 @@ test("packed contract projections run without Bun installed", (t) => {
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const bin = join(cwd, "bin"), home = join(cwd, "home");
   mkdirSync(bin); mkdirSync(home);
-  const npm = (process.env.PATH ?? "").split(delimiter).map((path) => join(path, "npm")).find(existsSync);
-  assert.ok(npm, "npm is required by the documented Node setup");
-  symlinkSync(process.execPath, join(bin, "node"));
-  symlinkSync(npm, join(bin, "npm"));
-  // npm spawns lifecycle and exec commands through sh, so the Bun-free PATH still needs a POSIX shell.
-  const sh = [...(process.env.PATH ?? "").split(delimiter), "/bin", "/usr/bin"].map((path) => join(path, "sh")).find(existsSync);
-  if (process.platform !== "win32") { assert.ok(sh, "a POSIX shell is required for npm"); symlinkSync(sh!, join(bin, "sh")); }
+  const childEnv: NodeJS.ProcessEnv = { ...proofEnvironment(home), PATH: bin };
+  if (process.platform === "win32") {
+    const npm = selectCommand("npm", [], { platform: "win32", execPath: process.execPath, npmExecPath: childEnv.npm_execpath, exists: existsSync });
+    assert.equal(npm.shell, false, "the isolated Node setup needs the npm JavaScript entry");
+    childEnv.npm_execpath = npm.args[0];
+    copyFileSync(process.execPath, join(bin, "node.exe"));
+  } else {
+    const npm = (process.env.PATH ?? "").split(delimiter).map((path) => join(path, "npm")).find(existsSync);
+    assert.ok(npm, "npm is required by the documented Node setup");
+    symlinkSync(process.execPath, join(bin, "node"));
+    symlinkSync(npm, join(bin, "npm"));
+    // npm spawns lifecycle and exec commands through sh, even on this Bun-free PATH.
+    const sh = [...(process.env.PATH ?? "").split(delimiter), "/bin", "/usr/bin"].map((path) => join(path, "sh")).find(existsSync);
+    assert.ok(sh, "a POSIX shell is required for npm");
+    symlinkSync(sh, join(bin, "sh"));
+  }
   const result = spawnSync(process.execPath, ["--test", "--test-concurrency=2", "--test-name-pattern=^packed contract projections agree", "test/contract-projections.test.ts"], {
-    cwd: resolve("."), encoding: "utf8", timeout: 120000,
-    env: { PATH: bin, HOME: home, NPM_CONFIG_USERCONFIG: "/dev/null", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", DO_NOT_TRACK: "1" },
+    cwd: resolve("."), encoding: "utf8", timeout: scaledBudget(120000),
+    env: childEnv,
   });
-  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.equal(result.status, 0, result.error?.message ?? result.stdout + result.stderr);
   assert.match(result.stdout, /pass 1/);
 });

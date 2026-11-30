@@ -2,19 +2,23 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { devNull, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { PmClient, runInit } from "@unbrained/pm-cli/sdk";
 import { initGitFixture } from "../test/git-fixture.ts";
+import { scaledBudget, selectCommand } from "./acceptance-process.ts";
+import { proofEnvironment } from "./proof-workspace.ts";
 
 const scratch = mkdtempSync(join(tmpdir(), "pm-stable-review-pack-"));
 const repository = resolve(import.meta.dirname, "..");
+const cache = process.argv[2] ?? scratch;
 const pinned = (JSON.parse(readFileSync(join(repository, "package.json"), "utf8")) as { devDependencies: Record<string, string> }).devDependencies["@unbrained/pm-cli"];
-const childEnv = { PATH: process.env.PATH, HOME: scratch, NPM_CONFIG_USERCONFIG: devNull, npm_config_userconfig: devNull, NPM_CONFIG_AUDIT: "false", NPM_CONFIG_FUND: "false", DO_NOT_TRACK: "1", GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: "1", GIT_CEILING_DIRECTORIES: dirname(scratch), GIT_AUTHOR_NAME: "Fixture", GIT_COMMITTER_NAME: "Fixture", GIT_AUTHOR_EMAIL: "fixture@example.invalid", GIT_COMMITTER_EMAIL: "fixture@example.invalid", GIT_AUTHOR_DATE: "2026-11-07T10:00:00Z", GIT_COMMITTER_DATE: "2026-11-07T10:00:00Z" };
+const childEnv: NodeJS.ProcessEnv = { ...proofEnvironment(scratch), npm_config_userconfig: devNull, NPM_CONFIG_PREFER_OFFLINE: "true", npm_config_cache: join(cache, "npm-cache"), BUN_INSTALL_CACHE_DIR: join(cache, "bun-cache"), NPM_CONFIG_AUDIT: "false", NPM_CONFIG_FUND: "false", GIT_CEILING_DIRECTORIES: dirname(scratch), GIT_AUTHOR_NAME: "Fixture", GIT_COMMITTER_NAME: "Fixture", GIT_AUTHOR_EMAIL: "fixture@example.invalid", GIT_COMMITTER_EMAIL: "fixture@example.invalid", GIT_AUTHOR_DATE: "2026-11-07T10:00:00Z", GIT_COMMITTER_DATE: "2026-11-07T10:00:00Z" };
 /** Capture installer output and run the packed launchers without inherited credentials. */
 function run(binary: string, args: string[], cwd: string): string {
-  return execFileSync(binary, args, { cwd, env: childEnv, encoding: "utf8", stdio: "pipe", timeout: 240000, maxBuffer: 8 * 1024 * 1024 });
+  const command = selectCommand(binary, args, { platform: process.platform, execPath: process.execPath, npmExecPath: childEnv.npm_execpath, exists: existsSync });
+  return execFileSync(command.command, command.args, { cwd, env: childEnv, shell: command.shell, encoding: "utf8", stdio: "pipe", timeout: scaledBudget(240000), maxBuffer: 8 * 1024 * 1024 });
 }
 try {
   run("npm", ["run", "build"], repository);

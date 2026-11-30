@@ -27,7 +27,8 @@ import { auditChangelogClaims, assertChangelogClaims, formatClaimAudit, parseCla
 import { countNonChangeClosures } from "./closure-policy.ts";
 
 import { PENDING_ONLY_MESSAGE, diagnoseCheckDrift, regenerationCommand, canonicalRegenerationOptions, trackerReorderExplanation } from "./check-drift.ts";
-import { RENDERING_VERSION, PREVIOUS_RENDERING_VERSION, HISTORICAL_RENDERING_VERSIONS, RENDERING_PROFILES, assertRequestedRelease, requestedReleaseSuppressed, MissingRequestedReleaseError, buildChangelogDocument, createChangelog, createChangelogSummary, explainChangelogSelection, formatSummaryLine, lintChangelogEntries, parseChangelogEntryFrom, mergeChangelog, suggestSemver, writeChangelog } from "./generator.ts";
+import type { RegenerationOptions } from "./check-drift.ts";
+import { RENDERING_VERSION, PREVIOUS_RENDERING_VERSION, HISTORICAL_RENDERING_VERSIONS, RENDERING_PROFILES, assertRequestedRelease, requestedReleaseSuppressed, MissingRequestedReleaseError, buildChangelogDocument, createChangelog, createChangelogSummary, explainChangelogSelection, formatSummaryLine, lintChangelogEntries, parseChangelogEntryFrom, mergeChangelog, resolveInstalledPmCommand, suggestSemver, writeChangelog } from "./generator.ts";
 import {
   MissingTagHistoryError,
   resolveGenerationReleaseWindows,
@@ -36,6 +37,15 @@ import {
 } from "./release-context.ts";
 import { resolveGitReleaseHistory } from "./release-membership.ts";
 import type { ChangelogEntryFrom, ChangelogGroupBy, ChangelogItemRefStyle, ChangelogSectionBy, GenerateChangelogOptions, PmItem } from "./types.ts";
+
+/** Render Windows guidance with the installed PM JavaScript entry, bypassing npm
+ * and Bun shims. The structured argv describes the same launch as the copied text. */
+function extensionRegenerationCommand(options: RegenerationOptions, pmRoot: string, json: boolean | undefined, platform: NodeJS.Platform = process.platform) {
+  const args = ["--path", pmRoot, ...(json ? ["--json"] : []), "changelog", "generate"];
+  if (platform !== "win32") return regenerationCommand(options, ["pm", ...args], platform);
+  const host = resolveInstalledPmCommand();
+  return regenerationCommand(options, [host.bin, ...host.argsPrefix, ...args], platform);
+}
 
 /**
  * Marks a command result as JSON text that pm-changelog has already rendered.
@@ -456,11 +466,11 @@ export default defineExtension({
           })));
           const { classification } = drift;
           const parsed = canonicalRegenerationOptions(ctx.options, generateCommand.flags ?? []);
-          const guidance = classification === "tracker_changed" ? undefined : regenerationCommand(parsed, ["pm", "--path", ctx.pm_root, ...(ctx.global.json ? ["--json"] : []), "changelog", "generate"]);
+          const guidance = classification === "tracker_changed" ? undefined : extensionRegenerationCommand(parsed, ctx.pm_root, ctx.global.json);
           const diagnosis = `Drift classification: ${classification}.${classification === "rendering_changed" ? ` The generator's rendering changed in ${drift.changedIn} (matches rendering profile ${drift.comparedVersion}).` : ""}${classification === "tracker_changed" ? trackerReorderExplanation(committed, result.markdown) : ""}`;
           const remedy = guidance ? ` ${guidance.message} this is a one-time regeneration after a pm-changelog upgrade.` : "";
           throw new PmCliError(`Changelog is out of date: ${result.output}\n${diagnosis}${remedy}`, EXIT_CODE.GENERIC_FAILURE, {
-            code: classification, required: guidance?.command, verification_errors: [`rendering_version=${RENDERING_VERSION}`, `previous_rendering_version=${PREVIOUS_RENDERING_VERSION}`, ...(drift.changedIn ? [`rendering_changed_in=${drift.changedIn}`, `compared_rendering_version=${drift.comparedVersion}`] : []), ...(guidance ? [`regeneration_argv=${JSON.stringify(guidance.argv)}`] : [])],
+            code: classification, required: guidance?.command, verification_errors: [`rendering_version=${RENDERING_VERSION}`, `previous_rendering_version=${PREVIOUS_RENDERING_VERSION}`, ...(drift.changedIn ? [`rendering_changed_in=${drift.changedIn}`, `compared_rendering_version=${drift.comparedVersion}`] : []), ...(guidance ? [`regeneration_argv=${JSON.stringify(guidance.argv)}`, `regeneration_shell=${guidance.shell}`] : [])],
           });
         }
         if (result.classification) console.error(PENDING_ONLY_MESSAGE);
@@ -840,6 +850,7 @@ function parseBodyPreviewOption(options: Record<string, unknown>): number | unde
 
 /** Internal behavior surface used by package-local extension coverage tests. */
 export const extensionTestSurface = {
+  extensionRegenerationCommand,
   bodyEnrichmentDependencies: BODY_ENRICHMENT_DEPENDENCIES,
   booleanOption,
   enrichItemBodies,

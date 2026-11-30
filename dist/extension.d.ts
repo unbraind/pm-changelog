@@ -1,5 +1,9 @@
 import { locateItem, readLocatedItem, readSettings, resolveItemTypeRegistry } from "@unbrained/pm-cli/sdk";
+import type { RegenerationOptions } from "./check-drift.ts";
 import type { ChangelogItemRefStyle, PmItem } from "./types.ts";
+/** Render Windows guidance with the installed PM JavaScript entry, bypassing npm
+ * and Bun shims. The structured argv describes the same launch as the copied text. */
+declare function extensionRegenerationCommand(options: RegenerationOptions, pmRoot: string, json: boolean | undefined, platform?: NodeJS.Platform): import("./check-drift.ts").RegenerationGuidance;
 /**
  * Marks a command result as JSON text that pm-changelog has already rendered.
  *
@@ -76,6 +80,7 @@ declare function parseLimitOption(options: Record<string, unknown>): number | un
 declare function parseBodyPreviewOption(options: Record<string, unknown>): number | undefined;
 /** Internal behavior surface used by package-local extension coverage tests. */
 export declare const extensionTestSurface: {
+    extensionRegenerationCommand: typeof extensionRegenerationCommand;
     bodyEnrichmentDependencies: BodyEnrichmentDependencies;
     booleanOption: typeof booleanOption;
     enrichItemBodies: typeof enrichItemBodies;

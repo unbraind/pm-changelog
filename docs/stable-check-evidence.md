@@ -154,6 +154,19 @@ must rebuild it and pass real npm/Bun consumers; reverting the build must fail
 with the stale-code marker. The pinned pm linked-test runner records the proof's
 execution without adding test-run artifacts to the package tracker.
 
+The independent proof scripts accept LF and CRLF checkouts and preserve the
+original bytes in their restored controls. Run a focused proof with Node on
+Windows or POSIX from the repository root after installing and building.
+
+```text
+node scripts/prove-contract-changes-revert.ts "shared entry-source policy"
+node scripts/prove-agent-contract-drift-revert.ts "complete release replay"
+node scripts/prove-stable-fixture-hygiene.ts stale-packed-dist
+```
+
+Omit the rule name to run a script's complete proof. The packing proof needs
+both npm and Bun on PATH.
+
 The linked proof passed in 125.288 seconds: all four independent reversions
 failed, and every fixed/restored run passed. Restored npm and Bun consumers each
 preserved seven projections and passed Node/Bun unchanged-file checks using one
