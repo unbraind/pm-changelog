@@ -301,8 +301,17 @@ function regenerationArgvJson(argv: readonly string[], protect: boolean,
   // invocation-scoped redaction so a long unrelated value stays compact.
   const encode = (arg: string) => '"' + arg.replace(/[\s\S]/g, escapeJsonCharacter) + '"';
   if (!redact) return `[${argv.map(encode).join(",")}]`;
-  const words = argv.map((arg) => JSON.stringify(arg).replace(/@|%(?=\^?40)/gi, escapeJsonCharacter));
-  const compact = `[${words.map((word, index) => redact(word) === word ? word : encode(argv[index])).join(",")}]`;
+  const escapeMarkers = (word: string) => word.replace(/@|%(?=\^?40)/gi, escapeJsonCharacter);
+  const words = argv.map((arg) => {
+    const word = escapeMarkers(JSON.stringify(arg));
+    if (redact(word) === word) return word;
+    // Break the redactor's fragment matches without expanding every code unit.
+    const sparse = '"' + arg.replace(/[\s\S]{1,4}/g, (chunk) =>
+      escapeJsonCharacter(chunk[0]) + JSON.stringify(chunk.slice(1)).slice(1, -1)) + '"';
+    const protectedWord = escapeMarkers(sparse);
+    return redact(protectedWord) === protectedWord ? protectedWord : encode(arg);
+  });
+  const compact = `[${words.join(",")}]`;
   return redact(compact) === compact ? compact : `[${argv.map(encode).join(",")}]`;
 }
 

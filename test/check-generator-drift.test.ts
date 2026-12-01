@@ -407,6 +407,11 @@ test("JSON replay only expands values affected by projected redaction", () => {
   assert.equal(redact(encoded), encoded);
   assert.deepEqual(JSON.parse(encoded), argv);
   assert.ok(encoded.includes(JSON.stringify(title)));
+  assert.ok(encoded.length < JSON.stringify(argv).length + 150);
+  const redactEscapes = (text: string) => redact(text).replaceAll(String.raw`\u0043:`, "[redacted]");
+  const protectedArgv = regenerationArgvJson(argv, true, redactEscapes);
+  assert.equal(redactEscapes(protectedArgv), protectedArgv);
+  assert.deepEqual(JSON.parse(protectedArgv), argv);
   const wholeVector = (text: string) => text.replaceAll('"pm","C:', "[redacted]");
   const fallback = regenerationArgvJson(argv, true, wholeVector);
   assert.equal(wholeVector(fallback), fallback);
@@ -734,6 +739,12 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
       const prefix = shell === "powershell" ? powerShellPrefix : "pm --path ";
       const line = raw.split(/\r?\n/).map((text) => text.trim()).find((text) => text.startsWith(prefix));
       assert.ok(line, raw);
+      const argvFact = /^\s*- regeneration_argv=(.+)$/m.exec(raw);
+      assert.ok(argvFact);
+      const argv = JSON.parse(argvFact[1]) as string[];
+      assert.ok(argv.includes(`--output=${f.output}`));
+      assert.match(raw, new RegExp(`regeneration_shell=${shell}\\b`));
+      assertCopiedCommand(line, argv, shell);
       command = line;
     }
     assert.equal(readFileSync(f.output, "utf8"), legacy);
@@ -830,6 +841,68 @@ test("registered generate checks keep long replay argv inside the pinned host di
     assert.ok(argv.includes(`--output=${output}`));
     assert.ok(argv.includes(f.pmRoot));
     assertCopiedCommand(receipt.required, argv, shell);
+  }
+});
+
+test("hosted replay budgets count UTF-8 bytes and JSON escaping across the whole bundle", () => {
+  const { hostedDriftPayloadFits } = extensionTestSurface;
+  const payload = { title: "Changelog", detail: "Drift", required: "pm changelog generate", verification_errors: ["regeneration_argv=[]"] };
+  const ceilings = { text: 384, json: 512 };
+  for (const json of [true, false]) {
+    assert.ok(hostedDriftPayloadFits(payload, json, ceilings));
+    assert.ok(hostedDriftPayloadFits(payload, json));
+    assert.equal(hostedDriftPayloadFits({ ...payload, required: "😀".repeat(300) }, json, ceilings), false);
+    assert.equal(hostedDriftPayloadFits({ ...payload, verification_errors: ["x".repeat(950)], required: "y".repeat(100) }, json, ceilings), false);
+  }
+  const quoteHeavy = { ...payload, required: '"'.repeat(600) };
+  assert.ok(hostedDriftPayloadFits(quoteHeavy, false, ceilings));
+  assert.equal(hostedDriftPayloadFits(quoteHeavy, true, ceilings), false);
+});
+
+test("registered generate checks withhold oversized replay atomically in text and JSON", async (t) => {
+  const f = await fixture(t, "pm-rendering-budget-");
+  installFixtureExtension(f.pmRoot);
+  const host = resolveInstalledPmCommand();
+  const env = { ...process.env, PM_TELEMETRY_DISABLED: "1", PM_SENTRY_DISABLED: "1" };
+  const output = join(f.cwd, "replay.md");
+  const action = "Rerun the original command without --check or --check-pending using the same options.";
+  const prefix = ["--path", f.pmRoot];
+  const cases = ["Contact:ops@example.invalid ".padEnd(1400, "x"), "Release notes Café 'quoted' ".repeat(150)];
+  for (const title of cases) {
+    rmSync(output, { force: true });
+    const flags = ["changelog", "generate", "--release-version=1.2.0", "--date=2026-11-01", "--mode=prepend", `--output=${output}`, `--title=${title}`];
+    const run = (json: boolean, extra: string[] = []) => spawnSync(host.bin, [...host.argsPrefix, ...prefix, ...(json ? ["--json"] : []), ...flags, ...extra], { cwd: f.cwd, env, encoding: "utf8" });
+    assert.equal(run(false).status, 0);
+    const current = readFileSync(output, "utf8");
+    const heading = `# ${title}\n`;
+    assert.ok(current.startsWith(heading));
+    const legacy = current.replace(heading, heading + "\n## Unreleased\n\nNo changes.\n");
+    writeFileSync(output, legacy);
+    for (const json of [true, false]) {
+      const check = run(json, ["--check-pending"]);
+      assert.equal(check.status, 1, check.error?.message ?? check.stderr);
+      const raw = check.stdout.trim() || check.stderr.trim();
+      assert.match(raw, /rendering_changed/);
+      if (json) {
+        const receipt = JSON.parse(raw) as { required: string; verification_errors: string[]; diagnostic_output?: { truncated: boolean } };
+        assert.ok(!receipt.diagnostic_output?.truncated);
+        // The PowerShell representation of the shorter title may fit the larger JSON budget.
+        if (process.platform === "win32" && title.length === 1400 && receipt.required !== action) {
+          const fact = receipt.verification_errors.find((line) => line.startsWith("regeneration_argv="));
+          assert.ok(fact);
+          const argv = JSON.parse(fact.slice("regeneration_argv=".length)) as string[];
+          assert.ok(argv.includes(`--title=${title}`));
+          assert.ok(receipt.verification_errors.includes("regeneration_shell=powershell"));
+          assertCopiedCommand(receipt.required, argv, "powershell");
+          continue;
+        }
+        assert.equal(receipt.required, action);
+        assert.ok(receipt.verification_errors.includes("regeneration_replay=rerun_original"));
+      }
+      assert.ok(raw.includes(action), `expected a complete fallback action in the ${json ? "JSON" : "text"} diagnostic`);
+      assert.doesNotMatch(raw, /--title=|regeneration_argv=|regeneration_shell=|FromBase64String|printf '%b'/);
+    }
+    assert.equal(readFileSync(output, "utf8"), legacy);
   }
 });
 

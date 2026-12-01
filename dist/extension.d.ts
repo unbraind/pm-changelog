@@ -4,6 +4,18 @@ import type { ChangelogItemRefStyle, PmItem } from "./types.ts";
 /** Render Windows guidance with the installed PM JavaScript entry, bypassing npm
  * and Bun shims. The structured argv describes the same launch as the copied text. */
 declare function extensionRegenerationCommand(options: RegenerationOptions, pmRoot: string, json: boolean | undefined, platform?: NodeJS.Platform): import("./check-drift.ts").RegenerationGuidance;
+/** Payload owned by the extension before the host adds diagnostic metadata. */
+interface HostedDriftPayload {
+    title: string;
+    detail: string;
+    required?: string;
+    verification_errors: readonly string[];
+}
+/** Check the whole replay bundle before any part enters the host's bounded diagnostic. */
+declare function hostedDriftPayloadFits(payload: HostedDriftPayload, json: boolean | undefined, ceilings?: Readonly<{
+    text: number;
+    json: number;
+}>): boolean;
 /**
  * Marks a command result as JSON text that pm-changelog has already rendered.
  *
@@ -81,6 +93,7 @@ declare function parseBodyPreviewOption(options: Record<string, unknown>): numbe
 /** Internal behavior surface used by package-local extension coverage tests. */
 export declare const extensionTestSurface: {
     extensionRegenerationCommand: typeof extensionRegenerationCommand;
+    hostedDriftPayloadFits: typeof hostedDriftPayloadFits;
     bodyEnrichmentDependencies: BodyEnrichmentDependencies;
     booleanOption: typeof booleanOption;
     enrichItemBodies: typeof enrichItemBodies;

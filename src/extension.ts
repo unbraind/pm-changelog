@@ -4,12 +4,14 @@ import { resolve } from "node:path";
 
 import {
   defineExtension,
+  estimatePmOutputTokens,
   getActiveExtensionRegistrations,
   listAllItemMetadata,
   locateItem,
   readLocatedItem,
   readSettings,
   resolveItemTypeRegistry,
+  resolvePmDiagnosticOutputBudget,
   resolveRuntimeStatusRegistry,
   EXIT_CODE,
   PmCliError,
@@ -46,6 +48,29 @@ function extensionRegenerationCommand(options: RegenerationOptions, pmRoot: stri
   const host = resolveInstalledPmCommand();
   return regenerationCommand(options, [host.bin, ...host.argsPrefix, ...args], platform);
 }
+
+/** Payload owned by the extension before the host adds diagnostic metadata. */
+interface HostedDriftPayload {
+  title: string;
+  detail: string;
+  required?: string;
+  verification_errors: readonly string[];
+}
+
+/** Reserve bytes for PM's formatting, refusal metadata and compact recovery fields. */
+const HOSTED_ERROR_ENVELOPE_BYTES = { text: 512, json: 1024 };
+
+/** Check the whole replay bundle before any part enters the host's bounded diagnostic. */
+function hostedDriftPayloadFits(payload: HostedDriftPayload, json: boolean | undefined,
+  ceilings = resolvePmDiagnosticOutputBudget("error").default_max_estimated_tokens_by_format): boolean {
+  const format = json ? "json" : "text";
+  const rendered = json ? JSON.stringify(payload, null, 2)
+    : [payload.title, payload.detail, payload.required, ...payload.verification_errors].join("\n");
+  return estimatePmOutputTokens(Buffer.byteLength(rendered, "utf8") + HOSTED_ERROR_ENVELOPE_BYTES[format]) <= ceilings[format];
+}
+
+/** A bounded action for invocations that do not fit as an exact replay. */
+const RERUN_ORIGINAL_REGENERATION = "Rerun the original command without --check or --check-pending using the same options.";
 
 /**
  * Marks a command result as JSON text that pm-changelog has already rendered.
@@ -472,19 +497,27 @@ export default defineExtension({
           const remedy = guidance?.command
             ? ` Use the supplied regeneration command because ${reason}`
             : guidance ? ` ${guidance.message} ${reason}` : "";
-          // PM can build its own attempted command and retry from the original
-          // invocation, even after the producer withholds its replay.
+          // Keep the host from echoing a second, unbounded copy of the input.
           const privateReplay = guidance
             ? guidance.input_required && guidance.argv.length === 0
             : regenerationOptionsCarryCredentials(parsed);
-          const recovery = privateReplay ? {
+          const recovery = {
             recovery_mode: "compact" as const,
-            attempted_command: "pm changelog generate [arguments withheld]",
+            attempted_command: privateReplay ? "pm changelog generate [arguments withheld]" : "pm changelog generate [original arguments]",
             normalized_args: ["changelog", "generate"],
-            suggested_retry: "pm changelog generate --help",
-          } : undefined;
-          throw new PmCliError(`Changelog is out of date: ${result.output}\n${diagnosis}${remedy}`, EXIT_CODE.GENERIC_FAILURE, {
-            code: classification, required: guidance?.command, recovery, verification_errors: [`rendering_version=${RENDERING_VERSION}`, `previous_rendering_version=${PREVIOUS_RENDERING_VERSION}`, ...(drift.changedIn ? [`rendering_changed_in=${drift.changedIn}`, `compared_rendering_version=${drift.comparedVersion}`] : []), ...(guidance ? [`regeneration_argv=${guidance.argv_json}`, `regeneration_shell=${guidance.shell}`] : [])],
+            suggested_retry: privateReplay ? "pm changelog generate --help" : undefined,
+          };
+          const facts = [`rendering_version=${RENDERING_VERSION}`, `previous_rendering_version=${PREVIOUS_RENDERING_VERSION}`,
+            ...(drift.changedIn ? [`rendering_changed_in=${drift.changedIn}`, `compared_rendering_version=${drift.comparedVersion}`] : [])];
+          const verificationErrors = guidance ? [...facts, `regeneration_argv=${guidance.argv_json}`, `regeneration_shell=${guidance.shell}`] : facts;
+          const title = `Changelog is out of date: ${result.output}`;
+          const detail = `${title}\n${diagnosis}${remedy}`;
+          const fits = hostedDriftPayloadFits({ title, detail, required: guidance?.command, verification_errors: verificationErrors }, ctx.global.json);
+          const rerunOriginal = !fits && guidance !== undefined && !privateReplay;
+          const compactDetail = `Changelog is out of date.\n${diagnosis}${rerunOriginal ? ` ${reason}` : remedy}`;
+          throw new PmCliError(fits ? detail : compactDetail, EXIT_CODE.GENERIC_FAILURE, {
+            code: classification, required: rerunOriginal ? RERUN_ORIGINAL_REGENERATION : guidance?.command, recovery,
+            verification_errors: rerunOriginal ? [...facts, "regeneration_replay=rerun_original"] : verificationErrors,
           });
         }
         if (result.classification) console.error(PENDING_ONLY_MESSAGE);
@@ -865,6 +898,7 @@ function parseBodyPreviewOption(options: Record<string, unknown>): number | unde
 /** Internal behavior surface used by package-local extension coverage tests. */
 export const extensionTestSurface = {
   extensionRegenerationCommand,
+  hostedDriftPayloadFits,
   bodyEnrichmentDependencies: BODY_ENRICHMENT_DEPENDENCIES,
   booleanOption,
   enrichItemBodies,

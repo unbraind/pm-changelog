@@ -7,13 +7,13 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#395","github_author:unbraind"
 created_at: "2026-11-29T15:12:57Z"
-updated_at: "2026-12-01T05:42:43.919Z"
+updated_at: "2026-12-01T07:55:36.894Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #395. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #395. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #395. Required fields can be filled after triage.
-comments[48]{created_at,author,text}:
+comments[51]{created_at,author,text}:
   "2026-11-30T19:58:05.491Z",codex-agent,Reproduced three LF-only mutation seams on equivalent CRLF source and quote loss with PowerShell Legacy native argument passing. Implementing exact copied argv through the shared CLI and extension guidance and exercising the independent behavioral proofs from CRLF copies.
   "2026-11-30T20:08:57.605Z",codex-agent,Recorded separate POSIX shell assumptions in the release preparation entry point under GitHub issue #403. Published-file comparison was tracked under #363 and the generator-drift proof under #346. The copied command launches the installed PM JavaScript entry directly on Windows. The independent proof cases restore the original checkout bytes.
   "2026-11-30T20:19:10.476Z",codex-agent,Behavioral revert proofs ran in disposable package copies. Restoring legacy PowerShell word quoting failed 2 assertions covering the exact standalone and hosted headings. Restoring the Windows pm shim invocation failed the launcher assertion. Removing CRLF normalization failed all 3 independent proof tests at their mutation seams. The unchanged target behavior remains under fixed and restored controls for each proof.
@@ -62,6 +62,9 @@ comments[48]{created_at,author,text}:
   "2026-12-01T05:22:36.403Z",codex-agent,"The native Windows job on 9ee155f passed the deliberately exact scoped output assertion, so review thread PRRT_kwDOSfkApc694d7Q is factually incorrect about the regeneration argv. The optional redacted retry hint is a different field. The independent OAuth client-secret finding PRRT_kwDOSfkApc694d7H reproduced as one failed assertion before the fix. Resolve its class by removing a recognized OAuth prefix and checking the same normalized credential names, including client assertions. Keep OAuth codes, verifiers and consumer secrets qualified, and test that public client IDs and state remain allowed."
   "2026-12-01T05:28:38.910Z",codex-agent,"OAuth alias correction: the pinned prior source failed 0 of 1 in the focused parameter test with the new client-secret fixture. The restored linked test passed 4 of 4 and the named drift file passed 39 of 39 with public OAuth selectors also preserved. Typecheck, build, test compilation, docstrings (340 declarations), and package privacy scan (123 files) passed. The previous 69 reference cases were completed in this round before the alias correction."
   "2026-12-01T05:42:43.891Z",codex-agent,"Exact-head CI for cb20e8234bf1bb36cc665d503c2fdfaaba24d96d completed successfully. Node 22 and Node 26 each passed 1235 of 1235 tests with zero skips. Node 26 npm release check recorded 100 percent lines, branches and functions, fresh dist, and successful Bun packed, bunx and direct runtime smoke. Native Windows passed 14 copied-command, 6 CRLF proof and 2 packed consumer checks with zero skips. CodeQL and Semgrep passed. Greptile and Cubic reported success. CodeRabbit and Sourcery skipped. No CI runs remained pending. CI https://github.com/unbraind/pm-changelog/actions/runs/46583518009 and CodeQL https://github.com/unbraind/pm-changelog/actions/runs/46583518022. Focused OAuth client-secret revert count: zero passed, one assertion failed. Main PM item is open and unclaimed. The raw Markdown stderr diff is tracked separately in pmc-7nqx."
+  "2026-12-01T06:58:14.438Z",codex-agent,"Round 4 reproduction with the pinned host and a synthetic 1400-character contact title: JSON omitted both replay facts and clipped the corrective action to 160 characters inside a quote. Text filled 3072 bytes and also clipped the command inside the quote. A 4200-character Unicode and quoted title likewise lost both facts. General rule: preserve the entire corrective action and the structured argv together, and publish a bounded manual rerun action if the pair will not fit. Do not copy the failed invocation into a second host recovery payload."
+  "2026-12-01T07:44:40.013Z",codex-agent,"Round 4 isolated revert proof: disabling only the hosted budget guard yielded zero passes and one assertion failure in the real oversized receipt test while the compact recovery and new serializer remained active. Restoring only the previous affected-word serializer also yielded zero passes and one assertion failure in its size and losslessness test. Both restored controls passed (2 of 2). The broader focus passed 5 of 5. The shared PM projector alone reproduces both truncations and is tracked under pmc-lupq and https://github.com/unbraind/pm-cli/issues/1808. The advertised budget resolver and estimator are available at the declared SDK floor."
+  "2026-12-01T07:55:25.567Z",codex-agent,"Round 4 local gates: 467 distinct tests passed across 28 named files, including 41 drift cases and 4 identity cases. The full-depth lifecycle worker was stopped after more than 20 minutes in phase two; its named file passed 3 of 3 at supported quick depth with 50 seeds and the same assertions. The linked PM test passed 3 of 3. Merged main dependency update fcc3c39, reinstalled from the new lock, and confirmed both generated modules were byte-identical after rebuilding. The final focus passed 5 of 5 after the merge. Typecheck, build, test compilation, docstrings (341 declarations), and package privacy scan (123 files) passed. Coverage and the full release gate run in CI."
 files[12]{path,scope}:
   .github/workflows/ci.yml,project
   scripts/accept-stable-review.ts,project
@@ -75,7 +78,7 @@ files[12]{path,scope}:
   test/contract-projections.test.ts,project
   test/git-fixture.test.ts,project
   test/independent-proof-portability.test.ts,project
-tests[10]:
+tests[11]:
   - command: node --test --test-concurrency=2 test/check-generator-drift.test.ts test/contract-projections.test.ts test/independent-proof-portability.test.ts
     scope: project
     timeout_seconds: 1200
@@ -150,6 +153,13 @@ tests[10]:
     provenance:
       author: codex-agent
       created_at: "2026-12-01T04:25:25.236Z"
+      source_kind: local_mutation
+      source_ref: fix/windows-copied-regeneration-commands
+  - command: "node --test --test-reporter=tap \"--test-name-pattern=withhold oversized replay atomically|hosted replay budgets count|JSON replay only expands\" test/check-generator-drift.test.ts"
+    scope: project
+    provenance:
+      author: codex-agent
+      created_at: "2026-12-01T07:05:01.972Z"
       source_kind: local_mutation
       source_ref: fix/windows-copied-regeneration-commands
 docs[2]{path,scope}:
