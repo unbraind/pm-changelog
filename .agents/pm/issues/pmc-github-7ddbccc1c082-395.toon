@@ -7,13 +7,13 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#395","github_author:unbraind"
 created_at: "2026-11-29T15:12:57Z"
-updated_at: "2026-12-01T05:28:46.617Z"
+updated_at: "2026-12-01T05:42:43.919Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #395. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #395. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #395. Required fields can be filled after triage.
-comments[47]{created_at,author,text}:
+comments[48]{created_at,author,text}:
   "2026-11-30T19:58:05.491Z",codex-agent,Reproduced three LF-only mutation seams on equivalent CRLF source and quote loss with PowerShell Legacy native argument passing. Implementing exact copied argv through the shared CLI and extension guidance and exercising the independent behavioral proofs from CRLF copies.
   "2026-11-30T20:08:57.605Z",codex-agent,Recorded separate POSIX shell assumptions in the release preparation entry point under GitHub issue #403. Published-file comparison was tracked under #363 and the generator-drift proof under #346. The copied command launches the installed PM JavaScript entry directly on Windows. The independent proof cases restore the original checkout bytes.
   "2026-11-30T20:19:10.476Z",codex-agent,Behavioral revert proofs ran in disposable package copies. Restoring legacy PowerShell word quoting failed 2 assertions covering the exact standalone and hosted headings. Restoring the Windows pm shim invocation failed the launcher assertion. Removing CRLF normalization failed all 3 independent proof tests at their mutation seams. The unchanged target behavior remains under fixed and restored controls for each proof.
@@ -61,6 +61,7 @@ comments[47]{created_at,author,text}:
   "2026-12-01T05:09:20.458Z",codex-agent,"Round 3 local gates passed: 39 of 39 check-generator-drift cases, including exact hosted replay with an 800-character title, and 69 of 69 references across named runs. The fresh-clone and source-archive proof control timed out at the default local deadline under shared-host load and passed both locations on a targeted PM_TEST_TIME_SCALE=6 retry. Typecheck, build, test compilation, docstrings (340 declarations), identity (4 of 4), and the package privacy scan (123 files) passed. Local coverage and full release checks are delegated to CI. Raw Markdown diff follow-up pmc-7nqx stays open."
   "2026-12-01T05:22:36.403Z",codex-agent,"The native Windows job on 9ee155f passed the deliberately exact scoped output assertion, so review thread PRRT_kwDOSfkApc694d7Q is factually incorrect about the regeneration argv. The optional redacted retry hint is a different field. The independent OAuth client-secret finding PRRT_kwDOSfkApc694d7H reproduced as one failed assertion before the fix. Resolve its class by removing a recognized OAuth prefix and checking the same normalized credential names, including client assertions. Keep OAuth codes, verifiers and consumer secrets qualified, and test that public client IDs and state remain allowed."
   "2026-12-01T05:28:38.910Z",codex-agent,"OAuth alias correction: the pinned prior source failed 0 of 1 in the focused parameter test with the new client-secret fixture. The restored linked test passed 4 of 4 and the named drift file passed 39 of 39 with public OAuth selectors also preserved. Typecheck, build, test compilation, docstrings (340 declarations), and package privacy scan (123 files) passed. The previous 69 reference cases were completed in this round before the alias correction."
+  "2026-12-01T05:42:43.891Z",codex-agent,"Exact-head CI for cb20e8234bf1bb36cc665d503c2fdfaaba24d96d completed successfully. Node 22 and Node 26 each passed 1235 of 1235 tests with zero skips. Node 26 npm release check recorded 100 percent lines, branches and functions, fresh dist, and successful Bun packed, bunx and direct runtime smoke. Native Windows passed 14 copied-command, 6 CRLF proof and 2 packed consumer checks with zero skips. CodeQL and Semgrep passed. Greptile and Cubic reported success. CodeRabbit and Sourcery skipped. No CI runs remained pending. CI https://github.com/unbraind/pm-changelog/actions/runs/46583518009 and CodeQL https://github.com/unbraind/pm-changelog/actions/runs/46583518022. Focused OAuth client-secret revert count: zero passed, one assertion failed. Main PM item is open and unclaimed. The raw Markdown stderr diff is tracked separately in pmc-7nqx."
 files[12]{path,scope}:
   .github/workflows/ci.yml,project
   scripts/accept-stable-review.ts,project
