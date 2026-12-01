@@ -310,6 +310,46 @@ test("win32 regeneration gives PowerShell-safe quotes and lossless argv", () => 
   }
 });
 
+test("win32 regeneration streams large arguments within the native limit", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "pm-win32-replay-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const capture = join(cwd, "capture arguments.mjs");
+  writeFileSync(capture, "import { writeFileSync } from 'node:fs'; writeFileSync('captured.json', JSON.stringify(process.argv.slice(2)))\n");
+  const canRunPowerShell = process.platform === "win32" || Boolean(process.env.PM_TEST_POWERSHELL);
+  for (const title of ["x".repeat(26_000), `${quotedTitle}\n${"é".repeat(14_000)}`]) {
+    const guide = regenerationCommand({ title }, [process.execPath, capture, ""], "win32");
+    assert.ok(guide.command);
+    assert.equal(guide.input_required, false);
+    assert.equal((guide.argv.at(-1) ?? "").length, title.length + "--title=".length);
+    const pipeline = /^'([\w+/=]+)' \| (.*)$/.exec(guide.command);
+    assert.ok(pipeline, "oversized wrapper payload must travel outside the native command line");
+    const [, payload, launch] = pipeline;
+    assert.ok(payload.length > 32_767);
+    assert.ok(launch.length < 32_767);
+    const script = / -e '(.*)'$/.exec(launch)?.[1]?.replaceAll("''", "'");
+    assert.ok(script);
+    const copied = canRunPowerShell ? runCopiedCommand(guide.command, guide.shell, cwd)
+      : spawnSync(process.execPath, ["--input-type=commonjs", "-e", script], { cwd, encoding: "utf8", input: payload + "\r\n" });
+    assert.equal(copied.status, 0, copied.error?.message ?? copied.stderr);
+    assert.deepEqual(JSON.parse(readFileSync(join(cwd, "captured.json"), "utf8")), ["", `--title=${title}`]);
+  }
+  for (const title of ["x".repeat(32_767), '😀'.repeat(16_400), '\\"'.repeat(9_000)]) {
+    const guide = regenerationCommand({ title }, [process.execPath, capture], "win32");
+    assert.equal(guide.command, undefined);
+    assert.deepEqual(guide.argv, []);
+    assert.equal(guide.input_required, true);
+    assert.equal(guide.omission_reason, "windows_command_line_limit");
+    assert.match(guide.message, /native command-line limit/);
+  }
+  const runtime = String.raw`C:\node.exe`;
+  const prefix = `${runtime} capture.mjs --title=`;
+  const atLimit = "x".repeat(32_766 - prefix.length);
+  assert.ok(regenerationCommand({ title: atLimit }, [runtime, "capture.mjs"], "win32").command);
+  assert.equal(regenerationCommand({ title: atLimit + "x" }, [runtime, "capture.mjs"], "win32").command, undefined);
+  const oversizedLauncher = regenerationCommand({}, ["C:\\" + "a".repeat(32_500) + "\\node.exe"], "win32");
+  assert.equal(oversizedLauncher.omission_reason, "windows_command_line_limit");
+});
+
 test("regeneration screens credentials before any replay representation", () => {
   const credential = "https://fixture:replay-secret@example.invalid/path";
   for (const platform of ["linux", "win32"] as const) {
@@ -367,6 +407,11 @@ test("regeneration screens credentials in URL parameters", () => {
     `https://example.invalid/path#oauth_code_verifier=${marker}`,
     `https://example.invalid/path?oauth_code=${marker}`,
     `https://example.invalid/path?client_assertion=${marker}`,
+    `https://example.invalid/callback?code=${marker}&state=state`,
+    `https://example.invalid/path?%63ODE=${marker}`,
+    `https://example.invalid/path#code_verifier=${marker}`,
+    `https://example.invalid/path?code-verifier=${marker}`,
+    `https://example.invalid:bad/path?%63ode_verifier=${marker}`,
   ];
   for (const platform of ["linux", "win32"] as const) {
     for (const url of urls) {
@@ -380,6 +425,52 @@ test("regeneration screens credentials in URL parameters", () => {
         assert.ok(!JSON.stringify(denied).includes(marker));
       }
     }
+  }
+});
+
+test("regeneration screens credentials after Unicode URL whitespace", () => {
+  const marker = "synthetic-credential-marker";
+  const whitespace = ["\v", "\f", "\u00a0", "\u1680", "\u2028", "\u2029", "\u202f", "\u205f", "\u3000", "\ufeff",
+    ...Array.from({ length: 11 }, (_, i) => String.fromCharCode(0x2000 + i))];
+  for (const platform of ["linux", "win32"] as const) {
+    for (const char of whitespace) {
+      for (const prefix of ["https://example.invalid/path?access_token=", "s3://example.invalid/path#code_verifier=",
+        "https://example.invalid:bad/path?password="]) {
+        const denied = regenerationCommand({ title: "Notes " + prefix + char + marker }, [process.execPath, "cli.js"], platform);
+        assert.equal(denied.omission_reason, "credentials", "credential after U+" + char.codePointAt(0)?.toString(16));
+        assert.deepEqual(denied.argv, []);
+        assert.equal(denied.argv_json, "[]");
+        assert.equal(denied.command, undefined);
+        assert.doesNotMatch(denied.message, /synthetic-credential-marker/);
+      }
+    }
+    const title = "Notes\u00a0 https://example.invalid/path?access_token=&view=full";
+    const allowed = regenerationCommand({ title }, [process.execPath, "cli.js"], platform);
+    assert.ok(allowed.command);
+    assert.deepEqual(JSON.parse(allowed.argv_json), allowed.argv);
+    assert.ok(allowed.argv.includes("--title=" + title));
+  }
+});
+
+test("scoped Windows replay paths distinguish WebDAV UNC syntax from URL credentials", () => {
+  const paths = [String.raw`\\server@SSL\DavWWWRoot\release notes.md`, String.raw`\\host.example.invalid@ssl@8443\notes.md`,
+    String.raw`\\server@8080\DavWWWRoot\notes.md`, String.raw`\\?\UNC\server@SSL\DavWWWRoot\notes.md`, String.raw`\\server@SSL`];
+  for (const platform of ["linux", "win32"] as const) {
+    for (const path of paths) {
+      const guide = regenerationCommand({ output: path, title: `Notes at ${path}` }, [process.execPath, "cli.js", "--path", path], platform);
+      assert.ok(guide.command, "a WebDAV path is a usable replay argument");
+      assert.deepEqual(guide.argv.slice(-3), [path, `--output=${path}`, `--title=Notes at ${path}`]);
+      assert.deepEqual(JSON.parse(redactUrlCredentialsInText(guide.argv_json)), guide.argv);
+    }
+    for (const title of ["https://fixture@SSL/notes", "//fixture@SSL/notes", String.raw`\\fixture:synthetic-marker@SSL\DavWWWRoot\notes`,
+      String.raw`\\server@SSL\DavWWWRoot\notes https://example.invalid/callback?code=synthetic-marker`]) {
+      const guide = regenerationCommand({ title }, [process.execPath, "cli.js"], platform);
+      assert.equal(guide.command, undefined);
+      assert.deepEqual(guide.argv, []);
+      assert.match(guide.message, /credentials supplied privately/);
+    }
+    const ordinary = regenerationCommand({ title: "Build code=public", "item-url-base": "https://example.invalid/path?code=&code_verifier=&code_challenge=public&state=public" }, [process.execPath, "cli.js"], platform);
+    assert.ok(ordinary.command);
   }
 });
 
@@ -497,20 +588,22 @@ test("standalone diagnostics withhold a credential-bearing regeneration", async 
       }
     }
   }
-  const title = "Notes https://example.invalid/path?oauth_token=synthetic-title-marker";
-  const args = ["--title", title, "--mode", "prepend"];
-  rmSync(f.output);
-  assert.equal(f.run(args).status, 0);
-  const current = readFileSync(f.output, "utf8");
-  writeFileSync(f.output, current.replace(`# ${title}\n`, `# ${title}\n\n## Unreleased\n\nNo changes.\n`));
-  const checked = f.run([...args, "--check-pending", "--json"]);
-  assert.equal(checked.status, 1, checked.stderr);
-  assert.match(checked.stderr, /--- committed/);
-  const receipt = JSON.parse(checked.stdout);
-  assert.equal(receipt.regeneration_command, undefined);
-  assert.deepEqual(receipt.regeneration_argv, []);
-  assert.equal(receipt.regeneration_input_required, true);
-  assert.doesNotMatch(checked.stdout, /synthetic-title-marker/);
+  for (const query of ["oauth_token=synthetic-title-marker", "code=synthetic-title-marker&state=state"]) {
+    const title = `Notes https://example.invalid/callback?${query}`;
+    const args = ["--title", title, "--mode", "prepend"];
+    rmSync(f.output);
+    assert.equal(f.run(args).status, 0);
+    const current = readFileSync(f.output, "utf8");
+    writeFileSync(f.output, current.replace(`# ${title}\n`, `# ${title}\n\n## Unreleased\n\nNo changes.\n`));
+    const checked = f.run([...args, "--check-pending", "--json"]);
+    assert.equal(checked.status, 1, checked.stderr);
+    assert.match(checked.stderr, /--- committed/);
+    const receipt = JSON.parse(checked.stdout);
+    assert.equal(receipt.regeneration_command, undefined);
+    assert.deepEqual(receipt.regeneration_argv, []);
+    assert.equal(receipt.regeneration_input_required, true);
+    assert.doesNotMatch(checked.stdout, /synthetic-title-marker/);
+  }
 });
 
 test("copied-command fixtures support reported POSIX and PowerShell shells", () => {

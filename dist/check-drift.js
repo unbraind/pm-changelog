@@ -173,12 +173,21 @@ export function canonicalRegenerationOptions(options, flags) {
     }
     return result;
 }
-/** Encode the argument vector as data so both PowerShell 5.1 and 7 hand
- * Node a quote-free payload. Node then launches the real executable without
- * a shell, preserving empty values, Unicode, and embedded quotes. */
-function powerShellRegenerationCommand([runtime, ...args]) {
-    const script = [
-        "const args = JSON.parse(Buffer.from(process.argv[1], 'base64').toString('utf8'));",
+/** Count UTF-16 units including separators, Windows quoting, and the final NUL. */
+function windowsCommandLineLength(argv, quoteAll = false) {
+    return argv.reduce((length, arg) => length + (quoteAll || !arg || /[ \t"]/.test(arg)
+        ? pmSdk.quoteWindowsCommandArg(arg).length : arg.length), argv.length);
+}
+/** CreateProcessW maximum length, including the terminating NUL. */
+const WINDOWS_COMMAND_LINE_LIMIT = 32_767;
+/** Launch with exact argv through Node and stream large wrapper payloads outside the native command line. */
+function powerShellRegenerationCommand(argv) {
+    if (windowsCommandLineLength(argv) > WINDOWS_COMMAND_LINE_LIMIT)
+        return undefined;
+    const [runtime, ...args] = argv;
+    const launch = [runtime, "--input-type=commonjs", "-e"];
+    const wrapper = (input) => [
+        `const args = JSON.parse(Buffer.from(${input}, 'base64').toString('utf8'));`,
         "const result = require('node:child_process').spawnSync(process.execPath, args, { stdio: 'inherit' });",
         "if (result.error) throw result.error;",
         "process.exitCode = result.status ?? 1;",
@@ -186,11 +195,19 @@ function powerShellRegenerationCommand([runtime, ...args]) {
     const quote = (arg) => "'" + arg.replaceAll("'", "''") + "'";
     const executable = Buffer.from(runtime, "utf8").toString("base64");
     const payload = Buffer.from(JSON.stringify(args), "utf8").toString("base64");
-    return `& ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${executable}'))) --input-type=commonjs -e ${quote(script)} ${payload}`;
+    const prefix = `& ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${executable}'))) ${launch.slice(1).join(" ")}`;
+    const inline = wrapper("process.argv[1]");
+    if (windowsCommandLineLength([...launch, inline, payload], true) <= WINDOWS_COMMAND_LINE_LIMIT)
+        return `${prefix} ${quote(inline)} ${payload}`;
+    // Base64 is ASCII; both PowerShell editions can pipe it even with legacy output encoding.
+    const streamed = wrapper("require('node:fs').readFileSync(0, 'utf8')");
+    if (windowsCommandLineLength([...launch, streamed], true) > WINDOWS_COMMAND_LINE_LIMIT)
+        return undefined;
+    return `${quote(payload)} | ${prefix} ${quote(streamed)}`;
 }
 /** Normalized URL parameter names that can carry authentication or signing secrets. */
 const CREDENTIAL_PARAMETERS = new Set([
-    "accesstoken", "apikey", "auth", "authorization", "authtoken", "awsaccesskeyid", "clientassertion", "clientsecret",
+    "accesstoken", "apikey", "auth", "authorization", "authtoken", "awsaccesskeyid", "clientassertion", "clientsecret", "code", "codeverifier",
     "credential", "idtoken", "key", "passwd", "password", "refreshtoken", "secret", "sig", "signature",
     "sastoken", "securitytoken", "sessiontoken", "subscriptionkey", "token", "xamzcredential",
     "xamzsecuritytoken", "xamzsignature", "xgoogcredential",
@@ -199,7 +216,7 @@ const CREDENTIAL_PARAMETERS = new Set([
 /** Credential-specific suffixes also recognize provider-prefixed key names. */
 const CREDENTIAL_KEY_SUFFIXES = ["apikey", "apitoken", "privatekey", "secretaccesskey", "secretkey", "signingkey"];
 /** These names identify private values when qualified by an OAuth prefix. */
-const OAUTH_CREDENTIAL_PARAMETERS = new Set(["code", "codeverifier", "consumersecret", "verifier"]);
+const OAUTH_CREDENTIAL_PARAMETERS = new Set(["consumersecret", "verifier"]);
 /** Check names after URL decoding, preserving ordinary selectors and empty parameters. */
 function hasCredentialParameter(parameters) {
     for (const [name, value] of parameters) {
@@ -215,12 +232,16 @@ function hasCredentialParameter(parameters) {
 }
 /** Recognize URL-shaped input even when its authority cannot be parsed. */
 const NETWORK_URL_PREFIX = /^(?:(?:https?|wss?|ftp):[\\/]*|(?:[a-z][a-z\d+.-]*:)?[\\/]{2})/i;
+/** WebDAV uses @SSL and @port in backslash-delimited UNC authorities. */
+const WEB_DAV_UNC = /^(?:\\\\\?\\UNC\\|\\\\)[\p{L}\p{N}_.-]+(?:@ssl(?:@\d{1,5})?|@\d{1,5})(?:\\[^<>:"/\\|?*\x00-\x1f]+)*\\?$/iu;
 /** Recognize named parameters in URL fragments, including repeated separators. */
 function hasFragmentCredential(fragment) {
     return hasCredentialParameter(new URLSearchParams(fragment.replace(/[?#]/g, "&")));
 }
 /** Recognize userinfo and credential parameters in a whole URL or network reference. */
 function carriesUrlCredentials(candidate, base) {
+    if (base === undefined && WEB_DAV_UNC.test(candidate))
+        return false;
     const relative = candidate.startsWith("//") || candidate.startsWith("\\\\");
     const url = URL.parse(relative ? `https:${candidate}` : candidate, base);
     if (url?.hostname) {
@@ -260,7 +281,8 @@ function carriesRegenerationCredentials(arg) {
 }
 /** Recognize URLs adjacent to prose punctuation as well as whitespace-delimited URLs. */
 function wordsCarryUrlCredentials(value) {
-    for (const word of value.split(/\s+/)) {
+    // Unicode whitespace can be literal URL data, including at the start of a secret.
+    for (const word of value.split(/[ \t\r\n]+/)) {
         // The full word may contain a credential whose value starts with a scheme.
         if (carriesUrlCredentials(word))
             return true;
@@ -344,7 +366,7 @@ export function regenerationCommand(options, invocation, platform = process.plat
     if (shell === "powershell" && !absoluteRuntime)
         argv.splice(0, invocation.length > 0 ? 1 : 0, process.execPath);
     if (argv.some(carriesRegenerationCredentials)) {
-        return { argv: [], argv_json: "[]", input_required: true, shell,
+        return { argv: [], argv_json: "[]", input_required: true, shell, omission_reason: "credentials",
             message: "Regeneration requires the original options with credentials supplied privately. Rerun without --check or --check-pending." };
     }
     // The host can redact a credential-shaped literal and shared fragments.
@@ -358,6 +380,9 @@ export function regenerationCommand(options, invocation, platform = process.plat
         : argv.map(protect && argv.some((arg) => arg.includes(":") && /@|%\^?40/i.test(arg))
             ? protectedPosixWord
             : (arg) => /^[a-zA-Z0-9_./:=@,+-]+$/.test(arg) ? arg : "'" + arg.replace(/'/g, "'\\''") + "'").join(" ");
+    if (command === undefined)
+        return { argv: [], argv_json: "[]", input_required: true, shell, omission_reason: "windows_command_line_limit",
+            message: "Regeneration exceeds the Windows native command-line limit. Rerun the original command without --check or --check-pending using the same options." };
     return { argv, argv_json, command, input_required: false, shell,
         message: `Run ${command}${shell === "powershell" ? ` (PowerShell); argv ${argv_json}` : ""}.` };
 }

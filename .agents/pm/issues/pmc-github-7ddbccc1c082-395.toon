@@ -7,13 +7,13 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#395","github_author:unbraind"
 created_at: "2026-11-29T15:12:57Z"
-updated_at: "2026-12-01T08:33:33.534Z"
+updated_at: "2026-12-01T11:13:03.331Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #395. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #395. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #395. Required fields can be filled after triage.
-comments[55]{created_at,author,text}:
+comments[59]{created_at,author,text}:
   "2026-11-30T19:58:05.491Z",codex-agent,Reproduced three LF-only mutation seams on equivalent CRLF source and quote loss with PowerShell Legacy native argument passing. Implementing exact copied argv through the shared CLI and extension guidance and exercising the independent behavioral proofs from CRLF copies.
   "2026-11-30T20:08:57.605Z",codex-agent,Recorded separate POSIX shell assumptions in the release preparation entry point under GitHub issue #403. Published-file comparison was tracked under #363 and the generator-drift proof under #346. The copied command launches the installed PM JavaScript entry directly on Windows. The independent proof cases restore the original checkout bytes.
   "2026-11-30T20:19:10.476Z",codex-agent,Behavioral revert proofs ran in disposable package copies. Restoring legacy PowerShell word quoting failed 2 assertions covering the exact standalone and hosted headings. Restoring the Windows pm shim invocation failed the launcher assertion. Removing CRLF normalization failed all 3 independent proof tests at their mutation seams. The unchanged target behavior remains under fixed and restored controls for each proof.
@@ -69,6 +69,10 @@ comments[55]{created_at,author,text}:
   "2026-12-01T08:10:09.720Z",codex-agent,"Round 4 path retention revert proof: the named real-host oversized receipt test failed one assertion on head 0118816 because the destination was absent. The linked test passed all three cases with the revised compact payload. The direct budget property confirms full normal paths and a generic message for paths that independently exceed either format budget."
   "2026-12-01T08:16:47.496Z",codex-agent,"Path refinement gates passed: 41 of 41 in the touched drift file, 3 of 3 in the linked PM test, plus typecheck, build, test compilation, docstrings, and the 123-file package privacy scan. The prior 467 named checks remain the broader round-four result. Changelog generation identified the pending dependency note already present on main. The clean-check gate accepts this pending-only advisory and the generated note belongs outside this PR."
   "2026-12-01T08:33:33.524Z",codex-agent,"Exact-head CI for 37ef8f87083ce60ee1c4b569166b0fcd3a0396c1 completed successfully within the time cap. Node 22 and 26 each passed 1237 of 1237 tests with zero skips. Node 26 release check reported 100 percent lines, branches and functions with fresh dist, Bun packed and bunx smoke, and direct Bun runtime smoke. The pending-only main dependency note was accepted by changelog check. Native Windows passed 15 copied-command, 6 CRLF proof and 2 packed consumer checks with zero skips. CodeQL and Semgrep passed. Greptile and Cubic reported success. CodeRabbit and Sourcery skipped. No CI runs remained pending. CI https://github.com/unbraind/pm-changelog/actions/runs/46605845334 and CodeQL https://github.com/unbraind/pm-changelog/actions/runs/46605845770. Review thread PRRT_kwDOSfkApc698AvH suggests moving execution evidence into actual_result. The task explicitly requires the revert proof in a PM comment, and the execution is also registered in linked tests. Both the main item and pmc-lupq are open and unclaimed."
+  "2026-12-01T10:02:37.858Z",codex-agent,"Round 5 reproduction on the reviewed source: a 26000-character title produced a 34696-character native Base64 argument in a short-entry fixture. The bare OAuth code and code_verifier reached both replay forms. A backslash WebDAV UNC path was withheld with a credential hint. The rules are to bound both native launches in UTF-16 including quoting, screen standard credential parameters after URL decoding, and distinguish Windows paths from URL authorities. Large wrapper payloads now use stdin, and an unlaunchable final vector asks for a manual rerun. Raw standalone diff handling is outside the replay change and remains tracked in pmc-7nqx."
+  "2026-12-01T10:03:38.950Z",codex-agent,"Round 5 isolated revert proof: reverting only the PowerShell launcher, the normalized credential additions, or the WebDAV UNC distinction each failed its named assertion (one failure per mutation). The restored controls passed 3 of 3. The linked test passed 3 of 3. Native limit cases include an exact boundary, quoted backslashes, surrogate pairs, and a wrapper path that leaves no launch room. OAuth covers bare and encoded query/fragment names, with empty and public controls. WebDAV covers SSL, port, combined and extended paths with genuine URL userinfo and an adjacent credential URL as refusals. The local streaming test executes the Node stdin phase. The named Windows CI test executes the complete PowerShell command."
+  "2026-12-01T10:56:04.759Z",codex-agent,"Review thread PRRT_kwDOSfkApc69_pYc confirmed in a scratch copy. The general rule is to split prose on ASCII separators while keeping whitespace accepted as literal URL data inside each candidate. Previously a private value starting with Unicode whitespace escaped replay screening. The scoped test exercises 21 whitespace code points across query, fragment and malformed-authority URLs on Linux and Windows, with an empty-token URL as the positive control. Reverting only the candidate splitter failed 1/1 with an assertion at U+000B. The restored scanner and three adjacent regressions passed 4/4."
+  "2026-12-01T11:12:47.965Z",codex-agent,"Round 5 pre-push checks: 469/469 across 28 named files, including fresh clone, source archive, and four identity cases. The final credential scanner passed all 44 drift tests and the pinned linked test passed 4/4. Both suites had zero skips. Typecheck, build, build:test, 341 docstrings in 67 files, the 123-file package privacy scan and diff whitespace check passed. The pinned CLI remains 2026.11.27. The separate raw standalone diff and generic hosted projector remain tracked under pmc-7nqx and pmc-lupq. No complete release or coverage gate ran locally."
 files[12]{path,scope}:
   .github/workflows/ci.yml,project
   scripts/accept-stable-review.ts,project
@@ -82,7 +86,7 @@ files[12]{path,scope}:
   test/contract-projections.test.ts,project
   test/git-fixture.test.ts,project
   test/independent-proof-portability.test.ts,project
-tests[11]:
+tests[13]:
   - command: node --test --test-concurrency=2 test/check-generator-drift.test.ts test/contract-projections.test.ts test/independent-proof-portability.test.ts
     scope: project
     timeout_seconds: 1200
@@ -164,6 +168,20 @@ tests[11]:
     provenance:
       author: codex-agent
       created_at: "2026-12-01T07:05:01.972Z"
+      source_kind: local_mutation
+      source_ref: fix/windows-copied-regeneration-commands
+  - command: "node --test --test-reporter=tap \"--test-name-pattern=streams large arguments|distinguish WebDAV|regeneration screens credentials in URL parameters\" test/check-generator-drift.test.ts"
+    scope: project
+    provenance:
+      author: codex-agent
+      created_at: "2026-12-01T10:03:04.006Z"
+      source_kind: local_mutation
+      source_ref: fix/windows-copied-regeneration-commands
+  - command: "node --test --test-reporter=tap \"--test-name-pattern=after Unicode URL whitespace|streams large arguments|distinguish WebDAV|regeneration screens credentials in URL parameters\" test/check-generator-drift.test.ts"
+    scope: project
+    provenance:
+      author: codex-agent
+      created_at: "2026-12-01T10:56:20.393Z"
       source_kind: local_mutation
       source_ref: fix/windows-copied-regeneration-commands
 docs[2]{path,scope}:

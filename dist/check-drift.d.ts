@@ -45,6 +45,7 @@ export interface RegenerationGuidance {
     argv_json: string;
     command?: string;
     input_required: boolean;
+    omission_reason?: "credentials" | "windows_command_line_limit";
     shell: "posix" | "powershell";
     message: string;
 }

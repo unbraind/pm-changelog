@@ -119,12 +119,16 @@ The command uses the absolute path of the runtime that produced the diagnostic
 and preserves embedded quotes across the Windows argument parser. The pm
 extension includes the command in its default diagnostic and provides
 `regeneration_argv` and `regeneration_shell` facts in the error context.
+Large PowerShell replay payloads travel through standard input to the launcher.
+If the native process still cannot accept the complete arguments, the diagnostic
+asks you to rerun the original command without the check flags.
 If the exact replay exceeds PM's diagnostic budget, the extension asks you
 to rerun the original command with the same options and without `--check`
 or `--check-pending`. The receipt includes `regeneration_replay=rerun_original`
 in place of the replay command and argv facts.
-URL userinfo and nonempty authentication or signing parameters require a private
-rerun with the original options. Their argument vector and copied command are
+URL userinfo and nonempty authentication or signing parameters, including OAuth
+codes and PKCE verifiers, require a private rerun with the original options.
+Their argument vector and copied command are
 omitted. In the hosted diagnostic, parse the JSON array following
 `regeneration_argv=`. JSON escapes preserve literal characters in paths and
 titles, including `@`, when the diagnostic passes through PM.

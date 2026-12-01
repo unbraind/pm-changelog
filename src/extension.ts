@@ -506,7 +506,7 @@ export default defineExtension({
             : guidance ? ` ${guidance.message} ${reason}` : "";
           // Keep the host from echoing a second, unbounded copy of the input.
           const privateReplay = guidance
-            ? guidance.input_required && guidance.argv.length === 0
+            ? guidance.omission_reason === "credentials"
             : regenerationOptionsCarryCredentials(parsed);
           const recovery = {
             recovery_mode: "compact" as const,
