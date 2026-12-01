@@ -287,6 +287,10 @@ test("published categories stay byte-identical across a classifier change in eve
   assert.deepEqual(document.suggested_semver?.counts, counts);
   assert.deepEqual(suggestSemver(categoryUpgrade).counts, counts);
   assert.deepEqual(lintChangelogEntries(categoryUpgrade).map(warning => warning.split(": ")[1]), ["shipped"]);
+
+  const feature = { items: [{ id: "feature", status: "closed", type: "Feature", title: "Deprecated client" }] };
+  assert.equal(createChangelogSummary(feature)[0]?.category, "Added");
+  assert.equal(createChangelogSummary({ ...feature, version: "3.0.0" })[0]?.category, "Deprecated");
 });
 
 test("released file bytes survive replace and prepend when Unreleased is regrouped", t => {
@@ -296,15 +300,29 @@ test("released file bytes survive replace and prepend when Unreleased is regroup
   const prior = createChangelog(categoryUpgrade, undefined, PREVIOUS_RENDERING_VERSION).markdown;
   const start = prior.indexOf("## 2.0.0\n");
   assert.ok(start > 0);
-  // Preserve the actual checkout bytes, including different endings in adjacent releases.
-  const mixed = prior.slice(start).replace(/^[^\n]*\n/gm, line => line.includes("client") ? line : line.replace("\n", "\r\n"));
+  const oldest = prior.indexOf("## 1.0.0\n", start);
+  assert.ok(oldest > start);
+  const newestRelease = prior.slice(start, oldest);
+  const oldestRelease = prior.slice(oldest);
+  // One whole release uses CRLF and its neighbor uses LF.
+  const mixed = newestRelease.replaceAll("\n", "\r\n") + oldestRelease;
+  assert.equal(mixed.split("\r\n").length, newestRelease.split("\n").length);
+  assert.ok(mixed.endsWith(oldestRelease));
   for (const mode of ["replace", "prepend"] as const) {
+    const options = { ...categoryUpgrade, output, mode };
+    const checkout = createChangelog(categoryUpgrade).markdown.replaceAll("\n", "\r\n");
+    writeFileSync(output, checkout);
+    const unchanged = writeChangelog(options);
+    assert.equal(unchanged.changed, false);
+    assert.equal(unchanged.markdown, checkout);
+    assert.deepEqual(readFileSync(output), Buffer.from(checkout));
+
+    const pending = prior.slice(0, start).replace("# Changelog\n\n", "# Changelog\r\n\r\n");
     for (const shipped of [mixed, prior.slice(start).trimEnd(), prior.slice(start) + "\n\n"]) {
-      writeFileSync(output, prior.slice(0, start) + shipped);
-      const options = { ...categoryUpgrade, output, mode };
+      writeFileSync(output, pending + shipped);
       assert.equal(writeChangelog({ ...options, check: true }).classification, "pending_only");
       const result = writeChangelog(options);
-      assert.match(result.markdown, /## Unreleased\n\n### Added\n/);
+      assert.match(result.markdown, /^# Changelog\r\n\r\n## Unreleased\n\n### Added\n/);
       const bytes = readFileSync(output);
       assert.deepEqual(bytes.subarray(bytes.indexOf("## 2.0.0")), Buffer.from(shipped));
       assert.deepEqual(Buffer.from(result.markdown), bytes);

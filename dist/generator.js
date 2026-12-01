@@ -879,7 +879,7 @@ export function writeChangelog(options, renderingVersion = RENDERING_VERSION) {
         : replaceChangelog(existing, generated.markdown);
     const pendingOnly = options.check && !options.checkPending && merged.changed
         && isPendingOnlyDrift(existing, merged.markdown, (markdown) => withoutUnreleasedSections(markdown, mode, renderingVersion));
-    const markdown = retainReleasedBytes(existing, merged.markdown, renderingVersion);
+    const markdown = retainReleasedBytes(existing, merged, renderingVersion);
     if (!options.check && !options.checkPending) {
         writeFileSync(output, markdown, "utf-8");
     }
@@ -1643,15 +1643,21 @@ function rawReleaseSections(markdown, version) {
 }
 /** Reuse published bytes when the regenerated release matches under the writer's
  * comparison rules, including checkout line endings and end-of-file whitespace. */
-function retainReleasedBytes(existing, markdown, version) {
-    if (!RENDERING_PROFILES[version].metadataFirst || !existing || existing === markdown)
+function retainReleasedBytes(existing, merged, version) {
+    const { markdown } = merged;
+    if (!RENDERING_PROFILES[version].metadataFirst || existing === undefined)
         return markdown;
-    const released = new Map(rawReleaseSections(existing, version)
+    if (!merged.changed)
+        return existing;
+    const previous = rawReleaseSections(existing, version);
+    const oldPreamble = existing.slice(0, previous[0]?.index ?? existing.length);
+    const released = new Map(previous
         .filter(section => sectionVersionKey(section.heading) !== undefined)
         .map(section => [section.heading, section.markdown]));
     const sections = rawReleaseSections(markdown, version);
     const preamble = markdown.slice(0, sections[0]?.index ?? markdown.length);
-    return preamble + sections.map(section => {
+    const prefix = sameChangelogText(oldPreamble, preamble) ? oldPreamble : preamble;
+    return prefix + sections.map(section => {
         const original = released.get(section.heading);
         if (original === undefined)
             return section.markdown;
