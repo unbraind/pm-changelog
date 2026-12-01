@@ -2336,6 +2336,19 @@ const BARE_DOCUMENT_PATH = new RegExp(
     "|[" + DOCUMENT_PATH_CHARS + "]+" + DOCUMENT_EXTENSION +
     "(?![\\p{L}\\p{M}\\p{N}\\w/\\\\" + TRAILING_PATH_BOUNDARY + "-]|\\.[\\p{L}\\p{M}\\p{N}\\w]))", "giu",
 );
+// Mask a whole Markdown link destination before the generic filename matcher
+// runs, so the matcher cannot bridge a link label into the destination: for
+// `Address [CVE-2026-1234](advisory.md)` the label keeps its words for
+// classification while the destination reference is excluded. Every
+// destination form the link branch recognizes is masked here — with or
+// without a fragment, angle-bracketed, with an optional title — and a label
+// that is itself a document filename stays excluded by the generic matcher.
+const LINKED_DOCUMENT_DESTINATION = new RegExp(
+  "(?<=\\]\\()(?:" +
+    "<[" + DOCUMENT_PATH_CHARS + "]+" + DOCUMENT_EXTENSION + "(?:#[^\\s>]*)?>" +
+    "|[" + DOCUMENT_PATH_CHARS + "]+" + DOCUMENT_EXTENSION + "(?:#[^\\s)]+)?" +
+    ")" + LINKED_FRAGMENT_TAIL, "giu",
+);
 // A distinct quote marker starts a nested reference. Apostrophes attached to
 // a filename word are allowed, including Unicode possessives such as
 // “security チーム’ handbook.md” and a decomposed “security-cafe\u0301’s
@@ -2411,7 +2424,8 @@ function withoutQuotedDocumentPaths(title: string): string {
 
 /** Remove identifiable document references before interpreting title prose. */
 function withoutDocumentNames(title: string): string {
-  const withoutPaths = title.replace(BARE_DOCUMENT_PATH, " ");
+  const withoutDestinations = title.replace(LINKED_DOCUMENT_DESTINATION, " ");
+  const withoutPaths = withoutDestinations.replace(BARE_DOCUMENT_PATH, " ");
   // Issue #340 names DEVELOPMENT_DEPENDENCY_SECURITY.md by its short name.
   // Recognize that alias when followed by the document noun or a list of docs.
   return withoutPaths.replace(/(?<![\w-])dependency-security(?=(?:(?:,\s*(?:and\s+)?|\s+and\s+)[\w-]+)*\s+docs?\b)/gi, " ");
