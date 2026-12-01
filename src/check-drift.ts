@@ -399,10 +399,3 @@ export function regenerationCommand(options: RegenerationOptions, invocation: re
   return { argv, argv_json, command, input_required: false, shell,
     message: `Run ${command}${shell === "powershell" ? ` (PowerShell); argv ${argv_json}` : ""}.` };
 }
-
-/** A tracker reorder is distinct from a proved upgrade, even with equal lines. */
-export function trackerReorderExplanation(committed: string, generated: string): string {
-  return isEntryReorder(committed, generated)
-    ? " Entry order differs without proof of a rendering-version upgrade; a completed_at edit or manual reorder can cause this."
-    : "";
-}

@@ -66,7 +66,5 @@ export declare function regenerationOptionsCarryCredentials(options: Regeneratio
  * Equals syntax keeps leading-dash option values intact, notably --pm-arg pairs.
  * Windows text targets PowerShell. Receipts withhold replay when any word contains credentials. */
 export declare function regenerationCommand(options: RegenerationOptions, invocation: readonly string[], platform?: NodeJS.Platform): RegenerationGuidance;
-/** A tracker reorder is distinct from a proved upgrade, even with equal lines. */
-export declare function trackerReorderExplanation(committed: string, generated: string): string;
 export {};
 //# sourceMappingURL=check-drift.d.ts.map

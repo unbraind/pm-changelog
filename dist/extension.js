@@ -9,18 +9,24 @@ import { CONSUMER_UPGRADE_FLAGS, runConsumerUpgradesCommand } from "./consumer-u
 import { DirectoryReleaseMilestoneStore, assertTrackerMilestoneOptions, createReleaseMilestone, readReleaseMilestones, readTrackerReleaseSnapshot, resolveTrackerReleaseHistory } from "./milestones.js";
 import { auditChangelogClaims, assertChangelogClaims, formatClaimAudit, parseClaimTestReceipts } from "./claim-audit.js";
 import { countNonChangeClosures } from "./closure-policy.js";
-import { PENDING_ONLY_MESSAGE, diagnoseCheckDrift, regenerationCommand, regenerationOptionsCarryCredentials, canonicalRegenerationOptions, trackerReorderExplanation } from "./check-drift.js";
-import { RENDERING_VERSION, PREVIOUS_RENDERING_VERSION, HISTORICAL_RENDERING_VERSIONS, RENDERING_PROFILES, assertRequestedRelease, requestedReleaseSuppressed, MissingRequestedReleaseError, buildChangelogDocument, createChangelog, createChangelogSummary, explainChangelogSelection, formatSummaryLine, lintChangelogEntries, parseChangelogEntryFrom, mergeChangelog, resolveInstalledPmCommand, suggestSemver, writeChangelog } from "./generator.js";
+import { PENDING_ONLY_MESSAGE, canonicalRegenerationOptions, regenerationCommand, regenerationOptionsCarryCredentials } from "./check-drift.js";
+import { describeCheckDrift } from "./check-diagnostics.js";
+import { RENDERING_VERSION, PREVIOUS_RENDERING_VERSION, assertRequestedRelease, requestedReleaseSuppressed, MissingRequestedReleaseError, buildChangelogDocument, createChangelog, createChangelogSummary, explainChangelogSelection, formatSummaryLine, lintChangelogEntries, parseChangelogEntryFrom, mergeChangelog, resolveInstalledPmCommand, suggestSemver, writeChangelog } from "./generator.js";
 import { MissingTagHistoryError, resolveGenerationReleaseWindows, resolveReleaseContext, resolveReleaseTagWindowResolution, } from "./release-context.js";
 import { resolveGitReleaseHistory } from "./release-membership.js";
+/** Resolve the argv prefix that launches the installed PM JavaScript entry,
+ * bypassing npm and Bun shims on Windows. */
+function extensionRegenerationInvocation(pmRoot, json, platform = process.platform) {
+    const args = ["--path", pmRoot, ...(json ? ["--json"] : []), "changelog", "generate"];
+    if (platform !== "win32")
+        return ["pm", ...args];
+    const host = resolveInstalledPmCommand();
+    return [host.bin, ...host.argsPrefix, ...args];
+}
 /** Render Windows guidance with the installed PM JavaScript entry, bypassing npm
  * and Bun shims. The structured argv describes the same launch as the copied text. */
 function extensionRegenerationCommand(options, pmRoot, json, platform = process.platform) {
-    const args = ["--path", pmRoot, ...(json ? ["--json"] : []), "changelog", "generate"];
-    if (platform !== "win32")
-        return regenerationCommand(options, ["pm", ...args], platform);
-    const host = resolveInstalledPmCommand();
-    return regenerationCommand(options, [host.bin, ...host.argsPrefix, ...args], platform);
+    return regenerationCommand(options, extensionRegenerationInvocation(pmRoot, json, platform), platform);
 }
 /** Reserve bytes for PM's formatting, refusal metadata and compact recovery fields. */
 const HOSTED_ERROR_ENVELOPE_BYTES = { text: 512, json: 1024 };
@@ -418,18 +424,8 @@ export default defineExtension({
                 });
                 if (result.changed && check) {
                     const committed = existsSync(result.output) ? readFileSync(result.output, "utf-8") : "";
-                    const drift = diagnoseCheckDrift(committed, result.markdown, RENDERING_VERSION, HISTORICAL_RENDERING_VERSIONS.map((version) => ({
-                        version, changedIn: RENDERING_PROFILES[version].changedIn,
-                        render: () => writeChangelog({ ...generationOptions, output, mode, check: true }, version).markdown,
-                    })));
-                    const { classification } = drift;
                     const parsed = canonicalRegenerationOptions(ctx.options, generateCommand.flags ?? []);
-                    const guidance = classification === "tracker_changed" ? undefined : extensionRegenerationCommand(parsed, ctx.pm_root, ctx.global.json);
-                    const diagnosis = `Drift classification: ${classification}.${classification === "rendering_changed" ? ` The generator's rendering changed in ${drift.changedIn} (matches rendering profile ${drift.comparedVersion}).` : ""}${classification === "tracker_changed" ? trackerReorderExplanation(committed, result.markdown) : ""}`;
-                    const reason = "this is a one-time regeneration after a pm-changelog upgrade.";
-                    const remedy = guidance?.command
-                        ? ` Use the supplied regeneration command because ${reason}`
-                        : guidance ? ` ${guidance.message} ${reason}` : "";
+                    const { classification, message: driftExplanation, details, guidance } = describeCheckDrift(committed, result.markdown, { ...generationOptions, output, mode, checkPending }, parsed, extensionRegenerationInvocation(ctx.pm_root, ctx.global.json));
                     // Keep the host from echoing a second, unbounded copy of the input.
                     const privateReplay = guidance
                         ? guidance.omission_reason === "credentials"
@@ -440,20 +436,31 @@ export default defineExtension({
                         normalized_args: ["changelog", "generate"],
                         suggested_retry: privateReplay ? "pm changelog generate --help" : undefined,
                     };
-                    const facts = [`rendering_version=${RENDERING_VERSION}`, `previous_rendering_version=${PREVIOUS_RENDERING_VERSION}`,
-                        ...(drift.changedIn ? [`rendering_changed_in=${drift.changedIn}`, `compared_rendering_version=${drift.comparedVersion}`] : [])];
-                    const verificationErrors = guidance ? [...facts, `regeneration_argv=${guidance.argv_json}`, `regeneration_shell=${guidance.shell}`] : facts;
+                    const facts = [`rendering_version=${details.rendering_version}`, `previous_rendering_version=${details.previous_rendering_version}`,
+                        ...(details.rendering_changed_in ? [`rendering_changed_in=${details.rendering_changed_in}`, `compared_rendering_version=${details.compared_rendering_version}`] : [])];
+                    const verificationErrors = guidance && classification !== "tracker_changed"
+                        ? [...facts, `regeneration_argv=${guidance.argv_json}`, `regeneration_shell=${guidance.shell}`]
+                        : facts;
                     const title = `Changelog is out of date: ${result.output}`;
-                    const detail = `${title}\n${diagnosis}${remedy}`;
+                    const remedy = guidance?.command
+                        ? " Use the supplied regeneration command."
+                        : guidance ? ` ${guidance.message}` : "";
+                    const detail = `${title}\n${driftExplanation}${remedy}`;
                     const fits = hostedDriftPayloadFits({ title, detail, required: guidance?.command, verification_errors: verificationErrors }, ctx.global.json);
                     const rerunOriginal = !fits && guidance !== undefined && !privateReplay;
                     const action = {
                         required: rerunOriginal ? RERUN_ORIGINAL_REGENERATION : guidance?.command,
                         verification_errors: rerunOriginal ? [...facts, "regeneration_replay=rerun_original"] : verificationErrors,
                     };
-                    const message = fits ? detail : compactHostedDriftDetail(title, `${diagnosis}${rerunOriginal ? ` ${reason}` : remedy}`, action, ctx.global.json);
+                    const message = fits ? detail : compactHostedDriftDetail(title, `${driftExplanation}${rerunOriginal ? "" : remedy}`, action, ctx.global.json);
+                    // A withheld replay stays atomic: the structured receipt drops every
+                    // regeneration field with it instead of leaking the oversized argv.
+                    const receiptDetails = rerunOriginal
+                        ? { drift: details.drift, rendering_version: details.rendering_version, previous_rendering_version: details.previous_rendering_version,
+                            ...(details.rendering_changed_in ? { rendering_changed_in: details.rendering_changed_in, compared_rendering_version: details.compared_rendering_version } : {}) }
+                        : details;
                     throw new PmCliError(message, EXIT_CODE.GENERIC_FAILURE, {
-                        code: classification, ...action, recovery,
+                        code: classification, ...action, recovery, details: receiptDetails,
                     });
                 }
                 if (result.classification)
