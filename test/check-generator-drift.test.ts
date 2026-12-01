@@ -28,6 +28,14 @@ function assertCopiedCommand(command: string, argv: string[], shell: Regeneratio
   assert.equal(command, regenerationCommand({}, argv, shell === "powershell" ? "win32" : "linux").command);
 }
 
+/** Read the host's required command without assuming a quoting style. */
+function requiredCommand(refusal: string): string {
+  const required = /^What is required:\r?\n[ \t]+([^\r\n]+)$/mu.exec(refusal);
+  assert.ok(required, refusal);
+  assert.equal(refusal.match(/^What is required:/gmu)?.length, 1);
+  return required[1]!;
+}
+
 /** Select the actual command interpreter rather than Node's default cmd.exe on Windows. */
 function copiedCommandInvocation(command: string, shell: RegenerationGuidance["shell"]): [string, string[]] {
   return shell === "powershell"
@@ -272,6 +280,15 @@ test("copied-command fixtures support reported POSIX and PowerShell shells", () 
   }
 });
 
+test("the refusal exposes the same recovery command with POSIX and PowerShell quoting", () => {
+  for (const platform of ["linux", "win32"] as const) {
+    const guidance = regenerationCommand({ "release-version": "1.2.0", check: true }, ["pm", "--path", "project root", "changelog", "generate"], platform);
+    const refusal = `What is required:\r\n  ${guidance.command}\r\n\r\nWhat happened:\r\n  Changelog drifted\r\n`;
+    assertCopiedCommand(requiredCommand(refusal), guidance.argv, guidance.shell);
+    assert.ok(!guidance.argv.includes("--check"));
+  }
+});
+
 test("stdin regeneration requires the original pipe rather than a silently different command", async (t) => {
   const f = await fixture(t);
   const generated = readFileSync(f.output, "utf8");
@@ -419,10 +436,6 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
   const failureText = hostText.stdout + hostText.stderr;
   assert.match(failureText, /Membership changed: false. Order-only: true./);
   assert.match(failureText, /Moved: /);
-  const required = /^What is required:\r?\n[ \t]+(pm .*changelog generate.*--release-version=1\.2\.0.*)$/mu.exec(failureText);
-  assert.ok(required, failureText);
-  assert.doesNotMatch(required[1]!, /--check(?:\s|$)/u);
-  assert.equal(failureText.match(/^What is required:/gmu)?.length, 1);
   assert.doesNotMatch(failureText, /Verification errors:|Details:/);
   const hostJson = host(["--json", ...hostArgs]);
   assert.equal(hostJson.status, 1, hostJson.stderr);
@@ -430,6 +443,10 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
   assert.deepEqual(payload.details.drift, observeCheckDrift(readFileSync(f.output, "utf8"), current));
   assert.equal(payload.details.rendering_version, RENDERING_VERSION);
   assert.ok(payload.details.regeneration_argv.includes("--release-version=1.2.0"));
+  const argv = payload.details.regeneration_argv as string[];
+  assert.ok(!argv.some((arg) => /^--check(?:-pending)?(?:=|$)/u.test(arg)));
+  const textArgv = argv.filter((arg) => arg !== "--json");
+  assertCopiedCommand(requiredCommand(failureText), textArgv, payload.details.regeneration_shell);
   assert.doesNotMatch(hostJson.stdout + hostJson.stderr, /verification_errors/);
   const hostToon = host(["--output-format", "toon", ...hostArgs]);
   assert.equal(hostToon.status, 1, hostToon.stderr);

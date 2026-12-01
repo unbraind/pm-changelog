@@ -40,13 +40,15 @@ function pairedReference(line, terminal) {
         upstream: upstream?.toLowerCase(),
     };
 }
-/** Allow opaque legacy labels only when an explicit TOON link or source record supports them. */
+/** Resolve a terminal reference and retain unresolved plain labels as possible legacy IDs. */
 function terminalReference(line, evidence) {
     const ordinary = [...line.matchAll(TERMINAL_REF)].at(-1);
     const opaque = [...line.matchAll(OPAQUE_REF)].at(-1);
     if (!opaque || (ordinary && ordinary.index >= opaque.index))
-        return ordinary;
-    return opaque[1] || evidence?.hasId(decodeTrackerRef(opaque[2])) ? opaque : ordinary;
+        return { ref: ordinary };
+    if (opaque[1] || evidence?.hasId(decodeTrackerRef(opaque[2])))
+        return { ref: opaque };
+    return { ref: ordinary, opaqueLabel: ordinary === undefined };
 }
 /** Normalize the presentational emoji prefix of actual group headings. */
 function groupHeading(heading) {
@@ -133,11 +135,24 @@ function indexClaims(markdown, lines) {
     return { claims, dependencyRows };
 }
 /** Attribute bullets using renderer row kinds and committed-side evidence independently. */
-function identifyRows(sections, evidence, recognizeDependencies, committed) {
+function identifyRows(sections, evidence, recognizeDependencies, committed, exactReorder) {
     const rows = [];
     const slots = new Map();
     const standalone = new Set();
     const witnessed = new Set();
+    /** Assign at most one known citation identity per group occurrence. */
+    const assignCitation = (row, ids) => {
+        if (ids.length > 1)
+            row.possibleCitations = ids;
+        const id = ids.length === 1 ? ids[0] : undefined;
+        if (id) {
+            const slot = JSON.stringify([row.releaseKey, row.group, id]);
+            if (!witnessed.has(slot))
+                row.ids = [id];
+            witnessed.add(slot);
+            standalone.add(id);
+        }
+    };
     for (const [sectionKey, section] of sections) {
         for (const row of section.rows) {
             const location = JSON.stringify([sectionKey, row.group]);
@@ -146,50 +161,68 @@ function identifyRows(sections, evidence, recognizeDependencies, committed) {
             const claim = evidence?.claims.get(key)?.[index];
             slots.set(key, index + 1);
             const lastDependencyGroup = row.heading === "Dependencies" && row.group === section.lastGroup;
-            if (lastDependencyGroup && (evidence?.dependencyRows.has(JSON.stringify([sectionKey, row.text]))
-                || (!claim && recognizeDependencies)))
-                continue;
+            const line = row.text.split("\n", 1)[0];
+            const { ref, opaqueLabel } = terminalReference(line, evidence);
+            if (lastDependencyGroup) {
+                const dependencyClaim = evidence?.dependencyRows.has(JSON.stringify([sectionKey, row.text]));
+                const earlierGroup = section.rows.some((other) => other.heading === row.heading && other.group !== row.group);
+                const label = ref?.[2];
+                const tracker = ref?.[1] || ref?.[3] || (label && evidence?.trackerTitle(decodeTrackerRef(label), line.slice(0, ref.index)));
+                const nativeDependency = dependencyClaim || (!claim && recognizeDependencies);
+                if (!committed && (dependencyClaim || (nativeDependency && !tracker)))
+                    continue;
+                if (committed && claim?.kind !== "item" && (!tracker || earlierGroup)) {
+                    const historical = evidence?.historicalDependency(row.text);
+                    if (nativeDependency || historical) {
+                        if (evidence && !earlierGroup && (label || opaqueLabel) && !(dependencyClaim && exactReorder())) {
+                            row.uncertainKind = true;
+                        }
+                        continue;
+                    }
+                }
+            }
             if (claim?.kind === "item" && !committed)
                 row.ids = claim.ids;
-            const line = row.text.split("\n", 1)[0];
-            const ref = terminalReference(line, evidence);
-            if (committed && lastDependencyGroup && !claim && evidence?.historicalDependency(row.text, row.heading, ref))
-                continue;
             if (!ref) {
                 if (claim?.kind === "item")
                     row.ids = claim.ids;
+                else if (opaqueLabel)
+                    row.opaqueLabel = true;
                 continue;
             }
             const pair = pairedReference(line, ref);
-            if (committed && claim?.ids.length === 2 && !pair)
+            if (committed && claim?.ids.length === 2 && (!pair || exactReorder()))
                 row.ids = claim.ids;
             row.reference = ref[3] ? { issue: ref[3].toLowerCase() } : { id: decodeTrackerRef((ref[1] ?? ref[2])) };
+            let fallbackCitation;
             if ("id" in row.reference)
                 standalone.add(row.reference.id);
             else if (committed && !pair?.linked) {
-                const id = evidence?.issueId(row.reference.issue, line.slice(0, ref.index), row.heading);
-                if (id) {
-                    const slot = JSON.stringify([location, id]);
-                    if (!witnessed.has(slot))
-                        row.ids = [id];
-                    witnessed.add(slot);
-                    standalone.add(id);
+                const citation = evidence?.citationIds(row.reference.issue, line.slice(0, ref.index), row.heading);
+                if (citation) {
+                    if (!pair || citation.exact)
+                        assignCitation(row, citation.exact ?? citation.all);
+                    else
+                        fallbackCitation = citation.all;
                 }
             }
-            rows.push({ row, pair });
+            rows.push({ row, pair, fallbackCitation });
         }
     }
-    for (const { row, pair } of rows) {
+    for (const { row, pair, fallbackCitation } of rows) {
         if (row.ids.length)
             continue;
         if (pair) {
             const verdict = pair.linked || evidence?.hasPair(pair, row.heading, committed, standalone.has(pair.ids[0]));
             if (verdict) {
                 row.ids = pair.ids;
+                row.possibleCitations = undefined;
                 continue;
             }
             if (committed && evidence && verdict === undefined)
                 row.possibleDelivery = pair.ids[0];
+            else if (fallbackCitation)
+                assignCitation(row, fallbackCitation);
         }
         const reference = row.reference;
         if ("id" in reference)
@@ -249,6 +282,10 @@ function presentationAliases(section, breakingChanges, labelGroups) {
                 continue;
             if (!entry.ids.length)
                 entry.ids = extra.ids;
+            if (entry.ids.length) {
+                entry.possibleCitations = undefined;
+                extra.possibleCitations = undefined;
+            }
             aliases.set(extra, entry);
         }
     };
@@ -269,6 +306,7 @@ function presentationAliases(section, breakingChanges, labelGroups) {
 /** Match issue-link occurrences by exact prose before reconciling residual rows for each URL. */
 function reconcileIssueRows(before, after, evidence) {
     const presentations = [];
+    const renderedIds = new Set([...after.values()].flatMap(({ rows }) => rows.flatMap(({ ids }) => ids)));
     const issues = new Map();
     for (const [side, sections] of [["before", before], ["after", after]]) {
         for (const section of sections.values()) {
@@ -331,7 +369,10 @@ function reconcileIssueRows(before, after, evidence) {
         for (const row of unmatched) {
             if (known(row))
                 continue;
-            row.ids = remaining[cursor++]?.ids ?? fallback();
+            const next = remaining[cursor++];
+            if (!next && row.possibleCitations?.some((id) => renderedIds.has(id)))
+                continue;
+            row.ids = next?.ids ?? fallback();
         }
     }
     for (const aliases of presentations) {
@@ -366,36 +407,77 @@ function retainUnmatched(target, rows, local) {
     }
 }
 /** Keep hand-edited headings and long references within the diagnostic budget. */
-function sampleLabel(value) {
+function sampleLabel(value, limit = LABEL_BYTES) {
     const safe = normalizeUnicodeText(value).replace(/[\p{Cc}\u2028\u2029]/gu, " ");
-    if (Buffer.byteLength(safe, "utf8") <= LABEL_BYTES)
+    if (Buffer.byteLength(safe, "utf8") <= limit)
         return safe;
     let bytes = Buffer.byteLength("…", "utf8");
     let prefix = "";
     for (const character of safe) {
         bytes += Buffer.byteLength(character, "utf8");
-        if (bytes > LABEL_BYTES)
+        if (bytes > limit)
             break;
         prefix += character;
     }
     return prefix + "…";
 }
+/** Keep bounded labels distinct across release occurrences, including collisions with literal suffixes. */
+function releaseLabels(sections) {
+    const labels = new Map();
+    const names = new Map();
+    for (const section of sections) {
+        const sample = sampleLabel(section.name);
+        const entries = labels.get(sample) ?? new Map();
+        entries.set(section.key, sample);
+        labels.set(sample, entries);
+        const originals = names.get(sample) ?? new Set();
+        originals.add(section.name);
+        names.set(sample, originals);
+    }
+    const used = new Set(labels.keys());
+    for (const [sample, entries] of labels) {
+        if (entries.size < 2)
+            continue;
+        let index = 0;
+        for (const key of entries.keys()) {
+            let label;
+            do {
+                const suffix = ` [${++index}]`;
+                label = sampleLabel(sample, LABEL_BYTES - Buffer.byteLength(suffix, "utf8")) + suffix;
+            } while (used.has(label));
+            used.add(label);
+            entries.set(key, label);
+        }
+    }
+    return { labels, names };
+}
 /** Compare rendered item sets and pair row occurrences locally before finding release moves. */
 export function observeCheckDrift(committed, generated, recognizeDependencies = true, evidence) {
     const { sections: before, outsideSections: beforeOutside } = readSections(normalizeLineEndings(committed));
     const { sections: after, outsideSections: afterOutside } = readSections(normalizeLineEndings(generated));
-    identifyRows(before, evidence, recognizeDependencies, true);
-    identifyRows(after, evidence, recognizeDependencies, false);
+    let reordered;
+    /** Check visible equality of entries only when the receipt needs order evidence. */
+    const exactReorder = () => reordered ??= JSON.stringify(beforeOutside) === JSON.stringify(afterOutside)
+        && isEntryReorder(committed, generated);
+    identifyRows(before, evidence, recognizeDependencies, true, exactReorder);
+    identifyRows(after, evidence, recognizeDependencies, false, exactReorder);
     reconcileIssueRows(before, after, evidence);
-    for (const section of [...before.values(), ...after.values()]) {
-        for (const row of section.rows)
-            row.key = JSON.stringify(row.ids[0] ?? [row.text]);
-    }
-    const beforeIds = new Set([...before.values()].flatMap(({ rows }) => rows.flatMap(({ ids }) => ids)));
-    const afterIds = new Set([...after.values()].flatMap(({ rows }) => rows.flatMap(({ ids }) => ids)));
-    const possibleBefore = new Set([...before.values()].flatMap(({ rows }) => rows.flatMap(({ possibleDelivery }) => possibleDelivery ?? [])));
+    const oldRows = [...before.values()].flatMap(({ rows }) => rows);
+    const newRows = [...after.values()].flatMap(({ rows }) => rows);
+    for (const row of [...oldRows, ...newRows])
+        row.key = JSON.stringify(row.ids[0] ?? [row.text]);
+    const beforeIds = new Set(oldRows.flatMap(({ ids }) => ids));
+    const afterIds = new Set(newRows.flatMap(({ ids }) => ids));
+    const possibleBefore = new Set(oldRows.flatMap((row) => [
+        ...(row.possibleCitations ?? []), ...(row.possibleDelivery ? [row.possibleDelivery] : []),
+    ]));
     const itemsAdded = [...afterIds].filter((id) => !beforeIds.has(id) && !possibleBefore.has(id)).length;
-    const membershipUncertain = [...possibleBefore].some((id) => !beforeIds.has(id));
+    const retainedText = groupRows(newRows, (row) => row.text);
+    const membershipUncertain = oldRows.some((row) => row.uncertainKind || (row.opaqueLabel && !retainedText.get(row.text)?.pop()))
+        || [...possibleBefore].some((id) => !beforeIds.has(id));
+    const { labels, names } = releaseLabels([...before.values(), ...after.values()]);
+    /** Retrieve the sample for a specific release occurrence. */
+    const displaySection = (key, name) => labels.get(sampleLabel(name)).get(key);
     const itemsRemoved = [...beforeIds].filter((id) => !afterIds.has(id)).length;
     const affectedSections = [];
     const movedRows = [];
@@ -411,10 +493,10 @@ export function observeCheckDrift(committed, generated, recognizeDependencies = 
         if (reassigned)
             rowsReassigned++;
         /** Copy a coordinate into the bounded receipt. */
-        const position = (row) => ({ ...row, section: sampleLabel(row.section) });
+        const position = (row) => ({ ...row.position, section: displaySection(row.releaseKey, row.position.section) });
         if (movedRows.length < SAMPLE_LIMIT) {
-            const items = ids.map(sampleLabel);
-            movedRows.push({ item: items[0] ?? null, ...(items.length > 1 ? { items } : {}), before: position(old.position), after: position(next.position) });
+            const items = ids.map((id) => sampleLabel(id));
+            movedRows.push({ item: items[0] ?? null, ...(items.length > 1 ? { items } : {}), before: position(old), after: position(next) });
         }
     };
     /** Match visible bullets within a release and queue each unmatched item separately. */
@@ -440,7 +522,9 @@ export function observeCheckDrift(committed, generated, recognizeDependencies = 
         const old = before.get(key);
         const next = after.get(key);
         if (old?.text !== next?.text || reorderedSections.has(key)) {
-            affectedSections.push(sampleLabel((next ?? old).name));
+            const name = (next ?? old).name;
+            const sample = sampleLabel(name);
+            affectedSections.push(names.get(sample).size > 1 ? displaySection(key, name) : sample);
         }
         compareSection(old?.rows ?? [], next?.rows ?? []);
     }
@@ -477,7 +561,7 @@ export function observeCheckDrift(committed, generated, recognizeDependencies = 
         membership_changed: itemsAdded > 0 || itemsRemoved > 0,
         ...(membershipUncertain ? { membership_uncertain: true } : {}),
         order_only: !membershipUncertain && rowsMoved > 0 && rowsReassigned === 0
-            && JSON.stringify(beforeOutside) === JSON.stringify(afterOutside) && isEntryReorder(committed, generated),
+            && exactReorder(),
         affected_sections: affectedSections.slice(0, SAMPLE_LIMIT),
         moved_rows: movedRows,
     };
@@ -485,7 +569,7 @@ export function observeCheckDrift(committed, generated, recognizeDependencies = 
 /** Format exact counts before the smaller text samples. */
 function formatObservation(drift) {
     const sections = drift.affected_sections.slice(0, TEXT_LIMIT).join(", ");
-    const moves = drift.moved_rows.slice(0, TEXT_LIMIT).map(({ item, items, before, after }) => `${items?.join(" + ") ?? item ?? "Row"} ${before.section} #${before.row} → ${before.section === after.section ? "" : after.section + " "}#${after.row}`);
+    const moves = drift.moved_rows.slice(0, TEXT_LIMIT).map(({ item, items, before, after }, index) => `${items?.join(" + ") ?? item ?? "Row"} ${before.section} #${before.row} → ${index < drift.rows_reassigned ? after.section + " " : ""}#${after.row}`);
     return [
         `Drift: ${drift.items_added} added, ${drift.items_removed} removed, sections changed: ${drift.sections_changed}, rows moved: ${drift.rows_moved} (${drift.rows_reassigned} across releases). Membership changed: ${drift.membership_changed}.${drift.membership_uncertain ? " Some historical membership is uncertain." : ""} Order-only: ${drift.order_only}.`,
         ...(sections ? [`Sections: ${sections}${drift.sections_changed > TEXT_LIMIT ? ", …" : ""}.`] : []),
@@ -531,8 +615,8 @@ function renderedEvidence(options) {
     });
     const slots = indexClaims(rendered.markdown, lines);
     let issueIds;
-    /** Resolve citation aliases using the committed heading when prose alone is shared. */
-    const issueId = (issue, title, heading) => {
+    /** Resolve citation aliases by rendered prose and group, then by the citation itself. */
+    const citationIds = (issue, title, heading) => {
         if (!issueIds) {
             const identities = new Map();
             const items = options.items.map((item) => ({
@@ -545,21 +629,26 @@ function renderedEvidence(options) {
                 const ref = [...claim.matchAll(TERMINAL_REF)].at(-1);
                 if (!ref?.[3])
                     return;
-                const key = JSON.stringify([ref[3].toLowerCase(), claim.slice(0, ref.index)]);
-                const witness = identities.get(key) ?? { all: new Set(), groups: new Map() };
+                const key = ref[3].toLowerCase();
+                const title = claim.slice(0, ref.index);
+                const citation = identities.get(key) ?? { all: new Set(), prose: new Map() };
+                const witness = citation.prose.get(title) ?? { all: new Set(), groups: new Map() };
                 const heading = groupHeading(section);
                 const ids = witness.groups.get(heading) ?? new Set();
                 const id = items[0].id.toLowerCase();
                 ids.add(id);
                 witness.all.add(id);
                 witness.groups.set(heading, ids);
-                identities.set(key, witness);
+                citation.all.add(id);
+                citation.prose.set(title, witness);
+                identities.set(key, citation);
             });
             issueIds = identities;
         }
-        const witness = issueIds.get(JSON.stringify([issue, title]));
-        const ids = witness?.groups.get(heading) ?? witness?.all;
-        return ids?.size === 1 ? ids.values().next().value : undefined;
+        const citation = issueIds.get(issue);
+        const witness = citation?.prose.get(title);
+        const exact = witness && [...(witness.groups.get(heading) ?? witness.all)];
+        return { exact, all: [...(citation?.all ?? [])] };
     };
     /** Render each candidate in isolation to recover its native standalone prose and groups. */
     const singletonFor = (id) => {
@@ -570,7 +659,7 @@ function renderedEvidence(options) {
         for (const record of source.get(id) ?? []) {
             const single = { ...record, status: "closed", dependencies: [], [frozenPairingSource]: undefined };
             createChangelog({ ...projection, items: [single], itemRefStyle: "label" }, ({ claim, section }) => {
-                const reference = [...claim.matchAll(TERMINAL_REF)].at(-1);
+                const reference = [...claim.matchAll(OPAQUE_REF)].at(-1);
                 if (reference)
                     witness.titles.add(claim.slice(0, reference.index));
                 witness.headings.add(groupHeading(section));
@@ -581,15 +670,9 @@ function renderedEvidence(options) {
     };
     let historicalNotes;
     /** Look for an exact renderer claim from reachable Git history when the current window dropped a note. */
-    const historicalDependency = (text, heading, ref) => {
+    const historicalDependency = (text) => {
         if (!options.gitCwd)
             return false;
-        const label = ref?.[1] ?? ref?.[2];
-        if (label) {
-            const singleton = singletonFor(decodeTrackerRef(label));
-            if (singleton.headings.has(heading) && singleton.titles.has(text.split("\n", 1)[0].slice(0, ref.index)))
-                return false;
-        }
         if (!historicalNotes) {
             historicalNotes = new Set();
             createChangelog({ items: [], gitCwd: options.gitCwd, itemUrlBase: options.itemUrlBase, dependencyUpdates: true }, ({ kind, claim }) => { if (kind === "dependency")
@@ -616,9 +699,10 @@ function renderedEvidence(options) {
         const deliveries = source.get(deliveryId) ?? [];
         if (!source.has(mirrorId) && !independentDelivery && deliveries.length) {
             const delivery = singletonFor(deliveryId);
+            const linked = deliveries.some((item) => relatedDependencies(item).some(({ id }) => id.toLowerCase() === mirrorId));
             if (delivery.headings.has(heading) && delivery.titles.has(pair.title))
-                return true;
-            if (deliveries.some((item) => relatedDependencies(item).some(({ id }) => id.toLowerCase() === mirrorId)))
+                return linked || undefined;
+            if (linked)
                 return undefined;
         }
         if (!former.has(key)) {
@@ -655,7 +739,8 @@ function renderedEvidence(options) {
         return mirrors.some((mirror) => relatedDependencies(mirror).some(({ id }) => id.toLowerCase() === deliveryId))
             ? undefined : false;
     };
-    return { ...slots, hasPair, issueId, historicalDependency, hasId: (id) => source.has(id),
+    return { ...slots, hasPair, citationIds, historicalDependency, trackerTitle: (id, title) => singletonFor(id).titles.has(title),
+        hasId: (id) => source.has(id),
         breakingChanges: options.breakingChanges === true, labelGroups: options.sectionBy === "label" };
 }
 /** Build the same classification, diagnostic and recovery receipt for both file-check commands. */

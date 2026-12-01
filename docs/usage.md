@@ -113,7 +113,9 @@ move and includes both IDs in `items`. A split reports the ID that moved.
 
 Historical pairs can draw on the committed group and surviving tracker records.
 When the old Markdown can represent either a pair or a singleton,
-`membership_uncertain: true` accompanies the confirmed counts.
+`membership_uncertain: true` accompanies the confirmed counts. It also covers
+ambiguous shared citations, unsupported plain legacy labels, and identical
+tracker and Git note text when the historical row kind is unknown.
 
 Git-derived dependency notes contribute to row positions and move samples.
 Their changes leave tracker membership unchanged. A tracker group named

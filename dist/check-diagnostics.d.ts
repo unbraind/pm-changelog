@@ -30,8 +30,12 @@ type RowClaim = {
 /** Slot evidence is shared by the standalone CLI and pm host. */
 type RenderedEvidence = ReturnType<typeof indexClaims> & {
     hasPair: PairEvidence;
-    issueId: (issue: string, title: string, heading: string) => string | undefined;
-    historicalDependency: (text: string, heading: string, reference: RegExpMatchArray | undefined) => boolean;
+    citationIds: (issue: string, title: string, heading: string) => {
+        exact?: string[];
+        all: string[];
+    };
+    historicalDependency: (text: string) => boolean;
+    trackerTitle: (id: string, title: string) => boolean;
     hasId: (id: string) => boolean;
     breakingChanges: boolean;
     labelGroups: boolean;

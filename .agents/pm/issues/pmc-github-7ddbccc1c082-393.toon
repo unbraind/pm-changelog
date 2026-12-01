@@ -7,15 +7,15 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#393","github_author:unbraind"
 created_at: "2026-11-29T09:32:37Z"
-updated_at: "2026-12-01T02:10:02.215Z"
+updated_at: "2026-12-01T03:31:32.716Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #393. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #393. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #393. Required fields can be filled after triage.
 expected_result: "A failing changelog check reports confirmed item additions and removals, affected release names, bounded move samples, and one replayable command for order-only drift. Identify historical ambiguity explicitly and carry the structured receipt through standalone and pm-host output."
-actual_result: "On f0aa4d3, the five round-four runtime scenarios reproduced incorrect archived, grouped, pair, or dependency identity. The corrected diagnostic passed all 43 targeted assertions, including the inherited-Git fixture and documentation contracts. Nine isolated reverts failed their matching assertions. The pinned host verified one regeneration command and quoted drift keys in explicit TOON error output."
-comments[26]{created_at,author,text}:
+actual_result: "On 83e3c01 all eight round-five diagnostic scenarios failed. The corrected receipt preserves exact paired reorder and historical layout evidence, recovers unique citation IDs across title and reference changes, marks ambiguous historical evidence, and keeps sampled release coordinates distinct. Eleven isolated reverts failed their matching assertions. The host command matches structured argv in POSIX and PowerShell forms."
+comments[30]{created_at,author,text}:
   "2026-11-30T18:11:00.729Z",codex-agent,"Reproduced on a real plain-directory tracker: swapping two published rows exits 1 with tracker_changed and a timestamp/manual reorder hint, but no section, moved rows or membership verdict. The registered command also places renderer facts and regeneration argv under verification errors. Plan: share the comparison and receipt across both command entry points, preserving classification and read-only semantics."
   "2026-11-30T18:16:24.905Z",codex-agent,"Confirmed four downstream wrappers own their stale-file decision after generating Markdown. Filed #401 to preserve the drift receipt in pm-ops, pm-slack, pm-gantt-chart and pm-review; this package work keeps those wrappers unchanged. The published package check itself is shared by npm and Bun."
   "2026-11-30T18:29:15.255Z",codex-agent,"Implemented a shared file-check receipt using rendered item identity sets and section-local row matching before release moves. The compact refusal puts exact counts first, followed by up to three section names and moves. Structured output keeps five samples each and separates renderer facts from verification errors. Order-only keeps tracker_changed unless a historical renderer matches, and supplies one replayable regeneration invocation. npm and Bun packed CLI smoke replays restored the original bytes."
@@ -42,10 +42,14 @@ comments[26]{created_at,author,text}:
   "2026-12-01T01:47:36.930Z",codex-agent,"Round 4 starts on f0aa4d3, eight commits ahead and zero behind the fetched base. Preserve known identities across both sides of an unchanged occurrence, compare contextual citation witnesses before global fallbacks, and preserve surviving evidence when one member of a pair is deleted. Match historical dependency notes and breaking appearances using the native renderer. Check the additional review claims against the actual pinned host and fixture behavior."
   "2026-12-01T01:54:57.675Z",codex-agent,"Round 4 baseline on f0aa4d3 failed all five runtime regressions. Independent reverts each failed their matching assertions for archived citation identity, group-scoped witnesses, missing mirror evidence, old Git note kind, breaking pair moves, inherited Git routing, README uncertainty, usage order-only conditions, and row coordinates. PRRT_kwDOSfkApc69zQPI is factually incorrect on the pinned host: its What is required block already prints one regeneration command without the check flag, separately from the attempted command. PRRT_kwDOSfkApc69zQO1 is also factually incorrect for this real error envelope: explicit TOON prints the nested drift details with quoted JSON keys. A real pinned-host assertion verifies both behaviors without duplicating guidance or changing the output contract."
   "2026-12-01T02:09:55.209Z",codex-agent,"Round 4 final controls passed: 43 diagnostic, 78 host and package, 27 routing and milestone, one portability, and five focused runtime regression assertions. The portability check completed in both a fresh clone and a source archive at its original budget. Build, test compilation, typecheck, docstring lint (341 declarations), package privacy scan (127 files with zero failures), and whitespace passed. The pinned CLI persisted expected_result and actual_result. The preceding item fails the two-field check. The changes stay within the existing PR files and the downstream wrapper follow-up remains #401."
+  "2026-12-01T03:09:29.755Z",codex-agent,"Round 5 starts on 83e3c01, nine commits ahead and zero behind the fetched base. The rules are to prefer exact current occurrence claims over historical guesses, preserve committed tracker evidence across layout changes, resolve citations independently of mutable titles when unique, and report ambiguity when old bytes do not establish identity or row kind. Reviews also require distinct bounded release coordinates and a portable recovery-command assertion."
+  "2026-12-01T03:18:22.849Z",codex-agent,"Round 5 baseline on 83e3c01 failed all eight diagnostic scenarios. Ten isolated behavioral reverts failed their matching assertions: exact pair reorder, historical Dependencies layout, unique citation fallbacks, opaque deletion, deleted counterpart ambiguity, current Git claim precedence, deleted Git lookalikes, ambiguous shared citations, bounded release coordinates, and portable recovery quoting. Identical historical singleton and pair bytes cannot distinguish the two histories after deletion. The positive deleted-mirror fixture keeps its original exact-count and certainty assertions and now retains the related edge that corroborates the pair. A separate byte-identical singleton fixture requires uncertainty. The two older pinned-host findings were already disproved in round 4, and the portable assertion still checks the exact required command and its flags."
+  "2026-12-01T03:26:51.385Z",codex-agent,"The final diagnostic passed 51 assertions. The final host and package command passed 79 after correcting the copied-command assertion to account for the JSON receipt's format flag. Eleven independent final reverts each failed their matching assertion. The additional revert removes evidence from an exact Git-note reorder and loses the order-only verdict, while the indistinguishable deleted tracker/Git row still requires uncertainty. The distinct historical Dependencies regression also exercises type to label grouping and prepend mode."
+  "2026-12-01T03:31:27.420Z",codex-agent,"Round 5 targeted gates passed: 51 diagnostic, 79 host and package, 27 routing and milestone, one portability check covering both fresh clone and source archive, and five and eight overlapping focused cases. Build, test compilation, typecheck, docstring lint (342 declarations), privacy scan (127 files with zero failures), and whitespace passed. The round stays inside the existing PR files. Independent downstream wrappers remain tracked in #401."
 files[6]:
   - path: src/check-diagnostics.ts
     scope: project
-    note: "Round 4 archived IDs, scoped citations, deleted pairs and prior Git notes"
+    note: "Round 5 exact reorders, scoped row roles, citation certainty and release labels"
   - path: src/check-drift.ts
     scope: project
   - path: src/cli.ts
@@ -54,16 +58,17 @@ files[6]:
     scope: project
   - path: test/check-diagnostics.test.ts
     scope: project
-    note: "Round 4 runtime, Git isolation and documentation regression matrices"
+    note: Round 5 historical ambiguity and renderer evidence regression matrix
   - path: test/check-generator-drift.test.ts
     scope: project
-    note: Pinned host recovery command and explicit TOON error output
-tests[5]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+    note: Portable recovery-command assertion and host receipts
+tests[6]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=2 test/check-diagnostics.test.ts,project,codex-agent,"2026-11-30T18:19:47.917Z",local_mutation,feat/check-names-drifted-sections
   PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=2 test/check-generator-drift.test.ts test/shipped-docs.test.ts test/verify-package.test.ts,project,codex-agent,"2026-11-30T22:39:37.487Z",local_mutation,feat/check-names-drifted-sections
   PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=2 test/ci-codeql.test.ts test/ci-routing.test.ts test/milestones.test.ts,project,codex-agent,"2026-11-30T23:58:48.556Z",local_mutation,feat/check-names-drifted-sections
   "PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=2 --test-name-pattern=\"proof controls complete in a fresh clone and a source archive\" test/proof-baseline.test.ts",project,codex-agent,"2026-12-01T00:15:21.677Z",local_mutation,feat/check-names-drifted-sections
   "PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=2 --test-name-pattern=\"prepend preserves witnessed|shared citation and prose|surviving delivery witnesses|historical dependency bullets|breaking presentation preserves historical\" test/check-diagnostics.test.ts",project,codex-agent,"2026-12-01T01:53:30.476Z",local_mutation,feat/check-names-drifted-sections
+  "PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=2 --test-name-pattern=\"exact paired rows|committed custom dependency|unique citation survives|deleted opaque label|ambiguous deleted counterparts|identical Git and tracker|equivalent shared citations|release move samples distinguish\" test/check-diagnostics.test.ts",project,codex-agent,"2026-12-01T03:16:25.423Z",local_mutation,feat/check-names-drifted-sections
 docs[2]{path,scope}:
   docs/usage.md,project
   README.md,project

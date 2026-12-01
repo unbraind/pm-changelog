@@ -747,8 +747,10 @@ test("a surviving delivery witnesses its historical pair when the mirror item is
     for (const sectionBy of ["category", "type"] as const) {
       for (const itemRefStyle of ["label", "github"] as const) {
         const [delivery, mirror] = deliveryItems();
-        const options = { items: [delivery!], version: "1.0.0", entryFrom, sectionBy, itemRefStyle };
-        const before = createChangelog({ ...options, items: [delivery!, mirror!] }).markdown;
+        // The surviving edge distinguishes this fixture from a deleted singleton with the same rendered prose.
+        const survivor = { ...delivery!, dependencies: [{ id: mirror!.id!, kind: "related" as const }] };
+        const options = { items: [survivor], version: "1.0.0", entryFrom, sectionBy, itemRefStyle };
+        const before = createChangelog({ ...options, items: [survivor, mirror!] }).markdown;
         const after = createChangelog(options).markdown;
         const drift = describeCheckDrift(before, after, options, {}, ["pm-changelog"]).details.drift;
         assert.deepEqual([drift.items_added, drift.items_removed, drift.membership_uncertain], [0, 1, undefined], itemRefStyle);
@@ -817,4 +819,153 @@ test("documentation explains uncertain membership and the order-only condition",
   assert.match(usage, /`membership_changed` compares the set of tracker IDs across all releases/);
   assert.match(usage, /coordinates are its release name and one-based bullet position/);
   assert.match(usage, /`order_only: true` requires a pure reorder within a release and certain item\s+membership/);
+});
+
+test("exact paired rows retain both identities through a pure reorder", () => {
+  const [delivery, source] = deliveryItems();
+  const mirror = { ...source!, type: "Task" };
+  const sibling = { ...delivery!, id: "pm-sibling", title: "Another delivery", tags: [] };
+  for (const itemRefStyle of ["label", "github"] as const) {
+    const options = { items: [delivery!, mirror, sibling], version: "1.0.0", itemRefStyle, sectionBy: "type" as const };
+    const generated = createChangelog(options).markdown;
+    const rows = generated.split("\n").filter((line) => line.startsWith("- "));
+    assert.equal(rows.length, 2);
+    const committed = generated.replace(rows.join("\n"), [...rows].reverse().join("\n"));
+    const receipt = describeCheckDrift(committed, generated, options, {}, ["pm-changelog"]);
+    assert.equal(receipt.details.drift.rows_moved, 2);
+    assert.equal(receipt.details.drift.order_only, true);
+    assert.equal(receipt.details.drift.membership_uncertain, undefined);
+    assert.ok(receipt.guidance?.command);
+  }
+});
+
+test("committed custom dependency groups retain tracker IDs across a layout change", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "pm-check-historical-layout-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const output = join(cwd, "CHANGELOG.md");
+  for (const id of ["pm-dependency", "legacy id"]) {
+    const item = { id, title: "Tracker update (lts)", type: "Dependencies", status: "closed",
+      closed_at: "2026-01-01T12:00:00Z", close_reason: "Implemented", tags: ["Dependencies", "gh:example/project#42"] };
+    for (const sectionBy of ["type", "label"] as const) {
+      for (const itemRefStyle of ["label", "github", "toon"] as const) {
+        const current = { items: [item], version: "1.0.0", sectionBy: "category" as const, itemRefStyle,
+          itemUrlBase: "https://example.com/items", itemTypeFolders: { Dependencies: "dependencies" } };
+        const committed = createChangelog({ ...current, sectionBy }).markdown;
+        assert.match(committed, /### Dependencies/);
+        const drift = describeCheckDrift(committed, createChangelog(current).markdown, current, {}, ["pm-changelog"]).details.drift;
+        assert.deepEqual([drift.items_added, drift.items_removed, drift.membership_uncertain], [0, 0, undefined], itemRefStyle);
+        writeFileSync(output, committed);
+        const sibling = { ...item, id: "pm-next", title: "New release task", closed_at: "2026-06-01T12:00:00Z", tags: [] };
+        const prepend = { ...current, items: [item, sibling], mode: "prepend" as const, output, check: true,
+          version: "2.0.0", since: "2026-05-01T00:00:00Z" };
+        const preserved = describeCheckDrift(committed, writeChangelog(prepend).markdown, prepend, {}, ["pm-changelog"]).details.drift;
+        assert.deepEqual([preserved.items_added, preserved.items_removed, preserved.membership_uncertain], [1, 0, undefined], itemRefStyle);
+      }
+    }
+  }
+});
+
+test("a unique citation survives a title edit and a reference style change", () => {
+  const original = { id: "pm-one", title: "Old title (client) (linux)", close_reason: "Old description", type: "Task", status: "closed",
+    tags: ["gh:example/project#42"] };
+  for (const entryFrom of ["title", "close_reason"] as const) {
+    for (const itemRefStyle of ["label", "toon"] as const) {
+      const current = { items: [{ ...original, title: "New title", close_reason: "New description" }], version: "1.0.0",
+        entryFrom, itemRefStyle, itemUrlBase: "https://example.com/items" };
+      const committed = createChangelog({ ...current, items: [original], itemRefStyle: "github" }).markdown;
+      const drift = describeCheckDrift(committed, createChangelog(current).markdown, current, {}, ["pm-changelog"]).details.drift;
+      assert.deepEqual([drift.items_added, drift.items_removed, drift.membership_uncertain], [0, 0, undefined], itemRefStyle);
+    }
+  }
+});
+
+test("a deleted opaque label reports uncertainty until the ID has durable evidence", () => {
+  for (const id of ["legacy id", "legacy [integration]", "_legacy id"]) {
+    const item = { id, title: "Opaque tracker task", type: "Task", status: "closed", close_reason: "Implemented" };
+    const current = { items: [], version: "1.0.0", itemUrlBase: "https://example.com/items" };
+    const plain = createChangelog({ ...current, items: [item], itemRefStyle: "label" }).markdown;
+    const linked = createChangelog({ ...current, items: [item], itemRefStyle: "toon" }).markdown;
+    const inspect = (committed: string) => describeCheckDrift(committed, createChangelog(current).markdown, current, {}, ["pm-changelog"]).details.drift;
+    assert.deepEqual([inspect(plain).items_removed, inspect(plain).membership_uncertain], [0, true], id);
+    assert.deepEqual([inspect(linked).items_removed, inspect(linked).membership_uncertain], [1, undefined], id);
+    const preserved = describeCheckDrift(plain, plain.replace("# Changelog", "# Updated notes"), current, {}, ["pm-changelog"]).details.drift;
+    assert.equal(preserved.membership_uncertain, undefined, id);
+  }
+});
+
+test("ambiguous deleted counterparts do not turn identical singleton prose into a proven pair", () => {
+  const [delivery, mirror] = deliveryItems();
+  const options = { items: [delivery!], version: "1.0.0", sectionBy: "type" as const };
+  const prior = { ...mirror!, type: "Task", title: "Delivery (pm-local)", dependencies: [] };
+  const committed = createChangelog({ ...options, items: [prior] }).markdown;
+  const pair = createChangelog({ ...options, items: [delivery!, mirror!] }).markdown;
+  assert.equal(committed, pair);
+  const drift = describeCheckDrift(committed, createChangelog(options).markdown, options, {}, ["pm-changelog"]).details.drift;
+  assert.deepEqual([drift.items_added, drift.items_removed, drift.membership_uncertain], [0, 1, true]);
+});
+
+test("identical Git and tracker prose preserves known kind and flags missing evidence", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "pm-check-ambiguous-kind-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  initGitFixture(cwd, ["-b", "main"]);
+  const git = (...args: string[]) => execFileSync("git", args, { cwd, env: fixtureEnvironment(), stdio: "pipe" });
+  git("-c", "user.name=unbrained", "-c", "user.email=1153461+unbraind@users.noreply.github.com",
+    "commit", "--allow-empty", "-m", "build(deps): bump client to v2 (lts)");
+  git("tag", "v1.0.0");
+  const item = { id: "lts", title: "Bump client to v2", type: "Dependencies", status: "closed", close_reason: "Implemented",
+    tags: ["filtered"] };
+  const settings = { items: [item], version: "1.0.0", sectionBy: "type" as const, gitCwd: cwd };
+  const committed = createChangelog({ ...settings, dependencyUpdates: false }).markdown;
+  const current = { ...settings, dependencyUpdates: true, excludeTags: ["filtered"] };
+  const generated = createChangelog(current).markdown;
+  assert.equal(committed, generated);
+  const witnessed = describeCheckDrift(committed, generated, current, {}, ["pm-changelog"]).details.drift;
+  assert.deepEqual([witnessed.items_added, witnessed.items_removed, witnessed.membership_uncertain], [0, 1, undefined]);
+  const deleted = { ...current, items: [], dependencySinceRef: "v1.0.0" };
+  const unresolved = describeCheckDrift(committed, createChangelog(deleted).markdown, deleted, {}, ["pm-changelog"]).details.drift;
+  assert.deepEqual([unresolved.items_added, unresolved.items_removed, unresolved.membership_uncertain], [0, 0, true]);
+  git("-c", "user.name=unbrained", "-c", "user.email=1153461+unbraind@users.noreply.github.com",
+    "commit", "--allow-empty", "-m", "build(deps): bump another module to v3");
+  const notes = { ...current, items: [] };
+  const rendered = createChangelog(notes).markdown;
+  const rows = rendered.split("\n").filter((line) => line.startsWith("- "));
+  assert.equal(rows.length, 2);
+  const reordered = rendered.replace(rows.join("\n"), [...rows].reverse().join("\n"));
+  const clean = describeCheckDrift(reordered, rendered, notes, {}, ["pm-changelog"]).details.drift;
+  assert.equal(clean.order_only, true);
+  assert.equal(clean.membership_uncertain, undefined);
+
+});
+
+test("equivalent shared citations preserve uncertainty in either reference style", () => {
+  const common = { title: "Same prose", status: "closed", type: "Task", close_reason: "Implemented" };
+  const items = [1, 2].map((id) => ({ ...common, id: `pm-${id}`, tags: ["gh:example/project#42", `slot-${id}`] }));
+  for (const itemRefStyle of ["github", "label"] as const) {
+    const options = { items, version: "1.0.0", itemRefStyle };
+    const committed = createChangelog({ ...options, itemRefStyle: "github", excludeTags: ["slot-2"], title: "Previous notes" }).markdown;
+    const current = { ...options, excludeTags: ["slot-1"] };
+    const drift = describeCheckDrift(committed, createChangelog(current).markdown, current, {}, ["pm-changelog"]).details.drift;
+    assert.deepEqual([drift.items_added, drift.items_removed, drift.membership_uncertain], [0, 0, true], itemRefStyle);
+  }
+});
+
+test("release move samples distinguish section labels with the same bounded prefix", () => {
+  for (const prefix of ["x".repeat(95), "界".repeat(30)]) {
+    const reserved = release("x".repeat(73) + "… [1]", "Existing (pm-existing)");
+    const before = release(prefix + " A", "Delivery (pm-one)") + reserved;
+    const after = release(prefix + " B", "Delivery (pm-one)") + reserved;
+    const receipt = describeCheckDrift(before, after, { items: [] }, {}, ["pm-changelog"]);
+    const move = receipt.details.drift.moved_rows[0]!;
+    assert.notEqual(move.before.section, move.after.section);
+    assert.ok(Buffer.byteLength(move.before.section) <= 80);
+    assert.ok(Buffer.byteLength(move.after.section) <= 80);
+    assert.equal(new Set(receipt.details.drift.affected_sections).size, 2);
+    assert.ok(receipt.message.includes(`→ ${move.after.section} #1`));
+  }
+  const left = release("Repeated", "Delivery (pm-one)");
+  const right = release("Repeated", "Fix (pm-two)");
+  const repeated = observeCheckDrift(left + right, right + left);
+  assert.equal(repeated.rows_reassigned, 2);
+  assert.ok(repeated.moved_rows.every((move) => move.before.section !== move.after.section));
+
 });
