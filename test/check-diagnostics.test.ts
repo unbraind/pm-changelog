@@ -334,6 +334,21 @@ test("membership compares rendered TOON pairs and reports plain reorders as unid
   }
 });
 
+test("each explicit ID contributes its own move when a row splits or joins inside a release", () => {
+  const ref = (id: string) => `([${id}](https://example.com/items/${id}.toon))`;
+  for (const [first, second] of [["pm-local", "pm-mirror"], ["pm-mirror", "pm-local"]] as const) {
+    const paired = release("1.0.0", `Pair ${ref(first)} ${ref(second)}`, `Other ${ref("pm-other")}`);
+    for (const [stays, moves] of [[first, second], [second, first]] as const) {
+      const split = release("1.0.0", `Stays ${ref(stays)}`, `Other ${ref("pm-other")}`, `Moves ${ref(moves)}`);
+      for (const [before, after, from, to] of [[paired, split, 1, 3], [split, paired, 3, 1]] as const) {
+        const drift = observeCheckDrift(before, after);
+        assert.deepEqual([drift.rows_moved, drift.rows_reassigned, drift.membership_changed], [1, 0, false]);
+        assert.deepEqual(drift.moved_rows, [{ item: moves, before: { section: "1.0.0", row: from }, after: { section: "1.0.0", row: to } }]);
+      }
+    }
+  }
+});
+
 test("preserved Git dependency notes stay out of prepend membership counts", (t) => {
   const cwd = mkdtempSync(join(tmpdir(), "pm-check-git-rows-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
@@ -398,4 +413,17 @@ test("unresolvable reference definitions cannot confirm an order-only change", (
   const { drift } = describeCheckDrift(before, after, { items: [] }, {}, ["pm-changelog"]).details;
   assert.equal(drift.rows_moved, 2);
   assert.equal(drift.order_only, false);
+});
+
+test("strict reorders cannot change which definition released links resolve to", () => {
+  const first = "First [document][link]\n\n  [link]: https://example.com/first";
+  const second = "Second [document][link]\n\n  [link]: https://example.com/second";
+  const before = release("1.0.0", first, second);
+  const after = release("1.0.0", second, first);
+  for (const checkPending of [false, true]) {
+    const receipt = describeCheckDrift(before, after, { items: [], checkPending }, {}, ["pm-changelog"]);
+    assert.equal(receipt.details.drift.rows_moved, 2);
+    assert.equal(receipt.details.drift.order_only, false, `checkPending=${checkPending}`);
+    assert.equal(receipt.guidance, undefined);
+  }
 });

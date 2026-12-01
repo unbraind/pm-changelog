@@ -16,7 +16,9 @@ const LABEL_BYTES = 80;
 /** A one-based bullet position within a release, across all its groups. */
 type RowPosition = { section: string; row: number };
 /** A physical bullet can carry more than one explicit TOON reference. */
-type Row = { key: string; ids: string[]; position: RowPosition; text: string; releaseKey: string; group: string };
+type Row = { ids: string[]; position: RowPosition; text: string; releaseKey: string; group: string };
+/** Index each physical movement by origin and destination, with all the IDs that took it. */
+type RowTransitions = Map<Row, Map<Row, string[]>>;
 /** Keep the text of a moved bullet whose physical position is all we can identify. */
 type RowMove = { item: string | null; items?: string[]; text?: string; before: RowPosition; after: RowPosition };
 /** Scope an unmatched anonymous occurrence to one document. */
@@ -89,7 +91,7 @@ function readSections(markdown: string) {
       const text = markdown.slice(item.position!.start.offset!, item.position!.end.offset!);
       if (!text.startsWith("- ")) continue;
       const ids = explicitIds(item, markdown);
-      active.rows.push({ text, ids, key: JSON.stringify(ids[0] ?? [text]), group, releaseKey: active.key,
+      active.rows.push({ text, ids, group, releaseKey: active.key,
         position: { section: active.name, row: active.rows.length + 1 } });
     }
   }
@@ -101,8 +103,7 @@ function readSections(markdown: string) {
 /** Project the check scope while retaining definitions used by released Markdown. */
 function checkProjection(input: string, checkPending: boolean) {
   const markdown = normalizeLineEndings(input);
-  if (checkPending) return { markdown, definitions: "[]" };
-  const boundaries = fromMarkdown(markdown).children.flatMap((node) => {
+  const boundaries = checkPending ? [] : fromMarkdown(markdown).children.flatMap((node) => {
     if (node.type !== "heading" || node.depth !== 2) return [];
     const offset = node.position!.start.offset!;
     const heading = releaseHeading(markdown, offset, node.position!.end.offset!);
@@ -159,11 +160,11 @@ function matchOccurrences(before: Row[], after: Row[], key: (row: Row) => string
   return matches;
 }
 
-/** Index physical bullets or all their item occurrences in document order. */
-function rowsByKey(rows: Row[], perItem = false): Map<string, Row[]> {
+/** Index every explicit ID or the exact anonymous bullet text in document order. */
+function rowsByKey(rows: Row[]): Map<string, Row[]> {
   const grouped = new Map<string, Row[]>();
   for (const row of rows) {
-    const keys = perItem && row.ids.length ? Array.from(new Set(row.ids), (id) => JSON.stringify(id)) : [row.key];
+    const keys = row.ids.length ? row.ids.map((id) => JSON.stringify(id)) : [JSON.stringify([row.text])];
     for (const key of keys) {
       const matches = grouped.get(key) ?? [];
       matches.push(row);
@@ -174,15 +175,22 @@ function rowsByKey(rows: Row[], perItem = false): Map<string, Row[]> {
 }
 
 /** Carry only occurrences without a counterpart in their own release to cross-release matching. */
-function retainUnmatched(target: Map<string, Row[]>, rows: Map<string, Row[]>, local: Map<string, Row[]>): void {
-  for (const [key, occurrences] of rows) {
-    const matched = new Set(matchOccurrences(occurrences, local.get(key) ?? [], (row) => row.group).map(([row]) => row));
-    const unmatched = occurrences.filter((row) => !matched.has(row));
-    if (!unmatched.length) continue;
-    const queued = target.get(key) ?? [];
-    for (const row of unmatched) queued.push(row);
-    target.set(key, queued);
-  }
+function retainUnmatched(target: Map<string, Row[]>, key: string, rows: Row[], matched: Set<Row>): void {
+  const unmatched = rows.filter((row) => !matched.has(row));
+  if (!unmatched.length) return;
+  const queued = target.get(key) ?? [];
+  for (const row of unmatched) queued.push(row);
+  target.set(key, queued);
+}
+
+/** Count IDs sharing the same two physical rows as one movement. */
+function addTransition(transitions: RowTransitions, previous: Row, current: Row, key: string): void {
+  const destinations = transitions.get(previous) ?? new Map<Row, string[]>();
+  const ids = destinations.get(current) ?? [];
+  const id = previous.ids.find((candidate) => JSON.stringify(candidate) === key);
+  if (id !== undefined) ids.push(id);
+  destinations.set(current, ids);
+  transitions.set(previous, destinations);
 }
 
 /** Keep hand-edited headings and long references within the diagnostic budget. */
@@ -251,13 +259,13 @@ export function observeCheckDrift(committed: string, generated: string, sameDefi
   const unidentifiedRows: UnidentifiedRow[] = [];
   const unmatchedBefore = new Map<string, Row[]>();
   const unmatchedAfter = new Map<string, Row[]>();
+  const localTransitions: RowTransitions = new Map();
   let unidentifiedCount = 0;
   let rowsMoved = 0;
   let rowsReassigned = 0;
 
   /** Count every move and retain bounded evidence for only the first few. */
   const recordMove = (old: Row, next: Row, reassigned: boolean, ids: string[]): void => {
-    if (!reassigned && old.position.row === next.position.row) return;
     rowsMoved++;
     if (reassigned) rowsReassigned++;
     if (movedRows.length < SAMPLE_LIMIT) {
@@ -277,18 +285,18 @@ export function observeCheckDrift(committed: string, generated: string, sameDefi
     const old = before.get(key);
     const next = after.get(key);
     if (old?.text !== next?.text || reorderedSections.has(key)) affectedSections.push(displaySection((next ?? old)!));
-    const oldSection = old?.rows ?? [];
-    const newSection = next?.rows ?? [];
-    const newByRow = rowsByKey(newSection);
-    for (const [key, rows] of rowsByKey(oldSection)) {
-      for (const [previous, current] of matchOccurrences(rows, newByRow.get(key) ?? [], (row) => row.group)) {
-        recordMove(previous, current, false, previous.ids.filter((id) => current.ids.includes(id)));
+    const oldItems = rowsByKey(old?.rows ?? []);
+    const newItems = rowsByKey(next?.rows ?? []);
+    for (const rowKey of new Set([...oldItems.keys(), ...newItems.keys()])) {
+      const beforeRows = oldItems.get(rowKey) ?? [];
+      const afterRows = newItems.get(rowKey) ?? [];
+      const matches = matchOccurrences(beforeRows, afterRows, (row) => row.group);
+      for (const [previous, current] of matches) {
+        if (previous.position.row !== current.position.row) addTransition(localTransitions, previous, current, rowKey);
       }
+      retainUnmatched(unmatchedBefore, rowKey, beforeRows, new Set(matches.map(([previous]) => previous)));
+      retainUnmatched(unmatchedAfter, rowKey, afterRows, new Set(matches.map(([, current]) => current)));
     }
-    const oldItems = rowsByKey(oldSection, true);
-    const newItems = rowsByKey(newSection, true);
-    retainUnmatched(unmatchedBefore, oldItems, newItems);
-    retainUnmatched(unmatchedAfter, newItems, oldItems);
   }
 
   for (const [side, unmatched] of [["committed", unmatchedBefore], ["generated", unmatchedAfter]] as const) {
@@ -303,25 +311,19 @@ export function observeCheckDrift(committed: string, generated: string, sameDefi
     }
   }
   // Match explicit IDs and identical anonymous text, with one sample per physical move.
-  const transitions = new Map<Row, Map<Row, string[]>>();
+  const transitions: RowTransitions = new Map();
   for (const [key, old] of unmatchedBefore) {
     const next = unmatchedAfter.get(key) ?? [];
     for (let index = 0; index < Math.min(old.length, next.length); index++) {
-      const previous = old[index]!;
-      const current = next[index]!;
-      const destinations = transitions.get(previous) ?? new Map<Row, string[]>();
-      const ids = destinations.get(current) ?? [];
-      const id = previous.ids.find((candidate) => JSON.stringify(candidate) === key);
-      if (id !== undefined) ids.push(id);
-      destinations.set(current, ids);
-      transitions.set(previous, destinations);
+      addTransition(transitions, old[index]!, next[index]!, key);
     }
   }
-  const withinSections = movedRows.splice(0);
   for (const [old, destinations] of transitions) {
     for (const [next, ids] of destinations) recordMove(old, next, true, ids);
   }
-  movedRows.push(...withinSections.slice(0, SAMPLE_LIMIT - movedRows.length));
+  for (const [old, destinations] of localTransitions) {
+    for (const [next, ids] of destinations) recordMove(old, next, false, ids);
+  }
   const membershipUncertain = unidentifiedCount > 0 || itemsAdded !== added || itemsRemoved !== removed;
 
   return {
