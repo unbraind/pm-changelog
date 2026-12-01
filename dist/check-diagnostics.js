@@ -135,7 +135,7 @@ function indexClaims(markdown, lines) {
     return { claims, dependencyRows };
 }
 /** Attribute bullets using renderer row kinds and committed-side evidence independently. */
-function identifyRows(sections, evidence, recognizeDependencies, committed, exactReorder) {
+function identifyRows(sections, evidence, recognizeDependencies, committed, exactReorder, preserved) {
     const rows = [];
     const slots = new Map();
     const standalone = new Set();
@@ -146,8 +146,11 @@ function identifyRows(sections, evidence, recognizeDependencies, committed, exac
             const index = slots.get(key) ?? 0;
             const claim = evidence?.claims.get(key)?.[index];
             slots.set(key, index + 1);
-            if (claim?.kind === "item" && claim.ids.length === 1)
-                row.renderedId = claim.ids[0];
+            const historicalRow = !claim && preserved?.get(sectionKey)?.rows[row.position.row - 1];
+            if (historicalRow && historicalRow.dependency) {
+                historicalRow.uncertainKind = false;
+                continue;
+            }
             const lastDependencyGroup = row.heading === "Dependencies" && row.group === section.lastGroup;
             const line = row.text.split("\n", 1)[0];
             const { ref, opaqueLabel } = terminalReference(line, evidence);
@@ -159,10 +162,11 @@ function identifyRows(sections, evidence, recognizeDependencies, committed, exac
                 const nativeDependency = dependencyClaim || (!claim && recognizeDependencies);
                 if (!committed && (dependencyClaim || (nativeDependency && !tracker)))
                     continue;
-                const competingClaims = dependencyClaim && tracker;
+                const historical = committed && !dependencyClaim && claim?.kind !== "item" && evidence?.historicalDependency(row.text);
+                const competingClaims = (dependencyClaim || historical) && tracker;
                 if (committed && claim?.kind !== "item" && (!tracker || earlierGroup || competingClaims)) {
-                    const historical = evidence?.historicalDependency(row.text);
                     if (nativeDependency || historical) {
+                        row.dependency = true;
                         if (evidence && !earlierGroup && (label || opaqueLabel) && (competingClaims || !(dependencyClaim && exactReorder()))) {
                             row.uncertainKind = true;
                         }
@@ -180,7 +184,8 @@ function identifyRows(sections, evidence, recognizeDependencies, committed, exac
                 continue;
             }
             const pair = pairedReference(line, ref);
-            if (committed && claim?.ids.length === 2 && (!pair || exactReorder()))
+            if (committed && claim?.ids.length === 2 && (!pair ||
+                (exactReorder() && !evidence?.trackerTitle(pair.ids[1], pair.singletonTitle))))
                 row.ids = claim.ids;
             row.reference = ref[3] ? { issue: ref[3].toLowerCase() } : { id: decodeTrackerRef((ref[1] ?? ref[2])) };
             if ("id" in row.reference)
@@ -270,9 +275,9 @@ function presentationAliases(section, evidence) {
             const entryId = citationWitness(entry);
             if (extraId && entryId && extraId !== entryId)
                 continue;
-            const rendered = extra.renderedId && extra.renderedId === entry.renderedId;
+            const witnessed = extra.ids[0] && extra.ids[0] === entry.ids[0];
             const tagged = labels && evidence && extraId && extraId === entryId && evidence.hasLabels(extraId, extra.heading, entry.heading);
-            if (!rendered && !tagged)
+            if (!witnessed && !tagged)
                 extra.possiblePresentation = true;
             if (!entryId && extraId) {
                 entry.ids = extra.ids;
@@ -512,7 +517,10 @@ export function observeCheckDrift(committed, generated, recognizeDependencies = 
     const exactReorder = () => reordered ??= JSON.stringify(beforeOutside) === JSON.stringify(afterOutside)
         && isEntryReorder(committed, generated);
     identifyRows(before, evidence, recognizeDependencies, true, exactReorder);
-    identifyRows(after, evidence, recognizeDependencies, false, exactReorder);
+    const preserved = evidence?.prepend
+        ? new Map([...before].filter(([key, section]) => section.text === after.get(key)?.text))
+        : undefined;
+    identifyRows(after, evidence, recognizeDependencies, false, exactReorder, preserved);
     const uncertainPresentation = reconcileIssueRows(before, after, evidence);
     const oldRows = [...before.values()].flatMap(({ rows }) => rows);
     const newRows = [...after.values()].flatMap(({ rows }) => rows);
@@ -796,7 +804,7 @@ function renderedEvidence(options) {
         return labels.has(left) && labels.has(right);
     };
     return { ...slots, hasPair, citationIds, historicalDependency, hasLabels, trackerTitle: (id, title) => singletonFor(id).titles.has(title),
-        hasId: (id) => source.has(id) };
+        hasId: (id) => source.has(id), prepend: options.mode === "prepend" };
 }
 /** Build the same classification, diagnostic and recovery receipt for both file-check commands. */
 export function describeCheckDrift(committed, generated, options, parsed, invocation) {

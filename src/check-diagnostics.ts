@@ -19,12 +19,12 @@ type RowPosition = { section: string; row: number };
 type Row = {
   key: string; ids: string[]; position: RowPosition; text: string; line: number; releaseKey: string; group: string; heading: string; breakingPresentation: boolean;
   reference?: { id: string } | { issue: string };
-  renderedId?: string;
   citation?: { exact: boolean; ids: string[] };
   possibleDelivery?: string;
   possibleCitations?: readonly string[];
   possiblePresentation?: boolean;
   opaqueLabel?: boolean;
+  dependency?: boolean;
   uncertainKind?: boolean;
 };
 /** A physical transition can carry both item identities from a paired bullet. */
@@ -45,6 +45,7 @@ type RenderedEvidence = ReturnType<typeof indexClaims> & {
   hasLabels: (id: string, left: string, right: string) => boolean;
   trackerTitle: (id: string, title: string) => boolean;
   hasId: (id: string) => boolean;
+  prepend: boolean;
 };
 
 /** Generated identifiers can be plain labels, TOON links, or GitHub links. */
@@ -171,7 +172,7 @@ function indexClaims(markdown: string, lines: Map<number, RowClaim>) {
 /** Attribute bullets using renderer row kinds and committed-side evidence independently. */
 function identifyRows(
   sections: Map<string, Section>, evidence: RenderedEvidence | undefined, recognizeDependencies: boolean,
-  committed: boolean, exactReorder: () => boolean,
+  committed: boolean, exactReorder: () => boolean, preserved?: Map<string, Section>,
 ) {
   const rows: { row: Row; pair: PairedReference | undefined }[] = [];
   const slots = new Map<string, number>();
@@ -183,7 +184,11 @@ function identifyRows(
       const index = slots.get(key) ?? 0;
       const claim = evidence?.claims.get(key)?.[index];
       slots.set(key, index + 1);
-      if (claim?.kind === "item" && claim.ids.length === 1) row.renderedId = claim.ids[0];
+      const historicalRow = !claim && preserved?.get(sectionKey)?.rows[row.position.row - 1];
+      if (historicalRow && historicalRow.dependency) {
+        historicalRow.uncertainKind = false;
+        continue;
+      }
       const lastDependencyGroup = row.heading === "Dependencies" && row.group === section.lastGroup;
       const line = row.text.split("\n", 1)[0]!;
       const { ref, opaqueLabel } = terminalReference(line, evidence);
@@ -194,10 +199,11 @@ function identifyRows(
         const tracker = ref?.[1] || ref?.[3] || (label && evidence?.trackerTitle(decodeTrackerRef(label), line.slice(0, ref!.index)));
         const nativeDependency = dependencyClaim || (!claim && recognizeDependencies);
         if (!committed && (dependencyClaim || (nativeDependency && !tracker))) continue;
-        const competingClaims = dependencyClaim && tracker;
+        const historical = committed && !dependencyClaim && claim?.kind !== "item" && evidence?.historicalDependency(row.text);
+        const competingClaims = (dependencyClaim || historical) && tracker;
         if (committed && claim?.kind !== "item" && (!tracker || earlierGroup || competingClaims)) {
-          const historical = evidence?.historicalDependency(row.text);
           if (nativeDependency || historical) {
+            row.dependency = true;
             if (evidence && !earlierGroup && (label || opaqueLabel) && (competingClaims || !(dependencyClaim && exactReorder()))) {
               row.uncertainKind = true;
             }
@@ -212,7 +218,8 @@ function identifyRows(
         continue;
       }
       const pair = pairedReference(line, ref);
-      if (committed && claim?.ids.length === 2 && (!pair || exactReorder())) row.ids = claim.ids;
+      if (committed && claim?.ids.length === 2 && (!pair ||
+        (exactReorder() && !evidence?.trackerTitle(pair.ids[1], pair.singletonTitle)))) row.ids = claim.ids;
       row.reference = ref[3] ? { issue: ref[3].toLowerCase() } : { id: decodeTrackerRef((ref[1] ?? ref[2])!) };
       if ("id" in row.reference) standalone.add(row.reference.id);
       else if (committed && !pair?.linked) {
@@ -295,9 +302,9 @@ function presentationAliases(section: Section, evidence?: RenderedEvidence): Map
       const extraId = citationWitness(extra);
       const entryId = citationWitness(entry);
       if (extraId && entryId && extraId !== entryId) continue;
-      const rendered = extra.renderedId && extra.renderedId === entry.renderedId;
+      const witnessed = extra.ids[0] && extra.ids[0] === entry.ids[0];
       const tagged = labels && evidence && extraId && extraId === entryId && evidence.hasLabels(extraId, extra.heading, entry.heading);
-      if (!rendered && !tagged) extra.possiblePresentation = true;
+      if (!witnessed && !tagged) extra.possiblePresentation = true;
       if (!entryId && extraId) {
         entry.ids = extra.ids;
         entry.citation = extra.citation;
@@ -521,7 +528,10 @@ export function observeCheckDrift(committed: string, generated: string, recogniz
   const exactReorder = (): boolean => reordered ??= JSON.stringify(beforeOutside) === JSON.stringify(afterOutside)
     && isEntryReorder(committed, generated);
   identifyRows(before, evidence, recognizeDependencies, true, exactReorder);
-  identifyRows(after, evidence, recognizeDependencies, false, exactReorder);
+  const preserved = evidence?.prepend
+    ? new Map([...before].filter(([key, section]) => section.text === after.get(key)?.text))
+    : undefined;
+  identifyRows(after, evidence, recognizeDependencies, false, exactReorder, preserved);
   const uncertainPresentation = reconcileIssueRows(before, after, evidence);
   const oldRows = [...before.values()].flatMap(({ rows }) => rows);
   const newRows = [...after.values()].flatMap(({ rows }) => rows);
@@ -795,7 +805,7 @@ function renderedEvidence(options: WriteChangelogOptions): RenderedEvidence {
     return labels.has(left) && labels.has(right);
   };
   return { ...slots, hasPair, citationIds, historicalDependency, hasLabels, trackerTitle: (id, title) => singletonFor(id).titles.has(title),
-    hasId: (id) => source.has(id) };
+    hasId: (id) => source.has(id), prepend: options.mode === "prepend" };
 }
 
 /** Build the same classification, diagnostic and recovery receipt for both file-check commands. */

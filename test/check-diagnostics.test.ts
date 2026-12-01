@@ -789,7 +789,8 @@ test("historical dependency bullets keep their kind after a release window exclu
     assert.deepEqual([drift.items_added, drift.items_removed, drift.membership_changed], [0, 0, false], sectionBy);
   }
   const lookalike = { ...items[0]!, id: "lts", title: "Bump client to v2" };
-  const options = { items: [lookalike], version: "1.0.0", sectionBy: "type" as const, gitCwd: cwd };
+  const options = { items: [lookalike], version: "1.0.0", sectionBy: "type" as const, gitCwd: cwd,
+    itemRefStyle: "toon" as const, itemUrlBase: "https://example.com/items", itemTypeFolders: { Dependencies: "dependencies" } };
   const custom = createChangelog({ ...options, dependencyUpdates: false }).markdown;
   const current = { ...options, dependencyUpdates: true, dependencySinceRef: "v1.0.0", excludeTags: ["Dependencies"] };
   const drift = describeCheckDrift(custom, createChangelog(current).markdown, current, {}, ["pm-changelog"]).details.drift;
@@ -1102,6 +1103,60 @@ test("historical presentation lookalikes report uncertainty when their evidence 
       }
       const witnessed = describeCheckDrift(custom, createChangelog(filtered).markdown, filtered, {}, ["pm-changelog"]).details.drift;
       assert.deepEqual([witnessed.items_removed, witnessed.membership_uncertain], [2, undefined]);
+      if (heading === "Breaking Changes") {
+        const replacement = { ...ordinary, id: "pm-unrelated", tags: [...ordinary.tags, "breaking"] };
+        const projection = { ...layout, items: [replacement], breakingChanges: true };
+        assert.equal(createChangelog(projection).markdown, custom);
+        const rendered = createChangelog({ ...projection, breakingChanges: false }).markdown;
+        const drift = describeCheckDrift(custom, rendered, projection, {}, ["pm-changelog"]).details.drift;
+        assert.deepEqual([drift.items_removed, drift.membership_uncertain], [0, true]);
+      }
     }
   }
+});
+
+test("unchanged prepend history keeps resolved Git notes out of membership", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "pm-check-prepend-git-kind-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  initGitFixture(cwd, ["-b", "main"]);
+  execFileSync("git", ["-c", "user.name=unbrained", "-c", "user.email=1153461+unbraind@users.noreply.github.com",
+    "commit", "--allow-empty", "-m", "build(deps): bump client to v2 (lts)"], { cwd, env: fixtureEnvironment(), stdio: "pipe" });
+  execFileSync("git", ["tag", "v1.0.0"], { cwd, env: fixtureEnvironment(), stdio: "pipe" });
+  const note = { gitCwd: cwd, dependencyUpdates: true, sectionBy: "type" as const, items: [], version: "1.0.0" };
+  const committed = createChangelog(note).markdown;
+  const output = join(cwd, "CHANGELOG.md");
+  writeFileSync(output, committed);
+  const next = { id: "pm-next", title: "Next release", status: "closed", type: "Feature", close_reason: "Implemented" };
+  const prepend = { ...note, items: [next], version: "2.0.0", dependencySinceRef: "v1.0.0",
+    mode: "prepend" as const, output, check: true };
+  const generated = writeChangelog(prepend).markdown;
+  assert.match(generated, /## 1\.0\.0[\s\S]*Bump client to v2 \(lts\)/u);
+  const drift = describeCheckDrift(committed, generated, prepend, {}, ["pm-changelog"]).details.drift;
+  assert.deepEqual([drift.items_added, drift.items_removed, drift.membership_uncertain], [1, 0, undefined]);
+
+  const tracker = { id: "lts", title: "Bump client to v2", status: "closed", type: "Dependencies",
+    close_reason: "Implemented", tags: ["hidden"] };
+  const custom = createChangelog({ ...note, items: [tracker], dependencyUpdates: false }).markdown;
+  assert.equal(committed, custom);
+  const filtered = { ...note, items: [tracker], dependencySinceRef: "v1.0.0", excludeTags: ["hidden"] };
+  for (const prior of [committed, custom]) {
+    const removed = describeCheckDrift(prior, createChangelog(filtered).markdown, filtered, {}, ["pm-changelog"]).details.drift;
+    assert.deepEqual([removed.items_added, removed.items_removed, removed.membership_uncertain], [0, 0, true]);
+  }
+});
+
+test("reordering identical pair prose preserves a supported historical singleton alternative", () => {
+  const [delivery, source] = deliveryItems();
+  const mirror = { ...source!, type: "Task", title: "Delivery (pm-local)" };
+  const sibling = { ...delivery!, id: "pm-sibling", title: "Another delivery", tags: [] };
+  const options = { items: [delivery!, mirror, sibling], version: "1.0.0", itemRefStyle: "label" as const, sectionBy: "type" as const };
+  const generated = createChangelog(options).markdown;
+  const singleton = createChangelog({ ...options, items: [mirror, sibling] }).markdown;
+  const rows = singleton.split("\n").filter((line) => line.startsWith("- "));
+  assert.equal(rows.length, 2);
+  assert.equal(generated, singleton);
+  const committed = singleton.replace(rows.join("\n"), [...rows].reverse().join("\n"));
+  const receipt = describeCheckDrift(committed, generated, options, {}, ["pm-changelog"]);
+  assert.equal(receipt.details.drift.membership_uncertain, true);
+  assert.equal(receipt.details.drift.order_only, false);
 });
