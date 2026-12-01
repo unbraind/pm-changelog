@@ -53,6 +53,12 @@ export interface RegenerationGuidance {
 export declare function canonicalRegenerationOptions(options: Readonly<Record<string, unknown>>, flags: readonly {
     long?: string;
 }[]): RegenerationOptions;
+/** Protect JSON strings from PM's text redactor while preserving the original argv on parse. */
+declare function regenerationArgvJson(argv: readonly string[], protect: boolean, redact?: ((text: string) => string) | null | undefined): string;
+/** Exposes the replay serializer for testing projections with and without a host redactor. */
+export declare const checkDriftTestSurface: {
+    regenerationArgvJson: typeof regenerationArgvJson;
+};
 /** Check options on hosted failures that do not offer a regeneration command. */
 export declare function regenerationOptionsCarryCredentials(options: RegenerationOptions): boolean;
 /** Build from parsed flags, never process.argv or an inferred host entrypoint.
@@ -61,4 +67,5 @@ export declare function regenerationOptionsCarryCredentials(options: Regeneratio
 export declare function regenerationCommand(options: RegenerationOptions, invocation: readonly string[], platform?: NodeJS.Platform): RegenerationGuidance;
 /** A tracker reorder is distinct from a proved upgrade, even with equal lines. */
 export declare function trackerReorderExplanation(committed: string, generated: string): string;
+export {};
 //# sourceMappingURL=check-drift.d.ts.map

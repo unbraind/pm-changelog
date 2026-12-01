@@ -1,5 +1,6 @@
 import { normalizeLineEndings, sameChangelogText } from "./line-endings.ts";
 import { fromMarkdown } from "mdast-util-from-markdown";
+import * as pmSdk from "@unbrained/pm-cli/sdk";
 
 /** Failure categories describe observable output, never a successful check. */
 export type CheckDriftClassification = "reorder_only" | "rendering_changed" | "tracker_changed";
@@ -219,11 +220,15 @@ const CREDENTIAL_PARAMETERS = new Set([
 /** Credential-specific suffixes also recognize provider-prefixed key names. */
 const CREDENTIAL_KEY_SUFFIXES = ["apikey", "apitoken", "privatekey", "secretaccesskey", "secretkey", "signingkey"];
 
+/** OAuth credentials can use versioned and provider-prefixed parameter names. */
+const OAUTH_CREDENTIAL_KEY = /oauth[12]?(?:(?:access|refresh|id)?token(?:secret)?|consumersecret|signature|verifier)$/;
+
 /** Check names after URL decoding, preserving ordinary selectors and empty parameters. */
 function hasCredentialParameter(parameters: URLSearchParams): boolean {
   for (const [name, value] of parameters) {
     const normalized = name.toLowerCase().replace(/[-_]/g, "");
-    if (value && (CREDENTIAL_PARAMETERS.has(normalized) || CREDENTIAL_KEY_SUFFIXES.some((suffix) => normalized.endsWith(suffix)))) return true;
+    if (value && (CREDENTIAL_PARAMETERS.has(normalized) || OAUTH_CREDENTIAL_KEY.test(normalized) ||
+      CREDENTIAL_KEY_SUFFIXES.some((suffix) => normalized.endsWith(suffix)))) return true;
   }
   return false;
 }
@@ -264,10 +269,17 @@ function carriesRegenerationCredentials(arg: string): boolean {
   const value = arg.replace(/^(?:--[^=\s]+=[ \t]*)+/, "");
   const base = arg.startsWith("--item-url-base=") ? "https://example.invalid" : undefined;
   if (carriesUrlCredentials(value, base)) return true;
+  // The URL parser ignores these controls, including inside userinfo and parameter values.
+  const normalized = value.replace(/[\t\r\n]/g, "");
+  return wordsCarryUrlCredentials(value) || (normalized !== value && wordsCarryUrlCredentials(normalized));
+}
+
+/** Recognize URLs adjacent to prose punctuation as well as whitespace-delimited URLs. */
+function wordsCarryUrlCredentials(value: string): boolean {
   for (const word of value.split(/\s+/)) {
     // The full word may contain a credential whose value starts with a scheme.
     if (carriesUrlCredentials(word)) return true;
-    const adjacent = word.split(/(?=(?:https?|wss?|ftp):)|[=,("'\[<{](?=(?:[a-z][a-z\d+.-]*:)?[\\/]{2})/i);
+    const adjacent = word.split(/(?=(?:https?|wss?|ftp):)|[^a-z\d+./\\-](?=(?:[a-z][a-z\d+.-]*:)?[\\/]{2})/i);
     if (adjacent.length === 1) continue;
     if (adjacent.some((candidate) => carriesUrlCredentials(candidate))) return true;
     // Keep named values intact even when another URL begins inside a parameter.
@@ -277,11 +289,26 @@ function carriesRegenerationCredentials(arg: string): boolean {
   return false;
 }
 
-/** Keep credential-shaped literals outside the host diagnostic redactor's text patterns. */
-function regenerationArgvJson(argv: readonly string[], protect: boolean): string {
+/** Protect JSON strings from PM's text redactor while preserving the original argv on parse. */
+function regenerationArgvJson(argv: readonly string[], protect: boolean,
+  redact: ((text: string) => string) | null | undefined = Reflect.get(pmSdk, "redactUrlCredentialsInText")): string {
   if (!protect) return JSON.stringify(argv);
-  return "[" + argv.map((arg) => '"' + arg.replace(/[\s\S]/g, (char) =>
-    "\\u" + char.charCodeAt(0).toString(16).padStart(4, "0")) + '"').join(",") + "]";
+  // Earlier supported hosts do not export their redactor. Keep the fully escaped
+  // representation there. Newer hosts can identify strings actually affected by
+  // invocation-scoped redaction so a long unrelated value stays compact.
+  const encode = (arg: string) => '"' + arg.replace(/[\s\S]/g, escapeJsonCharacter) + '"';
+  if (!redact) return `[${argv.map(encode).join(",")}]`;
+  const words = argv.map((arg) => JSON.stringify(arg).replace(/@|%(?=\^?40)/gi, escapeJsonCharacter));
+  const compact = `[${words.map((word, index) => redact(word) === word ? word : encode(argv[index])).join(",")}]`;
+  return redact(compact) === compact ? compact : `[${argv.map(encode).join(",")}]`;
+}
+
+/** Exposes the replay serializer for testing projections with and without a host redactor. */
+export const checkDriftTestSurface = { regenerationArgvJson };
+
+/** Escape one UTF-16 code unit without changing the JSON-decoded value. */
+function escapeJsonCharacter(char: string): string {
+  return "\\u" + char.charCodeAt(0).toString(16).padStart(4, "0");
 }
 
 /** Render a protected POSIX word, preserving the trailing newlines stripped by command substitution. */
@@ -323,8 +350,7 @@ export function regenerationCommand(options: RegenerationOptions, invocation: re
     return { argv: [], argv_json: "[]", input_required: true, shell,
       message: "Regeneration requires the original options with credentials supplied privately. Rerun without --check or --check-pending." };
   }
-  // PM can redact both a credential-shaped literal and fragments shared by
-  // other arguments. Protect the whole vector after screening its raw values.
+  // The host can redact a credential-shaped literal and shared fragments.
   const protect = argv.some((arg) => /@|%\^?40/i.test(arg));
   const argv_json = regenerationArgvJson(argv, protect);
   if (options.stdin === true) return { argv, argv_json, input_required: true, shell,

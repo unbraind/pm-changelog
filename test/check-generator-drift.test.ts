@@ -9,7 +9,7 @@ import { listAllComplete, PmClient, PmCliError, redactUrlCredentialsInText, runC
 import { activateExtensionForTest, runRegisteredCommandForTest } from "@unbrained/pm-cli/sdk/testing";
 import { buildConsumerUpgrades, readConsumerUpgrades } from "../src/consumer-upgrades.ts";
 import { createChangelog, HISTORICAL_RENDERING_VERSIONS, RENDERING_PROFILES, mergeChangelog, PREVIOUS_RENDERING_VERSION, resolveInstalledPmCommand, RENDERING_VERSION, writeChangelog } from "../src/generator.ts";
-import { diagnoseCheckDrift, classifyCheckDrift as classify, regenerationCommand, canonicalRegenerationOptions, isEntryReorder } from "../src/check-drift.ts";
+import { checkDriftTestSurface, diagnoseCheckDrift, classifyCheckDrift as classify, regenerationCommand, canonicalRegenerationOptions, isEntryReorder } from "../src/check-drift.ts";
 import type { RegenerationGuidance } from "../src/check-drift.ts";
 import type { GenerateChangelogOptions } from "../src/types.ts";
 import { cliTestSurface } from "../src/cli.ts";
@@ -67,6 +67,16 @@ async function fixture(t: TestContext, prefix = "pm-check-rendering-") {
   const run = (extra: string[] = []) => spawnSync(process.execPath, [CLI, ...args, ...extra], { cwd, encoding: "utf8" });
   assert.equal(run().status, 0);
   return { cwd, pmRoot, output, args, run, add };
+}
+
+/** Load the packaged extension through the pinned PM host in a disposable tracker. */
+function installFixtureExtension(pmRoot: string): void {
+  const installed = join(pmRoot, "extensions/pm-changelog");
+  mkdirSync(installed, { recursive: true });
+  cpSync(resolve("dist"), join(installed, "dist"), { recursive: true });
+  cpSync(resolve("manifest.json"), join(installed, "manifest.json"));
+  writeFileSync(join(installed, "package.json"), JSON.stringify({ type: "module" }));
+  symlinkSync(resolve("node_modules"), join(installed, "node_modules"), "junction");
 }
 
 test("real non-git tracker: a current-rendering reorder is tracker_changed and still exits 1", async (t) => {
@@ -314,6 +324,8 @@ test("regeneration screens credentials before any replay representation", () => 
       { title: "Reference =//fixture:replay-secret@example.invalid/path" },
       { title: "Reference url=s3://fixture:replay-secret@example.invalid/path" },
       { title: "Notes s3://fixture:replay-secret@example.invalid/path" },
+      ...[":", ";", "!", ")", "`"].map((separator) => ({ title: `See${separator}s3+test://fixture:replay-secret@example.invalid/path` })),
+      ...["\t", "\r", "\n"].map((control) => ({ title: `See:s3://fixture:replay${control}-secret@example.invalid/path` })),
       { title: "Notes s3://fixture:replay-secret%40example.invalid/path" }]) {
       const guidance = regenerationCommand(options, ["node", CLI], platform);
       assert.equal(guidance.command, undefined);
@@ -344,10 +356,17 @@ test("regeneration screens credentials in URL parameters", () => {
     `https://example.invalid/path?token=&token=${marker}`,
     `//example.invalid/path?X-Amz-Signature=${marker}`,
     `https://example.invalid/path#refresh_token=${marker}`,
+    `https://example.invalid/path?oauth_token=${marker}`,
+    `https://example.invalid/path#Provider-OAuth-Access-Token=${marker}`,
+    `s3://example.invalid/path?%4Fauth_Refresh_Token=${marker}`,
+    `https://example.invalid/path?oauth2_id_token=${marker}`,
+    `https://example.invalid/path?oauth_signature=${marker}`,
+    `https://example.invalid/path?oauth_token_secret=${marker}`,
   ];
   for (const platform of ["linux", "win32"] as const) {
     for (const url of urls) {
-      for (const options of [{ "item-url-base": url }, { "pm-arg": [`--url=${url}`] }, { title: `Notes ${url}` }]) {
+      for (const options of [{ "item-url-base": url }, { "pm-arg": [`--url=${url}`] }, { title: `Notes ${url}` },
+        { title: `Notes ${url.replace(marker, `\t\r\n${marker}`)}` }]) {
         const denied = regenerationCommand(options, [process.execPath, "cli.js"], platform);
         assert.equal(denied.command, undefined);
         assert.deepEqual(denied.argv, []);
@@ -361,7 +380,7 @@ test("regeneration screens credentials in URL parameters", () => {
 
 test("scoped Windows replay paths survive PM projection", () => {
   const pmRoot = String.raw`C:\repository-stem\.agents\pm`;
-  const base = "https://example.invalid/@team?view=full&access_token=";
+  const base = "https://example.invalid/@team?view=full&access_token=&oauth_token=&oauth_token_count=2";
   const prefix = "regeneration_argv=";
   for (const output of [String.raw`C:\repository-stem\@team\notes.md`, String.raw`C:\repository-stem\%40team\notes.md`]) {
     const guide = regenerationCommand({ output, "item-url-base": base }, [process.execPath, "cli.js", "--path", pmRoot], "win32");
@@ -372,6 +391,22 @@ test("scoped Windows replay paths survive PM projection", () => {
     assert.deepEqual(argv, guide.argv);
     assert.deepEqual(JSON.parse(Buffer.from(guide.command.split(" ").at(-1)!, "base64").toString("utf8")), argv.slice(1));
   }
+});
+
+test("JSON replay only expands values affected by projected redaction", () => {
+  const { regenerationArgvJson } = checkDriftTestSurface;
+  const title = "--title=" + "Public release notes: Café 😀 & quotes \" ".repeat(25);
+  const argv = ["pm", String.raw`C:\repository-stem\@team\cli.js`, "--path", String.raw`C:\repository-stem\.agents\pm`, title];
+  const redact = (text: string) => text.replaceAll("repository-stem", "[redacted]");
+  const encoded = regenerationArgvJson(argv, true, redact);
+  assert.equal(redact(encoded), encoded);
+  assert.deepEqual(JSON.parse(encoded), argv);
+  assert.ok(encoded.includes(JSON.stringify(title)));
+  const wholeVector = (text: string) => text.replaceAll('"pm","C:', "[redacted]");
+  const fallback = regenerationArgvJson(argv, true, wholeVector);
+  assert.equal(wholeVector(fallback), fallback);
+  assert.deepEqual(JSON.parse(fallback), argv);
+  assert.deepEqual(JSON.parse(regenerationArgvJson(argv, true, null)), argv);
 });
 
 test("regeneration preserves ordinary titles across shells and diagnostics", (t) => {
@@ -431,6 +466,7 @@ test("standalone diagnostics withhold a credential-bearing regeneration", async 
   const credentials = [
     "https://fixture:replay-secret@example.invalid/path",
     "https://example.invalid/path?access_token=replay-secret",
+    "https://example.invalid/path?oauth_token=replay-secret",
   ];
   for (const credential of credentials) {
     rmSync(f.output, { force: true });
@@ -451,6 +487,20 @@ test("standalone diagnostics withhold a credential-bearing regeneration", async 
       }
     }
   }
+  const title = "Notes https://example.invalid/path?oauth_token=synthetic-title-marker";
+  const args = ["--title", title, "--mode", "prepend"];
+  rmSync(f.output);
+  assert.equal(f.run(args).status, 0);
+  const current = readFileSync(f.output, "utf8");
+  writeFileSync(f.output, current.replace(`# ${title}\n`, `# ${title}\n\n## Unreleased\n\nNo changes.\n`));
+  const checked = f.run([...args, "--check-pending", "--json"]);
+  assert.equal(checked.status, 1, checked.stderr);
+  assert.match(checked.stderr, /--- committed/);
+  const receipt = JSON.parse(checked.stdout);
+  assert.equal(receipt.regeneration_command, undefined);
+  assert.deepEqual(receipt.regeneration_argv, []);
+  assert.equal(receipt.regeneration_input_required, true);
+  assert.doesNotMatch(checked.stdout, /synthetic-title-marker/);
 });
 
 test("copied-command fixtures support reported POSIX and PowerShell shells", () => {
@@ -591,12 +641,7 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
   const scopedOutput = join(f.cwd, "@team", "scoped-notes.md");
   mkdirSync(dirname(scopedOutput));
   f.output = scopedOutput;
-  const installed = join(f.pmRoot, "extensions/pm-changelog");
-  mkdirSync(installed, { recursive: true });
-  cpSync(resolve("dist"), join(installed, "dist"), { recursive: true });
-  cpSync(resolve("manifest.json"), join(installed, "manifest.json"));
-  writeFileSync(join(installed, "package.json"), JSON.stringify({ type: "module" }));
-  symlinkSync(resolve("node_modules"), join(installed, "node_modules"), "junction");
+  installFixtureExtension(f.pmRoot);
   const originalArgv = process.argv;
   process.argv = [process.execPath, "custom-extension-host.js", "pm", "changelog", "generate"];
   t.after(() => { process.argv = originalArgv; });
@@ -746,6 +791,41 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
   await assert.rejects(() => run({ check: true }), (error: unknown) => error instanceof PmCliError && error.code === "tracker_changed" && error.context.required === undefined && error.exitCode === 1);
   rmSync(f.output);
   await assert.rejects(() => run({ check: true }), (error: unknown) => error instanceof PmCliError && error.code === "tracker_changed" && error.exitCode === 1);
+});
+
+test("registered generate checks keep long replay argv inside the pinned host diagnostic budget", async (t) => {
+  const f = await fixture(t, "pm-rendering-scope-");
+  installFixtureExtension(f.pmRoot);
+  const host = resolveInstalledPmCommand();
+  const prefix = ["--path", f.pmRoot, "--json", "changelog", "generate", "--release-version=1.2.0", "--date=2026-11-01", "--mode=prepend"];
+  const env = { ...process.env, PATH: dirname(PM) + delimiter + process.env.PATH, PM_TELEMETRY_DISABLED: "1", PM_SENTRY_DISABLED: "1" };
+  const shell = regenerationCommand({}, []).shell;
+  const cases = [{ scope: "@team", title: "Release notes Café & ".padEnd(800, "x") }];
+  // On POSIX a colon also exercises the host's invocation-scoped redaction,
+  // including when the title and tracker path share a potential fragment.
+  if (process.platform !== "win32") cases.push({ scope: "literal:pm-rendering-scope-@team", title: "Public pm-rendering-scope title" });
+  for (const { scope, title } of cases) {
+    const output = join(f.cwd, scope, "notes.md");
+    mkdirSync(dirname(output));
+    const flags = [...prefix, `--output=${output}`, `--title=${title}`];
+    const run = (extra: string[] = []) => spawnSync(host.bin, [...host.argsPrefix, ...flags, ...extra], { cwd: f.cwd, env, encoding: "utf8" });
+    assert.equal(run().status, 0);
+    const current = readFileSync(output, "utf8");
+    const heading = `# ${title}\n`;
+    writeFileSync(output, current.replace(heading, heading + "\n## Unreleased\n\nNo changes.\n"));
+    const check = run(["--check-pending"]);
+    assert.equal(check.status, 1, check.error?.message ?? check.stderr);
+    const receipt = JSON.parse(check.stdout.trim() || check.stderr.trim()) as { code: string; required: string; verification_errors: string[] };
+    assert.equal(receipt.code, "rendering_changed");
+    assert.ok(receipt.verification_errors.includes(`regeneration_shell=${shell}`));
+    const argvFact = receipt.verification_errors.find((line) => line.startsWith("regeneration_argv="));
+    assert.ok(argvFact);
+    const argv = JSON.parse(argvFact.slice("regeneration_argv=".length)) as string[];
+    assert.ok(argv.includes(`--title=${title}`));
+    assert.ok(argv.includes(`--output=${output}`));
+    assert.ok(argv.includes(f.pmRoot));
+    assertCopiedCommand(receipt.required, argv, shell);
+  }
 });
 
 test("previous dependency selection uses previous heading rules on the same real tracker and Git snapshot", async (t) => {

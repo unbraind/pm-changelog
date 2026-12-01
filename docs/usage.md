@@ -126,7 +126,9 @@ omitted. In the hosted diagnostic, parse the JSON array following
 titles, including `@`, when the diagnostic passes through PM.
 On POSIX, copy the command into a POSIX shell. For stdin, rerun the
 original input pipe without `--check` or `--check-pending`, supplying the
-same input to the emitted argv. `--no-check-diff` hides only the diff.
+same input to the emitted argv. The default stderr diff displays the changed
+Markdown. Use `--no-check-diff` when titles or link URLs in that Markdown
+contain private values. The check still reports drift and its status.
 
 The receipt includes `rendering_version` and `previous_rendering_version`.
 `RENDERING_VERSION` in `src/generator.ts` identifies the output contract,
