@@ -317,7 +317,7 @@ export function createChangelog(options, onClaim, renderingVersion = RENDERING_V
             // The entry carries the only published declaration. The mirror still supplies ordinary evidence.
             return [item, { ...mirror, contract_change: undefined, metadata: { ...mirror.metadata, contract_change: undefined } }];
         });
-        onClaim({ ...source, items: claimItems, category: source.kind === "item" ? classifyItem(source.items[0], options, renderingVersion) : undefined, line: physicalLines - source.claim.split("\n").length + 1 });
+        onClaim({ ...source, items: claimItems, category: source.kind === "item" ? classifyItem(source.items[0], options, categoryVersionForSection(source.release, renderingVersion)) : undefined, line: physicalLines - source.claim.split("\n").length + 1 });
     };
     if (sections.length === 0) {
         if (options.includeEmpty && RENDERING_PROFILES[renderingVersion].emptyUnreleased && !isDeliberateEmptySuppression(options)) {
@@ -512,13 +512,20 @@ function selectCandidateSections(sections, options, renderingVersion = RENDERING
         || (section.dependencyCommits?.length ?? 0) > 0
         || (options.includeEmpty && (RENDERING_PROFILES[renderingVersion].emptyUnreleased || sectionVersionKey(section.heading) !== undefined)));
 }
+/** Apply metadata-first classification to Unreleased. Named releases keep the
+ * classifier in use before this change, independently of other rendering rules. */
+function categoryVersionForSection(heading, version = RENDERING_VERSION) {
+    return RENDERING_PROFILES[version].metadataFirst && sectionVersionKey(heading) !== undefined
+        ? "2026.11.29"
+        : version;
+}
 /** A paired breaking delivery owns its requested Breaking Changes slot. All formats
  * use this partition so the same delivery cannot also produce a regular entry. */
 function sectionPresentation(section, sectionBy, options, renderingVersion = RENDERING_VERSION) {
     const breaking = options.breakingChanges ? collectBreakingItems(section.items, options, renderingVersion) : undefined;
     const pairedBreaking = new Set(breaking?.filter((item) => item[linkedMirror]));
     const regular = pairedBreaking.size ? section.items.filter(item => !pairedBreaking.has(item)) : section.items;
-    return { breaking, pairedBreaking, groups: groupSectionItems(regular, sectionBy, options, renderingVersion) };
+    return { breaking, pairedBreaking, groups: groupSectionItems(regular, sectionBy, options, categoryVersionForSection(section.heading, renderingVersion)) };
 }
 /** Build the canonical ordered groups for one visible release section. */
 function groupSectionItems(items, sectionBy, options, renderingVersion = RENDERING_VERSION) {
@@ -577,7 +584,7 @@ export function buildChangelogDocument(options, projection = "entries") {
         // Classify the same visible-section items emitted above, not the full
         // filtered set, so the bump matches the released sections (GH #28).
         suggested_semver: options.suggestSemver
-            ? suggestSemverForItems(visibleSections.flatMap((section) => section.items), options)
+            ? suggestSemverForSections(visibleSections, options)
             : undefined,
     };
 }
@@ -872,18 +879,19 @@ export function writeChangelog(options, renderingVersion = RENDERING_VERSION) {
         : replaceChangelog(existing, generated.markdown);
     const pendingOnly = options.check && !options.checkPending && merged.changed
         && isPendingOnlyDrift(existing, merged.markdown, (markdown) => withoutUnreleasedSections(markdown, mode, renderingVersion));
+    const markdown = retainReleasedBytes(existing, merged.markdown, renderingVersion);
     if (!options.check && !options.checkPending) {
-        writeFileSync(output, merged.markdown, "utf-8");
+        writeFileSync(output, markdown, "utf-8");
     }
     return {
         output,
-        markdown: merged.markdown,
+        markdown,
         action: merged.action,
         changed: merged.changed && !pendingOnly,
         ...(pendingOnly ? { classification: "pending_only" } : {}),
         itemCount: generated.itemCount,
         excludedNonChangeCount: generated.excludedNonChangeCount,
-        bytes: Buffer.byteLength(merged.markdown, "utf-8"),
+        bytes: Buffer.byteLength(markdown, "utf-8"),
     };
 }
 /** Parse caller-supplied pm JSON, preserving receipt-free intentional subsets.
@@ -1619,15 +1627,40 @@ function findMarkdownHeadings(markdown, marker, renderingVersion = RENDERING_VER
 /** Split existing changelog markdown into its `##` release sections, each
  * spanning from its own heading to the next one. */
 function extractReleaseSections(markdown, renderingVersion = RENDERING_VERSION) {
-    const matches = findMarkdownHeadings(markdown, "##", renderingVersion);
-    return matches.map((match, index) => {
-        const next = matches[index + 1];
-        const end = next?.index ?? markdown.length;
-        return {
-            heading: match.heading.trim(),
-            markdown: trimMarkdownEnd(markdown.slice(match.index, end), renderingVersion),
-        };
-    });
+    return rawReleaseSections(markdown, renderingVersion).map(section => ({
+        heading: section.heading,
+        markdown: trimMarkdownEnd(section.markdown, renderingVersion),
+    }));
+}
+/** Slice at actual Markdown headings without normalizing the bytes between them. */
+function rawReleaseSections(markdown, version) {
+    const headings = findMarkdownHeadings(markdown, "##", version);
+    return headings.map((match, i) => ({
+        heading: match.heading.trim(),
+        index: match.index,
+        markdown: markdown.slice(match.index, headings[i + 1]?.index ?? markdown.length),
+    }));
+}
+/** Reuse published bytes when the regenerated release matches under the writer's
+ * comparison rules, including checkout line endings and end-of-file whitespace. */
+function retainReleasedBytes(existing, markdown, version) {
+    if (!RENDERING_PROFILES[version].metadataFirst || !existing || existing === markdown)
+        return markdown;
+    const released = new Map(rawReleaseSections(existing, version)
+        .filter(section => sectionVersionKey(section.heading) !== undefined)
+        .map(section => [section.heading, section.markdown]));
+    const sections = rawReleaseSections(markdown, version);
+    const preamble = markdown.slice(0, sections[0]?.index ?? markdown.length);
+    return preamble + sections.map(section => {
+        const original = released.get(section.heading);
+        if (original === undefined)
+            return section.markdown;
+        const finalSection = section.index + section.markdown.length === markdown.length && existing.endsWith(original);
+        const matches = finalSection
+            ? sameChangelogText(trimMarkdownEnd(original, version), trimMarkdownEnd(section.markdown, version))
+            : sameChangelogText(original, section.markdown);
+        return matches ? original : section.markdown;
+    }).join("");
 }
 /** Remove pending spans using the selected writer's heading boundaries.
  * Retain the preamble, versioned bytes and their document-wide references. */
@@ -2382,21 +2415,24 @@ export function lintChangelogEntries(options) {
         return [];
     const warnings = [];
     const seen = new Set();
-    for (const item of visibleSections.flatMap((section) => section.items)) {
-        if (seen.has(item))
-            continue;
-        seen.add(item);
-        if (!isDoneStatus(item, options) || classifyItem(item, options) !== "Fixed")
-            continue;
-        if (typeof item.close_reason === "string" && item.close_reason.trim())
-            continue;
-        const title = toSingleLine(item.title);
-        if (/^(?:fix(?:ed)?|correct(?:ed)?|repair(?:ed)?|resolve(?:d)?|prevent(?:ed)?|make|ensure)\b/i.test(title))
-            continue;
-        if (!/\b(?:(?:is|are) (?:root-sensitive|broken|missing|incorrect|wrong|unusable|impossible|not)\b|fails?|crashes?|cannot|can't|does not|doesn't)\b/i.test(title))
-            continue;
-        const id = item.id || "<id>";
-        warnings.push(`defect_title: ${id}: closed Fixed entry describes a defect without resolution prose. Run pm update ${id} --close-reason "Describe the fix", then use --entry-from close_reason for generation and --check.`);
+    for (const section of visibleSections) {
+        const version = categoryVersionForSection(section.heading);
+        for (const item of section.items) {
+            if (seen.has(item))
+                continue;
+            seen.add(item);
+            if (!isDoneStatus(item, options) || classifyItem(item, options, version) !== "Fixed")
+                continue;
+            if (typeof item.close_reason === "string" && item.close_reason.trim())
+                continue;
+            const title = toSingleLine(item.title);
+            if (/^(?:fix(?:ed)?|correct(?:ed)?|repair(?:ed)?|resolve(?:d)?|prevent(?:ed)?|make|ensure)\b/i.test(title))
+                continue;
+            if (!/\b(?:(?:is|are) (?:root-sensitive|broken|missing|incorrect|wrong|unusable|impossible|not)\b|fails?|crashes?|cannot|can't|does not|doesn't)\b/i.test(title))
+                continue;
+            const id = item.id || "<id>";
+            warnings.push(`defect_title: ${id}: closed Fixed entry describes a defect without resolution prose. Run pm update ${id} --close-reason "Describe the fix", then use --entry-from close_reason for generation and --check.`);
+        }
     }
     return warnings;
 }
@@ -2564,7 +2600,7 @@ export function suggestSemver(options) {
     // bump is never reported from releases hidden by visibility flags (GH #28).
     // With no narrowing flags this is exactly filterItems(options), so the
     // default suggestion is unchanged.
-    return suggestSemverForItems(visibleChangelogItems(options), options);
+    return suggestSemverForSections(selectChangelogSections(options).visibleSections, options);
 }
 /**
  * The items that actually render for the given options: the union of all
@@ -2716,26 +2752,33 @@ export function explainChangelogSelection(options) {
 /** Classify an explicit item set into a semver bump, excluding non-change and
  * neutral closures even when the caller has not applied option-driven filtering. */
 export function suggestSemverForItems(items, context = {}) {
+    return suggestSemverForSections([{ heading: "Unreleased", items }], context);
+}
+/** Count each visible delivery using the classifier for its release section. */
+function suggestSemverForSections(sections, context) {
     let breaking = 0;
     let feature = 0;
     let fix = 0;
     let other = 0;
-    for (const item of items) {
-        if (isNonChangeClosure(item, context))
-            continue;
-        if (isBreakingItem(item, context)) {
-            breaking++;
-            continue;
+    for (const section of sections) {
+        const version = categoryVersionForSection(section.heading);
+        for (const item of section.items) {
+            if (isNonChangeClosure(item, context))
+                continue;
+            if (isBreakingItem(item, context)) {
+                breaking++;
+                continue;
+            }
+            const mirror = item[linkedMirror];
+            const sources = mirror ? [item, mirror] : [item];
+            const categories = sources.filter(source => !needsNeutralClosure(source, context)).map(source => classifyItem(source, context, version));
+            if (categories.includes("Added"))
+                feature++;
+            else if (categories.includes("Fixed"))
+                fix++;
+            else if (categories.length)
+                other++;
         }
-        const mirror = item[linkedMirror];
-        const sources = mirror ? [item, mirror] : [item];
-        const categories = sources.filter(source => !needsNeutralClosure(source, context)).map(source => classifyItem(source, context));
-        if (categories.includes("Added"))
-            feature++;
-        else if (categories.includes("Fixed"))
-            fix++;
-        else if (categories.length)
-            other++;
     }
     let bump;
     let reason;

@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import { listAllComplete } from "@unbrained/pm-cli/sdk";
 import { buildConsumerUpgrades } from "../src/consumer-upgrades.ts";
-import { buildChangelogDocument, createChangelog, createChangelogSummary, lintChangelogEntries, PREVIOUS_RENDERING_VERSION, RENDERING_VERSION, suggestSemver } from "../src/generator.ts";
+import { buildChangelogDocument, createChangelog, createChangelogSummary, lintChangelogEntries, PREVIOUS_RENDERING_VERSION, RENDERING_VERSION, suggestSemver, writeChangelog } from "../src/generator.ts";
 import type { PmItem } from "../src/types.ts";
 
 // Exercise the public projections with a single row so duplicate or missing
@@ -247,8 +250,99 @@ test("category precedence upgrade action covers document-only changes and existi
   });
   const step = report.steps.find(action => action.id === "regenerate-category-precedence-340");
   assert.ok(step);
+  assert.match(step.body ?? "", /^Regenerate Unreleased/);
   assert.match(step.body ?? "", /type or tags/);
   assert.match(step.body ?? "", /dependency-security\.md/);
   assert.match(step.body ?? "", /quoted filename security guide\.md/);
   assert.match(step.body ?? "", /--security were already ignored/);
+});
+
+const categoryUpgrade = {
+  groupBy: "release" as const,
+  items: [
+    { id: "pending", type: "Feature", status: "closed", title: "Parser fix fails on restart" },
+    { id: "shipped", type: "Feature", status: "closed", title: "Parser fix fails on restart", release: "2.0.0" },
+    { id: "older", type: "Feature", status: "closed", title: "Deprecated client", release: "1.0.0" },
+  ],
+  suggestSemver: true,
+};
+
+test("published categories stay byte-identical across a classifier change in every release", () => {
+  const prior = createChangelog(categoryUpgrade, undefined, PREVIOUS_RENDERING_VERSION).markdown;
+  const claims: (string | undefined)[] = [];
+  const current = createChangelog(categoryUpgrade, claim => claims.push(claim.category)).markdown;
+  const firstRelease = "## 2.0.0\n";
+  assert.match(prior, /## Unreleased\n\n### Fixed\n/);
+  assert.match(current, /## Unreleased\n\n### Added\n/);
+  assert.match(current, /## 2\.0\.0\n\n### Fixed\n/);
+  assert.match(current, /## 1\.0\.0\n\n### Deprecated\n/);
+  assert.equal(current.slice(current.indexOf(firstRelease)), prior.slice(prior.indexOf(firstRelease)));
+
+  const groups = ["Added", "Fixed", "Deprecated"];
+  const document = buildChangelogDocument(categoryUpgrade);
+  assert.deepEqual(document.releases.flatMap(release => release.sections.map(section => section.heading)), groups);
+  assert.deepEqual(createChangelogSummary(categoryUpgrade).map(entry => entry.category), groups);
+  assert.deepEqual(claims, groups);
+  const counts = { breaking: 0, feature: 1, fix: 1, other: 1 };
+  assert.deepEqual(document.suggested_semver?.counts, counts);
+  assert.deepEqual(suggestSemver(categoryUpgrade).counts, counts);
+  assert.deepEqual(lintChangelogEntries(categoryUpgrade).map(warning => warning.split(": ")[1]), ["shipped"]);
+});
+
+test("released file bytes survive replace and prepend when Unreleased is regrouped", t => {
+  const dir = mkdtempSync(join(tmpdir(), "category-release-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const output = join(dir, "CHANGELOG.md");
+  const prior = createChangelog(categoryUpgrade, undefined, PREVIOUS_RENDERING_VERSION).markdown;
+  const start = prior.indexOf("## 2.0.0\n");
+  assert.ok(start > 0);
+  // Preserve the actual checkout bytes, including different endings in adjacent releases.
+  const mixed = prior.slice(start).replace(/^[^\n]*\n/gm, line => line.includes("client") ? line : line.replace("\n", "\r\n"));
+  for (const mode of ["replace", "prepend"] as const) {
+    for (const shipped of [mixed, prior.slice(start).trimEnd(), prior.slice(start) + "\n\n"]) {
+      writeFileSync(output, prior.slice(0, start) + shipped);
+      const options = { ...categoryUpgrade, output, mode };
+      assert.equal(writeChangelog({ ...options, check: true }).classification, "pending_only");
+      const result = writeChangelog(options);
+      assert.match(result.markdown, /## Unreleased\n\n### Added\n/);
+      const bytes = readFileSync(output);
+      assert.deepEqual(bytes.subarray(bytes.indexOf("## 2.0.0")), Buffer.from(shipped));
+      assert.deepEqual(Buffer.from(result.markdown), bytes);
+      assert.equal(writeChangelog({ ...options, checkPending: true }).changed, false);
+      writeFileSync(output, result.markdown.replace("Deprecated client", "Stale release entry"));
+      assert.equal(writeChangelog({ ...options, check: true }).changed, true);
+    }
+  }
+  writeFileSync(output, "# Project\r\n");
+  assert.equal(writeChangelog({ output, items: [] }).markdown.includes("\r"), false);
+});
+
+test("bug-like repairs default to Fixed before a CVE or deprecation in title prose", () => {
+  for (const title of ["CVE-2026-1234: patch prototype pollution", "Deprecated parser"]) {
+    const row = { id: "entry", status: "closed", resolution: "Fixed parser", title };
+    for (const type of ["Issue", "Bug", "Bugfix", "Defect"]) {
+      assert.equal(createChangelogSummary({ items: [{ ...row, type }] })[0]?.category, "Fixed", type);
+    }
+    assert.equal(createChangelogSummary({ items: [{ ...row, type: "Issue", tags: ["security"] }] })[0]?.category, "Security");
+    assert.equal(createChangelogSummary({ items: [{ ...row, type: "Task" }] })[0]?.category, title.startsWith("CVE") ? "Security" : "Deprecated");
+  }
+});
+
+test("category guidance lists all repaired types and scopes regeneration to Unreleased", () => {
+  const readme = readFileSync("README.md", "utf8");
+  assert.match(readme, /Issue, Bug, Bugfix or Defect defaults to Fixed/);
+  const guide = readFileSync("docs/consumer-upgrades.md", "utf8");
+  assert.match(guide, /2026\.11\.29-1`.*, regenerate Unreleased/);
+});
+
+test("structured issue receipts identify the release contract and its evidence", async () => {
+  const items = (await listAllComplete({}, { pmRoot: ".agents/pm" })).items;
+  const issue = items.find(row => row.id === "pmc-github-7ddbccc1c082-340");
+  assert.ok(issue);
+  assert.match(String(issue.expected_result), /every released section byte for byte/i);
+  assert.match(String(issue.actual_result), /2026\.10\.23/);
+  assert.match(String(issue.acceptance_criteria), /Unreleased/);
+  assert.ok(issue.files?.some(file => file.path === "CHANGELOG.md"));
+  assert.ok(issue.docs?.some(doc => doc.path === "docs/consumer-upgrades.md"));
+  assert.ok(issue.tests?.some(testRef => testRef.command?.includes("published categories")));
 });

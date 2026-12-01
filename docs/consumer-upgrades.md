@@ -23,12 +23,13 @@ published or pending operator action; the catalog regression verifies that invar
 The 2026.11.11 prepend cleanup ([`pmc-no-empty-unreleased-337`](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-no-empty-unreleased-337.toon)) declares its distinct
 one-time regeneration action to remove legacy empty Unreleased sections. Its action is attributed to 2026.11.11, verified against the published npm artifact. Future pending actions receive attribution when the release job selects their delivery version.
 
-After upgrading to rendering revision `2026.11.29-1`, regenerate changelogs
-whose titles mention a category that conflicts with their type or tags, or name
+After upgrading to rendering revision `2026.11.29-1`, regenerate Unreleased
+entries whose titles mention a category that conflicts with their type or tags, or name
 a document such as `dependency-security.md` or the quoted filename
 `"security guide.md"`. Standalone command flags such as `--security` were
 already ignored by earlier rendering profiles. A title that only mentions one
-of these flags needs no regeneration for this change. The package tracks this
+of these flags needs no regeneration for this change. Released sections keep their
+published grouping. The package tracks this
 one-time action on [issue 340's tracker item](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-340.toon).
 
 Every output-affecting generator change must declare an operator upgrade action
