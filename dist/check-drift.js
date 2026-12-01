@@ -195,10 +195,13 @@ const CREDENTIAL_PARAMETERS = new Set([
     "xamzsecuritytoken", "xamzsignature", "xgoogcredential",
     "xgoogsecuritytoken", "xgoogsignature",
 ]);
+/** Credential-specific suffixes also recognize provider-prefixed key names. */
+const CREDENTIAL_KEY_SUFFIXES = ["apikey", "apitoken", "privatekey", "secretaccesskey", "secretkey", "signingkey"];
 /** Check names after URL decoding, preserving ordinary selectors and empty parameters. */
 function hasCredentialParameter(parameters) {
     for (const [name, value] of parameters) {
-        if (value && CREDENTIAL_PARAMETERS.has(name.toLowerCase().replace(/[-_]/g, "")))
+        const normalized = name.toLowerCase().replace(/[-_]/g, "");
+        if (value && (CREDENTIAL_PARAMETERS.has(normalized) || CREDENTIAL_KEY_SUFFIXES.some((suffix) => normalized.endsWith(suffix))))
             return true;
     }
     return false;
@@ -229,7 +232,10 @@ function carriesRegenerationCredentials(arg) {
     const base = arg.startsWith("--item-url-base=") ? "https://example.invalid" : undefined;
     if (carriesUrlCredentials(value, base))
         return true;
-    for (const [url] of value.matchAll(/(?:https?|wss?|ftp):[^\s"'<>]+/gi)) {
+    // Quotes can be part of URL userinfo. Split at schemes and whitespace so a
+    // quoted authority remains intact and an adjacent URL gets its own check.
+    for (const part of value.split(/(?=(?:https?|wss?|ftp):)/i)) {
+        const [url] = part.split(/\s/, 1);
         if (carriesUrlCredentials(url))
             return true;
     }

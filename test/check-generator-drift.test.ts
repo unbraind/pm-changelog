@@ -307,7 +307,9 @@ test("regeneration screens credentials before any replay representation", () => 
       { "item-url-base": "https:f\tixture:replay-\tsecret@example.invalid" }, { "pm-arg": ["--path", `--url=${credential}`] },
       { title: `Notes ${credential}` }, { title: "Notes https:/fixture:replay-secret@example.invalid" },
       { "pm-arg": ["--url=https:f\tixture:replay-\tsecret@example.invalid"] }, { title: "https:fixture:replay-secret@example.invalid" },
-      { "pm-arg": ["--url=https://fixture:replay-secret%40example.invalid"] }, { stdin: true, "item-url-base": credential }]) {
+      { "pm-arg": ["--url=https://fixture:replay-secret%40example.invalid"] }, { stdin: true, "item-url-base": credential },
+      ...["'", '"', "<", ">"].map((char) => ({ title: `Notes https://fixture:replay${char}secret@example.invalid/path` })),
+      { title: "Notes https://example.invalid/path,https://fixture:replay'secret@other.invalid/path" }]) {
       const guidance = regenerationCommand(options, ["node", CLI], platform);
       assert.equal(guidance.command, undefined);
       assert.deepEqual(guidance.argv, []);
@@ -326,6 +328,9 @@ test("regeneration screens credentials in URL parameters", () => {
   const urls = [
     `https://example.invalid/path?view=full&access_token=${marker}`,
     `https://example.invalid/path?%41PI-Key=${marker}`,
+    `https://example.invalid/path?secret_key=${marker}`,
+    `https://example.invalid/path?AWS_Secret_Access_Key=${marker}`,
+    `https://example.invalid/path?X-Api-Key=${marker}`,
     `https://example.invalid/path?token=&token=${marker}`,
     `//example.invalid/path?X-Amz-Signature=${marker}`,
     `https://example.invalid/path#refresh_token=${marker}`,
@@ -708,7 +713,11 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
       assert.ok(!receipt.required || receipt.required === "Adjust command input or tracker state and retry.");
       assert.ok(receipt.verification_errors.includes("regeneration_argv=[]"));
       assert.deepEqual(receipt.recovery.normalized_args, ["changelog", "generate"]);
-      assert.ok(receipt.recovery.suggested_retry === undefined || receipt.recovery.suggested_retry === "pm changelog generate --help");
+      // PM can omit the safe hint on Windows when its invocation redactor sees
+      // the scoped output path as userinfo. A present hint must be the same.
+      if (process.platform !== "win32" || receipt.recovery.suggested_retry !== undefined) {
+        assert.equal(receipt.recovery.suggested_retry, "pm changelog generate --help");
+      }
     }
   }
   writeFileSync(f.output, credentialMarkdown.replace("# ", "# Manually edited "));

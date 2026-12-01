@@ -154,7 +154,7 @@ must rebuild it and pass real npm/Bun consumers; reverting the build must fail
 with the stale-code marker. The pinned pm linked-test runner records the proof's
 execution without adding test-run artifacts to the package tracker.
 
-The independent proof scripts accept LF and CRLF checkouts and preserve the
+The three proof scripts below accept LF and CRLF checkouts and preserve the
 original bytes in their restored controls. The restoration digest comes from
 the file inside each mutation workspace. Run a focused proof with Node on
 Windows or POSIX from the repository root after installing and building.

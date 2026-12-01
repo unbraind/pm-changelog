@@ -7,13 +7,13 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#395","github_author:unbraind"
 created_at: "2026-11-29T15:12:57Z"
-updated_at: "2026-12-01T01:59:16.919Z"
+updated_at: "2026-12-01T02:12:25.886Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #395. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #395. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #395. Required fields can be filled after triage.
-comments[35]{created_at,author,text}:
+comments[37]{created_at,author,text}:
   "2026-11-30T19:58:05.491Z",codex-agent,Reproduced three LF-only mutation seams on equivalent CRLF source and quote loss with PowerShell Legacy native argument passing. Implementing exact copied argv through the shared CLI and extension guidance and exercising the independent behavioral proofs from CRLF copies.
   "2026-11-30T20:08:57.605Z",codex-agent,Recorded separate POSIX shell assumptions in the release preparation entry point under GitHub issue #403. Published-file comparison was tracked under #363 and the generator-drift proof under #346. The copied command launches the installed PM JavaScript entry directly on Windows. The independent proof cases restore the original checkout bytes.
   "2026-11-30T20:19:10.476Z",codex-agent,Behavioral revert proofs ran in disposable package copies. Restoring legacy PowerShell word quoting failed 2 assertions covering the exact standalone and hosted headings. Restoring the Windows pm shim invocation failed the launcher assertion. Removing CRLF normalization failed all 3 independent proof tests at their mutation seams. The unchanged target behavior remains under fixed and restored controls for each proof.
@@ -49,6 +49,8 @@ comments[35]{created_at,author,text}:
   "2026-12-01T01:47:58.944Z",codex-agent,"The Windows follow-up passed the five named replay selectors locally. In an isolated package, restoring the duplicate hosted remedy failed the new in-process test because the same copied command appeared in both prose and the required field. The harness explicitly sets the PowerShell working directory and retains the relative-output assertion. Typecheck, test build, and documentation lint passed again."
   "2026-12-01T01:57:39.753Z",codex-agent,"On 4b4e586 the hosted scoped replay advanced through both output formats and the token check. On Windows the host suppresses its optional safe retry hint, so the test accepts omission and still rejects any retry other than the safe help command. The isolated Windows proof still produced no relative file after an explicit location change. Separate the argv contract from shell execution while preserving every assertion. The existing proof selector exercises the exact argv mutation, and the same quoted shell replay runs independently in native Windows CI."
   "2026-12-01T01:59:11.021Z",codex-agent,"The six selected tests passed on the split fixture. The documented host-argv case still requires one fixed pass, one failed behavioral mutation, and one restored pass. The independent quoted-shell test retains the relative file and exact heading checks and is selected in native Windows CI. No proof script or package implementation was changed by this follow-up."
+  "2026-12-01T02:09:53.804Z",codex-agent,"On head 4eaccd6 the native Windows job passed the split host-argv proof and quoted shell replay. The round 2 credential review reproduced two more cases in src/check-drift.ts: embedded userinfo with an apostrophe was truncated, and secret-key aliases were missed. Fix the URL token boundary and recognize credential-specific key suffixes. The host may omit its safe help hint on Windows, and the isolated proof continues to assert the complete fixed/reverted/restored receipt."
+  "2026-12-01T02:12:19.241Z",codex-agent,"Native Windows passed 21/21 on 4eaccd6, including the split documented host-argv mutation and the independent relative-path PowerShell replay. The final credential follow-up passed seven focused tests. Reverting the complete embedded URL scan and credential-key alias matching failed both credential corpora in a disposable copy. Clarified the supported CRLF scripts in the evidence docs and documented that the pinned PM can omit the safe retry hint for a scoped Windows path. The other proof and workflow review suggestions are separate candidates beyond the assigned round 2 credential and replay findings."
 files[12]{path,scope}:
   .github/workflows/ci.yml,project
   scripts/accept-stable-review.ts,project
