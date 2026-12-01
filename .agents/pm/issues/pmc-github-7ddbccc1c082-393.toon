@@ -7,13 +7,13 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#393","github_author:unbraind"
 created_at: "2026-11-29T09:32:37Z"
-updated_at: "2026-12-01T00:04:51.145Z"
+updated_at: "2026-12-01T00:24:50.483Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #393. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #393. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #393. Required fields can be filled after triage.
-comments[21]{created_at,author,text}:
+comments[23]{created_at,author,text}:
   "2026-11-30T18:11:00.729Z",codex-agent,"Reproduced on a real plain-directory tracker: swapping two published rows exits 1 with tracker_changed and a timestamp/manual reorder hint, but no section, moved rows or membership verdict. The registered command also places renderer facts and regeneration argv under verification errors. Plan: share the comparison and receipt across both command entry points, preserving classification and read-only semantics."
   "2026-11-30T18:16:24.905Z",codex-agent,"Confirmed four downstream wrappers own their stale-file decision after generating Markdown. Filed #401 to preserve the drift receipt in pm-ops, pm-slack, pm-gantt-chart and pm-review; this package work keeps those wrappers unchanged. The published package check itself is shared by npm and Bun."
   "2026-11-30T18:29:15.255Z",codex-agent,"Implemented a shared file-check receipt using rendered item identity sets and section-local row matching before release moves. The compact refusal puts exact counts first, followed by up to three section names and moves. Structured output keeps five samples each and separates renderer facts from verification errors. Order-only keeps tracker_changed unless a historical renderer matches, and supplies one replayable regeneration invocation. npm and Bun packed CLI smoke replays restored the original bytes."
@@ -35,6 +35,8 @@ comments[21]{created_at,author,text}:
   "2026-11-30T23:49:17.916Z",codex-agent,"Round 3 starts on 15bc69d, six commits ahead of the fetched base and zero behind. The comparison must try validated tracker identity before syntax guesses, use positive evidence for row kind and historical pairing, account for duplicated presentation without merging distinct items, and prefer surviving same-group occurrences for move coordinates. README recovery guidance must preserve the input requirement."
   "2026-12-01T00:01:14.649Z",codex-agent,"Round 3 reproduction on 15bc69d: all eight newly added diagnostic regressions failed. Nine narrow, independent reverts each failed their matching assertion while the remaining fixes stayed in place. The three blockers reproduced zero equal-count GitHub replacements with multiple title suffixes, zero removals from a non-Git Dependencies tracker group, and one fictitious removal from an imported singleton title edit. The review reverts reproduced double-counted breaking appearances, omitted opaque labels, the wrong coordinate for a surviving duplicate, historical pair misattribution in both directions, and missing stdin replay guidance. Committed group and renderer claim evidence now corroborate historical roles. If both pair and singleton remain plausible, membership_uncertain records that uncertainty alongside confirmed counts. Any source-only findings are preserved by anchor in the round report."
   "2026-12-01T00:04:46.114Z",codex-agent,"Round 3 final validation: 36 diagnostics, 78 host and package checks, and 27 README and CI routing references passed. The pinned pm test progress run passed all three linked commands, and the final diagnostic command passed again after adding the witnessed alias collision. Ten isolated behavioral reverts failed their matching assertions; the tenth reproduced an identical ordinary citation overwriting a separately witnessed breaking item. Build, test compilation, typecheck, docstring lint (341 declarations), package privacy scan (127 files with zero failures), and whitespace checks passed. Source changes stay within files already changed by PR #402. Existing wrapper follow-up is #401."
+  "2026-12-01T00:15:15.388Z",codex-agent,"CI for 5567e0d ran all diagnostics with 100 percent line, branch, and function coverage. The Node 26 release gate caught one portability failure in the source-archive proof: the stdin regression also read README.md, which the disposable runtime fixture intentionally omits. Move the documentation assertion into the diagnostic file and keep the original standalone stdin test valid in both proof environments. Fix and evidence stay in the current PR scope."
+  "2026-12-01T00:24:43.768Z",codex-agent,"The README assertion now runs in the regular diagnostic test file. Its wording revert failed one assertion and the restored control passed. All 37 diagnostics passed, and the linked proof-baseline case passed its fresh-clone and source-archive controls at the original time budget. Test compilation, typecheck, docstring lint (341 declarations), and whitespace passed. The corrective commit moves only the new assertion between files already in PR #402 and keeps every prior runtime assertion."
 files[6]:
   - path: src/check-diagnostics.ts
     scope: project
@@ -51,10 +53,11 @@ files[6]:
   - path: test/check-generator-drift.test.ts
     scope: project
     note: Recovery command and stdin documentation regression
-tests[3]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+tests[4]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=2 test/check-diagnostics.test.ts,project,codex-agent,"2026-11-30T18:19:47.917Z",local_mutation,feat/check-names-drifted-sections
   PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=2 test/check-generator-drift.test.ts test/shipped-docs.test.ts test/verify-package.test.ts,project,codex-agent,"2026-11-30T22:39:37.487Z",local_mutation,feat/check-names-drifted-sections
   PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=2 test/ci-codeql.test.ts test/ci-routing.test.ts test/milestones.test.ts,project,codex-agent,"2026-11-30T23:58:48.556Z",local_mutation,feat/check-names-drifted-sections
+  "PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=2 --test-name-pattern=\"proof controls complete in a fresh clone and a source archive\" test/proof-baseline.test.ts",project,codex-agent,"2026-12-01T00:15:21.677Z",local_mutation,feat/check-names-drifted-sections
 docs[2]{path,scope}:
   docs/usage.md,project
   README.md,project

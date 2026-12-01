@@ -670,3 +670,8 @@ test("same-group historical ambiguity is exposed without a confirmed membership 
   assert.equal(drift.items_removed, 0);
   assert.equal(drift.membership_uncertain, true);
 });
+
+test("README stdin recovery guidance requires replaying the input", () => {
+  const readme = readFileSync(resolve("README.md"), "utf8");
+  assert.match(readme, /With `--stdin`, rerun the\s+original pipe with the same input and omit the check flag/);
+});
