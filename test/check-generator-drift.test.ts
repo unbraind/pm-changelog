@@ -46,15 +46,15 @@ function runCopiedCommand(command: string, shell: RegenerationGuidance["shell"],
   const preamble = process.platform === "win32" ? "" : "$PSNativeCommandArgumentPassing = 'Legacy'\n";
   try {
     writeFileSync(script, shell === "powershell"
-      ? `$ErrorActionPreference = 'Stop'\n${preamble}${command}\nexit $LASTEXITCODE\n`
+      ? `$ErrorActionPreference = 'Stop'\n${preamble}Set-Location -LiteralPath '${cwd.replaceAll("'", "''")}'\n${command}\nexit $LASTEXITCODE\n`
       : command + "\n");
     return spawnSync(executable, args, { cwd, env, encoding: "utf8" });
   } finally { rmSync(scratch, { recursive: true, force: true, maxRetries: 5 }); }
 }
 
 /** Build a genuine plain-directory tracker and drive the production CLI. */
-async function fixture(t: TestContext) {
-  const cwd = mkdtempSync(join(tmpdir(), "pm-check-rendering-"));
+async function fixture(t: TestContext, prefix = "pm-check-rendering-") {
+  const cwd = mkdtempSync(join(tmpdir(), prefix));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const pmRoot = join(cwd, ".agents/pm");
   await runInit("check", { path: pmRoot }, { defaults: true, agentGuidance: "skip" });
@@ -554,7 +554,7 @@ test("every rendering-change item has a published or pending consumer upgrade ca
 
 
 test("registered generate checks share diagnoses, remedies and nonzero typed receipts on a real tracker", async (t) => {
-  const f = await fixture(t);
+  const f = await fixture(t, "pm-path-scope-");
   const scopedOutput = join(f.cwd, "@team", "scoped-notes.md");
   mkdirSync(dirname(scopedOutput));
   f.output = scopedOutput;
@@ -591,7 +591,8 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
     assert.equal(error.code, "rendering_changed");
     assert.match(error.message, /this is a one-time regeneration after a pm-changelog upgrade/);
     assert.ok(error.context.required);
-    assert.ok(!error.context.required!.includes("--releaseVersion"));
+    assert.ok(!error.message.includes(error.context.required));
+    assert.ok(!error.context.required.includes("--releaseVersion"));
     assert.ok(!error.context.required!.includes("custom-extension-host.js"));
     const argv = JSON.parse(error.context.verification_errors!.find((line) => line.startsWith("regeneration_argv="))!.slice("regeneration_argv=".length)) as string[];
     const shell = regenerationCommand({}, argv).shell;

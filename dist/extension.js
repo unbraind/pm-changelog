@@ -410,7 +410,10 @@ export default defineExtension({
                     const parsed = canonicalRegenerationOptions(ctx.options, generateCommand.flags ?? []);
                     const guidance = classification === "tracker_changed" ? undefined : extensionRegenerationCommand(parsed, ctx.pm_root, ctx.global.json);
                     const diagnosis = `Drift classification: ${classification}.${classification === "rendering_changed" ? ` The generator's rendering changed in ${drift.changedIn} (matches rendering profile ${drift.comparedVersion}).` : ""}${classification === "tracker_changed" ? trackerReorderExplanation(committed, result.markdown) : ""}`;
-                    const remedy = guidance ? ` ${guidance.message} this is a one-time regeneration after a pm-changelog upgrade.` : "";
+                    const reason = "this is a one-time regeneration after a pm-changelog upgrade.";
+                    const remedy = guidance?.command
+                        ? ` Use the supplied regeneration command because ${reason}`
+                        : guidance ? ` ${guidance.message} ${reason}` : "";
                     // PM can build its own attempted command and retry from the original
                     // invocation, even after the producer withholds its replay.
                     const privateReplay = guidance
