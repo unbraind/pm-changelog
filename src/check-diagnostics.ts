@@ -203,10 +203,11 @@ function identifyRows(
         const tracker = ref?.[1] || ref?.[3] || (label && evidence?.trackerTitle(decodeTrackerRef(label), line.slice(0, ref!.index)));
         const nativeDependency = dependencyClaim || (!claim && recognizeDependencies);
         if (!committed && (dependencyClaim || (nativeDependency && !tracker))) continue;
-        if (committed && claim?.kind !== "item" && (!tracker || earlierGroup)) {
+        const competingClaims = dependencyClaim && tracker;
+        if (committed && claim?.kind !== "item" && (!tracker || earlierGroup || competingClaims)) {
           const historical = evidence?.historicalDependency(row.text);
           if (nativeDependency || historical) {
-            if (evidence && !earlierGroup && (label || opaqueLabel) && !(dependencyClaim && exactReorder())) {
+            if (evidence && !earlierGroup && (label || opaqueLabel) && (competingClaims || !(dependencyClaim && exactReorder()))) {
               row.uncertainKind = true;
             }
             continue;
@@ -377,10 +378,19 @@ function reconcileIssueRows(before: Map<string, Section>, after: Map<string, Sec
     const remaining = [...available];
     let cursor = 0;
     for (const row of unmatched) {
-      if (known(row)) continue;
-      const next = remaining[cursor++];
-      if (!next && row.possibleCitations?.some((id) => renderedIds.has(id))) continue;
-      row.ids = next?.ids ?? fallback();
+      if (unknown(row)) row.ids = remaining[cursor++]?.ids ?? [];
+    }
+    for (const rows of groupRows(group.before, (row) => JSON.stringify([row.releaseKey, row.group])).values()) {
+      const claimed = new Set(rows.flatMap(({ ids }) => ids));
+      const residual = rows.filter(unknown);
+      const possible = new Set(residual.flatMap(({ possibleCitations }) =>
+        (possibleCitations ?? []).filter((id) => renderedIds.has(id) && !claimed.has(id))));
+      // One available identity can explain one ordinary occurrence in this group.
+      let slots = possible.size;
+      for (const row of residual) {
+        if (slots && row.possibleCitations?.some((id) => possible.has(id))) slots--;
+        else row.ids = fallback();
+      }
     }
   }
   for (const aliases of presentations) {
@@ -431,15 +441,11 @@ function sampleLabel(value: string, limit = LABEL_BYTES): string {
 /** Keep bounded labels distinct across release occurrences, including collisions with literal suffixes. */
 function releaseLabels(sections: Section[]) {
   const labels = new Map<string, Map<string, string>>();
-  const names = new Map<string, Set<string>>();
   for (const section of sections) {
     const sample = sampleLabel(section.name);
     const entries = labels.get(sample) ?? new Map<string, string>();
     entries.set(section.key, sample);
     labels.set(sample, entries);
-    const originals = names.get(sample) ?? new Set<string>();
-    originals.add(section.name);
-    names.set(sample, originals);
   }
   const used = new Set(labels.keys());
   for (const [sample, entries] of labels) {
@@ -455,7 +461,7 @@ function releaseLabels(sections: Section[]) {
       entries.set(key, label);
     }
   }
-  return { labels, names };
+  return labels;
 }
 
 /** Compare rendered item sets and pair row occurrences locally before finding release moves. */
@@ -481,7 +487,7 @@ export function observeCheckDrift(committed: string, generated: string, recogniz
   const retainedText = groupRows(newRows, (row) => row.text);
   const membershipUncertain = oldRows.some((row) => row.uncertainKind || (row.opaqueLabel && !retainedText.get(row.text)?.pop()))
     || [...possibleBefore].some((id) => !beforeIds.has(id));
-  const { labels, names } = releaseLabels([...before.values(), ...after.values()]);
+  const labels = releaseLabels([...before.values(), ...after.values()]);
   /** Retrieve the sample for a specific release occurrence. */
   const displaySection = (key: string, name: string): string => labels.get(sampleLabel(name))!.get(key)!;
   const itemsRemoved = [...beforeIds].filter((id) => !afterIds.has(id)).length;
@@ -529,9 +535,7 @@ export function observeCheckDrift(committed: string, generated: string, recogniz
     const old = before.get(key);
     const next = after.get(key);
     if (old?.text !== next?.text || reorderedSections.has(key)) {
-      const name = (next ?? old)!.name;
-      const sample = sampleLabel(name);
-      affectedSections.push(names.get(sample)!.size > 1 ? displaySection(key, name) : sample);
+      affectedSections.push(displaySection(key, (next ?? old)!.name));
     }
     compareSection(old?.rows ?? [], next?.rows ?? []);
   }

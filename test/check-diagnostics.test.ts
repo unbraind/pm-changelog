@@ -155,7 +155,7 @@ test("drift keeps duplicate releases distinct and excludes an empty Markdown hea
   const before = release("First", "A (pm-alpha)") + release("First", "B (pm-beta)") + "##\n\n- Ignored (pm-example)\n";
   const after = before.replace("A (pm-alpha)", "A (pm-gamma)");
   const drift = observeCheckDrift(before, after);
-  assert.deepEqual(drift.affected_sections, ["First"]);
+  assert.deepEqual(drift.affected_sections, ["First [1]"]);
   assert.equal(drift.items_added, 1);
   assert.equal(drift.items_removed, 1);
   assert.equal(observeCheckDrift("", before).items_added, 2);
@@ -919,7 +919,9 @@ test("identical Git and tracker prose preserves known kind and flags missing evi
   const current = { ...settings, dependencyUpdates: true, excludeTags: ["filtered"] };
   const generated = createChangelog(current).markdown;
   assert.equal(committed, generated);
-  const witnessed = describeCheckDrift(committed, generated, current, {}, ["pm-changelog"]).details.drift;
+  const separateGroups = createChangelog({ ...settings, dependencyUpdates: true }).markdown;
+  assert.equal(separateGroups.match(/^### Dependencies$/gmu)?.length, 2);
+  const witnessed = describeCheckDrift(separateGroups, generated, current, {}, ["pm-changelog"]).details.drift;
   assert.deepEqual([witnessed.items_added, witnessed.items_removed, witnessed.membership_uncertain], [0, 1, undefined]);
   const deleted = { ...current, items: [], dependencySinceRef: "v1.0.0" };
   const unresolved = describeCheckDrift(committed, createChangelog(deleted).markdown, deleted, {}, ["pm-changelog"]).details.drift;
@@ -968,4 +970,59 @@ test("release move samples distinguish section labels with the same bounded pref
   assert.equal(repeated.rows_reassigned, 2);
   assert.ok(repeated.moved_rows.every((move) => move.before.section !== move.after.section));
 
+});
+
+test("every affected duplicate release uses its own sampled coordinate", () => {
+  for (const name of ["Same version", "界".repeat(45)]) {
+    const left = release(name, "Delivery (pm-one)");
+    const right = release(name, "Fix (pm-two)");
+    const drift = observeCheckDrift(left + right, right + left);
+    assert.equal(drift.sections_changed, 2);
+    assert.equal(new Set(drift.affected_sections).size, 2);
+    assert.deepEqual(new Set(drift.affected_sections), new Set(drift.moved_rows.map(({ before }) => before.section)));
+  }
+});
+
+test("shared citation witnesses cannot absorb a surplus ordinary row", () => {
+  const common = { title: "Same prose", status: "closed", type: "Task", tags: ["gh:example/project#42"] };
+  const items = [1, 2, 3, 4].map((id) => ({ ...common, id: `pm-shared-${id}` }));
+  for (const count of [2, 3]) {
+    const old = { items: items.slice(0, count + 1), version: "1.0.0", itemRefStyle: "github" as const };
+    const committed = createChangelog(old).markdown;
+    for (const itemRefStyle of ["github", "label", "toon"] as const) {
+      const current = { ...old, items: items.slice(0, count), itemRefStyle, itemUrlBase: "https://example.com/items" };
+      const drift = describeCheckDrift(committed, createChangelog(current).markdown, current, {}, ["pm-changelog"]).details.drift;
+      assert.deepEqual([drift.items_added, drift.items_removed, drift.membership_changed], [0, 1, true], itemRefStyle);
+    }
+  }
+});
+
+test("a current Git note competing with tracker prose stays uncertain in either historical origin", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "pm-check-note-witness-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  initGitFixture(cwd, ["-b", "main"]);
+  const commit = (subject: string) => execFileSync("git", [
+    "-c", "user.name=unbrained", "-c", "user.email=1153461+unbraind@users.noreply.github.com", "commit", "--allow-empty", "-m", subject,
+  ], { cwd, env: fixtureEnvironment(), stdio: "pipe" });
+  commit("build(deps): bump client to v2 (lts)");
+  const item = { id: "lts", title: "Bump client to v2", type: "Dependencies", status: "closed",
+    close_reason: "Implemented", tags: ["filtered"] };
+  const options = { items: [item], sectionBy: "type" as const, version: "1.0.0", gitCwd: cwd };
+  const tracker = createChangelog(options).markdown;
+  const current = { ...options, excludeTags: ["filtered"], dependencyUpdates: true };
+  const note = createChangelog(current).markdown;
+  assert.equal(tracker, note);
+  commit("build(deps): bump another module to v3");
+  const rendered = createChangelog(current).markdown;
+  assert.notEqual(rendered, note);
+  for (const committed of [tracker, note]) {
+    const drift = describeCheckDrift(committed, rendered, current, {}, ["pm-changelog"]).details.drift;
+    assert.deepEqual([drift.items_added, drift.items_removed, drift.membership_uncertain], [0, 0, true]);
+  }
+});
+
+test("usage limits legacy-label uncertainty to unmatched rows", () => {
+  for (const path of ["README.md", "docs/usage.md"]) {
+    assert.match(readFileSync(path, "utf8"), /unmatched (?:plain )?legacy label/u, path);
+  }
 });

@@ -169,7 +169,7 @@ CRLF and LF line endings, including files checked out with `core.autocrlf=true`.
 Failed checks report confirmed item additions and removals, name affected releases,
 and show a bounded sample of moved rows. The receipt includes
 `membership_uncertain: true` when an old row could represent either a pair or a
-single item. It can also flag an ambiguous citation, legacy label, or Git note.
+single item. It can also flag an ambiguous citation, unmatched legacy label, or Git note.
 Order-only drift includes a regeneration
 command when the input can be replayed directly. With `--stdin`, rerun the
 original pipe with the same input and omit the check flag. Use `--json` for the
