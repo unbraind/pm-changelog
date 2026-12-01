@@ -7,13 +7,13 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#395","github_author:unbraind"
 created_at: "2026-11-29T15:12:57Z"
-updated_at: "2026-12-01T02:35:21.998Z"
+updated_at: "2026-12-01T02:49:43.345Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #395. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #395. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #395. Required fields can be filled after triage.
-comments[41]{created_at,author,text}:
+comments[42]{created_at,author,text}:
   "2026-11-30T19:58:05.491Z",codex-agent,Reproduced three LF-only mutation seams on equivalent CRLF source and quote loss with PowerShell Legacy native argument passing. Implementing exact copied argv through the shared CLI and extension guidance and exercising the independent behavioral proofs from CRLF copies.
   "2026-11-30T20:08:57.605Z",codex-agent,Recorded separate POSIX shell assumptions in the release preparation entry point under GitHub issue #403. Published-file comparison was tracked under #363 and the generator-drift proof under #346. The copied command launches the installed PM JavaScript entry directly on Windows. The independent proof cases restore the original checkout bytes.
   "2026-11-30T20:19:10.476Z",codex-agent,Behavioral revert proofs ran in disposable package copies. Restoring legacy PowerShell word quoting failed 2 assertions covering the exact standalone and hosted headings. Restoring the Windows pm shim invocation failed the launcher assertion. Removing CRLF normalization failed all 3 independent proof tests at their mutation seams. The unchanged target behavior remains under fixed and restored controls for each proof.
@@ -55,6 +55,7 @@ comments[41]{created_at,author,text}:
   "2026-12-01T02:20:14.327Z",codex-agent,"Final network-reference corpus passed seven focused tests, including the hosted diagnostic and real argv replay. The prior source failed both expanded corpus tests in an isolated copy. The covered inputs include embedded protocol-relative and custom-scheme URLs and credential-named values behind malformed authorities. Ordinary contact text, public query values, percent spellings, and scoped paths still replay. Typecheck, both builds, and documentation lint passed."
   "2026-12-01T02:33:10.986Z",codex-agent,"On f685f4c native Windows, CodeQL, and Semgrep passed. Three review cases reproduced in the same credential screen: a scheme inside a credential value, a network-path URL after an equals sign, and a credential behind a later fragment separator. Check complete URL-bearing words before inspecting their adjacent URL fragments, and preserve the entire fragment for credential checks."
   "2026-12-01T02:35:17.110Z",codex-agent,"The complete-token follow-up passed seven focused tests and both new corpus checks failed when run against the preceding source in an isolated copy. Complete credential values that look like schemes are withheld before adjacent URL inspection. Embedded equals-prefixed network references and repeated fragment separators are covered. Typecheck, both builds, and documentation lint passed."
+  "2026-12-01T02:49:43.303Z",codex-agent,"Exact final PR head 35fe32ae7c42694b4519f728c2045dfc2fbba32a passed before the cutoff. Node 22 and Node 26 each passed 1233/1233 with zero skips. The Node 26 npm release gate measured 100 percent lines, branches, and functions across 32 sources, with fresh dist parity and zero production audit vulnerabilities. Bun packed and direct-runtime checks passed. Native Windows passed 21/21, including the documented host-argv mutation, independent relative-path PowerShell replay, CRLF proofs, and packed consumers. CI https://github.com/unbraind/pm-changelog/actions/runs/46562395824. CodeQL https://github.com/unbraind/pm-changelog/actions/runs/46562395906, Semgrep https://semgrep.dev/orgs/unbraind/projects/6270705/scans/281028192, and Greptile passed on this head. The item is open and the claim has been released."
 files[12]{path,scope}:
   .github/workflows/ci.yml,project
   scripts/accept-stable-review.ts,project
