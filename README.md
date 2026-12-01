@@ -137,7 +137,9 @@ A Task tagged `feature` stays under Added when its title mentions
 deprecation. A release Task that only names the dependency-security doc stays
 under Other, while a `security` tag puts it under Security. Title matching skips
 filenames ending in `.md`, `.mdx`, `.rst`, `.adoc` or `.txt`, including quoted
-paths with spaces. Filenames with other extensions can still supply category
+paths with spaces. A Markdown link destination carries its fragment anchor with
+the path, so a Task titled `Inspect [the guide](docs/security.md#installation)`
+stays under Other. Filenames with other extensions can still supply category
 keywords. For example, a Task titled `Inspect security.pdf` falls under Security.
 A phrase such as “security-sensitive files” also counts as Security when the
 item has no category metadata.

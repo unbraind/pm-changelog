@@ -100,10 +100,13 @@ test("document filtering matches complete filenames and a confirmed shorthand", 
     ["Inspect security-team's-handbook.md", "Other"],
     ["Inspect (docs/security.md)", "Other"],
     ["Inspect [docs/security.md]", "Other"],
+    ["Inspect [the guide](docs/security.md#installation)", "Other"],
+    ["Inspect [guide](security.md#installation)", "Other"],
     ["Inspect {docs/security.md}", "Other"],
     ["Inspect docs/security.md!", "Other"],
     ["Inspect security(2).md", "Other"],
     ["Inspect security.md[backup] files", "Security"],
+    ["Inspect [the guide](security.md[backup])", "Security"],
     ["Inspect security.md(2) files", "Security"],
     ["Inspect security.md{draft} files", "Security"],
     ["Inspect security.mdx-notes files", "Security"],
@@ -362,6 +365,37 @@ test("released file bytes survive replace and prepend when Unreleased is regroup
   }
   writeFileSync(output, "# Project\r\n");
   assert.equal(writeChangelog({ output, items: [] }).markdown.includes("\r"), false);
+});
+
+test("replace mode keeps a published hard break on the last bullet when Unreleased is regrouped", t => {
+  const dir = mkdtempSync(join(tmpdir(), "category-hard-break-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const output = join(dir, "CHANGELOG.md");
+  const prior = createChangelog(categoryUpgrade, undefined, PREVIOUS_RENDERING_VERSION).markdown;
+  // The published file keeps the prior profile's Fixed grouping for the pending
+  // entry and ends the final release with a Markdown hard break: two spaces on
+  // the last content line. Replace mode's drift check ignores those spaces, so
+  // regrouping the Unreleased entry must not strip them from the released bytes.
+  const published = prior.replace(/\(older\)\n$/, "(older)  \n");
+  assert.ok(published.endsWith("  \n"));
+  writeFileSync(output, published);
+  const result = writeChangelog({ ...categoryUpgrade, output, mode: "replace" });
+  assert.equal(result.changed, true, "the regrouped Unreleased entry is real drift");
+  assert.match(result.markdown, /^# Changelog\n\n## Unreleased\n\n### Added\n/);
+  assert.ok(result.markdown.endsWith("(older)  \n"), "the published hard break stays byte-identical");
+  const bytes = readFileSync(output);
+  assert.deepEqual(bytes.subarray(bytes.indexOf("## 1.0.0\n")), Buffer.from(published.slice(published.indexOf("## 1.0.0\n"))));
+
+  // A changed bullet text still rewrites the final section, hard break or not.
+  writeFileSync(output, published.replace("Deprecated client", "Stale release entry"));
+  const rewritten = writeChangelog({ ...categoryUpgrade, output, mode: "replace" });
+  assert.equal(rewritten.markdown.includes("Stale release entry"), false);
+  assert.ok(rewritten.markdown.endsWith("(older)\n"), "a changed bullet rewrites the section");
+
+  // Prepend mode compares hard-break spaces as content, so its writer rewrites.
+  writeFileSync(output, published);
+  const prepended = writeChangelog({ ...categoryUpgrade, output, mode: "prepend" });
+  assert.ok(prepended.markdown.endsWith("(older)\n"), "prepend mode rewrites hard breaks as content");
 });
 
 test("bug-like repairs default to Fixed before a CVE or deprecation in title prose", () => {

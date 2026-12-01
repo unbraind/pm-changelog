@@ -1026,7 +1026,7 @@ export function writeChangelog(options: WriteChangelogOptions, renderingVersion:
 
   const pendingOnly = options.check && !options.checkPending && merged.changed
     && isPendingOnlyDrift(existing, merged.markdown, (markdown) => withoutUnreleasedSections(markdown, mode, renderingVersion));
-  const markdown = retainReleasedBytes(existing, merged, renderingVersion);
+  const markdown = retainReleasedBytes(existing, merged, renderingVersion, mode);
   if (!options.check && !options.checkPending) {
     writeFileSync(output, markdown, "utf-8");
   }
@@ -1840,8 +1840,17 @@ function rawReleaseSections(markdown: string, version: RenderingVersion) {
 }
 
 /** Reuse published bytes when the regenerated release matches under the writer's
- * comparison rules, including checkout line endings and end-of-file whitespace. */
-function retainReleasedBytes(existing: string | undefined, merged: MergeChangelogResult, version: RenderingVersion): string {
+ * comparison rules, including checkout line endings and end-of-file whitespace.
+ * The final section follows its writer mode: replace mode drifts on `trimEnd`
+ * alone, so a published hard break (two trailing spaces) on the last bullet is
+ * retained byte for byte, while prepend mode compares with `trimMarkdownEnd`,
+ * which keeps hard-break spaces as content the writer itself reports. */
+function retainReleasedBytes(
+  existing: string | undefined,
+  merged: MergeChangelogResult,
+  version: RenderingVersion,
+  mode: NonNullable<WriteChangelogOptions["mode"]>,
+): string {
   const { markdown } = merged;
   if (!RENDERING_PROFILES[version].metadataFirst || existing === undefined) return markdown;
   if (!merged.changed) return existing;
@@ -1859,7 +1868,9 @@ function retainReleasedBytes(existing: string | undefined, merged: MergeChangelo
     if (original === undefined) return section.markdown;
     const finalSection = section.index + section.markdown.length === markdown.length && existing.endsWith(original);
     const matches = finalSection
-      ? sameChangelogText(trimMarkdownEnd(original, version), trimMarkdownEnd(section.markdown, version))
+      ? mode === "replace"
+        ? sameChangelogText(original.trimEnd(), section.markdown.trimEnd())
+        : sameChangelogText(trimMarkdownEnd(original, version), trimMarkdownEnd(section.markdown, version))
       : sameChangelogText(original, section.markdown);
     return matches ? original : section.markdown;
   }).join("");
@@ -2304,9 +2315,16 @@ const DOCUMENT_PUNCTUATION = "+@&%#!=~^$'()\\[\\]{}";
 const LEADING_PATH_BOUNDARY = "+@&%#~=^$'";
 const TRAILING_PATH_BOUNDARY = "+@&%#~=^$([{";
 const DOCUMENT_PATH_CHARS = "\\p{L}\\p{M}\\p{N}\\w./\\\\" + DOCUMENT_PUNCTUATION + "-";
+// A Markdown link destination closes a document path with a fragment anchor:
+// inside `](...)` the `#` and its anchor travel with the path as one reference
+// (`[the guide](docs/security.md#installation)`), so the destination's words
+// never reach classification prose. A `#` outside a link destination still
+// extends a filename token, so security.md#draft and security.md[backup] stay
+// rejected longer filenames.
 const BARE_DOCUMENT_PATH = new RegExp(
-  "(?<![\\p{L}\\p{M}\\p{N}\\w./\\\\" + LEADING_PATH_BOUNDARY + "-])[" + DOCUMENT_PATH_CHARS + "]+" + DOCUMENT_EXTENSION +
-    "(?![\\p{L}\\p{M}\\p{N}\\w/\\\\" + TRAILING_PATH_BOUNDARY + "-]|\\.[\\p{L}\\p{M}\\p{N}\\w])", "giu",
+  "(?<![\\p{L}\\p{M}\\p{N}\\w./\\\\" + LEADING_PATH_BOUNDARY + "-])(?:(?<=\\]\\()[" + DOCUMENT_PATH_CHARS + "]+" + DOCUMENT_EXTENSION + "#[^\\s)]+(?=\\))" +
+    "|[" + DOCUMENT_PATH_CHARS + "]+" + DOCUMENT_EXTENSION +
+    "(?![\\p{L}\\p{M}\\p{N}\\w/\\\\" + TRAILING_PATH_BOUNDARY + "-]|\\.[\\p{L}\\p{M}\\p{N}\\w]))", "giu",
 );
 // A distinct quote marker starts a nested reference. Apostrophes attached to
 // a filename word are allowed, including Unicode possessives such as
