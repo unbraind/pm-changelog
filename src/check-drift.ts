@@ -237,12 +237,18 @@ function carriesUrlCredentials(candidate: string, base?: string): boolean {
     if (hasCredentialParameter(url.searchParams)) return true;
     if (hasCredentialParameter(new URLSearchParams(url.hash.slice(1).replace(/^\?/, "")))) return true;
   }
-  // An encoded authority separator can make the URL parser reject the input.
-  const networkPrefix = /^(?:(?:https?|wss?|ftp):[\\/]*|[\\/]{2})/i;
+  // Encoded userinfo and malformed authorities still resemble network URLs.
+  const networkPrefix = /^(?:(?:https?|wss?|ftp):[\\/]*|(?:[a-z][a-z\d+.-]*:)?[\\/]{2})/i;
   const prefix = networkPrefix.exec(candidate);
   if (!prefix) return false;
-  const [authority] = candidate.slice(prefix[0].length).split(/[\\/?#]/, 1);
-  return /@|%\^?40/i.test(authority);
+  const network = candidate.slice(prefix[0].length);
+  const [authority] = network.split(/[\\/?#]/, 1);
+  if (/@|%\^?40/i.test(authority)) return true;
+  if (url?.hostname) return false;
+  const [path, fragment = ""] = network.split("#", 2);
+  const query = path.indexOf("?");
+  if (query !== -1 && hasCredentialParameter(new URLSearchParams(path.slice(query + 1)))) return true;
+  return hasCredentialParameter(new URLSearchParams(fragment.replace(/^\?/, "")));
 }
 
 /** Screen URL values embedded in flags or prose before encoding replay data. */
@@ -250,11 +256,10 @@ function carriesRegenerationCredentials(arg: string): boolean {
   const value = arg.replace(/^(?:--[^=\s]+=[ \t]*)+/, "");
   const base = arg.startsWith("--item-url-base=") ? "https://example.invalid" : undefined;
   if (carriesUrlCredentials(value, base)) return true;
-  // Quotes can be part of URL userinfo. Split at schemes and whitespace so a
-  // quoted authority remains intact and an adjacent URL gets its own check.
-  for (const part of value.split(/(?=(?:https?|wss?|ftp):)/i)) {
-    const [url] = part.split(/\s/, 1);
-    if (carriesUrlCredentials(url)) return true;
+  // Quotes can be part of userinfo. Keep each token intact, including
+  // network paths and custom schemes, and check adjacent web URLs separately.
+  for (const part of value.split(/\s+|(?=(?:https?|wss?|ftp):)/i)) {
+    if (carriesUrlCredentials(part.replace(/^[("'\[<{]+/, ""))) return true;
   }
   return false;
 }

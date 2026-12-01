@@ -309,7 +309,10 @@ test("regeneration screens credentials before any replay representation", () => 
       { "pm-arg": ["--url=https:f\tixture:replay-\tsecret@example.invalid"] }, { title: "https:fixture:replay-secret@example.invalid" },
       { "pm-arg": ["--url=https://fixture:replay-secret%40example.invalid"] }, { stdin: true, "item-url-base": credential },
       ...["'", '"', "<", ">"].map((char) => ({ title: `Notes https://fixture:replay${char}secret@example.invalid/path` })),
-      { title: "Notes https://example.invalid/path,https://fixture:replay'secret@other.invalid/path" }]) {
+      { title: "Notes https://example.invalid/path,https://fixture:replay'secret@other.invalid/path" },
+      { title: "Notes <//fixture:replay-secret@example.invalid/path>" },
+      { title: "Notes s3://fixture:replay-secret@example.invalid/path" },
+      { title: "Notes s3://fixture:replay-secret%40example.invalid/path" }]) {
       const guidance = regenerationCommand(options, ["node", CLI], platform);
       assert.equal(guidance.command, undefined);
       assert.deepEqual(guidance.argv, []);
@@ -331,6 +334,8 @@ test("regeneration screens credentials in URL parameters", () => {
     `https://example.invalid/path?secret_key=${marker}`,
     `https://example.invalid/path?AWS_Secret_Access_Key=${marker}`,
     `https://example.invalid/path?X-Api-Key=${marker}`,
+    `https://example.invalid:bad/path?secret_key=${marker}`,
+    `https://example.invalid:bad/path#refresh_token=${marker}`,
     `https://example.invalid/path?token=&token=${marker}`,
     `//example.invalid/path?X-Amz-Signature=${marker}`,
     `https://example.invalid/path#refresh_token=${marker}`,
