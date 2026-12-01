@@ -116,7 +116,7 @@
     "@types/node": "26.6.11",
     "@unbrained/pm-cli": "2026.11.27",
     "marked": "18.3.0",
-    "pm-ops": "2026.11.24",
+    "pm-ops": "2026.11.27",
     "typescript": "7.0.2",
     "typescript5": "npm:typescript@5.9.3",
     "yaml": "2.9.1"
