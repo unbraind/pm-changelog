@@ -25,12 +25,11 @@ import { countNonChangeClosures } from "./closure-policy.ts";
 
 import { checkItemLinks } from "./item-links.ts";
 import { createUnifiedDiff, DEFAULT_MAX_DIFF_LINES } from "./diff.ts";
-import { PENDING_ONLY_MESSAGE, diagnoseCheckDrift, regenerationCommand, trackerReorderExplanation } from "./check-drift.ts";
+import { PENDING_ONLY_MESSAGE } from "./check-drift.ts";
+import { describeCheckDrift } from "./check-diagnostics.ts";
 import {
   RENDERING_VERSION,
   PREVIOUS_RENDERING_VERSION,
-  HISTORICAL_RENDERING_VERSIONS,
-  RENDERING_PROFILES,
   assertRequestedRelease,
   requestedReleaseSuppressed,
   MissingRequestedReleaseError,
@@ -437,24 +436,11 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
     let driftMessage: string | undefined;
     if (options.check && result.changed) {
       const committed = existsSync(outputPath) ? readFileSync(outputPath, "utf-8") : "";
-      const diagnosis = diagnoseCheckDrift(committed, result.markdown, RENDERING_VERSION, HISTORICAL_RENDERING_VERSIONS.map((version) => ({
-        version, changedIn: RENDERING_PROFILES[version].changedIn,
-        render: () => writeChangelog({ ...generationOptions, output: outputPath, mode: options.mode, check: true }, version).markdown,
-      })));
-      const { classification } = diagnosis;
-      summary.rendering_changed_in = diagnosis.changedIn;
-      summary.compared_rendering_version = diagnosis.comparedVersion;
-      summary.classification = classification;
-      driftMessage = `Drift classification: ${classification}.`;
-      if (classification !== "tracker_changed") {
-        const guidance = regenerationCommand(regenerationOptions, ["node", fileURLToPath(import.meta.url)]);
-        summary.regeneration_command = guidance.command;
-        summary.regeneration_argv = guidance.argv;
-        summary.regeneration_input_required = guidance.input_required;
-        summary.regeneration_shell = guidance.shell;
-        driftMessage += `${classification === "rendering_changed" ? ` The generator's rendering changed in ${diagnosis.changedIn} (matches rendering profile ${diagnosis.comparedVersion});` : " Entry order changed within existing sections;"} ${guidance.message} this is a one-time regeneration after a pm-changelog upgrade.`;
-      }
-      if (classification === "tracker_changed") driftMessage += trackerReorderExplanation(committed, result.markdown);
+      const diagnosis = describeCheckDrift(committed, result.markdown, { ...generationOptions, output: outputPath, mode: options.mode,
+        checkPending: options.checkPending },
+        regenerationOptions, [process.execPath, fileURLToPath(import.meta.url)]);
+      Object.assign(summary, { classification: diagnosis.classification, ...diagnosis.details });
+      driftMessage = diagnosis.message + (diagnosis.guidance ? "\n" + diagnosis.guidance.message : "");
       summary.message = driftMessage;
     }
 
