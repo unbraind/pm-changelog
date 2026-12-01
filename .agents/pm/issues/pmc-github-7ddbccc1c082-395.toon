@@ -7,13 +7,13 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#395","github_author:unbraind"
 created_at: "2026-11-29T15:12:57Z"
-updated_at: "2026-12-01T08:16:55.663Z"
+updated_at: "2026-12-01T08:33:33.534Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #395. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #395. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #395. Required fields can be filled after triage.
-comments[54]{created_at,author,text}:
+comments[55]{created_at,author,text}:
   "2026-11-30T19:58:05.491Z",codex-agent,Reproduced three LF-only mutation seams on equivalent CRLF source and quote loss with PowerShell Legacy native argument passing. Implementing exact copied argv through the shared CLI and extension guidance and exercising the independent behavioral proofs from CRLF copies.
   "2026-11-30T20:08:57.605Z",codex-agent,Recorded separate POSIX shell assumptions in the release preparation entry point under GitHub issue #403. Published-file comparison was tracked under #363 and the generator-drift proof under #346. The copied command launches the installed PM JavaScript entry directly on Windows. The independent proof cases restore the original checkout bytes.
   "2026-11-30T20:19:10.476Z",codex-agent,Behavioral revert proofs ran in disposable package copies. Restoring legacy PowerShell word quoting failed 2 assertions covering the exact standalone and hosted headings. Restoring the Windows pm shim invocation failed the launcher assertion. Removing CRLF normalization failed all 3 independent proof tests at their mutation seams. The unchanged target behavior remains under fixed and restored controls for each proof.
@@ -68,6 +68,7 @@ comments[54]{created_at,author,text}:
   "2026-12-01T08:08:10.044Z",codex-agent,"Exact-head review thread PRRT_kwDOSfkApc697kU- identified loss of the output path on the compact fallback. Keep the full path if the bounded fallback payload fits independently. If the path itself exceeds the cap, preserve the complete corrective instruction and drift category with a short generic title. The real-host assertion checks the normal destination in text and JSON, and the budget property tests a larger path in both formats."
   "2026-12-01T08:10:09.720Z",codex-agent,"Round 4 path retention revert proof: the named real-host oversized receipt test failed one assertion on head 0118816 because the destination was absent. The linked test passed all three cases with the revised compact payload. The direct budget property confirms full normal paths and a generic message for paths that independently exceed either format budget."
   "2026-12-01T08:16:47.496Z",codex-agent,"Path refinement gates passed: 41 of 41 in the touched drift file, 3 of 3 in the linked PM test, plus typecheck, build, test compilation, docstrings, and the 123-file package privacy scan. The prior 467 named checks remain the broader round-four result. Changelog generation identified the pending dependency note already present on main. The clean-check gate accepts this pending-only advisory and the generated note belongs outside this PR."
+  "2026-12-01T08:33:33.524Z",codex-agent,"Exact-head CI for 37ef8f87083ce60ee1c4b569166b0fcd3a0396c1 completed successfully within the time cap. Node 22 and 26 each passed 1237 of 1237 tests with zero skips. Node 26 release check reported 100 percent lines, branches and functions with fresh dist, Bun packed and bunx smoke, and direct Bun runtime smoke. The pending-only main dependency note was accepted by changelog check. Native Windows passed 15 copied-command, 6 CRLF proof and 2 packed consumer checks with zero skips. CodeQL and Semgrep passed. Greptile and Cubic reported success. CodeRabbit and Sourcery skipped. No CI runs remained pending. CI https://github.com/unbraind/pm-changelog/actions/runs/46605845334 and CodeQL https://github.com/unbraind/pm-changelog/actions/runs/46605845770. Review thread PRRT_kwDOSfkApc698AvH suggests moving execution evidence into actual_result. The task explicitly requires the revert proof in a PM comment, and the execution is also registered in linked tests. Both the main item and pmc-lupq are open and unclaimed."
 files[12]{path,scope}:
   .github/workflows/ci.yml,project
   scripts/accept-stable-review.ts,project
