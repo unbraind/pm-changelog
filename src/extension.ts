@@ -26,7 +26,7 @@ import { auditChangelogClaims, assertChangelogClaims, formatClaimAudit, parseCla
 
 import { countNonChangeClosures } from "./closure-policy.ts";
 
-import { PENDING_ONLY_MESSAGE, diagnoseCheckDrift, regenerationCommand, canonicalRegenerationOptions, trackerReorderExplanation } from "./check-drift.ts";
+import { PENDING_ONLY_MESSAGE, diagnoseCheckDrift, regenerationCommand, regenerationOptionsCarryCredentials, canonicalRegenerationOptions, trackerReorderExplanation } from "./check-drift.ts";
 import type { RegenerationOptions } from "./check-drift.ts";
 import { RENDERING_VERSION, PREVIOUS_RENDERING_VERSION, HISTORICAL_RENDERING_VERSIONS, RENDERING_PROFILES, assertRequestedRelease, requestedReleaseSuppressed, MissingRequestedReleaseError, buildChangelogDocument, createChangelog, createChangelogSummary, explainChangelogSelection, formatSummaryLine, lintChangelogEntries, parseChangelogEntryFrom, mergeChangelog, resolveInstalledPmCommand, suggestSemver, writeChangelog } from "./generator.ts";
 import {
@@ -469,8 +469,19 @@ export default defineExtension({
           const guidance = classification === "tracker_changed" ? undefined : extensionRegenerationCommand(parsed, ctx.pm_root, ctx.global.json);
           const diagnosis = `Drift classification: ${classification}.${classification === "rendering_changed" ? ` The generator's rendering changed in ${drift.changedIn} (matches rendering profile ${drift.comparedVersion}).` : ""}${classification === "tracker_changed" ? trackerReorderExplanation(committed, result.markdown) : ""}`;
           const remedy = guidance ? ` ${guidance.message} this is a one-time regeneration after a pm-changelog upgrade.` : "";
+          // PM can build its own attempted command and retry from the original
+          // invocation, even after the producer withholds its replay.
+          const privateReplay = guidance
+            ? guidance.input_required && guidance.argv.length === 0
+            : regenerationOptionsCarryCredentials(parsed);
+          const recovery = privateReplay ? {
+            recovery_mode: "compact" as const,
+            attempted_command: "pm changelog generate [arguments withheld]",
+            normalized_args: ["changelog", "generate"],
+            suggested_retry: "pm changelog generate --help",
+          } : undefined;
           throw new PmCliError(`Changelog is out of date: ${result.output}\n${diagnosis}${remedy}`, EXIT_CODE.GENERIC_FAILURE, {
-            code: classification, required: guidance?.command, verification_errors: [`rendering_version=${RENDERING_VERSION}`, `previous_rendering_version=${PREVIOUS_RENDERING_VERSION}`, ...(drift.changedIn ? [`rendering_changed_in=${drift.changedIn}`, `compared_rendering_version=${drift.comparedVersion}`] : []), ...(guidance ? [`regeneration_argv=${guidance.argv_json}`, `regeneration_shell=${guidance.shell}`] : [])],
+            code: classification, required: guidance?.command, recovery, verification_errors: [`rendering_version=${RENDERING_VERSION}`, `previous_rendering_version=${PREVIOUS_RENDERING_VERSION}`, ...(drift.changedIn ? [`rendering_changed_in=${drift.changedIn}`, `compared_rendering_version=${drift.comparedVersion}`] : []), ...(guidance ? [`regeneration_argv=${guidance.argv_json}`, `regeneration_shell=${guidance.shell}`] : [])],
           });
         }
         if (result.classification) console.error(PENDING_ONLY_MESSAGE);

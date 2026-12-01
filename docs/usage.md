@@ -119,8 +119,11 @@ The command uses the absolute path of the runtime that produced the diagnostic
 and preserves embedded quotes across the Windows argument parser. The pm
 extension includes the command in its default diagnostic and provides
 `regeneration_argv` and `regeneration_shell` facts in the error context.
-Credential-bearing options require a private rerun with the original options.
-Their argument vector and copied command are omitted.
+URL userinfo and nonempty authentication or signing parameters require a private
+rerun with the original options. Their argument vector and copied command are
+omitted. In the hosted diagnostic, parse the JSON array following
+`regeneration_argv=`. JSON escapes preserve literal characters in paths and
+titles, including `@`, when the diagnostic passes through PM.
 On POSIX, copy the command into a POSIX shell. For stdin, rerun the
 original input pipe without `--check` or `--check-pending`, supplying the
 same input to the emitted argv. `--no-check-diff` hides only the diff.

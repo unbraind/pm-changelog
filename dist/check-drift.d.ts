@@ -53,6 +53,8 @@ export interface RegenerationGuidance {
 export declare function canonicalRegenerationOptions(options: Readonly<Record<string, unknown>>, flags: readonly {
     long?: string;
 }[]): RegenerationOptions;
+/** Check options on hosted failures that do not offer a regeneration command. */
+export declare function regenerationOptionsCarryCredentials(options: RegenerationOptions): boolean;
 /** Build from parsed flags, never process.argv or an inferred host entrypoint.
  * Equals syntax keeps leading-dash option values intact, notably --pm-arg pairs.
  * Windows text targets PowerShell. Receipts withhold replay when any word contains credentials. */

@@ -175,7 +175,7 @@ jobs:
         run: npm run build
 
       - name: Run copied commands in Windows PowerShell
-        run: node --test --test-concurrency=2 "--test-name-pattern=regeneration model|registered generate checks|real non-git tracker. a current-rendering reorder|standalone diagnostics withhold|win32 regeneration|regeneration screens credentials|copied-command fixtures" test/check-generator-drift.test.ts
+        run: node --test --test-concurrency=2 "--test-name-pattern=regeneration model|registered generate checks|real non-git tracker. a current-rendering reorder|standalone diagnostics withhold|win32 regeneration|regeneration screens credentials|copied-command fixtures|documented drift proof|regeneration preserves ordinary titles|scoped Windows replay paths" test/check-generator-drift.test.ts
 
       - name: Run independent proofs from CRLF copies
         run: node --test --test-concurrency=2 test/independent-proof-portability.test.ts

@@ -7,13 +7,13 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#395","github_author:unbraind"
 created_at: "2026-11-29T15:12:57Z"
-updated_at: "2026-11-30T23:54:56.074Z"
+updated_at: "2026-12-01T01:40:05.888Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #395. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #395. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #395. Required fields can be filled after triage.
-comments[26]{created_at,author,text}:
+comments[31]{created_at,author,text}:
   "2026-11-30T19:58:05.491Z",codex-agent,Reproduced three LF-only mutation seams on equivalent CRLF source and quote loss with PowerShell Legacy native argument passing. Implementing exact copied argv through the shared CLI and extension guidance and exercising the independent behavioral proofs from CRLF copies.
   "2026-11-30T20:08:57.605Z",codex-agent,Recorded separate POSIX shell assumptions in the release preparation entry point under GitHub issue #403. Published-file comparison was tracked under #363 and the generator-drift proof under #346. The copied command launches the installed PM JavaScript entry directly on Windows. The independent proof cases restore the original checkout bytes.
   "2026-11-30T20:19:10.476Z",codex-agent,Behavioral revert proofs ran in disposable package copies. Restoring legacy PowerShell word quoting failed 2 assertions covering the exact standalone and hosted headings. Restoring the Windows pm shim invocation failed the launcher assertion. Removing CRLF normalization failed all 3 independent proof tests at their mutation seams. The unchanged target behavior remains under fixed and restored controls for each proof.
@@ -40,6 +40,11 @@ comments[26]{created_at,author,text}:
   "2026-11-30T23:36:37.752Z",codex-agent,"The isolated long-separator regression failed with ETIMEDOUT when the previous scan was restored. With delimiter splitting and linear substring checks, the 720 KB input retained its exact value and the focused credential checks passed 2/2. Typecheck, both builds, docstrings, package scan, and the linked registration test passed."
   "2026-11-30T23:40:22.707Z",codex-agent,"The full generator-drift file passed 32/32 with the linear scan, the registration reference passed 1/1, the pinned linked credential selection passed 2/2, and the regenerated changelog link check passed. The previous PR head passed Windows and Node 22, while Node 26 stopped at the stale generated declaration check after its release step. The rebuilt declarations are part of this follow-up, with an explicit fresh build parity check."
   "2026-11-30T23:54:56.057Z",codex-agent,"Exact PR head 19694628a8eaffc322d958052ac2e28edeae95be passed GitHub CI before the cutoff. Node 22 passed 1228/1228. Node 26 passed the npm release gate with 1228/1228 tests, zero skips, 100 percent lines, branches, and functions across 32 sources, clean dist parity, and zero production audit vulnerabilities. Bun packed and bunx smoke and direct Bun CLI and SDK checks passed. Native Windows passed 16/16 across copied commands, independent CRLF proofs, and packed consumers. CI https://github.com/unbraind/pm-changelog/actions/runs/46538793241. CodeQL passed with no open alerts on this PR and Semgrep passed. CodeQL https://github.com/unbraind/pm-changelog/actions/runs/46538793347. Semgrep https://semgrep.dev/orgs/unbraind/projects/6270705/scans/280918957. The item is open and the claim has been released."
+  "2026-12-01T00:56:22.079Z",codex-agent,"Round 2 reproduced all four findings. Replay must screen credential-named URL values before any public encoding, distinguish URL structure from free-form text, and preserve approved arguments through PM diagnostic projection. The pinned host can redact path fragments even when only the at-sign is escaped. The independent proof script is outside the PR file list. Its existing mutation seam will be restored in the canonical argv builder and exercised from the unchanged script."
+  "2026-12-01T01:03:18.554Z",codex-agent,"Round 2 isolated reverts failed one selected assertion each. Disabling named query screening exposed the token, bypassing protected JSON changed the scoped path, restoring colon-plus-at-sign detection suppressed an ordinary contact title, and removing the existing argv assignment seam caused the documented proof to fail before mutation. The fixed unchanged proof recorded one fixed pass, one failed behavioral mutation, and one restored pass."
+  "2026-12-01T01:12:18.948Z",codex-agent,"The hosted round-trip exposed a second output path. PM independently reconstructs attempted_command, normalized_args, and suggested_retry from the invocation. The extension now supplies compact recovery with safe command metadata on credential-bearing drift errors, including tracker drift without a regeneration receipt. The recovery fields exist at the declared PM peer floor. The pinned linked proof passed 1/1."
+  "2026-12-01T01:17:55.140Z",codex-agent,"Disabling only the extension recovery override in an isolated rebuilt package failed the real hosted regression at the query-marker check. Supported hosted TOON and JSON recovery now use safe values. The pinned PM treats --explain as root-only and may echo an argument before extension dispatch in a parser refusal; this is a follow-up candidate in the PM generic parser, alongside the standalone raw Markdown diff. No peer pin change is needed."
+  "2026-12-01T01:39:55.804Z",codex-agent,"Round 2 final local evidence: the generator-drift file passed 36/36. The named reference batch passed 73/74 on the pre-recovery snapshot; the sole fresh-clone and source-archive control then passed 1/1 from current source, covering all 74 reference tests. Eight baseline selectors and the pinned linked proof also passed. Typecheck, fresh-build parity, test build, documentation lint (67 files and 337 declarations), workflow YAML, and the 123-file package scan passed. All changes are within paths already in the PR."
 files[12]{path,scope}:
   .github/workflows/ci.yml,project
   scripts/accept-stable-review.ts,project
@@ -53,7 +58,7 @@ files[12]{path,scope}:
   test/contract-projections.test.ts,project
   test/git-fixture.test.ts,project
   test/independent-proof-portability.test.ts,project
-tests[8]:
+tests[9]:
   - command: node --test --test-concurrency=2 test/check-generator-drift.test.ts test/contract-projections.test.ts test/independent-proof-portability.test.ts
     scope: project
     timeout_seconds: 1200
@@ -114,6 +119,13 @@ tests[8]:
     provenance:
       author: codex-agent
       created_at: "2026-11-30T23:04:42.837Z"
+      source_kind: local_mutation
+      source_ref: fix/windows-copied-regeneration-commands
+  - command: node --test --test-reporter=tap --test-concurrency=2 --test-name-pattern=documented.drift.proof test/check-generator-drift.test.ts
+    scope: project
+    provenance:
+      author: codex-agent
+      created_at: "2026-12-01T01:03:48.144Z"
       source_kind: local_mutation
       source_ref: fix/windows-copied-regeneration-commands
 docs[2]{path,scope}:

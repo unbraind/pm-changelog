@@ -187,28 +187,71 @@ function powerShellRegenerationCommand([runtime, ...args]) {
     const payload = Buffer.from(JSON.stringify(args), "utf8").toString("base64");
     return `& ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${executable}'))) --input-type=commonjs -e ${quote(script)} ${payload}`;
 }
-/** Screen each replay word before it reaches text, JSON, or an encoded payload.
- * A drive prefix on a filesystem path is independent of URL userinfo. */
-function carriesRegenerationCredentials(arg) {
-    const value = arg.replace(/^(?:--[^=\s]+=[ \t]*)+/, "").replace(/^[a-z]:(?=[\\/](?![\\/]))/i, "");
-    const url = URL.parse(value);
-    if (url?.username || url?.password)
-        return true;
-    const authorityParts = value.split(/(?:https?|wss?|ftp):[\\/]+|[\\/]{2}/i);
-    if (authorityParts.slice(1).some((part) => {
-        const [authority] = part.split(/[\\/?#]/, 1);
-        return authority.includes("@") || authority.includes("%40");
-    }))
-        return true;
-    return value.split(/[\\/\s]+/).some((word) => {
-        const colon = word.indexOf(":", 1);
-        return colon !== -1 && (word.includes("@", colon + 1) || word.includes("%40", colon + 1));
-    });
+/** Normalized URL parameter names that can carry authentication or signing secrets. */
+const CREDENTIAL_PARAMETERS = new Set([
+    "accesstoken", "apikey", "auth", "authorization", "authtoken", "awsaccesskeyid", "clientsecret",
+    "credential", "idtoken", "key", "passwd", "password", "refreshtoken", "secret", "sig", "signature",
+    "sastoken", "securitytoken", "sessiontoken", "subscriptionkey", "token", "xamzcredential",
+    "xamzsecuritytoken", "xamzsignature", "xgoogcredential",
+    "xgoogsecuritytoken", "xgoogsignature",
+]);
+/** Check names after URL decoding, preserving ordinary selectors and empty parameters. */
+function hasCredentialParameter(parameters) {
+    for (const [name, value] of parameters) {
+        if (value && CREDENTIAL_PARAMETERS.has(name.toLowerCase().replace(/[-_]/g, "")))
+            return true;
+    }
+    return false;
 }
-/** Build from parsed flags, never process.argv or an inferred host entrypoint.
- * Equals syntax keeps leading-dash option values intact, notably --pm-arg pairs.
- * Windows text targets PowerShell. Receipts withhold replay when any word contains credentials. */
-export function regenerationCommand(options, invocation, platform = process.platform) {
+/** Recognize userinfo and credential parameters in a whole URL or network reference. */
+function carriesUrlCredentials(candidate, base) {
+    const relative = candidate.startsWith("//") || candidate.startsWith("\\\\");
+    const url = URL.parse(relative ? `https:${candidate}` : candidate, base);
+    if (url?.hostname) {
+        if (url.username || url.password)
+            return true;
+        if (hasCredentialParameter(url.searchParams))
+            return true;
+        if (hasCredentialParameter(new URLSearchParams(url.hash.slice(1).replace(/^\?/, ""))))
+            return true;
+    }
+    // An encoded authority separator can make the URL parser reject the input.
+    const networkPrefix = /^(?:(?:https?|wss?|ftp):[\\/]*|[\\/]{2})/i;
+    const prefix = networkPrefix.exec(candidate);
+    if (!prefix)
+        return false;
+    const [authority] = candidate.slice(prefix[0].length).split(/[\\/?#]/, 1);
+    return /@|%\^?40/i.test(authority);
+}
+/** Screen URL values embedded in flags or prose before encoding replay data. */
+function carriesRegenerationCredentials(arg) {
+    const value = arg.replace(/^(?:--[^=\s]+=[ \t]*)+/, "");
+    const base = arg.startsWith("--item-url-base=") ? "https://example.invalid" : undefined;
+    if (carriesUrlCredentials(value, base))
+        return true;
+    for (const [url] of value.matchAll(/(?:https?|wss?|ftp):[^\s"'<>]+/gi)) {
+        if (carriesUrlCredentials(url))
+            return true;
+    }
+    return false;
+}
+/** Keep credential-shaped literals outside the host diagnostic redactor's text patterns. */
+function regenerationArgvJson(argv, protect) {
+    if (!protect)
+        return JSON.stringify(argv);
+    return "[" + argv.map((arg) => '"' + arg.replace(/[\s\S]/g, (char) => "\\u" + char.charCodeAt(0).toString(16).padStart(4, "0")) + '"').join(",") + "]";
+}
+/** Render a protected POSIX word, preserving the trailing newlines stripped by command substitution. */
+function protectedPosixWord(arg) {
+    let end = arg.length;
+    while (arg[end - 1] === "\n")
+        end--;
+    const octal = Array.from(Buffer.from(arg.slice(0, end)), (byte) => "\\0" + byte.toString(8).padStart(3, "0")).join("");
+    const tail = end === arg.length ? "" : "'" + arg.slice(end) + "'";
+    return `"$(printf '%b' '${octal}')"${tail}`;
+}
+/** Render accepted options as individual replay arguments. */
+function regenerationArguments(options) {
     const args = [];
     for (const [name, value] of Object.entries(options)) {
         if (name === "check" || name === "check-pending" || name === "github-output" || name === "github-step-summary" || value === undefined || value === false)
@@ -219,29 +262,39 @@ export function regenerationCommand(options, invocation, platform = process.plat
             for (const entry of Array.isArray(value) ? value : [value])
                 args.push(`--${name}=${entry}`);
     }
+    return args;
+}
+/** Check options on hosted failures that do not offer a regeneration command. */
+export function regenerationOptionsCarryCredentials(options) {
+    return regenerationArguments(options).some(carriesRegenerationCredentials);
+}
+/** Build from parsed flags, never process.argv or an inferred host entrypoint.
+ * Equals syntax keeps leading-dash option values intact, notably --pm-arg pairs.
+ * Windows text targets PowerShell. Receipts withhold replay when any word contains credentials. */
+export function regenerationCommand(options, invocation, platform = process.platform) {
+    const args = regenerationArguments(options);
     const shell = platform === "win32" ? "powershell" : "posix";
+    const argv = [...invocation, ...args];
     const runtime = invocation[0] ?? "";
     const absoluteRuntime = runtime === process.execPath || /^(?:[a-z]:[\\/]|\\\\[^\\])/i.test(runtime);
-    const prefix = shell === "powershell" && !absoluteRuntime
-        ? [process.execPath, ...invocation.slice(1)]
-        : invocation;
-    const argv = [...prefix, ...args];
+    if (shell === "powershell" && !absoluteRuntime)
+        argv.splice(0, invocation.length > 0 ? 1 : 0, process.execPath);
     if (argv.some(carriesRegenerationCredentials)) {
         return { argv: [], argv_json: "[]", input_required: true, shell,
             message: "Regeneration requires the original options with credentials supplied privately. Rerun without --check or --check-pending." };
     }
-    // A scoped package in a generated Windows path resembles URL userinfo to
-    // PM's diagnostic projection. JSON escapes preserve those path bytes.
-    // Keep the user-supplied flags visible to the normal projection.
-    const argv_json = shell === "powershell"
-        ? "[" + [...prefix.map((arg) => JSON.stringify(arg).replaceAll("@", "\\u0040")), ...args.map((arg) => JSON.stringify(arg))].join(", ") + "]"
-        : JSON.stringify(argv);
+    // PM can redact both a credential-shaped literal and fragments shared by
+    // other arguments. Protect the whole vector after screening its raw values.
+    const protect = argv.some((arg) => /@|%\^?40/i.test(arg));
+    const argv_json = regenerationArgvJson(argv, protect);
     if (options.stdin === true)
         return { argv, argv_json, input_required: true, shell,
             message: `Regeneration requires the same stdin input or original pipe. Rerun the original pipe without --check or --check-pending; regeneration argv ${argv_json}.` };
     const command = shell === "powershell"
         ? powerShellRegenerationCommand(argv)
-        : argv.map((arg) => /^[a-zA-Z0-9_./:=@,+-]+$/.test(arg) ? arg : "'" + arg.replace(/'/g, "'\\''") + "'").join(" ");
+        : argv.map(protect && argv.some((arg) => arg.includes(":") && /@|%\^?40/i.test(arg))
+            ? protectedPosixWord
+            : (arg) => /^[a-zA-Z0-9_./:=@,+-]+$/.test(arg) ? arg : "'" + arg.replace(/'/g, "'\\''") + "'").join(" ");
     return { argv, argv_json, command, input_required: false, shell,
         message: `Run ${command}${shell === "powershell" ? ` (PowerShell); argv ${argv_json}` : ""}.` };
 }
