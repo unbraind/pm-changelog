@@ -293,6 +293,35 @@ test("published categories stay byte-identical across a classifier change in eve
   assert.equal(createChangelogSummary({ ...feature, version: "3.0.0" })[0]?.category, "Deprecated");
 });
 
+test("defect-title lint emits one warning for an item shared across release windows", () => {
+  const boundary = "2026-11-30T12:00:00Z";
+  const item: PmItem = {
+    id: "shared",
+    type: "Feature",
+    status: "closed",
+    title: "Parser fix fails on restart",
+    completed_at: boundary,
+  };
+  const options = {
+    items: [item],
+    releaseWindows: [
+      { heading: "Unreleased", since: boundary },
+      { heading: "2.0.0", releaseTag: "v2.0.0", since: boundary, until: boundary },
+      { heading: "1.0.0", releaseTag: "v1.0.0", until: boundary },
+    ],
+  };
+  const entries = createChangelogSummary(options);
+  assert.deepEqual(entries.map(({ heading, category }) => [heading, category]), [
+    ["Unreleased", "Added"],
+    ["2.0.0", "Fixed"],
+    ["1.0.0", "Fixed"],
+  ]);
+
+  const warnings = lintChangelogEntries(options);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /^defect_title: shared: closed Fixed entry/);
+});
+
 test("released file bytes survive replace and prepend when Unreleased is regrouped", t => {
   const dir = mkdtempSync(join(tmpdir(), "category-release-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));

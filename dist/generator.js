@@ -2424,9 +2424,6 @@ export function lintChangelogEntries(options) {
     for (const section of visibleSections) {
         const version = categoryVersionForSection(section.heading);
         for (const item of section.items) {
-            if (seen.has(item))
-                continue;
-            seen.add(item);
             if (!isDoneStatus(item, options) || classifyItem(item, options, version) !== "Fixed")
                 continue;
             if (typeof item.close_reason === "string" && item.close_reason.trim())
@@ -2436,6 +2433,9 @@ export function lintChangelogEntries(options) {
                 continue;
             if (!/\b(?:(?:is|are) (?:root-sensitive|broken|missing|incorrect|wrong|unusable|impossible|not)\b|fails?|crashes?|cannot|can't|does not|doesn't)\b/i.test(title))
                 continue;
+            if (seen.has(item))
+                continue;
+            seen.add(item);
             const id = item.id || "<id>";
             warnings.push(`defect_title: ${id}: closed Fixed entry describes a defect without resolution prose. Run pm update ${id} --close-reason "Describe the fix", then use --entry-from close_reason for generation and --check.`);
         }
