@@ -158,7 +158,8 @@ function identifyRows(sections, evidence, recognizeDependencies, committed, exac
                 const dependencyClaim = evidence?.dependencyRows.has(JSON.stringify([sectionKey, row.text]));
                 const earlierGroup = section.rows.some((other) => other.heading === row.heading && other.group !== row.group);
                 const label = ref?.[2];
-                const tracker = ref?.[1] || ref?.[3] || (label && evidence?.trackerTitle(decodeTrackerRef(label), line.slice(0, ref.index)));
+                const labelId = label && decodeTrackerRef(label);
+                const tracker = ref?.[1] || ref?.[3] || (labelId && evidence?.trackerTitle(labelId, line.slice(0, ref.index)));
                 const nativeDependency = dependencyClaim || (!claim && recognizeDependencies);
                 if (!committed && (dependencyClaim || (nativeDependency && !tracker)))
                     continue;
@@ -169,6 +170,7 @@ function identifyRows(sections, evidence, recognizeDependencies, committed, exac
                         row.dependency = true;
                         if (evidence && !earlierGroup && (label || opaqueLabel) && (competingClaims || !(dependencyClaim && exactReorder()))) {
                             row.uncertainKind = true;
+                            row.possibleTracker = labelId;
                         }
                         continue;
                     }
@@ -530,6 +532,7 @@ export function observeCheckDrift(committed, generated, recognizeDependencies = 
     const afterIds = new Set(newRows.flatMap(({ ids }) => ids));
     const possibleBefore = new Set(oldRows.flatMap((row) => [
         ...(row.possibleCitations ?? []), ...(row.possibleDelivery ? [row.possibleDelivery] : []),
+        ...(row.possibleTracker && afterIds.has(row.possibleTracker) ? [row.possibleTracker] : []),
     ]));
     const itemsAdded = [...afterIds].filter((id) => !beforeIds.has(id) && !possibleBefore.has(id)).length;
     const retainedText = groupRows(newRows, (row) => row.text);

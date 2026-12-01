@@ -125,7 +125,8 @@ Git-derived dependency notes contribute to row positions and move samples.
 Their changes leave tracker membership unchanged. Prepended releases preserve
 the resolved row kind in unchanged historical sections. A tracker group named
 Dependencies can still contribute tracker IDs when its historical evidence
-identifies an item.
+identifies an item. If an ambiguous historical row could already represent
+an ID in the new release, the check reports uncertainty about that addition.
 
 `order_only: true` requires a pure reorder within a release and certain item
 membership. Blank lines and indented details stay with their entry.

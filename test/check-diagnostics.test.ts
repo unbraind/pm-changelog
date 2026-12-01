@@ -1138,6 +1138,16 @@ test("unchanged prepend history keeps resolved Git notes out of membership", (t)
     close_reason: "Implemented", tags: ["hidden"] };
   const custom = createChangelog({ ...note, items: [tracker], dependencyUpdates: false }).markdown;
   assert.equal(committed, custom);
+  for (const title of [tracker.title, "Renamed tracker row"]) {
+    for (const otherItems of [[], [next]]) {
+      const reassigned = { ...prepend, items: [{ ...tracker, title }, ...otherItems] };
+      const withSameId = writeChangelog(reassigned).markdown;
+      assert.match(withSameId, /## 2\.0\.0[\s\S]*\(lts\)[\s\S]*## 1\.0\.0/u);
+      const possiblyExisting = describeCheckDrift(custom, withSameId, reassigned, {}, ["pm-changelog"]).details.drift;
+      assert.deepEqual([possiblyExisting.items_added, possiblyExisting.items_removed, possiblyExisting.membership_changed,
+        possiblyExisting.membership_uncertain], [otherItems.length, 0, otherItems.length > 0, true]);
+    }
+  }
   const filtered = { ...note, items: [tracker], dependencySinceRef: "v1.0.0", excludeTags: ["hidden"] };
   for (const prior of [committed, custom]) {
     const removed = describeCheckDrift(prior, createChangelog(filtered).markdown, filtered, {}, ["pm-changelog"]).details.drift;
