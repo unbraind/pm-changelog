@@ -2108,9 +2108,9 @@ function isFilenameMaterial(original, masked, start, end) {
 }
 /** Report whether a quoted span is prose around document references rather than one complete quoted document filename. */
 function isQuotedProse(reference) {
-    // A colon followed by horizontal space can introduce a document reference
-    // after a prose label. Drive-root paths keep the slash adjacent to the colon.
-    if (/:[ \t]/u.test(reference))
+    // Colons and semicolons followed by horizontal space can introduce a document
+    // reference after prose. Drive-root paths keep the slash adjacent to the colon.
+    if (/[:;][ \t]/u.test(reference))
         return true;
     // Several document names, or a standalone function word with prose
     // neighbours, mark prose: “security guidance in setup.md” keeps its words
