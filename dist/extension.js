@@ -31,6 +31,11 @@ function hostedDriftPayloadFits(payload, json, ceilings = resolvePmDiagnosticOut
         : [payload.title, payload.detail, payload.required, ...payload.verification_errors].join("\n");
     return estimatePmOutputTokens(Buffer.byteLength(rendered, "utf8") + HOSTED_ERROR_ENVELOPE_BYTES[format]) <= ceilings[format];
 }
+/** Keep the output path whenever the compact error can carry it in full. */
+function compactHostedDriftDetail(title, explanation, action, json) {
+    const detail = `${title}\n${explanation}`;
+    return hostedDriftPayloadFits({ ...action, title, detail }, json) ? detail : `Changelog is out of date.\n${explanation}`;
+}
 /** A bounded action for invocations that do not fit as an exact replay. */
 const RERUN_ORIGINAL_REGENERATION = "Rerun the original command without --check or --check-pending using the same options.";
 const BODY_ENRICHMENT_DEPENDENCIES = {
@@ -442,10 +447,13 @@ export default defineExtension({
                     const detail = `${title}\n${diagnosis}${remedy}`;
                     const fits = hostedDriftPayloadFits({ title, detail, required: guidance?.command, verification_errors: verificationErrors }, ctx.global.json);
                     const rerunOriginal = !fits && guidance !== undefined && !privateReplay;
-                    const compactDetail = `Changelog is out of date.\n${diagnosis}${rerunOriginal ? ` ${reason}` : remedy}`;
-                    throw new PmCliError(fits ? detail : compactDetail, EXIT_CODE.GENERIC_FAILURE, {
-                        code: classification, required: rerunOriginal ? RERUN_ORIGINAL_REGENERATION : guidance?.command, recovery,
+                    const action = {
+                        required: rerunOriginal ? RERUN_ORIGINAL_REGENERATION : guidance?.command,
                         verification_errors: rerunOriginal ? [...facts, "regeneration_replay=rerun_original"] : verificationErrors,
+                    };
+                    const message = fits ? detail : compactHostedDriftDetail(title, `${diagnosis}${rerunOriginal ? ` ${reason}` : remedy}`, action, ctx.global.json);
+                    throw new PmCliError(message, EXIT_CODE.GENERIC_FAILURE, {
+                        code: classification, ...action, recovery,
                     });
                 }
                 if (result.classification)
@@ -819,6 +827,7 @@ function parseBodyPreviewOption(options) {
 export const extensionTestSurface = {
     extensionRegenerationCommand,
     hostedDriftPayloadFits,
+    compactHostedDriftDetail,
     bodyEnrichmentDependencies: BODY_ENRICHMENT_DEPENDENCIES,
     booleanOption,
     enrichItemBodies,

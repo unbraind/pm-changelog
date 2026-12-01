@@ -845,7 +845,7 @@ test("registered generate checks keep long replay argv inside the pinned host di
 });
 
 test("hosted replay budgets count UTF-8 bytes and JSON escaping across the whole bundle", () => {
-  const { hostedDriftPayloadFits } = extensionTestSurface;
+  const { hostedDriftPayloadFits, compactHostedDriftDetail } = extensionTestSurface;
   const payload = { title: "Changelog", detail: "Drift", required: "pm changelog generate", verification_errors: ["regeneration_argv=[]"] };
   const ceilings = { text: 384, json: 512 };
   for (const json of [true, false]) {
@@ -853,6 +853,10 @@ test("hosted replay budgets count UTF-8 bytes and JSON escaping across the whole
     assert.ok(hostedDriftPayloadFits(payload, json));
     assert.equal(hostedDriftPayloadFits({ ...payload, required: "😀".repeat(300) }, json, ceilings), false);
     assert.equal(hostedDriftPayloadFits({ ...payload, verification_errors: ["x".repeat(950)], required: "y".repeat(100) }, json, ceilings), false);
+    const action = { required: "Rerun the original command.", verification_errors: ["regeneration_replay=rerun_original"] };
+    const title = "Changelog is out of date: output/release notes.md";
+    assert.equal(compactHostedDriftDetail(title, "Drift", action, json), `${title}\nDrift`);
+    assert.equal(compactHostedDriftDetail(title + "é".repeat(4000), "Drift", action, json), "Changelog is out of date.\nDrift");
   }
   const quoteHeavy = { ...payload, required: '"'.repeat(600) };
   assert.ok(hostedDriftPayloadFits(quoteHeavy, false, ceilings));
@@ -900,6 +904,7 @@ test("registered generate checks withhold oversized replay atomically in text an
         assert.ok(receipt.verification_errors.includes("regeneration_replay=rerun_original"));
       }
       assert.ok(raw.includes(action), `expected a complete fallback action in the ${json ? "JSON" : "text"} diagnostic`);
+      assert.ok((json ? JSON.parse(raw).detail : raw).includes(output), "a short destination survives replay omission");
       assert.doesNotMatch(raw, /--title=|regeneration_argv=|regeneration_shell=|FromBase64String|printf '%b'/);
     }
     assert.equal(readFileSync(output, "utf8"), legacy);

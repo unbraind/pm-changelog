@@ -16,6 +16,8 @@ declare function hostedDriftPayloadFits(payload: HostedDriftPayload, json: boole
     text: number;
     json: number;
 }>): boolean;
+/** Keep the output path whenever the compact error can carry it in full. */
+declare function compactHostedDriftDetail(title: string, explanation: string, action: Pick<HostedDriftPayload, "required" | "verification_errors">, json?: boolean): string;
 /**
  * Marks a command result as JSON text that pm-changelog has already rendered.
  *
@@ -94,6 +96,7 @@ declare function parseBodyPreviewOption(options: Record<string, unknown>): numbe
 export declare const extensionTestSurface: {
     extensionRegenerationCommand: typeof extensionRegenerationCommand;
     hostedDriftPayloadFits: typeof hostedDriftPayloadFits;
+    compactHostedDriftDetail: typeof compactHostedDriftDetail;
     bodyEnrichmentDependencies: BodyEnrichmentDependencies;
     booleanOption: typeof booleanOption;
     enrichItemBodies: typeof enrichItemBodies;
