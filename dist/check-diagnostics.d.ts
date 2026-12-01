@@ -35,6 +35,7 @@ type RenderedEvidence = ReturnType<typeof indexClaims> & {
         all: string[];
     };
     historicalDependency: (text: string) => boolean;
+    hasLabels: (id: string, left: string, right: string) => boolean;
     trackerTitle: (id: string, title: string) => boolean;
     hasId: (id: string) => boolean;
 };

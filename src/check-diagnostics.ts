@@ -19,9 +19,11 @@ type RowPosition = { section: string; row: number };
 type Row = {
   key: string; ids: string[]; position: RowPosition; text: string; line: number; releaseKey: string; group: string; heading: string; breakingPresentation: boolean;
   reference?: { id: string } | { issue: string };
+  renderedId?: string;
   citation?: { exact: boolean; ids: string[] };
   possibleDelivery?: string;
   possibleCitations?: readonly string[];
+  possiblePresentation?: boolean;
   opaqueLabel?: boolean;
   uncertainKind?: boolean;
 };
@@ -40,6 +42,7 @@ type RenderedEvidence = ReturnType<typeof indexClaims> & {
   hasPair: PairEvidence;
   citationIds: (issue: string, title: string, heading: string) => { exact?: string[]; all: string[] };
   historicalDependency: (text: string) => boolean;
+  hasLabels: (id: string, left: string, right: string) => boolean;
   trackerTitle: (id: string, title: string) => boolean;
   hasId: (id: string) => boolean;
 };
@@ -180,6 +183,7 @@ function identifyRows(
       const index = slots.get(key) ?? 0;
       const claim = evidence?.claims.get(key)?.[index];
       slots.set(key, index + 1);
+      if (claim?.kind === "item" && claim.ids.length === 1) row.renderedId = claim.ids[0];
       const lastDependencyGroup = row.heading === "Dependencies" && row.group === section.lastGroup;
       const line = row.text.split("\n", 1)[0]!;
       const { ref, opaqueLabel } = terminalReference(line, evidence);
@@ -275,7 +279,7 @@ function citationWitness(row: Row): string | undefined {
 }
 
 /** Recognize each document's presentation groups from its own headings and repeated bullets. */
-function presentationAliases(section: Section): Map<Row, Row> {
+function presentationAliases(section: Section, evidence?: RenderedEvidence): Map<Row, Row> {
   const appearances = new Map<string, { rows: Row[]; citationTag: string }>();
   for (const row of section.rows) {
     if (!row.reference || !("issue" in row.reference) || row.ids.length > 1) continue;
@@ -286,11 +290,14 @@ function presentationAliases(section: Section): Map<Row, Row> {
   }
   const aliases = new Map<Row, Row>();
   /** Each extra group can claim a representative at most once per occurrence. */
-  const bind = (extras: Row[], entries: Row[]): void => {
+  const bind = (extras: Row[], entries: Row[], labels: boolean): void => {
     for (const [extra, entry] of matchOccurrences(extras, entries, (row) => citationWitness(row) ?? "")) {
       const extraId = citationWitness(extra);
       const entryId = citationWitness(entry);
       if (extraId && entryId && extraId !== entryId) continue;
+      const rendered = extra.renderedId && extra.renderedId === entry.renderedId;
+      const tagged = labels && evidence && extraId && extraId === entryId && evidence.hasLabels(extraId, extra.heading, entry.heading);
+      if (!rendered && !tagged) extra.possiblePresentation = true;
       if (!entryId && extraId) {
         entry.ids = extra.ids;
         entry.citation = extra.citation;
@@ -302,10 +309,10 @@ function presentationAliases(section: Section): Map<Row, Row> {
     const ordinary = rows.filter((row) => !row.breakingPresentation);
     const confirmed = ordinary.filter((row) => row.heading.toLowerCase() === citationTag);
     for (const entries of groupRows(ordinary, (row) => row.group).values()) {
-      if (entries[0]!.heading.toLowerCase() !== citationTag) bind(entries, confirmed);
+      if (entries[0]!.heading.toLowerCase() !== citationTag) bind(entries, confirmed, true);
     }
     const duplicate = rows.filter((row) => row.breakingPresentation);
-    bind(duplicate, ordinary.filter((row) => !aliases.has(row)));
+    bind(duplicate, ordinary.filter((row) => !aliases.has(row)), false);
   }
   return aliases;
 }
@@ -313,6 +320,11 @@ function presentationAliases(section: Section): Map<Row, Row> {
 /** A physical group in one occurrence of a release. */
 function rowScope(row: Row): string {
   return JSON.stringify([row.releaseKey, row.group]);
+}
+
+/** Scope identical prose to the same group within the same release occurrence. */
+function scopedRowText(row: Row): string {
+  return JSON.stringify([rowScope(row), row.text]);
 }
 
 /** Reserve IDs in every physical group represented by an ordinary row. */
@@ -342,13 +354,13 @@ function rowSlots(sections: Map<string, Section>, aliases: Map<Row, Row>) {
 }
 
 /** Match issue-link occurrences by exact prose before reconciling residual rows for each URL. */
-function reconcileIssueRows(before: Map<string, Section>, after: Map<string, Section>): void {
+function reconcileIssueRows(before: Map<string, Section>, after: Map<string, Section>, evidence?: RenderedEvidence): boolean {
   const presentations = { before: new Map<Row, Row>(), after: new Map<Row, Row>() };
   const renderedIds = new Set([...after.values()].flatMap(({ rows }) => rows.flatMap(({ ids }) => ids)));
   const issues = new Map<string, { before: Row[]; after: Row[] }>();
   for (const [side, sections] of [["before", before], ["after", after]] as const) {
     for (const section of sections.values()) {
-      const aliases = presentationAliases(section);
+      const aliases = presentationAliases(section, evidence);
       for (const [extra, entry] of aliases) presentations[side].set(extra, entry);
       for (const row of section.rows) {
         if (aliases.has(row) || !row.reference || !("issue" in row.reference) || row.ids.length > 1) continue;
@@ -359,7 +371,7 @@ function reconcileIssueRows(before: Map<string, Section>, after: Map<string, Sec
       }
     }
   }
-  if (!issues.size) return;
+  if (!issues.size) return false;
   const oldSlots = rowSlots(before, presentations.before);
   const newSlots = rowSlots(after, presentations.after);
   const historical = [...issues.values()].flatMap((group) => group.before);
@@ -384,8 +396,6 @@ function reconcileIssueRows(before: Map<string, Section>, after: Map<string, Sec
     const known = (row: Row): boolean => row.ids.length > 0;
     /** Whether a row still needs identity evidence. */
     const unknown = (row: Row): boolean => !known(row);
-    /** Scope identical prose to the same group within the same release occurrence. */
-    const scopedText = (row: Row): string => JSON.stringify([row.releaseKey, row.group, row.text]);
     /** Match each occurrence once and carry known identity across an unchanged row. */
     const match = (key: (row: Row) => string, includeOld: (row: Row) => boolean, includeNew: (row: Row) => boolean): void => {
       const byKey = groupRows([...available].filter(includeNew), key);
@@ -402,11 +412,11 @@ function reconcileIssueRows(before: Map<string, Section>, after: Map<string, Sec
         unmatched.delete(row);
       }
     };
-    match((row) => JSON.stringify([scopedText(row), row.ids[0]]), known, known);
-    match(scopedText, known, unknown);
+    match((row) => JSON.stringify([scopedRowText(row), row.ids[0]]), known, known);
+    match(scopedRowText, known, unknown);
     match((row) => row.ids[0]!, known, known);
     for (const row of available) if (unknown(row)) newSlots.assign(row, fallback());
-    match(scopedText, unknown, known);
+    match(scopedRowText, unknown, known);
     match((row) => row.text, unknown, known);
     const remaining = [...available];
     for (const row of unmatched) {
@@ -429,6 +439,11 @@ function reconcileIssueRows(before: Map<string, Section>, after: Map<string, Sec
   for (const aliases of Object.values(presentations)) {
     for (const [extra, entry] of aliases) extra.ids = entry.ids;
   }
+  const retained = groupRows([...presentations.after.keys()], scopedRowText);
+  return [...presentations.before.keys()].some((row) => {
+    const counterpart = retained.get(scopedRowText(row))?.pop();
+    return !counterpart && row.possiblePresentation === true;
+  });
 }
 
 /** Index physical bullets or all their item occurrences in document order. */
@@ -507,7 +522,7 @@ export function observeCheckDrift(committed: string, generated: string, recogniz
     && isEntryReorder(committed, generated);
   identifyRows(before, evidence, recognizeDependencies, true, exactReorder);
   identifyRows(after, evidence, recognizeDependencies, false, exactReorder);
-  reconcileIssueRows(before, after);
+  const uncertainPresentation = reconcileIssueRows(before, after, evidence);
   const oldRows = [...before.values()].flatMap(({ rows }) => rows);
   const newRows = [...after.values()].flatMap(({ rows }) => rows);
   for (const row of [...oldRows, ...newRows]) row.key = JSON.stringify(row.ids[0] ?? [row.text]);
@@ -518,7 +533,7 @@ export function observeCheckDrift(committed: string, generated: string, recogniz
   ]));
   const itemsAdded = [...afterIds].filter((id) => !beforeIds.has(id) && !possibleBefore.has(id)).length;
   const retainedText = groupRows(newRows, (row) => row.text);
-  const membershipUncertain = oldRows.some((row) => row.uncertainKind || (row.opaqueLabel && !retainedText.get(row.text)?.pop()))
+  const membershipUncertain = uncertainPresentation || oldRows.some((row) => row.uncertainKind || (row.opaqueLabel && !retainedText.get(row.text)?.pop()))
     || [...possibleBefore].some((id) => !beforeIds.has(id));
   const labels = releaseLabels([...before.values(), ...after.values()]);
   /** Retrieve the sample for a specific release occurrence. */
@@ -697,19 +712,20 @@ function renderedEvidence(options: WriteChangelogOptions): RenderedEvidence {
   };
 
   /** Render each candidate in isolation to recover its native standalone prose and groups. */
-  const singletonFor = (id: string) => {
-    const cached = singletons.get(id);
+  const singletonFor = (id: string, sectionBy = options.sectionBy) => {
+    const key = JSON.stringify([id, sectionBy]);
+    const cached = singletons.get(key);
     if (cached) return cached;
     const witness = { titles: new Set<string>(), headings: new Set<string>() };
     for (const record of source.get(id) ?? []) {
       const single = { ...record, status: "closed", dependencies: [], [frozenPairingSource]: undefined };
-      createChangelog({ ...projection, items: [single], itemRefStyle: "label" }, ({ claim, section }) => {
+      createChangelog({ ...projection, sectionBy, items: [single], itemRefStyle: "label" }, ({ claim, section }) => {
         const reference = [...claim.matchAll(OPAQUE_REF)].at(-1);
         if (reference) witness.titles.add(claim.slice(0, reference.index));
         witness.headings.add(groupHeading(section));
       });
     }
-    singletons.set(id, witness);
+    singletons.set(key, witness);
     return witness;
   };
 
@@ -773,7 +789,12 @@ function renderedEvidence(options: WriteChangelogOptions): RenderedEvidence {
     return mirrors.some((mirror) => relatedDependencies(mirror).some(({ id }) => id.toLowerCase() === deliveryId))
       ? undefined : false;
   };
-  return { ...slots, hasPair, citationIds, historicalDependency, trackerTitle: (id, title) => singletonFor(id).titles.has(title),
+  /** Confirm both historical label headings through the source item's label rendering. */
+  const hasLabels = (id: string, left: string, right: string): boolean => {
+    const labels = singletonFor(id, "label").headings;
+    return labels.has(left) && labels.has(right);
+  };
+  return { ...slots, hasPair, citationIds, historicalDependency, hasLabels, trackerTitle: (id, title) => singletonFor(id).titles.has(title),
     hasId: (id) => source.has(id) };
 }
 

@@ -1069,3 +1069,39 @@ test("committed citation presentations reconcile independently of current layout
     }
   }
 });
+
+test("historical presentation lookalikes report uncertainty when their evidence disappears", () => {
+  const options = { version: "1.0.0", itemRefStyle: "github" as const, sectionBy: "type" as const };
+  const shared = { title: "Same prose", status: "closed", close_reason: "Implemented",
+    tags: ["gh:example/project#42", "retired"] };
+  for (const emojiPrefix of [false, true]) {
+    const ordinary = { ...shared, id: "pm-ordinary", type: "Task" };
+    const layout = { ...options, emojiPrefix };
+    for (const heading of ["Breaking Changes", "Gh:Example/Project#42"]) {
+      const separate = { ...shared, id: "pm-custom", type: heading };
+      const custom = createChangelog({ ...layout, items: [separate, ordinary] }).markdown;
+      const repeated = heading === "Breaking Changes"
+        ? createChangelog({ ...layout, items: [{ ...ordinary, tags: [...ordinary.tags, "breaking"] }], breakingChanges: true }).markdown
+        : createChangelog({ ...layout, sectionBy: "label", items: [{
+          ...ordinary, tags: [ordinary.tags[0]!, "Task"],
+        }] }).markdown.replace(ordinary.tags[0]!, heading);
+      assert.equal(custom, repeated);
+      const withoutRecords = { ...layout, items: [] };
+      const filtered = { ...layout, items: [separate, ordinary], excludeTags: ["retired"] };
+      const withSurvivor = { ...layout, items: [{ ...ordinary, tags: [...ordinary.tags, "Task"] }] };
+      for (const committed of [custom, repeated]) {
+        const regenerated = createChangelog(withoutRecords).markdown;
+        const unknown = describeCheckDrift(committed, regenerated, withoutRecords, {}, ["pm-changelog"]).details.drift;
+        for (const drift of [unknown, observeCheckDrift(committed, regenerated)]) {
+          assert.deepEqual([drift.items_removed, drift.membership_changed, drift.membership_uncertain], [1, true, true]);
+        }
+        const retained = describeCheckDrift(committed, committed.replace("# Changelog", "# Revised notes"), withoutRecords, {}, ["pm-changelog"]).details.drift;
+        assert.equal(retained.membership_uncertain, undefined);
+        const partial = describeCheckDrift(committed, createChangelog(withSurvivor).markdown, withSurvivor, {}, ["pm-changelog"]).details.drift;
+        assert.deepEqual([partial.items_removed, partial.membership_changed, partial.membership_uncertain], [0, false, true]);
+      }
+      const witnessed = describeCheckDrift(custom, createChangelog(filtered).markdown, filtered, {}, ["pm-changelog"]).details.drift;
+      assert.deepEqual([witnessed.items_removed, witnessed.membership_uncertain], [2, undefined]);
+    }
+  }
+});
