@@ -99,25 +99,28 @@ profile, the check uses that profile's section boundaries and whitespace rules.
 For a failing difference, an exact match to any older rendering profile reports `rendering_changed`
 and names the matched profile; profiles are tried newest first. Other differences,
 including entry-only reorders without that evidence, are `tracker_changed`.
-The counts show items added and removed, affected sections, and moved rows,
-including moves across releases. `membership_changed` compares rendered tracker
-identities. Plain IDs and TOON links carry tracker IDs. Multiple rows can cite
-the same GitHub issue, so the check uses tracker IDs when available and matches
-individual row occurrences when the committed Markdown only has issue links.
-An extra Breaking Changes appearance shares the ordinary row's identity.
-A move between releases can leave that global set intact and still increment
-`rows_reassigned`. Both items in a paired bullet have release coordinates.
-When they move together, the physical move is counted once and its sample
-includes both identifiers in `items`. A split reports the item that actually
-moved. Committed plain-label pairs can use tracker records outside the current
-selection, the committed group, and surviving mirror records as evidence. When
-a plausible pair and a singleton can share the same historical Markdown,
-`membership_uncertain: true` accompanies the confirmed membership counts.
-Git-derived dependency bullets contribute to row positions and move samples
-across grouping modes. Their changes leave tracker membership unchanged. A
-custom tracker group named Dependencies remains eligible for membership.
-An intra-section reorder reports `order_only: true` independently of the
-classification. Blank lines and indented details stay with their entry.
+The counts show items added and removed, affected releases, and moved rows.
+`membership_changed` compares the set of tracker IDs across all releases.
+Plain IDs and TOON links carry tracker IDs. Multiple rows can cite one GitHub
+issue, so the check uses tracker IDs when available and matches individual
+citation occurrences otherwise. An extra Breaking Changes appearance shares
+the ordinary row's identity.
+
+A row's coordinates are its release name and one-based bullet position.
+Moving an item to another release increments `rows_reassigned` even when
+membership stays the same. A paired bullet that moves together counts as one
+move and includes both IDs in `items`. A split reports the ID that moved.
+
+Historical pairs can draw on the committed group and surviving tracker records.
+When the old Markdown can represent either a pair or a singleton,
+`membership_uncertain: true` accompanies the confirmed counts.
+
+Git-derived dependency notes contribute to row positions and move samples.
+Their changes leave tracker membership unchanged. A tracker group named
+Dependencies can still contribute tracker IDs.
+
+`order_only: true` requires a pure reorder within a release and certain item
+membership. Blank lines and indented details stay with their entry.
 Default text shows up to three section names and three moves after the counts.
 The standalone `--json` receipt includes the structured `drift` object at the
 top level. A pm host with structured error details includes it under

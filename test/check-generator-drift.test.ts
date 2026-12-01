@@ -419,6 +419,10 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
   const failureText = hostText.stdout + hostText.stderr;
   assert.match(failureText, /Membership changed: false. Order-only: true./);
   assert.match(failureText, /Moved: /);
+  const required = /^What is required:\r?\n[ \t]+(pm .*changelog generate.*--release-version=1\.2\.0.*)$/mu.exec(failureText);
+  assert.ok(required, failureText);
+  assert.doesNotMatch(required[1]!, /--check(?:\s|$)/u);
+  assert.equal(failureText.match(/^What is required:/gmu)?.length, 1);
   assert.doesNotMatch(failureText, /Verification errors:|Details:/);
   const hostJson = host(["--json", ...hostArgs]);
   assert.equal(hostJson.status, 1, hostJson.stderr);
@@ -430,6 +434,7 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
   const hostToon = host(["--output-format", "toon", ...hostArgs]);
   assert.equal(hostToon.status, 1, hostToon.stderr);
   assert.match(hostToon.stdout + hostToon.stderr, /"order_only": true/);
+  assert.doesNotMatch(hostToon.stdout + hostToon.stderr, /^\s*order_only: true$/mu);
   writeFileSync(f.output, current.replace("# Changelog\n", "# Changelog\n\n## Unreleased\n\nNo changes.\n"));
   await assert.rejects(() => run({ checkPending: true, mode: "prepend" }), (error: unknown) => {
     assert.ok(error instanceof PmCliError);

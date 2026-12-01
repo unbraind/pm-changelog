@@ -81,8 +81,9 @@ function readSections(markdown) {
                 const label = normalizeReleaseHeadingKey(heading);
                 const occurrence = (occurrences.get(label) ?? 0) + 1;
                 occurrences.set(label, occurrence);
-                active = { name: heading.trim(), text: "", rows: [], lastGroup: "" };
-                sections.set(JSON.stringify([label, occurrence]), active);
+                const key = JSON.stringify([label, occurrence]);
+                active = { name: heading.trim(), key, text: "", rows: [], lastGroup: "" };
+                sections.set(key, active);
             }
         }
         if (active && node.type === "heading" && node.depth === 3) {
@@ -100,7 +101,7 @@ function readSections(markdown) {
                 const text = markdown.slice(position.start.offset, position.end.offset);
                 if (!text.startsWith("- "))
                     continue;
-                active.rows.push({ text, line: position.start.line, group, heading: headingName, breakingPresentation, key: "", ids: [],
+                active.rows.push({ text, line: position.start.line, releaseKey: active.key, group, heading: headingName, breakingPresentation, key: "", ids: [],
                     position: { section: active.name, row: active.rows.length + 1 } });
             }
         }
@@ -152,6 +153,8 @@ function identifyRows(sections, evidence, recognizeDependencies, committed) {
                 row.ids = claim.ids;
             const line = row.text.split("\n", 1)[0];
             const ref = terminalReference(line, evidence);
+            if (committed && lastDependencyGroup && !claim && evidence?.historicalDependency(row.text, row.heading, ref))
+                continue;
             if (!ref) {
                 if (claim?.kind === "item")
                     row.ids = claim.ids;
@@ -164,7 +167,7 @@ function identifyRows(sections, evidence, recognizeDependencies, committed) {
             if ("id" in row.reference)
                 standalone.add(row.reference.id);
             else if (committed && !pair?.linked) {
-                const id = evidence?.issueId(row.reference.issue, line.slice(0, ref.index));
+                const id = evidence?.issueId(row.reference.issue, line.slice(0, ref.index), row.heading);
                 if (id) {
                     const slot = JSON.stringify([location, id]);
                     if (!witnessed.has(slot))
@@ -290,36 +293,43 @@ function reconcileIssueRows(before, after, evidence) {
             occurrences++;
             return [occurrences === 1 ? issue : `${issue} [occurrence ${occurrences}]`];
         };
-        for (const row of group.after)
-            if (!row.ids.length)
-                row.ids = fallback();
         const available = new Set(group.after);
-        /** Match in document order without assigning the same generated occurrence twice. */
-        const match = (key, reserve = false) => {
-            const byKey = new Map();
-            for (const row of [...available].reverse()) {
-                const value = key(row);
-                const stack = byKey.get(value) ?? [];
-                stack.push(row);
-                byKey.set(value, stack);
-            }
-            for (const row of group.before) {
-                if (reserve !== (row.ids.length > 0))
+        const unmatched = new Set(group.before);
+        /** Whether a row already carries a tracker witness. */
+        const known = (row) => row.ids.length > 0;
+        /** Whether a row still needs identity evidence. */
+        const unknown = (row) => !known(row);
+        /** Scope identical prose to the same group within the same release occurrence. */
+        const scopedText = (row) => JSON.stringify([row.releaseKey, row.group, row.text]);
+        /** Match each occurrence once and carry known identity across an unchanged row. */
+        const match = (key, includeOld, includeNew) => {
+            const byKey = groupRows([...available].reverse().filter(includeNew), key);
+            for (const row of unmatched) {
+                if (!includeOld(row))
                     continue;
                 const next = byKey.get(key(row))?.pop();
                 if (!next)
                     continue;
-                row.ids = next.ids;
+                if (known(row))
+                    next.ids = row.ids;
+                else
+                    row.ids = next.ids;
                 available.delete(next);
+                unmatched.delete(row);
             }
         };
-        match((row) => row.ids[0], true);
-        match((row) => JSON.stringify([normalizeReleaseHeadingKey(row.position.section), row.group, row.text]));
-        match((row) => row.text);
+        match((row) => JSON.stringify([scopedText(row), row.ids[0]]), known, known);
+        match(scopedText, known, unknown);
+        match((row) => row.ids[0], known, known);
+        for (const row of available)
+            if (unknown(row))
+                row.ids = fallback();
+        match(scopedText, unknown, known);
+        match((row) => row.text, unknown, known);
         const remaining = [...available];
         let cursor = 0;
-        for (const row of group.before) {
-            if (row.ids.length)
+        for (const row of unmatched) {
+            if (known(row))
                 continue;
             row.ids = remaining[cursor++]?.ids ?? fallback();
         }
@@ -501,7 +511,7 @@ function renderedEvidence(options) {
     const singletons = new Map();
     const projection = {
         entryFrom: options.entryFrom, sectionBy: options.sectionBy, conventional: options.conventional,
-        statusRegistry: options.statusRegistry,
+        statusRegistry: options.statusRegistry, breakingChanges: options.breakingChanges,
     };
     const lines = new Map();
     for (const item of options.items) {
@@ -521,27 +531,34 @@ function renderedEvidence(options) {
     });
     const slots = indexClaims(rendered.markdown, lines);
     let issueIds;
-    /** A GitHub citation is an alias. Recover a tracker ID only from uniquely matching source prose. */
-    const issueId = (issue, title) => {
+    /** Resolve citation aliases using the committed heading when prose alone is shared. */
+    const issueId = (issue, title, heading) => {
         if (!issueIds) {
             const identities = new Map();
             const items = options.items.map((item) => ({
-                ...item, status: "closed", dependencies: [], [frozenPairingSource]: undefined,
+                ...item, status: options.sectionBy === "status" ? item.status ?? "closed" : "closed",
+                dependencies: [], [frozenPairingSource]: undefined,
             }));
-            createChangelog({ items, entryFrom: options.entryFrom, itemRefStyle: "github" }, ({ kind, items, claim }) => {
+            createChangelog({ ...projection, items, includeStatuses: items.map(({ status }) => status), itemRefStyle: "github" }, ({ kind, items, claim, section }) => {
                 if (kind !== "item" || !items[0]?.id)
                     return;
                 const ref = [...claim.matchAll(TERMINAL_REF)].at(-1);
                 if (!ref?.[3])
                     return;
                 const key = JSON.stringify([ref[3].toLowerCase(), claim.slice(0, ref.index)]);
-                const ids = identities.get(key) ?? new Set();
-                ids.add(items[0].id.toLowerCase());
-                identities.set(key, ids);
+                const witness = identities.get(key) ?? { all: new Set(), groups: new Map() };
+                const heading = groupHeading(section);
+                const ids = witness.groups.get(heading) ?? new Set();
+                const id = items[0].id.toLowerCase();
+                ids.add(id);
+                witness.all.add(id);
+                witness.groups.set(heading, ids);
+                identities.set(key, witness);
             });
             issueIds = identities;
         }
-        const ids = issueIds.get(JSON.stringify([issue, title]));
+        const witness = issueIds.get(JSON.stringify([issue, title]));
+        const ids = witness?.groups.get(heading) ?? witness?.all;
         return ids?.size === 1 ? ids.values().next().value : undefined;
     };
     /** Render each candidate in isolation to recover its native standalone prose and groups. */
@@ -562,6 +579,24 @@ function renderedEvidence(options) {
         singletons.set(id, witness);
         return witness;
     };
+    let historicalNotes;
+    /** Look for an exact renderer claim from reachable Git history when the current window dropped a note. */
+    const historicalDependency = (text, heading, ref) => {
+        if (!options.gitCwd)
+            return false;
+        const label = ref?.[1] ?? ref?.[2];
+        if (label) {
+            const singleton = singletonFor(decodeTrackerRef(label));
+            if (singleton.headings.has(heading) && singleton.titles.has(text.split("\n", 1)[0].slice(0, ref.index)))
+                return false;
+        }
+        if (!historicalNotes) {
+            historicalNotes = new Set();
+            createChangelog({ items: [], gitCwd: options.gitCwd, itemUrlBase: options.itemUrlBase, dependencyUpdates: true }, ({ kind, claim }) => { if (kind === "dependency")
+                historicalNotes.add(claim); });
+        }
+        return historicalNotes.has(text);
+    };
     /** Confirm historical plain pairs from evidence about the committed occurrence. */
     const hasPair = (pair, heading, committed, independentDelivery) => {
         const key = JSON.stringify(pair.ids);
@@ -571,8 +606,7 @@ function renderedEvidence(options) {
         const [deliveryId, mirrorId] = pair.ids;
         const mirrors = (source.get(mirrorId) ?? []).filter((mirror) => (mirror.author === "pm-github" || mirror.github_import === true) && releaseIssueUrl(mirror) !== undefined);
         const singleton = singletonFor(mirrorId);
-        const separateGroup = heading !== "" && !(heading === "Breaking Changes" && options.breakingChanges)
-            && singleton.headings.size > 0 && !singleton.headings.has(heading);
+        const separateGroup = heading !== "" && singleton.headings.size > 0 && !singleton.headings.has(heading);
         const knownSingleton = singleton.titles.has(pair.singletonTitle);
         if (knownSingleton && independentDelivery)
             return false;
@@ -580,6 +614,13 @@ function renderedEvidence(options) {
         if (upstream)
             return true;
         const deliveries = source.get(deliveryId) ?? [];
+        if (!source.has(mirrorId) && !independentDelivery && deliveries.length) {
+            const delivery = singletonFor(deliveryId);
+            if (delivery.headings.has(heading) && delivery.titles.has(pair.title))
+                return true;
+            if (deliveries.some((item) => relatedDependencies(item).some(({ id }) => id.toLowerCase() === mirrorId)))
+                return undefined;
+        }
         if (!former.has(key)) {
             const groups = new Set();
             former.set(key, groups);
@@ -614,7 +655,7 @@ function renderedEvidence(options) {
         return mirrors.some((mirror) => relatedDependencies(mirror).some(({ id }) => id.toLowerCase() === deliveryId))
             ? undefined : false;
     };
-    return { ...slots, hasPair, issueId, hasId: (id) => source.has(id),
+    return { ...slots, hasPair, issueId, historicalDependency, hasId: (id) => source.has(id),
         breakingChanges: options.breakingChanges === true, labelGroups: options.sectionBy === "label" };
 }
 /** Build the same classification, diagnostic and recovery receipt for both file-check commands. */
