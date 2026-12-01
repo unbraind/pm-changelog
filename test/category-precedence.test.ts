@@ -353,6 +353,22 @@ test("category guidance lists all repaired types and scopes regeneration to Unre
   assert.match(guide, /2026\.11\.29-1`.*, regenerate Unreleased/);
 });
 
+test("README filename exclusions match the supported extensions in Unreleased", () => {
+  const readme = readFileSync("README.md", "utf8").replace(/\s+/g, " ");
+  assert.match(readme, /Title matching skips filenames ending in `\.md`, `\.mdx`, `\.rst`, `\.adoc` or `\.txt`, including quoted paths with spaces\./);
+  assert.match(readme, /a Task titled `Inspect security\.pdf` falls under Security\./);
+
+  for (const [extension, category] of [
+    ["md", "Other"], ["mdx", "Other"], ["rst", "Other"], ["adoc", "Other"],
+    ["txt", "Other"], ["pdf", "Security"],
+  ]) {
+    for (const filename of [`security.${extension}`, `"security guide.${extension}"`]) {
+      const items = [{ id: "entry", type: "Task", status: "closed", title: `Inspect ${filename}` }];
+      assert.equal(createChangelogSummary({ items })[0]?.category, category, filename);
+    }
+  }
+});
+
 test("structured issue receipts identify the release contract and its evidence", async () => {
   const items = (await listAllComplete({}, { pmRoot: ".agents/pm" })).items;
   const issue = items.find(row => row.id === "pmc-github-7ddbccc1c082-340");

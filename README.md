@@ -135,9 +135,11 @@ For example, a repaired Issue with a CVE in its title defaults to Fixed. An expl
 `security` tag places it under Security.
 A Task tagged `feature` stays under Added when its title mentions
 deprecation. A release Task that only names the dependency-security doc stays
-under Other, while a `security` tag puts it under Security. Explicit document
-filenames, including quoted paths with spaces, are excluded from title matching.
-A phrase such as “security-sensitive files” still counts as Security when the
+under Other, while a `security` tag puts it under Security. Title matching skips
+filenames ending in `.md`, `.mdx`, `.rst`, `.adoc` or `.txt`, including quoted
+paths with spaces. Filenames with other extensions can still supply category
+keywords. For example, a Task titled `Inspect security.pdf` falls under Security.
+A phrase such as “security-sensitive files” also counts as Security when the
 item has no category metadata.
 
 Versioned sections use the previous category rules. Regenerating the same release
