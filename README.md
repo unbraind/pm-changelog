@@ -168,7 +168,9 @@ Use `--check-pending` to require the complete generated file. Both checks accept
 CRLF and LF line endings, including files checked out with `core.autocrlf=true`.
 Failed checks report whether item membership changed, name affected releases, and
 show a bounded sample of moved rows. Order-only drift includes a regeneration
-command, and `--json` exposes the structured receipt.
+command when the input can be replayed directly. With `--stdin`, rerun the
+original pipe with the same input and omit the check flag. Use `--json` for the
+structured receipt.
 Release preparation still writes the pending package version as a versioned section.
 
 ### Without git

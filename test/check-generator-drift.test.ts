@@ -276,6 +276,8 @@ test("stdin regeneration requires the original pipe rather than a silently diffe
   const f = await fixture(t);
   const generated = readFileSync(f.output, "utf8");
   writeFileSync(f.output, generated.replace("# Changelog\n", "# Changelog\n\n## Unreleased\n\nNo changes.\n"));
+  const readme = readFileSync(resolve("README.md"), "utf8");
+  assert.match(readme, /With `--stdin`, rerun the\s+original pipe with the same input and omit the check flag/);
   const input = JSON.stringify({ items: (await listAllComplete({}, { pmRoot: f.pmRoot })).items });
   const args = ["--stdin", "--pm-root", f.pmRoot, "--output", f.output, "--version", "1.2.0", "--date", "2026-11-01", "--mode", "prepend", "--check-pending"];
   for (const extra of [[], ["--json"]]) {

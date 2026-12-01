@@ -18,9 +18,10 @@ type PairedReference = {
     title: string;
     singletonTitle: string;
     linked: boolean;
+    upstream?: string;
 };
 /** A generated row needs current evidence. A committed row can use source evidence too. */
-type PairEvidence = (pair: PairedReference, committed: boolean, independentDelivery: boolean) => boolean;
+type PairEvidence = (pair: PairedReference, heading: string, committed: boolean, independentDelivery: boolean) => boolean | undefined;
 /** Renderer proof of each physical bullet and the tracker identities it represents. */
 type RowClaim = {
     kind: "item" | "dependency";
@@ -30,12 +31,14 @@ type RowClaim = {
 type RenderedEvidence = ReturnType<typeof indexClaims> & {
     hasPair: PairEvidence;
     issueId: (issue: string, title: string) => string | undefined;
-    hasSingleton: (id: string, title: string) => boolean;
+    hasId: (id: string) => boolean;
+    breakingChanges: boolean;
+    labelGroups: boolean;
 };
 /** Bind emitted renderer claims to their original bullet slots, even in a merged document. */
 declare function indexClaims(markdown: string, lines: Map<number, RowClaim>): {
     claims: Map<string, RowClaim[]>;
-    kinds: Map<string, "dependency" | "item">;
+    dependencyRows: Set<string>;
 };
 /** Compare rendered item sets and pair row occurrences locally before finding release moves. */
 export declare function observeCheckDrift(committed: string, generated: string, recognizeDependencies?: boolean, evidence?: RenderedEvidence): {
@@ -45,6 +48,7 @@ export declare function observeCheckDrift(committed: string, generated: string, 
     rows_moved: number;
     rows_reassigned: number;
     membership_changed: boolean;
+    membership_uncertain?: true | undefined;
     order_only: boolean;
     affected_sections: string[];
     moved_rows: RowMove[];
@@ -61,6 +65,7 @@ export declare function describeCheckDrift(committed: string, generated: string,
             rows_moved: number;
             rows_reassigned: number;
             membership_changed: boolean;
+            membership_uncertain?: true | undefined;
             order_only: boolean;
             affected_sections: string[];
             moved_rows: RowMove[];

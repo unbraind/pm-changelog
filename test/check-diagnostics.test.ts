@@ -333,6 +333,11 @@ test("an ambiguous trailer cannot promote an unreadable renderer claim to a pair
   const generated = createChangelog(options).markdown;
   assert.match(generated, /Delivery \(pm local\) \(pm-mirror\)/);
   assert.equal(describeCheckDrift(generated, generated, options, {}, ["pm-changelog"]).details.drift.membership_changed, false);
+  const multiline = { ...local, id: "line\nbreak", title: "Curated `example (hint) _status`" };
+  const multilineOptions = { ...options, items: [multiline, { ...mirror, dependencies: [{ id: multiline.id, kind: "related" as const }] }] };
+  const rendered = createChangelog(multilineOptions).markdown;
+  assert.match(rendered, /\(line\nbreak\) \(pm-mirror\)/);
+  assert.equal(describeCheckDrift(rendered, rendered, multilineOptions, {}, ["pm-changelog"]).details.drift.membership_changed, false);
 });
 
 test("verified pairs keep their identities across committed prose changes", () => {
@@ -373,8 +378,12 @@ test("committed title references do not imply a pair when the mirror record is a
 test("committed pair membership survives a deleted delivery with surviving mirror evidence", () => {
   for (const entryFrom of ["title", "close_reason"] as const) {
     const [delivery, source] = deliveryItems();
-    for (const [id, dangling] of [["pm-local", true], ["pm-local", false], ["legacy", true]] as const) {
-      const currentMirror = { ...source!, author: dangling ? undefined : "pm-github", github_import: dangling, dependencies: [{ id, kind: "related" as const }] };
+    for (const [id, dangling, title] of [
+      ["pm-local", true, source!.title], ["pm-local", false, source!.title], ["legacy", true, source!.title],
+      ["pm-local", false, "Delivery (pm-local)"],
+    ] as const) {
+      const currentMirror = { ...source!, author: dangling ? undefined : "pm-github", github_import: dangling,
+        title, dependencies: [{ id, kind: "related" as const }] };
       const items = [{ ...delivery!, id }, currentMirror];
       const options = { items: [{ ...currentMirror, dependencies: dangling ? currentMirror.dependencies : [] }], version: "1.0.0", entryFrom };
       const before = createChangelog({ ...options, items }).markdown;
@@ -481,4 +490,183 @@ test("Git dependency bullets stay out of item membership for every section group
     assert.equal(simultaneous.items_removed, 1, options.sectionBy);
     assert.equal(simultaneous.items_added, 0, options.sectionBy);
   }
+});
+
+test("citation identity lookup includes the complete title before an issue link", () => {
+  for (const [left, right] of [
+    ["Alpha (client) (linux)", "Beta (server) (windows)"],
+    ["Alpha (pm-first) (pm-second)", "Beta (pm-first) (pm-second)"],
+    ["Alpha ([core]) (edge)", "Beta (edge) ([core])"],
+  ]) {
+    const shared = { type: "Task", status: "closed", close_reason: "Implemented" };
+    const items = [left, right].map((title, index) => ({
+      ...shared, id: `pm-${index}`, title, tags: ["gh:example/project#42", `slot-${index}`],
+    }));
+    const settings = { items, version: "1.0.0", itemRefStyle: "github" as const };
+    for (const side of [0, 1]) {
+      const old = createChangelog({ ...settings, excludeTags: [`slot-${side}`] }).markdown;
+      const updated = { ...settings, excludeTags: [`slot-${1 - side}`] };
+      const { drift } = describeCheckDrift(old, createChangelog(updated).markdown, updated, {}, ["pm-changelog"]).details;
+      assert.deepEqual([drift.items_added, drift.items_removed, drift.membership_changed], [1, 1, true], left);
+    }
+  }
+});
+
+test("a disappearing custom Dependencies group needs renderer evidence before it is treated as Git notes", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "pm-check-plain-dependencies-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  for (const sectionBy of ["type", "label"] as const) {
+    for (const itemRefStyle of ["label", "toon", "github"] as const) {
+      const items = [{ id: "pm-custom", type: "Dependencies", status: "closed", title: "Configure (lts)", close_reason: "Implemented",
+        tags: ["Dependencies", "gh:example/project#43"] }];
+      const settings = { items, version: "1.0.0", gitCwd: cwd, dependencyUpdates: true, sectionBy, itemRefStyle,
+        itemUrlBase: "https://example.com/items", itemTypeFolders: { Dependencies: "dependencies" } };
+      const old = createChangelog(settings).markdown;
+      assert.match(old, /### Dependencies\n\n- Configure/);
+      const updated = { ...settings, items: [] };
+      const { drift } = describeCheckDrift(old, createChangelog(updated).markdown, updated, {}, ["pm-changelog"]).details;
+      assert.deepEqual([drift.items_added, drift.items_removed, drift.membership_changed], [0, 1, true], itemRefStyle);
+    }
+  }
+});
+
+test("imported singleton prose cannot supply a deleted delivery ID", () => {
+  const mirror = { ...deliveryItems()[1]!, dependencies: [] };
+  for (const title of ["Imported integration (api-v2)", "Imported integration (pm-local)", "Imported integration (feature.preview-2)"]) {
+    for (const entryFrom of ["title", "close_reason"] as const) {
+      const settings = { items: [{ ...mirror, title: "Imported integration", close_reason: "Imported integration" }], version: "1.0.0", entryFrom };
+      const old = createChangelog({ ...settings, items: [{ ...mirror, title, close_reason: title }] }).markdown;
+      const { drift } = describeCheckDrift(old, createChangelog(settings).markdown, settings, {}, ["pm-changelog"]).details;
+      assert.deepEqual([drift.items_added, drift.items_removed, drift.membership_changed], [0, 0, false], title);
+    }
+  }
+  const dangling = { ...deliveryItems()[1]!, title: "Imported integration (pm-local)" };
+  const settings = { items: [dangling], version: "1.0.0" };
+  const rendered = createChangelog(settings).markdown;
+  const headingless = rendered.replace(/### Fixed\n\n/u, "");
+  assert.notEqual(headingless, rendered);
+  const known = describeCheckDrift(headingless, rendered, settings, {}, ["pm-changelog"]).details.drift;
+  assert.equal(known.membership_changed, false);
+  assert.equal(known.membership_uncertain, undefined);
+
+});
+
+test("citation counts distinguish duplicated breaking presentation from distinct tracker items", () => {
+  const one = { id: "pm-one", title: "Same prose", type: "Task", status: "closed", close_reason: "Implemented", tags: ["gh:example/project#42", "breaking"] };
+  const two = { ...one, id: "pm-two", tags: ["gh:example/project#42"] };
+  for (const emojiPrefix of [false, true]) {
+    for (const sectionBy of ["category", "label", "type"] as const) {
+      const settings = { version: "1.0.0", breakingChanges: true, emojiPrefix, itemRefStyle: "github" as const, sectionBy };
+      for (const items of [[one], [one, two], [one, { ...two, tags: one.tags }]]) {
+        const old = createChangelog({ ...settings, items }).markdown;
+        for (const remaining of [[], [items[0]!]]) {
+          const updated = { ...settings, items: remaining };
+          const drift = describeCheckDrift(old, createChangelog(updated).markdown, updated, {}, ["pm-changelog"]).details.drift;
+          assert.equal(drift.items_removed, items.length - remaining.length, old);
+          assert.equal(drift.items_added, 0, old);
+        }
+      }
+    }
+  }
+});
+
+test("opaque source labels retain their identity across title edits", () => {
+  const manual = release("1.0.0", "Existing (pm-real) _type:Task_ (historical context)");
+  assert.equal(observeCheckDrift(manual, release("1.0.0", "Existing (pm-real)")).membership_changed, false);
+  for (const id of ["legacy id", "legacy [integration]", "_legacy id"]) {
+    for (const itemRefStyle of ["label", "toon"] as const) {
+      const item = { id, title: "Old prose (api-v2)", type: "Task", status: "closed", close_reason: "Implemented" };
+      const settings = { items: [{ ...item, title: "New prose" }], version: "1.0.0", itemRefStyle, itemUrlBase: "https://example.com/items" };
+      const old = createChangelog({ ...settings, items: [item] }).markdown;
+      const drift = describeCheckDrift(old, createChangelog(settings).markdown, settings, {}, ["pm-changelog"]).details.drift;
+      assert.deepEqual([drift.items_added, drift.items_removed, drift.membership_changed], [0, 0, false], id);
+    }
+  }
+});
+
+test("a breaking row keeps its witnessed identity when an identical ordinary row belongs to another item", () => {
+  const first = { id: "pm-first", title: "Same prose", type: "Task", status: "closed", close_reason: "Implemented",
+    tags: ["breaking", "gh:example/project#42"] };
+  const second = { ...first, id: "pm-second", type: "Feature", tags: ["gh:example/project#42"] };
+  const settings = { items: [first, second], version: "1.0.0", sectionBy: "type" as const, itemRefStyle: "github" as const, breakingChanges: true };
+  const generated = createChangelog(settings).markdown;
+  const preserved = generated.replace(/### Task\n\n- Same prose[^\n]*\n*/u, "");
+  assert.notEqual(preserved, generated);
+  const drift = describeCheckDrift(generated, preserved, settings, {}, ["pm-changelog"]).details.drift;
+  assert.equal(drift.items_removed, 0);
+  assert.equal(drift.items_added, 0);
+});
+
+test("duplicate membership moves use the surviving ordinary occurrence", () => {
+  const first = { id: "pm-first", title: "Alpha", type: "Fix", status: "closed", close_reason: "Implemented", completed_at: "2026-11-02T00:00:00Z" };
+  const second = { ...first, id: "pm-second", title: "Beta", completed_at: "2026-11-01T00:00:00Z" };
+  for (const sectionBy of ["category", "type"] as const) {
+    const settings = { items: [first, second], version: "1.0.0", sectionBy, breakingChanges: true };
+    const old = createChangelog({ ...settings, items: [first, { ...second, tags: ["breaking"] }] }).markdown;
+    const drift = describeCheckDrift(old, createChangelog(settings).markdown, settings, {}, ["pm-changelog"]).details.drift;
+    assert.equal(drift.membership_changed, false);
+    assert.deepEqual(drift.moved_rows.find(({ item }) => item === "pm-second"), {
+      item: "pm-second", before: { section: "1.0.0", row: 3 }, after: { section: "1.0.0", row: 2 },
+    });
+  }
+});
+
+test("adding a pair cannot turn a renamed committed singleton into a former delivery", () => {
+  const [delivery, source] = deliveryItems();
+  for (const oldTitle of ["Independent issue (pm-local)", "Delivery (pm-local)"]) {
+    const mirror = { ...source!, title: "Independent issue" };
+    const settings = { items: [delivery!, mirror], version: "1.0.0" };
+    const old = createChangelog({ ...settings, items: [{ ...mirror, title: oldTitle }] }).markdown;
+    const drift = describeCheckDrift(old, createChangelog(settings).markdown, settings, {}, ["pm-changelog"]).details.drift;
+    assert.deepEqual([drift.items_added, drift.items_removed, drift.membership_changed], [1, 0, true], oldTitle);
+  }
+});
+
+test("splitting a committed pair and renaming its delivery preserves membership", () => {
+  const source = deliveryItems();
+  for (const sectionBy of ["category", "type"] as const) {
+    const settings = { items: [{ ...source[0]!, title: "Renamed delivery" }, { ...source[1]!, dependencies: [] }], version: "1.0.0", sectionBy };
+    const old = createChangelog({ ...settings, items: source }).markdown;
+    const drift = describeCheckDrift(old, createChangelog(settings).markdown, settings, {}, ["pm-changelog"]).details.drift;
+    assert.deepEqual([drift.items_added, drift.items_removed, drift.membership_changed], [0, 0, false], sectionBy);
+  }
+  const sameType = [source[0]!, { ...source[1]!, type: "Task" }];
+  const settings = { items: [{ ...sameType[0]!, title: "Renamed delivery" }, { ...sameType[1]!, dependencies: [] }],
+    version: "1.0.0", sectionBy: "type" as const, itemRefStyle: "github" as const,
+    includeLinks: true, publicGithubRepositories: new Set(["example/project"]) };
+  const old = createChangelog({ ...settings, items: sameType }).markdown;
+  assert.match(old, /Delivery \(pm-local\) \(pm-mirror\) \(\[#42\]/);
+  const proven = describeCheckDrift(old, createChangelog(settings).markdown, settings, {}, ["pm-changelog"]).details.drift;
+  assert.equal(proven.membership_changed, false);
+  assert.equal(proven.membership_uncertain, undefined);
+  const unverifiable = old.replaceAll(/#42|issues\/42/g, (value) => value.replace("42", "43"));
+  const unresolved = describeCheckDrift(unverifiable, createChangelog(settings).markdown, settings, {}, ["pm-changelog"]).details.drift;
+  assert.equal(unresolved.items_removed, 0);
+  assert.equal(unresolved.membership_changed, false);
+  assert.equal(unresolved.membership_uncertain, true);
+});
+
+test("same-group historical ambiguity is exposed without a confirmed membership change", () => {
+  const [delivery, source] = deliveryItems();
+  for (const breakingChanges of [false, true]) {
+    const mirror = { ...source!, title: "Current issue", type: "Task", tags: ["breaking"] };
+    const local = { ...delivery!, tags: [...delivery!.tags!, "breaking"] };
+    const settings = { items: [local, mirror], version: "1.0.0", sectionBy: "type" as const, breakingChanges };
+    for (const oldTitle of ["Historical issue (pm-local)", "Current issue (pm-local)"]) {
+      const current = oldTitle.startsWith("Current")
+        ? { ...settings, items: [local, { ...mirror, title: oldTitle }] } : settings;
+      const old = createChangelog({ ...settings, items: [{ ...mirror, title: oldTitle }] }).markdown;
+      const receipt = describeCheckDrift(old, createChangelog(current).markdown, current, {}, ["pm-changelog"]);
+      assert.equal(receipt.details.drift.items_added, 0);
+      assert.equal(receipt.details.drift.membership_changed, false);
+      assert.equal(receipt.details.drift.membership_uncertain, true);
+      assert.match(receipt.message, /Some historical membership is uncertain/);
+    }
+  }
+  const survivor = { ...source!, type: "Task" };
+  const settings = { items: [survivor], version: "1.0.0", sectionBy: "type" as const };
+  const committed = createChangelog({ ...settings, items: [delivery!, survivor] }).markdown;
+  const drift = describeCheckDrift(committed, createChangelog(settings).markdown, settings, {}, ["pm-changelog"]).details.drift;
+  assert.equal(drift.items_removed, 0);
+  assert.equal(drift.membership_uncertain, true);
 });

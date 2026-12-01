@@ -17,8 +17,11 @@ const ISSUE_REF = String.raw ` \(\[#[0-9]+\]\((https://github\.com/[^/\s]+/[^/\s
 // Generated metadata, links and previews have distinct prefixes and escape
 // embedded references. A prefix check avoids scanning the whole trailer for every candidate.
 const ROW_TRAILER = String.raw `(?=$| _| \[link\]\(| — )`;
-const PAIRED_REFS = new RegExp(TRACKER_REF + TRACKER_REF + "(?:" + ISSUE_REF + ")?" + ROW_TRAILER, "gu");
 const TERMINAL_REF = new RegExp("(?:" + TRACKER_REF + "|" + ISSUE_REF + ")" + ROW_TRAILER, "gu");
+const OPAQUE_ID = String.raw `(?:[^()[\]\\\r\n]|\\[\\\x60*_[\]()#|>])+`;
+const OPAQUE_TRACKER_REF = String.raw ` \((?:\[(${OPAQUE_ID})\]\([^\s)]+\.toon\)|(${OPAQUE_ID}))\)`;
+const OPAQUE_REF = new RegExp(OPAQUE_TRACKER_REF + ROW_TRAILER, "gu");
+const PAIRED_REFS = new RegExp(OPAQUE_TRACKER_REF + OPAQUE_TRACKER_REF + "(?:" + ISSUE_REF + ")?" + ROW_TRAILER, "gu");
 /** Undo Markdown escaping and use the tracker’s lowercased identifier spelling. */
 function decodeTrackerRef(value) {
     return value.replace(/\\([\\`*_[\]()#|>])/g, "$1").toLowerCase();
@@ -34,7 +37,20 @@ function pairedReference(line, terminal) {
         title: line.slice(0, pair.index),
         singletonTitle: line.slice(0, terminal.index),
         linked: Boolean(deliveryLink || (mirrorLink && upstream)),
+        upstream: upstream?.toLowerCase(),
     };
+}
+/** Allow opaque legacy labels only when an explicit TOON link or source record supports them. */
+function terminalReference(line, evidence) {
+    const ordinary = [...line.matchAll(TERMINAL_REF)].at(-1);
+    const opaque = [...line.matchAll(OPAQUE_REF)].at(-1);
+    if (!opaque || (ordinary && ordinary.index >= opaque.index))
+        return ordinary;
+    return opaque[1] || evidence?.hasId(decodeTrackerRef(opaque[2])) ? opaque : ordinary;
+}
+/** Normalize the presentational emoji prefix of actual group headings. */
+function groupHeading(heading) {
+    return heading.replace(/^(?:\p{Extended_Pictographic}\uFE0F? )/u, "");
 }
 /** Read physical bullets and their heading context before assigning item identity. */
 function readSections(markdown) {
@@ -45,7 +61,8 @@ function readSections(markdown) {
     let active;
     let start = 0;
     let group = "";
-    let dependencyHeading = false;
+    let headingName = "";
+    let breakingPresentation = false;
     for (const node of fromMarkdown(markdown).children) {
         const offset = node.position.start.offset;
         if (node.type === "heading" && node.depth <= 2) {
@@ -56,7 +73,8 @@ function readSections(markdown) {
             active = undefined;
             start = offset;
             group = "";
-            dependencyHeading = false;
+            headingName = "";
+            breakingPresentation = false;
             groups.clear();
             const heading = /^##[ \t]+(.+)$/.exec(markdown.slice(offset, node.position.end.offset))?.[1];
             if (node.depth === 2 && heading) {
@@ -72,8 +90,9 @@ function readSections(markdown) {
             const occurrence = (groups.get(heading) ?? 0) + 1;
             groups.set(heading, occurrence);
             group = JSON.stringify([heading, occurrence]);
+            headingName = groupHeading(heading.slice(4));
+            breakingPresentation = active.lastGroup === "" && headingName === "Breaking Changes";
             active.lastGroup = group;
-            dependencyHeading = heading === "### Dependencies";
         }
         if (active && node.type === "list" && !node.ordered) {
             for (const item of node.children) {
@@ -81,7 +100,7 @@ function readSections(markdown) {
                 const text = markdown.slice(position.start.offset, position.end.offset);
                 if (!text.startsWith("- "))
                     continue;
-                active.rows.push({ text, line: position.start.line, group, dependencyHeading, key: "", ids: [],
+                active.rows.push({ text, line: position.start.line, group, heading: headingName, breakingPresentation, key: "", ids: [],
                     position: { section: active.name, row: active.rows.length + 1 } });
             }
         }
@@ -95,21 +114,22 @@ function readSections(markdown) {
 /** Bind emitted renderer claims to their original bullet slots, even in a merged document. */
 function indexClaims(markdown, lines) {
     const claims = new Map();
-    const kinds = new Map();
+    const dependencyRows = new Set();
     for (const [sectionKey, section] of readSections(markdown).sections) {
         for (const row of section.rows) {
             const claim = lines.get(row.line);
             if (!claim)
                 continue;
+            if (claim.kind === "dependency")
+                dependencyRows.add(JSON.stringify([sectionKey, row.text]));
             const location = JSON.stringify([sectionKey, row.group]);
             const key = JSON.stringify([location, row.text]);
             const atSlot = claims.get(key) ?? [];
             atSlot.push(claim);
             claims.set(key, atSlot);
-            kinds.set(location, claim.kind);
         }
     }
-    return { claims, kinds };
+    return { claims, dependencyRows };
 }
 /** Attribute bullets using renderer row kinds and committed-side evidence independently. */
 function identifyRows(sections, evidence, recognizeDependencies, committed) {
@@ -124,28 +144,26 @@ function identifyRows(sections, evidence, recognizeDependencies, committed) {
             const index = slots.get(key) ?? 0;
             const claim = evidence?.claims.get(key)?.[index];
             slots.set(key, index + 1);
-            const kind = claim?.kind ?? evidence?.kinds.get(location);
-            if (claim?.kind === "dependency" || (!committed && kind === "dependency"))
+            const lastDependencyGroup = row.heading === "Dependencies" && row.group === section.lastGroup;
+            if (lastDependencyGroup && (evidence?.dependencyRows.has(JSON.stringify([sectionKey, row.text]))
+                || (!claim && recognizeDependencies)))
                 continue;
             if (claim?.kind === "item" && !committed)
                 row.ids = claim.ids;
             const line = row.text.split("\n", 1)[0];
-            const ref = [...line.matchAll(TERMINAL_REF)].at(-1);
-            const tracker = ref?.[1] ?? ref?.[2];
-            if (kind !== "item" && recognizeDependencies && row.dependencyHeading && row.group === section.lastGroup
-                && !(tracker && evidence?.hasSingleton(decodeTrackerRef(tracker), line.slice(0, ref.index))))
-                continue;
+            const ref = terminalReference(line, evidence);
             if (!ref) {
                 if (claim?.kind === "item")
                     row.ids = claim.ids;
                 continue;
             }
-            if (committed && claim?.ids.length === 2 && !pairedReference(line, ref))
+            const pair = pairedReference(line, ref);
+            if (committed && claim?.ids.length === 2 && !pair)
                 row.ids = claim.ids;
-            row.reference = ref[3] ? { issue: ref[3].toLowerCase(), line } : { id: decodeTrackerRef((ref[1] ?? ref[2])), line };
+            row.reference = ref[3] ? { issue: ref[3].toLowerCase() } : { id: decodeTrackerRef((ref[1] ?? ref[2])) };
             if ("id" in row.reference)
                 standalone.add(row.reference.id);
-            else if (committed && !pairedReference(line, ref)) {
+            else if (committed && !pair?.linked) {
                 const id = evidence?.issueId(row.reference.issue, line.slice(0, ref.index));
                 if (id) {
                     const slot = JSON.stringify([location, id]);
@@ -155,29 +173,108 @@ function identifyRows(sections, evidence, recognizeDependencies, committed) {
                     standalone.add(id);
                 }
             }
-            rows.push(row);
+            rows.push({ row, pair });
         }
     }
-    for (const row of rows) {
+    for (const { row, pair } of rows) {
         if (row.ids.length)
             continue;
+        if (pair) {
+            const verdict = pair.linked || evidence?.hasPair(pair, row.heading, committed, standalone.has(pair.ids[0]));
+            if (verdict) {
+                row.ids = pair.ids;
+                continue;
+            }
+            if (committed && evidence && verdict === undefined)
+                row.possibleDelivery = pair.ids[0];
+        }
         const reference = row.reference;
-        const ref = [...reference.line.matchAll(TERMINAL_REF)].at(-1);
-        const pair = pairedReference(reference.line, ref);
-        // A verified terminal reference can identify one row without turning title prose into another item.
-        if (pair && (pair.linked || evidence?.hasPair(pair, committed, standalone.has(pair.ids[0]))))
-            row.ids = pair.ids;
-        else if ("id" in reference)
+        if ("id" in reference)
             row.ids = [reference.id];
+        else if (pair && row.possibleDelivery)
+            row.ids = [pair.ids[1]];
     }
 }
+/** Index physical rows by one grouping or occurrence key. */
+function groupRows(rows, key) {
+    const groups = new Map();
+    for (const row of rows) {
+        const value = key(row);
+        const entries = groups.get(value) ?? [];
+        entries.push(row);
+        groups.set(value, entries);
+    }
+    return groups;
+}
+/** Prefer exact keys, then match the remaining physical occurrences in document order. */
+function matchOccurrences(before, after, key) {
+    const available = new Set(after);
+    const preferred = groupRows([...after].reverse(), key);
+    const matches = [];
+    const unmatched = [];
+    for (const row of before) {
+        const next = preferred.get(key(row))?.pop();
+        if (next) {
+            matches.push([row, next]);
+            available.delete(next);
+        }
+        else
+            unmatched.push(row);
+    }
+    const remaining = [...available];
+    for (let index = 0; index < Math.min(unmatched.length, remaining.length); index++) {
+        matches.push([unmatched[index], remaining[index]]);
+    }
+    return matches;
+}
+/** Join repeated presentation rows using the citation group or the ordinary assigned group. */
+function presentationAliases(section, breakingChanges, labelGroups) {
+    const appearances = new Map();
+    for (const row of section.rows) {
+        if (!row.reference || !("issue" in row.reference) || row.ids.length > 1)
+            continue;
+        const citationTag = row.reference.issue.replace("https://github.com/", "gh:").replace("/issues/", "#");
+        const group = appearances.get(row.text) ?? { rows: [], citationTag };
+        group.rows.push(row);
+        appearances.set(row.text, group);
+    }
+    const aliases = new Map();
+    /** Each extra group can claim a representative at most once per occurrence. */
+    const bind = (extras, entries) => {
+        for (const [extra, entry] of matchOccurrences(extras, entries, (row) => row.ids[0] ?? "")) {
+            if (extra.ids.length && entry.ids.length && extra.ids[0] !== entry.ids[0])
+                continue;
+            if (!entry.ids.length)
+                entry.ids = extra.ids;
+            aliases.set(extra, entry);
+        }
+    };
+    for (const { rows, citationTag } of appearances.values()) {
+        const ordinary = rows.filter((row) => !(breakingChanges && row.breakingPresentation));
+        if (labelGroups) {
+            const confirmed = ordinary.filter((row) => row.heading.toLowerCase() === citationTag);
+            for (const entries of groupRows(ordinary, (row) => row.group).values()) {
+                if (entries[0].heading.toLowerCase() !== citationTag)
+                    bind(entries, confirmed);
+            }
+        }
+        const duplicate = rows.filter((row) => breakingChanges && row.breakingPresentation);
+        bind(duplicate, ordinary.filter((row) => !aliases.has(row)));
+    }
+    return aliases;
+}
 /** Match issue-link occurrences by exact prose before reconciling residual rows for each URL. */
-function reconcileIssueRows(before, after) {
+function reconcileIssueRows(before, after, evidence) {
+    const presentations = [];
     const issues = new Map();
     for (const [side, sections] of [["before", before], ["after", after]]) {
         for (const section of sections.values()) {
+            const aliases = evidence && (evidence.breakingChanges || evidence.labelGroups)
+                ? presentationAliases(section, evidence.breakingChanges, evidence.labelGroups) : undefined;
+            if (aliases?.size)
+                presentations.push(aliases);
             for (const row of section.rows) {
-                if (!row.reference || !("issue" in row.reference) || row.ids.length > 1)
+                if (aliases?.has(row) || !row.reference || !("issue" in row.reference) || row.ids.length > 1)
                     continue;
                 const { issue } = row.reference;
                 const group = issues.get(issue) ?? { before: [], after: [] };
@@ -227,6 +324,10 @@ function reconcileIssueRows(before, after) {
             row.ids = remaining[cursor++]?.ids ?? fallback();
         }
     }
+    for (const aliases of presentations) {
+        for (const [extra, entry] of aliases)
+            extra.ids = entry.ids;
+    }
 }
 /** Index physical bullets or all their item occurrences in document order. */
 function rowsByKey(rows, perItem = false) {
@@ -244,7 +345,8 @@ function rowsByKey(rows, perItem = false) {
 /** Carry only occurrences without a counterpart in their own release to cross-release matching. */
 function retainUnmatched(target, rows, local) {
     for (const [key, occurrences] of rows) {
-        const unmatched = occurrences.slice(local.get(key)?.length ?? 0);
+        const matched = new Set(matchOccurrences(occurrences, local.get(key) ?? [], (row) => row.group).map(([row]) => row));
+        const unmatched = occurrences.filter((row) => !matched.has(row));
         if (!unmatched.length)
             continue;
         const queued = target.get(key) ?? [];
@@ -274,14 +376,16 @@ export function observeCheckDrift(committed, generated, recognizeDependencies = 
     const { sections: after, outsideSections: afterOutside } = readSections(normalizeLineEndings(generated));
     identifyRows(before, evidence, recognizeDependencies, true);
     identifyRows(after, evidence, recognizeDependencies, false);
-    reconcileIssueRows(before, after);
+    reconcileIssueRows(before, after, evidence);
     for (const section of [...before.values(), ...after.values()]) {
         for (const row of section.rows)
             row.key = JSON.stringify(row.ids[0] ?? [row.text]);
     }
     const beforeIds = new Set([...before.values()].flatMap(({ rows }) => rows.flatMap(({ ids }) => ids)));
     const afterIds = new Set([...after.values()].flatMap(({ rows }) => rows.flatMap(({ ids }) => ids)));
-    const itemsAdded = [...afterIds].filter((id) => !beforeIds.has(id)).length;
+    const possibleBefore = new Set([...before.values()].flatMap(({ rows }) => rows.flatMap(({ possibleDelivery }) => possibleDelivery ?? [])));
+    const itemsAdded = [...afterIds].filter((id) => !beforeIds.has(id) && !possibleBefore.has(id)).length;
+    const membershipUncertain = [...possibleBefore].some((id) => !beforeIds.has(id));
     const itemsRemoved = [...beforeIds].filter((id) => !afterIds.has(id)).length;
     const affectedSections = [];
     const movedRows = [];
@@ -309,10 +413,7 @@ export function observeCheckDrift(committed, generated, recognizeDependencies = 
         const newRows = rowsByKey(newSection);
         for (const [key, old] of oldRows) {
             const next = newRows.get(key) ?? [];
-            const paired = Math.min(old.length, next.length);
-            for (let index = 0; index < paired; index++) {
-                const previous = old[index];
-                const current = next[index];
+            for (const [previous, current] of matchOccurrences(old, next, (row) => row.group)) {
                 recordMove(previous, current, false, previous.ids.filter((id) => current.ids.includes(id)));
             }
         }
@@ -364,7 +465,8 @@ export function observeCheckDrift(committed, generated, recognizeDependencies = 
         rows_moved: rowsMoved,
         rows_reassigned: rowsReassigned,
         membership_changed: itemsAdded > 0 || itemsRemoved > 0,
-        order_only: rowsMoved > 0 && rowsReassigned === 0
+        ...(membershipUncertain ? { membership_uncertain: true } : {}),
+        order_only: !membershipUncertain && rowsMoved > 0 && rowsReassigned === 0
             && JSON.stringify(beforeOutside) === JSON.stringify(afterOutside) && isEntryReorder(committed, generated),
         affected_sections: affectedSections.slice(0, SAMPLE_LIMIT),
         moved_rows: movedRows,
@@ -375,7 +477,7 @@ function formatObservation(drift) {
     const sections = drift.affected_sections.slice(0, TEXT_LIMIT).join(", ");
     const moves = drift.moved_rows.slice(0, TEXT_LIMIT).map(({ item, items, before, after }) => `${items?.join(" + ") ?? item ?? "Row"} ${before.section} #${before.row} → ${before.section === after.section ? "" : after.section + " "}#${after.row}`);
     return [
-        `Drift: ${drift.items_added} added, ${drift.items_removed} removed, sections changed: ${drift.sections_changed}, rows moved: ${drift.rows_moved} (${drift.rows_reassigned} across releases). Membership changed: ${drift.membership_changed}. Order-only: ${drift.order_only}.`,
+        `Drift: ${drift.items_added} added, ${drift.items_removed} removed, sections changed: ${drift.sections_changed}, rows moved: ${drift.rows_moved} (${drift.rows_reassigned} across releases). Membership changed: ${drift.membership_changed}.${drift.membership_uncertain ? " Some historical membership is uncertain." : ""} Order-only: ${drift.order_only}.`,
         ...(sections ? [`Sections: ${sections}${drift.sections_changed > TEXT_LIMIT ? ", …" : ""}.`] : []),
         ...(moves.length ? [`Moved: ${moves.join(" | ")}${drift.rows_moved > TEXT_LIMIT ? " | …" : ""}.`] : []),
     ].join("\n");
@@ -396,7 +498,11 @@ function renderedEvidence(options) {
     const current = new Map();
     const former = new Map();
     const source = new Map();
-    const singletonTitles = new Map();
+    const singletons = new Map();
+    const projection = {
+        entryFrom: options.entryFrom, sectionBy: options.sectionBy, conventional: options.conventional,
+        statusRegistry: options.statusRegistry,
+    };
     const lines = new Map();
     for (const item of options.items) {
         if (!item.id)
@@ -438,66 +544,84 @@ function renderedEvidence(options) {
         const ids = issueIds.get(JSON.stringify([issue, title]));
         return ids?.size === 1 ? ids.values().next().value : undefined;
     };
-    /** Retain the renderer's standalone title evidence for a candidate mirror. */
-    const titlesFor = (id, records) => {
-        const cached = singletonTitles.get(id);
+    /** Render each candidate in isolation to recover its native standalone prose and groups. */
+    const singletonFor = (id) => {
+        const cached = singletons.get(id);
         if (cached)
             return cached;
-        const titles = new Set();
-        for (const record of records) {
-            createChangelog({ items: [{ ...record, status: "closed" }], entryFrom: options.entryFrom, itemRefStyle: "label" }, ({ claim }) => {
+        const witness = { titles: new Set(), headings: new Set() };
+        for (const record of source.get(id) ?? []) {
+            const single = { ...record, status: "closed", dependencies: [], [frozenPairingSource]: undefined };
+            createChangelog({ ...projection, items: [single], itemRefStyle: "label" }, ({ claim, section }) => {
                 const reference = [...claim.matchAll(TERMINAL_REF)].at(-1);
                 if (reference)
-                    titles.add(claim.slice(0, reference.index));
+                    witness.titles.add(claim.slice(0, reference.index));
+                witness.headings.add(groupHeading(section));
             });
         }
-        singletonTitles.set(id, titles);
-        return titles;
+        singletons.set(id, witness);
+        return witness;
     };
-    /** Inspect the committed occurrence before applying any current pairing to it. */
-    const hasPair = (pair, committed, independentDelivery) => {
+    /** Confirm historical plain pairs from evidence about the committed occurrence. */
+    const hasPair = (pair, heading, committed, independentDelivery) => {
         const key = JSON.stringify(pair.ids);
         const titles = current.get(key);
         if (!committed)
             return titles?.has(pair.title) === true;
         const [deliveryId, mirrorId] = pair.ids;
-        const mirrors = source.get(mirrorId) ?? [];
-        const knownSingleton = titlesFor(mirrorId, mirrors).has(pair.singletonTitle);
-        if (knownSingleton && (independentDelivery || !titles?.has(pair.title)))
+        const mirrors = (source.get(mirrorId) ?? []).filter((mirror) => (mirror.author === "pm-github" || mirror.github_import === true) && releaseIssueUrl(mirror) !== undefined);
+        const singleton = singletonFor(mirrorId);
+        const separateGroup = heading !== "" && !(heading === "Breaking Changes" && options.breakingChanges)
+            && singleton.headings.size > 0 && !singleton.headings.has(heading);
+        const knownSingleton = singleton.titles.has(pair.singletonTitle);
+        if (knownSingleton && independentDelivery)
             return false;
-        // A verified surviving pair can change prose, but cannot take ownership of
-        // a separately witnessed committed occurrence.
-        if (titles)
+        const upstream = pair.upstream !== undefined && mirrors.some((mirror) => releaseIssueUrl(mirror) === pair.upstream);
+        if (upstream)
             return true;
         const deliveries = source.get(deliveryId) ?? [];
         if (!former.has(key)) {
-            former.set(key, new Set());
+            const groups = new Set();
+            former.set(key, groups);
             for (const delivery of deliveries) {
                 for (const mirror of mirrors) {
                     const items = [{ ...delivery, status: "closed" }, {
                             ...mirror, status: "closed",
                             dependencies: [...relatedDependencies(mirror), { id: delivery.id, kind: "related" }],
                         }];
-                    createChangelog({ items, entryFrom: options.entryFrom, itemRefStyle: "label" }, ({ kind, items, claim }) => {
+                    createChangelog({ ...projection, items, itemRefStyle: "label" }, ({ kind, items, section }) => {
                         if (kind === "item" && items.length === 2)
-                            recordPairClaim(claim, former);
+                            groups.add(groupHeading(section));
                     });
                 }
             }
         }
-        if (former.get(key).has(pair.title))
+        const formerGroups = former.get(key);
+        if (formerGroups.has(heading))
+            return separateGroup || undefined;
+        if (singleton.headings.has(heading) && (knownSingleton || formerGroups.size))
+            return false;
+        if (titles)
+            return undefined;
+        if (knownSingleton && !separateGroup)
+            return false;
+        if (deliveries.length || independentDelivery || !mirrors.length)
+            return false;
+        // A surviving mirror can corroborate an old delivery group. A dangling
+        // relationship also preserves uncertainty if both could use the same group.
+        if (separateGroup)
             return true;
-        // A surviving attributed mirror can corroborate a deleted delivery label.
-        // Prefer its dangling relationship. Older imports may retain only the label.
-        return !deliveries.length && !independentDelivery && mirrors.some((mirror) => (mirror.author === "pm-github" || mirror.github_import === true) && releaseIssueUrl(mirror) !== undefined
-            && (relatedDependencies(mirror).some(({ id }) => id.toLowerCase() === deliveryId)
-                || /^[\p{L}\p{N}]+-[\p{L}\p{N}_.-]+$/u.test(deliveryId)));
+        return mirrors.some((mirror) => relatedDependencies(mirror).some(({ id }) => id.toLowerCase() === deliveryId))
+            ? undefined : false;
     };
-    return { ...slots, hasPair, issueId, hasSingleton: (id, title) => titlesFor(id, source.get(id) ?? []).has(title) };
+    return { ...slots, hasPair, issueId, hasId: (id) => source.has(id),
+        breakingChanges: options.breakingChanges === true, labelGroups: options.sectionBy === "label" };
 }
 /** Build the same classification, diagnostic and recovery receipt for both file-check commands. */
 export function describeCheckDrift(committed, generated, options, parsed, invocation) {
-    const recognizeDependencies = (options.sectionBy ?? "category") === "category" || options.dependencyUpdates === true;
+    // Only category layout reserves this heading. Other layouts need an exact
+    // Git claim because a tracker type or label can have the same name.
+    const recognizeDependencies = (options.sectionBy ?? "category") === "category";
     const drift = observeCheckDrift(committed, generated, recognizeDependencies, renderedEvidence(options));
     const { classification, changedIn, comparedVersion } = diagnoseCheckDrift(committed, generated, RENDERING_VERSION, HISTORICAL_RENDERING_VERSIONS.map((version) => ({
         version, changedIn: RENDERING_PROFILES[version].changedIn,
