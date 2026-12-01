@@ -206,6 +206,12 @@ function hasCredentialParameter(parameters) {
     }
     return false;
 }
+/** Recognize URL-shaped input even when its authority cannot be parsed. */
+const NETWORK_URL_PREFIX = /^(?:(?:https?|wss?|ftp):[\\/]*|(?:[a-z][a-z\d+.-]*:)?[\\/]{2})/i;
+/** Recognize named parameters in URL fragments, including repeated separators. */
+function hasFragmentCredential(fragment) {
+    return hasCredentialParameter(new URLSearchParams(fragment.replace(/[?#]/g, "&")));
+}
 /** Recognize userinfo and credential parameters in a whole URL or network reference. */
 function carriesUrlCredentials(candidate, base) {
     const relative = candidate.startsWith("//") || candidate.startsWith("\\\\");
@@ -215,12 +221,11 @@ function carriesUrlCredentials(candidate, base) {
             return true;
         if (hasCredentialParameter(url.searchParams))
             return true;
-        if (hasCredentialParameter(new URLSearchParams(url.hash.slice(1).replace(/^\?/, ""))))
+        if (hasFragmentCredential(url.hash.slice(1)))
             return true;
     }
     // Encoded userinfo and malformed authorities still resemble network URLs.
-    const networkPrefix = /^(?:(?:https?|wss?|ftp):[\\/]*|(?:[a-z][a-z\d+.-]*:)?[\\/]{2})/i;
-    const prefix = networkPrefix.exec(candidate);
+    const prefix = NETWORK_URL_PREFIX.exec(candidate);
     if (!prefix)
         return false;
     const network = candidate.slice(prefix[0].length);
@@ -229,11 +234,12 @@ function carriesUrlCredentials(candidate, base) {
         return true;
     if (url?.hostname)
         return false;
-    const [path, fragment = ""] = network.split("#", 2);
+    const hash = network.indexOf("#");
+    const path = hash === -1 ? network : network.slice(0, hash);
     const query = path.indexOf("?");
     if (query !== -1 && hasCredentialParameter(new URLSearchParams(path.slice(query + 1))))
         return true;
-    return hasCredentialParameter(new URLSearchParams(fragment.replace(/^\?/, "")));
+    return hash !== -1 && hasFragmentCredential(network.slice(hash + 1));
 }
 /** Screen URL values embedded in flags or prose before encoding replay data. */
 function carriesRegenerationCredentials(arg) {
@@ -241,10 +247,18 @@ function carriesRegenerationCredentials(arg) {
     const base = arg.startsWith("--item-url-base=") ? "https://example.invalid" : undefined;
     if (carriesUrlCredentials(value, base))
         return true;
-    // Quotes can be part of userinfo. Keep each token intact, including
-    // network paths and custom schemes, and check adjacent web URLs separately.
-    for (const part of value.split(/\s+|(?=(?:https?|wss?|ftp):)/i)) {
-        if (carriesUrlCredentials(part.replace(/^[("'\[<{]+/, "")))
+    for (const word of value.split(/\s+/)) {
+        // The full word may contain a credential whose value starts with a scheme.
+        if (carriesUrlCredentials(word))
+            return true;
+        const adjacent = word.split(/(?=(?:https?|wss?|ftp):)|[=,("'\[<{](?=(?:[a-z][a-z\d+.-]*:)?[\\/]{2})/i);
+        if (adjacent.length === 1)
+            continue;
+        if (adjacent.some((candidate) => carriesUrlCredentials(candidate)))
+            return true;
+        // Keep named values intact even when another URL begins inside a parameter.
+        if (adjacent.some((candidate) => NETWORK_URL_PREFIX.test(candidate)) &&
+            hasFragmentCredential(word))
             return true;
     }
     return false;

@@ -311,6 +311,8 @@ test("regeneration screens credentials before any replay representation", () => 
       ...["'", '"', "<", ">"].map((char) => ({ title: `Notes https://fixture:replay${char}secret@example.invalid/path` })),
       { title: "Notes https://example.invalid/path,https://fixture:replay'secret@other.invalid/path" },
       { title: "Notes <//fixture:replay-secret@example.invalid/path>" },
+      { title: "Reference =//fixture:replay-secret@example.invalid/path" },
+      { title: "Reference url=s3://fixture:replay-secret@example.invalid/path" },
       { title: "Notes s3://fixture:replay-secret@example.invalid/path" },
       { title: "Notes s3://fixture:replay-secret%40example.invalid/path" }]) {
       const guidance = regenerationCommand(options, ["node", CLI], platform);
@@ -336,13 +338,16 @@ test("regeneration screens credentials in URL parameters", () => {
     `https://example.invalid/path?X-Api-Key=${marker}`,
     `https://example.invalid:bad/path?secret_key=${marker}`,
     `https://example.invalid:bad/path#refresh_token=${marker}`,
+    `https://example.invalid:bad/path#note#refresh_token=${marker}`,
+    `https://example.invalid/path?password=https:${marker}`,
+    `https://example.invalid/path?view=full,https://other.invalid/path?password=https:${marker}`,
     `https://example.invalid/path?token=&token=${marker}`,
     `//example.invalid/path?X-Amz-Signature=${marker}`,
     `https://example.invalid/path#refresh_token=${marker}`,
   ];
   for (const platform of ["linux", "win32"] as const) {
     for (const url of urls) {
-      for (const options of [{ "item-url-base": url }, { "pm-arg": [`--url=${url}`] }]) {
+      for (const options of [{ "item-url-base": url }, { "pm-arg": [`--url=${url}`] }, { title: `Notes ${url}` }]) {
         const denied = regenerationCommand(options, [process.execPath, "cli.js"], platform);
         assert.equal(denied.command, undefined);
         assert.deepEqual(denied.argv, []);
@@ -375,6 +380,8 @@ test("regeneration preserves ordinary titles across shells and diagnostics", (t)
   for (const platform of ["linux", "win32"] as const) {
     const relative = regenerationCommand({ "item-url-base": "/docs?access_token=synthetic-token" }, [process.execPath, "cli.js"], platform);
     assert.ok(relative.input_required);
+    const publicLink = regenerationCommand({ "item-url-base": "https://example.invalid:bad/path?view=https:public" }, [process.execPath, "cli.js"], platform);
+    assert.ok(publicLink.command);
     const guide = regenerationCommand({ title, output }, [process.execPath, "cli.js"], platform);
     assert.ok(guide.command);
     assert.ok(guide.argv.includes(`--title=${title}`));
