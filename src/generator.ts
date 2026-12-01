@@ -2318,11 +2318,21 @@ const DOCUMENT_PATH_CHARS = "\\p{L}\\p{M}\\p{N}\\w./\\\\" + DOCUMENT_PUNCTUATION
 // A Markdown link destination closes a document path with a fragment anchor:
 // inside `](...)` the `#` and its anchor travel with the path as one reference
 // (`[the guide](docs/security.md#installation)`), so the destination's words
-// never reach classification prose. A `#` outside a link destination still
+// never reach classification prose. CommonMark destinations may angle-bracket
+// the path (`](<docs/security.md#install>)`) and carry an optional trailing
+// title (`](docs/security.md#install "Title")`, also `'…'` or `(…)`), so the
+// destination match accepts both forms before the closing parenthesis; the
+// title and surrounding space stay outside the match because title words are
+// author prose, like link text. A `#` outside a link destination still
 // extends a filename token, so security.md#draft and security.md[backup] stay
 // rejected longer filenames.
+const LINKED_FRAGMENT_TAIL =
+  "(?=(?:[ \\t]+(?:\"[^\"\\r\\n]*\"|'[^'\\r\\n]*'|\\([^()\\r\\n]*\\)))?[ \\t]*\\))";
 const BARE_DOCUMENT_PATH = new RegExp(
-  "(?<![\\p{L}\\p{M}\\p{N}\\w./\\\\" + LEADING_PATH_BOUNDARY + "-])(?:(?<=\\]\\()[" + DOCUMENT_PATH_CHARS + "]+" + DOCUMENT_EXTENSION + "#[^\\s)]+(?=\\))" +
+  "(?<![\\p{L}\\p{M}\\p{N}\\w./\\\\" + LEADING_PATH_BOUNDARY + "-])(?:(?<=\\]\\()(?:" +
+    "<[" + DOCUMENT_PATH_CHARS + "]+" + DOCUMENT_EXTENSION + "#[^\\s>]*>" +
+    "|[" + DOCUMENT_PATH_CHARS + "]+" + DOCUMENT_EXTENSION + "#[^\\s)]+" +
+    ")" + LINKED_FRAGMENT_TAIL +
     "|[" + DOCUMENT_PATH_CHARS + "]+" + DOCUMENT_EXTENSION +
     "(?![\\p{L}\\p{M}\\p{N}\\w/\\\\" + TRAILING_PATH_BOUNDARY + "-]|\\.[\\p{L}\\p{M}\\p{N}\\w]))", "giu",
 );
