@@ -395,13 +395,23 @@ export default defineExtension({
                 if (result.changed && check) {
                     const committed = existsSync(result.output) ? readFileSync(result.output, "utf-8") : "";
                     const parsed = canonicalRegenerationOptions(ctx.options, generateCommand.flags ?? []);
-                    const { classification, message, details, guidance } = describeCheckDrift(committed, result.markdown, { ...generationOptions, output, mode }, parsed, ["pm", "--path", ctx.pm_root, ...(ctx.global.json ? ["--json"] : []), "changelog", "generate"]);
+                    const { classification, message, details, guidance } = describeCheckDrift(committed, result.markdown, { ...generationOptions, output, mode, checkPending }, parsed, ["pm", "--path", ctx.pm_root, ...(ctx.global.json ? ["--json"] : []), "changelog", "generate"]);
                     // The host prints details in ordinary text too. Keep the default refusal
                     // short and include the full receipt when the caller requests an encoding.
-                    const structured = ctx.global.json || ctx.global.outputFormat;
+                    const json = ctx.global.json || ctx.global.outputFormat === "json";
+                    const verificationErrors = [
+                        `rendering_version=${details.rendering_version}`,
+                        `previous_rendering_version=${details.previous_rendering_version}`,
+                        ...(details.rendering_changed_in ? [
+                            `rendering_changed_in=${details.rendering_changed_in}`,
+                            `compared_rendering_version=${details.compared_rendering_version}`,
+                        ] : []),
+                        ...(guidance && classification !== "tracker_changed" ? [`regeneration_argv=${JSON.stringify(guidance.argv)}`] : []),
+                    ];
                     throw new PmCliError(`Changelog is out of date: ${result.output}\n${message}`, EXIT_CODE.GENERIC_FAILURE, {
                         code: classification, required: guidance?.command,
-                        ...(structured ? { details } : {}),
+                        ...(json ? { verification_errors: verificationErrors } : {}),
+                        ...(json || ctx.global.outputFormat ? { details } : {}),
                     });
                 }
                 if (result.classification)

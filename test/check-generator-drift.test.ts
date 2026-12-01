@@ -50,7 +50,7 @@ function runCopiedCommand(command: string, shell: RegenerationGuidance["shell"],
 }
 
 /** Build a genuine plain-directory tracker and drive the production CLI. */
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, itemReferences: string[] = []) {
   const cwd = mkdtempSync(join(tmpdir(), "pm-check-rendering-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const pmRoot = join(cwd, ".agents/pm");
@@ -60,7 +60,7 @@ async function fixture(t: TestContext) {
   await add("check-alpha");
   await add("check-beta");
   const output = join(cwd, "CHANGELOG.md");
-  const args = ["--pm-root", pmRoot, "--version", "1.2.0", "--date", "2026-11-01", "--output", "CHANGELOG.md"];
+  const args = ["--pm-root", pmRoot, "--version", "1.2.0", "--date", "2026-11-01", "--output", "CHANGELOG.md", ...itemReferences];
   const run = (extra: string[] = []) => spawnSync(process.execPath, [CLI, ...args, ...extra], { cwd, encoding: "utf8" });
   assert.equal(run().status, 0);
   return { cwd, pmRoot, output, args, run, add };
@@ -90,7 +90,8 @@ test("real non-git tracker: a current-rendering reorder is tracker_changed and s
   assert.deepEqual(receipt.drift.moved_rows.map(({ before, after }: { before: { row: number }; after: { row: number } }) =>
     [before.row, after.row]), [[1, 2], [2, 1]]);
   assert.match(result.stderr, /0 added, 0 removed, sections changed: 1, rows moved: 2 .*Membership changed: false. Order-only: true./);
-  assert.match(result.stderr, /Moved: check-.*1.2.0 - 2026-11-01 #1 → #2/);
+  assert.deepEqual(receipt.drift.moved_rows.map(({ item }: { item: string | null }) => item), [null, null]);
+  assert.match(result.stderr, /Moved: Unidentified row Delivered check-beta \(check-beta\) 1.2.0 - 2026-11-01 #1 → #2/);
   assert.equal(readFileSync(f.output, "utf8"), committed, "check never writes");
   assertCopiedCommand(receipt.regeneration_command, receipt.regeneration_argv, receipt.regeneration_shell);
   const fixed = runCopiedCommand(receipt.regeneration_command, receipt.regeneration_shell, f.cwd);
@@ -176,7 +177,7 @@ test("previous rendering shares merge logic while retaining published whitespace
 });
 
 test("in-process checks expose all three diagnoses on the same real tracker", async (t) => {
-  const f = await fixture(t);
+  const f = await fixture(t, ["--item-ref-style", "toon", "--item-url-base", "https://example.test/items/"]);
   const original = readFileSync(f.output, "utf8");
   const entries = original.split("\n").filter((line) => line.startsWith("- "));
   const stdout = process.stdout.write, stderr = process.stderr.write, exitCode = process.exitCode;
@@ -447,12 +448,29 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
   assert.ok(!argv.some((arg) => /^--check(?:-pending)?(?:=|$)/u.test(arg)));
   const textArgv = argv.filter((arg) => arg !== "--json");
   assertCopiedCommand(requiredCommand(failureText), textArgv, payload.details.regeneration_shell);
-  assert.doesNotMatch(hostJson.stdout + hostJson.stderr, /verification_errors/);
+  const legacyVersions = [
+    `rendering_version=${RENDERING_VERSION}`,
+    `previous_rendering_version=${PREVIOUS_RENDERING_VERSION}`,
+  ];
+  assert.deepEqual(payload.verification_errors, legacyVersions);
+  const explicitJson = host(["--output-format", "json", ...hostArgs]);
+  assert.equal(explicitJson.status, 1, explicitJson.stderr);
+  assert.deepEqual(JSON.parse(explicitJson.stdout || explicitJson.stderr).verification_errors, legacyVersions);
   const hostToon = host(["--output-format", "toon", ...hostArgs]);
   assert.equal(hostToon.status, 1, hostToon.stderr);
   assert.match(hostToon.stdout + hostToon.stderr, /"order_only": true/);
   assert.doesNotMatch(hostToon.stdout + hostToon.stderr, /^\s*order_only: true$/mu);
   writeFileSync(f.output, current.replace("# Changelog\n", "# Changelog\n\n## Unreleased\n\nNo changes.\n"));
+  const upgradeJson = host(["--json", ...hostArgs, "--check-pending", "--mode=prepend"]);
+  assert.equal(upgradeJson.status, 1, upgradeJson.stderr);
+  const upgrade = JSON.parse(upgradeJson.stdout || upgradeJson.stderr);
+  assert.equal(upgrade.error_code ?? upgrade.code, "rendering_changed");
+  assert.deepEqual(upgrade.verification_errors, [
+    ...legacyVersions,
+    `rendering_changed_in=${upgrade.details.rendering_changed_in}`,
+    `compared_rendering_version=${upgrade.details.compared_rendering_version}`,
+    `regeneration_argv=${JSON.stringify(upgrade.details.regeneration_argv)}`,
+  ]);
   await assert.rejects(() => run({ checkPending: true, mode: "prepend" }), (error: unknown) => {
     assert.ok(error instanceof PmCliError);
     assert.equal(error.code, "rendering_changed");
@@ -460,8 +478,13 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
     assert.ok(error.context.required!.includes("--release-version=1.2.0"));
     assert.ok(!error.context.required!.includes("--releaseVersion"));
     assert.ok(!error.context.required!.includes("custom-extension-host.js"));
-    assert.equal(error.context.verification_errors, undefined);
     const argv = error.context.details?.regeneration_argv as string[];
+    assert.deepEqual(error.context.verification_errors, [
+      ...legacyVersions,
+      `rendering_changed_in=${error.context.details?.rendering_changed_in}`,
+      `compared_rendering_version=${error.context.details?.compared_rendering_version}`,
+      `regeneration_argv=${JSON.stringify(argv)}`,
+    ]);
     const shell = regenerationCommand({}, argv).shell;
     assertCopiedCommand(error.context.required!, argv, shell);
     assert.deepEqual(argv.slice(0, 3), ["pm", "--path", f.pmRoot]);
@@ -473,6 +496,14 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
     assert.equal(readFileSync(f.output, "utf8"), current);
     return true;
   });
+  writeFileSync(f.output, current.replace("# Changelog\n", "# Former title\n\n## Unreleased\n\n### Fixed\n\n- Stale (pending)\n"));
+  for (const flags of [[], ["--check-pending"]]) {
+    const result = host(["--json", ...hostArgs, ...flags]);
+    assert.equal(result.status, 1, result.stderr);
+    const drift = JSON.parse(result.stdout || result.stderr).details.drift;
+    assert.deepEqual(drift.affected_sections, flags.length ? ["Unreleased"] : []);
+    assert.deepEqual(drift.unidentified_rows?.map(({ section }: { section: string }) => section), flags.length ? ["Unreleased"] : undefined);
+  }
   writeFileSync(f.output, current.replace("# Changelog\n", "# Changelog\n\n## Unreleased\n\nNo changes.\n"));
   await assert.rejects(() => run({ checkPending: true, mode: "prepend" }), (error: unknown) => error instanceof PmCliError && error.code === "rendering_changed" && error.exitCode === 1);
   await f.add("check-new");
@@ -574,7 +605,13 @@ test("retained pre-2026.11.7 ordering is rendering_changed with its original upg
     assert.match(error.message, /rendering changed in 2026\.11\.7/);
     assert.equal(error.context.details?.rendering_changed_in, "2026.11.7");
     assert.equal(error.context.details?.compared_rendering_version, "2026.11.6");
-    assert.equal(error.context.verification_errors, undefined);
+    assert.deepEqual(error.context.verification_errors, [
+      `rendering_version=${RENDERING_VERSION}`,
+      `previous_rendering_version=${PREVIOUS_RENDERING_VERSION}`,
+      "rendering_changed_in=2026.11.7",
+      "compared_rendering_version=2026.11.6",
+      `regeneration_argv=${JSON.stringify(error.context.details?.regeneration_argv)}`,
+    ]);
     assert.match(error.message, /matches rendering profile 2026\.11\.6/);
     assert.doesNotMatch(error.message, /committed rendering/);
     return true;

@@ -7,15 +7,15 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#393","github_author:unbraind"
 created_at: "2026-11-29T09:32:37Z"
-updated_at: "2026-12-01T06:40:52.847Z"
+updated_at: "2026-12-01T08:55:44.218Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #393. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #393. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #393. Required fields can be filled after triage.
 expected_result: "A failing changelog check reports confirmed item additions and removals, affected release names, bounded move samples, and one replayable command for order-only drift. Identify historical ambiguity explicitly and carry the structured receipt through standalone and pm-host output."
-actual_result: "On 28977f2 a transferred citation hid one removal and changing presentation options double-counted one removal. Follow-on checks exposed ambiguous presentation aliases, draft claims, retained dependency rows and candidate IDs, and a supported singleton alternative. The corrected receipt uses corroborated evidence and preserves uncertainty when historical roles remain possible. Seventeen isolated reverts failed their matching assertions."
-comments[51]{created_at,author,text}:
+actual_result: "The pre-fix receipt inferred IDs from citations and prose, counted out-of-scope pending rows, and omitted the legacy host JSON array. The revised receipt uses explicit TOON IDs, reports unidentified row positions and text, scopes ordinary checks to released content, and preserves verification_errors for JSON consumers. Eleven isolated reverts failed matching assertions."
+comments[56]{created_at,author,text}:
   "2026-11-30T18:11:00.729Z",codex-agent,"Reproduced on a real plain-directory tracker: swapping two published rows exits 1 with tracker_changed and a timestamp/manual reorder hint, but no section, moved rows or membership verdict. The registered command also places renderer facts and regeneration argv under verification errors. Plan: share the comparison and receipt across both command entry points, preserving classification and read-only semantics."
   "2026-11-30T18:16:24.905Z",codex-agent,"Confirmed four downstream wrappers own their stale-file decision after generating Markdown. Filed #401 to preserve the drift receipt in pm-ops, pm-slack, pm-gantt-chart and pm-review; this package work keeps those wrappers unchanged. The published package check itself is shared by npm and Bun."
   "2026-11-30T18:29:15.255Z",codex-agent,"Implemented a shared file-check receipt using rendered item identity sets and section-local row matching before release moves. The compact refusal puts exact counts first, followed by up to three section names and moves. Structured output keeps five samples each and separates renderer facts from verification errors. Order-only keeps tracker_changed unless a historical renderer matches, and supplies one replayable regeneration invocation. npm and Bun packed CLI smoke replays restored the original bytes."
@@ -67,33 +67,34 @@ comments[51]{created_at,author,text}:
   "2026-12-01T06:33:42.047Z",codex-agent,"The follow-on Greptile case reproduced on c59cbd8 using a real prepend merge. The old note and the rendered tracker row can have the same committed bytes. When the same ID appears in the new release, the receipt incorrectly confirmed one addition. The comparison now preserves the possible historical tracker ID for set membership while kept notes alone continue to report no change."
   "2026-12-01T06:35:20.399Z",codex-agent,The prepend regression now covers an unchanged or renamed tracker title and an unrelated added item alongside the possible ID. Removing candidate retention reintroduces the phantom addition. Treating every retained candidate as relevant adds an uncertainty warning for an unrelated release. Both isolated reverts fail. Seventeen isolated reverts have failed their matching assertions across the round.
   "2026-12-01T06:40:45.882Z",codex-agent,"The final named file command passed 166 tests across diagnostics, host, packaging, shipped docs, routing, and milestones. The fresh-clone and source-archive portability check and the two follow-on linked cases passed. Build, test compilation, typecheck, docstring lint (343 declarations), package privacy scan (127 files with zero failures), and whitespace passed."
+  "2026-12-01T08:25:35.204Z",codex-agent,"The simplification round starts from aee936b plus origin/main fcc3c39. Remove historical citation and plain-suffix identity inference. An explicit TOON reference is durable visible identity. Anonymous physical rows keep their position and bounded text, and uncertain membership stays explicit. Scope the receipt to the check and restore the legacy JSON verification entries separately from diagnostic details."
+  "2026-12-01T08:36:45.246Z",codex-agent,"On the previous code all four findings reproduced: a citation deletion returned no uncertainty, ordinary check counted stale Unreleased, stdin prose became two IDs, and host JSON omitted verification_errors. The explicit-identity rewrite removes the superseded heuristic tests and replaces their guarantees with visible TOON, anonymous occurrence, and targeted host contract cases. The older TOON and default recovery review claims remain contradicted by the pinned host output."
+  "2026-12-01T08:39:37.445Z",codex-agent,"Eight isolated behavioral reverts failed their matching assertions: citation identity, suffix identity, ordinary pending scope, legacy JSON verification entries, Git note ambiguity, plain paired reorder identity, bounded anonymous row text, and retained pending link definitions. The same pinned-host test confirms quoted TOON detail keys and a single default required command. Tests and their proofs use a disposable tracker or copy with telemetry disabled."
+  "2026-12-01T08:50:51.531Z",codex-agent,"Three additional isolated reverts failed their matching assertions. Trimming all trailing whitespace hid a released Markdown hard break, accepting unavailable link evidence declared an unverified order-only change, and comparing reference discovery order suppressed guidance on a pure row reorder. These regressions keep pending scope consistent with the effect of pending definitions on released Markdown."
+  "2026-12-01T08:55:27.897Z",codex-agent,"Round 7 local results: diagnostic tests 25/25, linked named-file tests 87/87, and the final compiled pinned-host text, JSON and TOON regression 1/1. Build, test compilation, typecheck, docstring lint (336 declarations), package content scan (127 files with zero failures) and whitespace checks passed. Eleven isolated reverts failed their matching assertions. The exact-head CI gate will certify full-suite coverage and the release gate."
 files[6]:
   - path: src/check-diagnostics.ts
     scope: project
-    note: Round 6 citation occurrence ownership and committed presentation groups
+    note: Read explicit TOON identities and unidentified physical rows
   - path: src/check-drift.ts
     scope: project
   - path: src/cli.ts
     scope: project
   - path: src/extension.ts
     scope: project
+    note: Legacy verification errors and additive drift details
   - path: test/check-diagnostics.test.ts
     scope: project
-    note: Round 6 citation transfer and historical presentation regression matrices
+    note: "Explicit identity, unidentified text and check scope regression cases"
   - path: test/check-generator-drift.test.ts
     scope: project
-    note: Portable recovery-command assertion and host receipts
-tests[10]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+    note: "Pinned host text, JSON and TOON compatibility"
+tests[5]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=2 test/check-diagnostics.test.ts,project,codex-agent,"2026-11-30T18:19:47.917Z",local_mutation,feat/check-names-drifted-sections
   PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=2 test/check-generator-drift.test.ts test/shipped-docs.test.ts test/verify-package.test.ts,project,codex-agent,"2026-11-30T22:39:37.487Z",local_mutation,feat/check-names-drifted-sections
   PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=2 test/ci-codeql.test.ts test/ci-routing.test.ts test/milestones.test.ts,project,codex-agent,"2026-11-30T23:58:48.556Z",local_mutation,feat/check-names-drifted-sections
   "PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=2 --test-name-pattern=\"proof controls complete in a fresh clone and a source archive\" test/proof-baseline.test.ts",project,codex-agent,"2026-12-01T00:15:21.677Z",local_mutation,feat/check-names-drifted-sections
-  "PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=2 --test-name-pattern=\"prepend preserves witnessed|shared citation and prose|surviving delivery witnesses|historical dependency bullets|breaking presentation preserves historical\" test/check-diagnostics.test.ts",project,codex-agent,"2026-12-01T01:53:30.476Z",local_mutation,feat/check-names-drifted-sections
-  "PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=2 --test-name-pattern=\"exact paired rows|committed custom dependency|unique citation survives|deleted opaque label|ambiguous deleted counterparts|identical Git and tracker|equivalent shared citations|release move samples distinguish\" test/check-diagnostics.test.ts",project,codex-agent,"2026-12-01T03:16:25.423Z",local_mutation,feat/check-names-drifted-sections
-  "PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=2 --test-name-pattern=\"every affected duplicate|shared citation witnesses cannot|current Git note competing|usage limits legacy\" test/check-diagnostics.test.ts",project,codex-agent,"2026-12-01T03:40:19.224Z",local_mutation,feat/check-names-drifted-sections
-  "PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=2 --test-name-pattern=\"committed citation candidates cannot|committed citation presentations reconcile\" test/check-diagnostics.test.ts",project,codex-agent,"2026-12-01T04:58:32.686Z",local_mutation,feat/check-names-drifted-sections
-  "PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=1 --test-name-pattern=\"historical presentation lookalikes\" test/check-diagnostics.test.ts",project,codex-agent,"2026-12-01T05:41:14.739Z",local_mutation,feat/check-names-drifted-sections
-  "PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=1 --test-name-pattern=\"unchanged prepend history keeps|reordering identical pair prose\" test/check-diagnostics.test.ts",project,codex-agent,"2026-12-01T06:14:32.326Z",local_mutation,feat/check-names-drifted-sections
+  PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=2 test/check-generator-drift.test.ts test/check-pending.test.ts test/extension.test.ts test/cli-coverage.test.ts test/shipped-docs.test.ts,project,codex-agent,"2026-12-01T08:36:36.787Z",local_mutation,feat/check-names-drifted-sections
 docs[2]{path,scope}:
   docs/usage.md,project
   README.md,project

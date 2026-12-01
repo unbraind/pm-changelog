@@ -331,7 +331,8 @@ async function main(args = process.argv.slice(2)) {
         let driftMessage;
         if (options.check && result.changed) {
             const committed = existsSync(outputPath) ? readFileSync(outputPath, "utf-8") : "";
-            const diagnosis = describeCheckDrift(committed, result.markdown, { ...generationOptions, output: outputPath, mode: options.mode }, regenerationOptions, [process.execPath, fileURLToPath(import.meta.url)]);
+            const diagnosis = describeCheckDrift(committed, result.markdown, { ...generationOptions, output: outputPath, mode: options.mode,
+                checkPending: options.checkPending }, regenerationOptions, [process.execPath, fileURLToPath(import.meta.url)]);
             Object.assign(summary, { classification: diagnosis.classification, ...diagnosis.details });
             driftMessage = diagnosis.message + (diagnosis.guidance ? "\n" + diagnosis.guidance.message : "");
             summary.message = driftMessage;

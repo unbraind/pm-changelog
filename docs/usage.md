@@ -99,44 +99,31 @@ profile, the check uses that profile's section boundaries and whitespace rules.
 For a failing difference, an exact match to any older rendering profile reports `rendering_changed`
 and names the matched profile; profiles are tried newest first. Other differences,
 including entry-only reorders without that evidence, are `tracker_changed`.
-The counts show items added and removed, affected releases, and moved rows.
-`membership_changed` compares the set of tracker IDs across all releases.
-Plain IDs and TOON links carry tracker IDs. Multiple rows can cite one GitHub
-issue, so the check uses tracker IDs when available and matches individual
-citation occurrences otherwise. An explicit tracker ID takes precedence over
-a citation match in the same release group. An extra Breaking Changes appearance
-shares the ordinary row's identity. The check uses each file's own headings and
-rows to recognize repeated Breaking Changes and label appearances across layout
-changes.
+The counts show confirmed item additions and removals, affected releases, and
+moved rows. A matching TOON link label and filename establish a tracker ID.
+Plain parentheticals, GitHub citations and Git notes have unidentified tracker
+identity. A changed unidentified row includes its section, one-based bullet
+position, and bounded Markdown text. The receipt sets `membership_uncertain`
+when unidentified rows could affect the membership verdict. The structured
+`unidentified_rows_count` covers unmatched occurrences. `unidentified_rows`
+contains a bounded sample.
 
 A row's coordinates are its release name and one-based bullet position.
 Moving an item to another release increments `rows_reassigned` even when
 membership stays the same. A paired bullet that moves together counts as one
-move and includes both IDs in `items`. A split reports the ID that moved.
+move and includes both explicit IDs in `items`. A split reports the ID that moved.
+Identical unidentified rows can show a physical move with `item: null` and
+`text`. `order_only: true` describes an exact permutation within release groups.
+Blank lines and indented details stay with their entry.
 
-Historical pairs can draw on the committed group and surviving tracker records.
-When the old Markdown can represent either a pair or a singleton,
-`membership_uncertain: true` accompanies the confirmed counts. It also covers
-ambiguous shared citations, unmatched plain legacy labels, and lost presentation
-rows that could represent independent items. Identical tracker and Git note text
-can also leave the historical row kind uncertain.
-
-Git-derived dependency notes contribute to row positions and move samples.
-Their changes leave tracker membership unchanged. Prepended releases preserve
-the resolved row kind in unchanged historical sections. A tracker group named
-Dependencies can still contribute tracker IDs when its historical evidence
-identifies an item. If an ambiguous historical row could already represent
-an ID in the new release, the check reports uncertainty about that addition.
-
-`order_only: true` requires a pure reorder within a release and certain item
-membership. Blank lines and indented details stay with their entry.
-Default text shows up to three section names and three moves after the counts.
-The standalone `--json` receipt includes the structured `drift` object at the
-top level. A pm host with structured error details includes it under
-`details.drift` in `--json` and explicit
-`--output-format toon` errors. Each structured sample contains up to five
-entries, with reassigned rows first and one-based bullet positions within each
-release. A preamble-only edit can have zero affected release sections.
+Default text shows up to three section names, three moves, and one unidentified
+row after the counts. The standalone `--json` receipt includes `drift` at the
+top level. The pm host includes it under `details.drift` in JSON and explicit
+TOON errors. Host JSON retains the legacy `verification_errors` entries for
+rendering versions and upgrade regeneration arguments. Each structured sample
+contains up to five entries, with reassigned moves first. A preamble-only edit
+can have zero affected release sections. Ordinary failure receipts omit
+Unreleased rows. `--check-pending` includes them.
 
 File-output checks (`--check` with `--output`, including its default
 `CHANGELOG.md`) exit **1** for drift in versioned sections or the preamble, and for
