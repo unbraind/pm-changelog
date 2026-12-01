@@ -362,6 +362,11 @@ test("regeneration screens credentials in URL parameters", () => {
     `https://example.invalid/path?oauth2_id_token=${marker}`,
     `https://example.invalid/path?oauth_signature=${marker}`,
     `https://example.invalid/path?oauth_token_secret=${marker}`,
+    `https://example.invalid/path?oauth_client_secret=${marker}`,
+    `https://example.invalid/path?Provider-OAuth2-Client-Assertion=${marker}`,
+    `https://example.invalid/path#oauth_code_verifier=${marker}`,
+    `https://example.invalid/path?oauth_code=${marker}`,
+    `https://example.invalid/path?client_assertion=${marker}`,
   ];
   for (const platform of ["linux", "win32"] as const) {
     for (const url of urls) {
@@ -380,7 +385,7 @@ test("regeneration screens credentials in URL parameters", () => {
 
 test("scoped Windows replay paths survive PM projection", () => {
   const pmRoot = String.raw`C:\repository-stem\.agents\pm`;
-  const base = "https://example.invalid/@team?view=full&access_token=&oauth_token=&oauth_token_count=2";
+  const base = "https://example.invalid/@team?view=full&access_token=&oauth_token=&oauth_token_count=2&oauth_client_id=fixture&oauth_state=public";
   const prefix = "regeneration_argv=";
   for (const output of [String.raw`C:\repository-stem\@team\notes.md`, String.raw`C:\repository-stem\%40team\notes.md`]) {
     const guide = regenerationCommand({ output, "item-url-base": base }, [process.execPath, "cli.js", "--path", pmRoot], "win32");

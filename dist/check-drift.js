@@ -190,7 +190,7 @@ function powerShellRegenerationCommand([runtime, ...args]) {
 }
 /** Normalized URL parameter names that can carry authentication or signing secrets. */
 const CREDENTIAL_PARAMETERS = new Set([
-    "accesstoken", "apikey", "auth", "authorization", "authtoken", "awsaccesskeyid", "clientsecret",
+    "accesstoken", "apikey", "auth", "authorization", "authtoken", "awsaccesskeyid", "clientassertion", "clientsecret",
     "credential", "idtoken", "key", "passwd", "password", "refreshtoken", "secret", "sig", "signature",
     "sastoken", "securitytoken", "sessiontoken", "subscriptionkey", "token", "xamzcredential",
     "xamzsecuritytoken", "xamzsignature", "xgoogcredential",
@@ -198,13 +198,16 @@ const CREDENTIAL_PARAMETERS = new Set([
 ]);
 /** Credential-specific suffixes also recognize provider-prefixed key names. */
 const CREDENTIAL_KEY_SUFFIXES = ["apikey", "apitoken", "privatekey", "secretaccesskey", "secretkey", "signingkey"];
-/** OAuth credentials can use versioned and provider-prefixed parameter names. */
-const OAUTH_CREDENTIAL_KEY = /oauth[12]?(?:(?:access|refresh|id)?token(?:secret)?|consumersecret|signature|verifier)$/;
+/** These names identify private values when qualified by an OAuth prefix. */
+const OAUTH_CREDENTIAL_PARAMETERS = new Set(["code", "codeverifier", "consumersecret", "verifier"]);
 /** Check names after URL decoding, preserving ordinary selectors and empty parameters. */
 function hasCredentialParameter(parameters) {
     for (const [name, value] of parameters) {
         const normalized = name.toLowerCase().replace(/[-_]/g, "");
-        if (value && (CREDENTIAL_PARAMETERS.has(normalized) || OAUTH_CREDENTIAL_KEY.test(normalized) ||
+        const oauthStart = normalized.lastIndexOf("oauth");
+        const oauthName = oauthStart === -1 ? "" : normalized.slice(oauthStart + "oauth".length)
+            .replace(/^[12]/, "").replace(/tokensecret$/, "token");
+        if (value && (CREDENTIAL_PARAMETERS.has(normalized) || CREDENTIAL_PARAMETERS.has(oauthName) || OAUTH_CREDENTIAL_PARAMETERS.has(oauthName) ||
             CREDENTIAL_KEY_SUFFIXES.some((suffix) => normalized.endsWith(suffix))))
             return true;
     }
