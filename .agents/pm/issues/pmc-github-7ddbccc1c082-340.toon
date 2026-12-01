@@ -3,11 +3,11 @@ title: "classifyItem lets a title keyword (security, deprecated) outrank type an
 description: "GH issue #340: https://github.com/unbraind/pm-changelog/issues/340 · author @unbraind · created 2026-11-11T08:05:31Z · updated 2026-11-11T08:05:31Z"
 type: Issue
 pm_format_version: 4
-status: in_progress
+status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#340","github_author:unbraind"
 created_at: "2026-11-11T08:05:31Z"
-updated_at: "2026-12-01T16:43:40.419Z"
+updated_at: "2026-12-01T17:19:43.516Z"
 author: pm-github
 acceptance_criteria: "Regeneration keeps every released section byte for byte across the classifier upgrade and applies the new precedence to Unreleased.; Repaired Issue, Bug, Bugfix and Defect items default to Fixed before title-only CVE or deprecation signals.; Markdown, structured sections, summaries and claim categories agree on release-specific grouping.; Document the five supported filename extensions and the category for the PDF control in Unreleased.; Warn once per item with a qualifying Fixed occurrence across visible release windows even when an earlier occurrence is Added."
 deferred_fields[2]{field,reason}:
