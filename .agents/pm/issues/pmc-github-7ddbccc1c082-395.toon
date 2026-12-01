@@ -7,13 +7,13 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#395","github_author:unbraind"
 created_at: "2026-11-29T15:12:57Z"
-updated_at: "2026-12-01T01:48:09.854Z"
+updated_at: "2026-12-01T01:59:16.919Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #395. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #395. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #395. Required fields can be filled after triage.
-comments[33]{created_at,author,text}:
+comments[35]{created_at,author,text}:
   "2026-11-30T19:58:05.491Z",codex-agent,Reproduced three LF-only mutation seams on equivalent CRLF source and quote loss with PowerShell Legacy native argument passing. Implementing exact copied argv through the shared CLI and extension guidance and exercising the independent behavioral proofs from CRLF copies.
   "2026-11-30T20:08:57.605Z",codex-agent,Recorded separate POSIX shell assumptions in the release preparation entry point under GitHub issue #403. Published-file comparison was tracked under #363 and the generator-drift proof under #346. The copied command launches the installed PM JavaScript entry directly on Windows. The independent proof cases restore the original checkout bytes.
   "2026-11-30T20:19:10.476Z",codex-agent,Behavioral revert proofs ran in disposable package copies. Restoring legacy PowerShell word quoting failed 2 assertions covering the exact standalone and hosted headings. Restoring the Windows pm shim invocation failed the launcher assertion. Removing CRLF normalization failed all 3 independent proof tests at their mutation seams. The unchanged target behavior remains under fixed and restored controls for each proof.
@@ -47,6 +47,8 @@ comments[33]{created_at,author,text}:
   "2026-12-01T01:39:55.804Z",codex-agent,"Round 2 final local evidence: the generator-drift file passed 36/36. The named reference batch passed 73/74 on the pre-recovery snapshot; the sole fresh-clone and source-archive control then passed 1/1 from current source, covering all 74 reference tests. Eight baseline selectors and the pinned linked proof also passed. Typecheck, fresh-build parity, test build, documentation lint (67 files and 337 declarations), workflow YAML, and the 123-file package scan passed. All changes are within paths already in the PR."
   "2026-12-01T01:45:18.575Z",codex-agent,"On round 2 head eccc177, native Windows failed two newly exercised controls. The documented proof reached its mutation test, but PowerShell exited without creating the relative output in the expected fixture. The hosted receipt also incurred PM substring redaction and a text diagnostic budget ceiling when a scoped path and repeated escaped argv entered the error. Make the test shell location explicit, avoid fixture names overlapping the diagnostic classification, and keep hosted command and argv in their dedicated fields without duplicating them in the prose."
   "2026-12-01T01:47:58.944Z",codex-agent,"The Windows follow-up passed the five named replay selectors locally. In an isolated package, restoring the duplicate hosted remedy failed the new in-process test because the same copied command appeared in both prose and the required field. The harness explicitly sets the PowerShell working directory and retains the relative-output assertion. Typecheck, test build, and documentation lint passed again."
+  "2026-12-01T01:57:39.753Z",codex-agent,"On 4b4e586 the hosted scoped replay advanced through both output formats and the token check. On Windows the host suppresses its optional safe retry hint, so the test accepts omission and still rejects any retry other than the safe help command. The isolated Windows proof still produced no relative file after an explicit location change. Separate the argv contract from shell execution while preserving every assertion. The existing proof selector exercises the exact argv mutation, and the same quoted shell replay runs independently in native Windows CI."
+  "2026-12-01T01:59:11.021Z",codex-agent,"The six selected tests passed on the split fixture. The documented host-argv case still requires one fixed pass, one failed behavioral mutation, and one restored pass. The independent quoted-shell test retains the relative file and exact heading checks and is selected in native Windows CI. No proof script or package implementation was changed by this follow-up."
 files[12]{path,scope}:
   .github/workflows/ci.yml,project
   scripts/accept-stable-review.ts,project

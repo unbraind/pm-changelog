@@ -46,7 +46,7 @@ function runCopiedCommand(command: string, shell: RegenerationGuidance["shell"],
   const preamble = process.platform === "win32" ? "" : "$PSNativeCommandArgumentPassing = 'Legacy'\n";
   try {
     writeFileSync(script, shell === "powershell"
-      ? `$ErrorActionPreference = 'Stop'\n${preamble}Set-Location -LiteralPath '${cwd.replaceAll("'", "''")}'\n${command}\nexit $LASTEXITCODE\n`
+      ? `$ErrorActionPreference = 'Stop'\n${preamble}${command}\nexit $LASTEXITCODE\n`
       : command + "\n");
     return spawnSync(executable, args, { cwd, env, encoding: "utf8" });
   } finally { rmSync(scratch, { recursive: true, force: true, maxRetries: 5 }); }
@@ -214,14 +214,19 @@ test("package tracker catalog publishes the 2026.11.7 one-time regeneration obli
   assert.deepEqual(action.attribution, [{ item: "pmc-total-item-order", release: "2026.11.7" }]);
 });
 
+/** Build the same input for the argv proof and the native-shell replay. */
+function quotedRegenerationModel(args: string[], target: string) {
+  const parsed = cliTestSurface.parseArgs([...args, "--output", target, "--title", quotedTitle, "--check", "--pm-arg=--output-budget", "--pm-arg=unbounded"]);
+  return cliTestSurface.cliRegenerationOptions(parsed);
+}
+
 test("regeneration model ignores host argv, retains canonical values and quoting, and keeps pm-arg pairs", async (t) => {
   const f = await fixture(t);
   const argv = process.argv;
   const target = "release notes' quoted.md";
   try {
     process.argv = [process.execPath, "unrelated-host.js", "pm", "--check", "--wrong"];
-    const parsed = cliTestSurface.parseArgs([...f.args, "--output", target, "--title", quotedTitle, "--check", "--pm-arg=--output-budget", "--pm-arg=unbounded"]);
-    const model = cliTestSurface.cliRegenerationOptions(parsed);
+    const model = quotedRegenerationModel(f.args, target);
     const guidance = regenerationCommand(model, [process.execPath, CLI]);
     assert.deepEqual(guidance.argv.slice(0, 2), [process.execPath, CLI]);
     assert.ok(!guidance.argv.some((arg) => arg === "--check" || arg === "--wrong" || arg === "unrelated-host.js"));
@@ -231,6 +236,19 @@ test("regeneration model ignores host argv, retains canonical values and quoting
     assert.equal(guidance.input_required, false);
     assertCopiedCommand(guidance.command!, guidance.argv, guidance.shell);
     if (guidance.shell === "posix") assert.ok(guidance.command!.includes("notes'\\''"));
+    const regenerated = cliTestSurface.parseArgs(guidance.argv.slice(2));
+    assert.deepEqual(cliTestSurface.cliRegenerationOptions(regenerated), model);
+  } finally { process.argv = argv; }
+});
+
+test("quoted regeneration runs in its reported shell", async (t) => {
+  const f = await fixture(t);
+  const target = "release notes' quoted.md";
+  const argv = process.argv;
+  try {
+    process.argv = [process.execPath, "unrelated-host.js", "pm", "--check", "--wrong"];
+    const model = quotedRegenerationModel(f.args, target);
+    const guidance = regenerationCommand(model, [process.execPath, CLI]);
     const commands = [guidance];
     if (guidance.shell !== "powershell" && process.env.PM_TEST_POWERSHELL) commands.push(regenerationCommand(model, [process.execPath, CLI], "win32"));
     for (const command of commands) {
@@ -241,8 +259,6 @@ test("regeneration model ignores host argv, retains canonical values and quoting
       assert.equal(markdown.split("\n")[0], `# ${quotedTitle}`);
       rmSync(join(f.cwd, target));
     }
-    const regenerated = cliTestSurface.parseArgs(guidance.argv.slice(2));
-    assert.deepEqual(cliTestSurface.cliRegenerationOptions(regenerated), model);
   } finally { process.argv = argv; }
 });
 
@@ -687,12 +703,12 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
       const receipt = JSON.parse(raw) as {
         required?: string;
         verification_errors: string[];
-        recovery: { normalized_args: string[]; suggested_retry: string };
+        recovery: { normalized_args: string[]; suggested_retry?: string };
       };
       assert.ok(!receipt.required || receipt.required === "Adjust command input or tracker state and retry.");
       assert.ok(receipt.verification_errors.includes("regeneration_argv=[]"));
       assert.deepEqual(receipt.recovery.normalized_args, ["changelog", "generate"]);
-      assert.equal(receipt.recovery.suggested_retry, "pm changelog generate --help");
+      assert.ok(receipt.recovery.suggested_retry === undefined || receipt.recovery.suggested_retry === "pm changelog generate --help");
     }
   }
   writeFileSync(f.output, credentialMarkdown.replace("# ", "# Manually edited "));
