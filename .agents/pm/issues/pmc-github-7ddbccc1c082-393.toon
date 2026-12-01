@@ -7,15 +7,15 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#393","github_author:unbraind"
 created_at: "2026-11-29T09:32:37Z"
-updated_at: "2026-12-01T03:52:04.454Z"
+updated_at: "2026-12-01T05:28:39.296Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #393. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #393. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #393. Required fields can be filled after triage.
 expected_result: "A failing changelog check reports confirmed item additions and removals, affected release names, bounded move samples, and one replayable command for order-only drift. Identify historical ambiguity explicitly and carry the structured receipt through standalone and pm-host output."
-actual_result: "Eight regressions failed on 83e3c01 and four follow-on regressions failed on b51d6cf. The corrected receipt preserves exact paired reorder and historical layout evidence, recovers unique citation IDs, counts surplus ordinary rows, disambiguates affected releases, and reports genuinely ambiguous historical evidence. Sixteen isolated reverts failed their matching assertions. The host command matches structured argv in POSIX and PowerShell forms."
-comments[34]{created_at,author,text}:
+actual_result: On 28977f2 a transferred citation hid one removal and changing presentation options double-counted one removal. The corrected file check reserves witness IDs across physical group occurrences and derives presentation aliases from each document. Both adversarial matrices pass. Six isolated behavioral reverts failed their matching assertions.
+comments[38]{created_at,author,text}:
   "2026-11-30T18:11:00.729Z",codex-agent,"Reproduced on a real plain-directory tracker: swapping two published rows exits 1 with tracker_changed and a timestamp/manual reorder hint, but no section, moved rows or membership verdict. The registered command also places renderer facts and regeneration argv under verification errors. Plan: share the comparison and receipt across both command entry points, preserving classification and read-only semantics."
   "2026-11-30T18:16:24.905Z",codex-agent,"Confirmed four downstream wrappers own their stale-file decision after generating Markdown. Filed #401 to preserve the drift receipt in pm-ops, pm-slack, pm-gantt-chart and pm-review; this package work keeps those wrappers unchanged. The published package check itself is shared by npm and Bun."
   "2026-11-30T18:29:15.255Z",codex-agent,"Implemented a shared file-check receipt using rendered item identity sets and section-local row matching before release moves. The compact refusal puts exact counts first, followed by up to three section names and moves. Structured output keeps five samples each and separates renderer facts from verification errors. Order-only keeps tracker_changed unless a historical renderer matches, and supplies one replayable regeneration invocation. npm and Bun packed CLI smoke replays restored the original bytes."
@@ -50,10 +50,14 @@ comments[34]{created_at,author,text}:
   "2026-12-01T03:40:14.598Z",codex-agent,"All four follow-on review examples failed on b51d6cf: duplicate affected release names collapsed, shared citations swallowed a surplus row, a Git note was counted as a tracker removal, and the documentation overstated the legacy-label condition. The detector now assigns shared citations a bounded number of ordinary occurrences per group. It reports uncertainty when exact Git and tracker prose conflict, with separate historical groups retaining the previous one-removal assertion."
   "2026-12-01T03:46:51.263Z",codex-agent,"The final diagnostic file passes 55 assertions. The follow-on fixes add five isolated revert failures for distinct affected headings, surplus shared-citation rows, competing Git and tracker claims, and legacy-label wording in each of the two documents. The eleven other independent proofs also failed as expected on the final source. Exact conflicting histories receive the same uncertain verdict because the committed file can be byte-identical. The positive Git fixture keeps its original exact-count assertion with the earlier group as the corroborating witness."
   "2026-12-01T03:52:00.032Z",codex-agent,"All seven linked commands passed after the follow-on fixes: 55 diagnostic, 79 host and package, 27 routing and milestone, one portability case covering a fresh clone and a source archive, and three overlapping focused groups of five, eight and four cases. Build, test compilation, typecheck, docstring lint (342 declarations), privacy scan (127 files with zero failures), and whitespace passed. The package pin was retained. The downstream wrappers remain tracked in #401."
+  "2026-12-01T04:53:45.799Z",codex-agent,"Round 6 starts on 28977f2 with the fetched base zero behind. An ordinary bullet's explicit identity occupies its release and group before any citation fallback can claim it. Historical presentation aliases must use evidence in the committed section instead of future layout options. The previous five CodeRabbit threads are covered by the round-five proofs, and the two old host claims were disproved by pinned-host checks."
+  "2026-12-01T04:58:14.677Z",codex-agent,Both round-six regressions failed on 28977f2. Transferring a citation to a survivor produced zero removals. Dropping a historically repeated cited row after disabling presentation features produced two removals for one item. The fixed path reserves direct and paired witnesses across all physical groups of a row before granting citations. Each document's headings and citation groups supply its own presentation evidence.
+  "2026-12-01T04:59:56.600Z",codex-agent,"Six independent reverts each failed their matching assertion after restoration of the other fixes: source candidate selection, exact prose reconciliation, residual matching, alias group reservation, historical Breaking Changes repetition, and historical label repetition. The citation matrix covers different and identical titles, plain and linked evidence, four section groupings, and three current reference styles. The presentation matrix covers changed grouping and breaking flags, shared and distinct citations, emoji headings, and two reference styles."
+  "2026-12-01T05:28:32.612Z",codex-agent,"All eight linked commands passed: 57 diagnostic, 79 host and packaging, 27 routing and milestone, one portability check covering a fresh clone and source archive, and four overlapping focused groups of five, eight, four and two cases. Build, test compilation, typecheck, docstring lint (343 declarations), package privacy scan (127 files with zero failures), and whitespace passed. The tracker pin and coverage thresholds were retained. Independent downstream wrappers remain tracked in #401."
 files[6]:
   - path: src/check-diagnostics.ts
     scope: project
-    note: "Round 5 exact reorders, scoped row roles, citation certainty and release labels"
+    note: Round 6 citation occurrence ownership and committed presentation groups
   - path: src/check-drift.ts
     scope: project
   - path: src/cli.ts
@@ -62,11 +66,11 @@ files[6]:
     scope: project
   - path: test/check-diagnostics.test.ts
     scope: project
-    note: Round 5 historical ambiguity and renderer evidence regression matrix
+    note: Round 6 citation transfer and historical presentation regression matrices
   - path: test/check-generator-drift.test.ts
     scope: project
     note: Portable recovery-command assertion and host receipts
-tests[7]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+tests[8]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=2 test/check-diagnostics.test.ts,project,codex-agent,"2026-11-30T18:19:47.917Z",local_mutation,feat/check-names-drifted-sections
   PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=2 test/check-generator-drift.test.ts test/shipped-docs.test.ts test/verify-package.test.ts,project,codex-agent,"2026-11-30T22:39:37.487Z",local_mutation,feat/check-names-drifted-sections
   PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=2 test/ci-codeql.test.ts test/ci-routing.test.ts test/milestones.test.ts,project,codex-agent,"2026-11-30T23:58:48.556Z",local_mutation,feat/check-names-drifted-sections
@@ -74,6 +78,7 @@ tests[7]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   "PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=2 --test-name-pattern=\"prepend preserves witnessed|shared citation and prose|surviving delivery witnesses|historical dependency bullets|breaking presentation preserves historical\" test/check-diagnostics.test.ts",project,codex-agent,"2026-12-01T01:53:30.476Z",local_mutation,feat/check-names-drifted-sections
   "PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=2 --test-name-pattern=\"exact paired rows|committed custom dependency|unique citation survives|deleted opaque label|ambiguous deleted counterparts|identical Git and tracker|equivalent shared citations|release move samples distinguish\" test/check-diagnostics.test.ts",project,codex-agent,"2026-12-01T03:16:25.423Z",local_mutation,feat/check-names-drifted-sections
   "PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=2 --test-name-pattern=\"every affected duplicate|shared citation witnesses cannot|current Git note competing|usage limits legacy\" test/check-diagnostics.test.ts",project,codex-agent,"2026-12-01T03:40:19.224Z",local_mutation,feat/check-names-drifted-sections
+  "PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=2 --test-name-pattern=\"committed citation candidates cannot|committed citation presentations reconcile\" test/check-diagnostics.test.ts",project,codex-agent,"2026-12-01T04:58:32.686Z",local_mutation,feat/check-names-drifted-sections
 docs[2]{path,scope}:
   docs/usage.md,project
   README.md,project

@@ -37,8 +37,6 @@ type RenderedEvidence = ReturnType<typeof indexClaims> & {
     historicalDependency: (text: string) => boolean;
     trackerTitle: (id: string, title: string) => boolean;
     hasId: (id: string) => boolean;
-    breakingChanges: boolean;
-    labelGroups: boolean;
 };
 /** Bind emitted renderer claims to their original bullet slots, even in a merged document. */
 declare function indexClaims(markdown: string, lines: Map<number, RowClaim>): {

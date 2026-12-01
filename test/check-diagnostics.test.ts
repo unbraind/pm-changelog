@@ -1026,3 +1026,46 @@ test("usage limits legacy-label uncertainty to unmatched rows", () => {
     assert.match(readFileSync(path, "utf8"), /unmatched (?:plain )?legacy label/u, path);
   }
 });
+
+test("committed citation candidates cannot reuse a witnessed ordinary slot", () => {
+  const cited = { id: "pm-retired", title: "Retired task (old) (client)", type: "Task", status: "closed",
+    close_reason: "Implemented", tags: ["shared", "gh:example/project#42"] };
+  const survivor = { ...cited, id: "pm-live", title: "Surviving task", tags: ["shared"] };
+  for (const sectionBy of ["category", "type", "status", "label"] as const) {
+    for (const itemUrlBase of [undefined, "https://example.com/items"]) {
+      for (const sameTitle of [false, true]) {
+        const retired = sameTitle ? { ...cited, title: survivor.title } : cited;
+        const settings = { version: "1.0.0", itemRefStyle: "github" as const, itemUrlBase, sectionBy };
+        const before = createChangelog({ ...settings, items: [retired, survivor] }).markdown;
+        for (const itemRefStyle of ["github", "label", "toon"] as const) {
+          const options = { ...settings, itemRefStyle, items: [{ ...survivor, tags: cited.tags }] };
+          const drift = describeCheckDrift(before, createChangelog(options).markdown, options, {}, ["pm-changelog"]).details.drift;
+          assert.deepEqual([drift.items_added, drift.items_removed, drift.membership_changed], [0, 1, true],
+            `${sectionBy}/${itemRefStyle}/sameTitle=${sameTitle}/linked=${Boolean(itemUrlBase)}`);
+        }
+      }
+    }
+  }
+});
+
+test("committed citation presentations reconcile independently of current layout", () => {
+  const common = { title: "Same prose", type: "Task", status: "closed", close_reason: "Implemented" };
+  const remove = { ...common, id: "pm-remove", tags: ["breaking", "compatibility", "gh:example/project#42"] };
+  const keep = { ...common, id: "pm-keep", tags: ["gh:example/project#42", "retained"] };
+  for (const sectionBy of ["category", "type", "label"] as const) {
+    for (const emojiPrefix of [false, true]) {
+      for (const currentSection of ["category", "label", "status"] as const) {
+        for (const itemRefStyle of ["github", "label"] as const) {
+          for (const survivor of [keep, { ...keep, tags: ["gh:example/project#99", "retained"] }]) {
+            const old = { version: "1.0.0", items: [remove, survivor], sectionBy, breakingChanges: true, emojiPrefix, itemRefStyle: "github" as const };
+            const committed = createChangelog(old).markdown;
+            const options = { ...old, sectionBy: currentSection, breakingChanges: false, items: [survivor], itemRefStyle };
+            const drift = describeCheckDrift(committed, createChangelog(options).markdown, options, {}, ["pm-changelog"]).details.drift;
+            assert.deepEqual([drift.items_added, drift.items_removed, drift.membership_changed], [0, 1, true],
+              `${sectionBy}->${currentSection}/${itemRefStyle}/emoji=${emojiPrefix}/${survivor.tags[0]}`);
+          }
+        }
+      }
+    }
+  }
+});

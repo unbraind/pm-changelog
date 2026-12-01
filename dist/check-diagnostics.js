@@ -139,20 +139,6 @@ function identifyRows(sections, evidence, recognizeDependencies, committed, exac
     const rows = [];
     const slots = new Map();
     const standalone = new Set();
-    const witnessed = new Set();
-    /** Assign at most one known citation identity per group occurrence. */
-    const assignCitation = (row, ids) => {
-        if (ids.length > 1)
-            row.possibleCitations = ids;
-        const id = ids.length === 1 ? ids[0] : undefined;
-        if (id) {
-            const slot = JSON.stringify([row.releaseKey, row.group, id]);
-            if (!witnessed.has(slot))
-                row.ids = [id];
-            witnessed.add(slot);
-            standalone.add(id);
-        }
-    };
     for (const [sectionKey, section] of sections) {
         for (const row of section.rows) {
             const location = JSON.stringify([sectionKey, row.group]);
@@ -195,35 +181,30 @@ function identifyRows(sections, evidence, recognizeDependencies, committed, exac
             if (committed && claim?.ids.length === 2 && (!pair || exactReorder()))
                 row.ids = claim.ids;
             row.reference = ref[3] ? { issue: ref[3].toLowerCase() } : { id: decodeTrackerRef((ref[1] ?? ref[2])) };
-            let fallbackCitation;
             if ("id" in row.reference)
                 standalone.add(row.reference.id);
             else if (committed && !pair?.linked) {
                 const citation = evidence?.citationIds(row.reference.issue, line.slice(0, ref.index), row.heading);
                 if (citation) {
-                    if (!pair || citation.exact)
-                        assignCitation(row, citation.exact ?? citation.all);
-                    else
-                        fallbackCitation = citation.all;
+                    row.citation = { exact: citation.exact !== undefined, ids: citation.exact ?? citation.all };
+                    if (citation.exact?.length === 1)
+                        standalone.add(citation.exact[0]);
                 }
             }
-            rows.push({ row, pair, fallbackCitation });
+            rows.push({ row, pair });
         }
     }
-    for (const { row, pair, fallbackCitation } of rows) {
+    for (const { row, pair } of rows) {
         if (row.ids.length)
             continue;
-        if (pair) {
+        if (pair && !(row.citation?.exact && row.citation.ids.length === 1)) {
             const verdict = pair.linked || evidence?.hasPair(pair, row.heading, committed, standalone.has(pair.ids[0]));
             if (verdict) {
                 row.ids = pair.ids;
-                row.possibleCitations = undefined;
                 continue;
             }
             if (committed && evidence && verdict === undefined)
                 row.possibleDelivery = pair.ids[0];
-            else if (fallbackCitation)
-                assignCitation(row, fallbackCitation);
         }
         const reference = row.reference;
         if ("id" in reference)
@@ -264,8 +245,12 @@ function matchOccurrences(before, after, key) {
     }
     return matches;
 }
-/** Join repeated presentation rows using the citation group or the ordinary assigned group. */
-function presentationAliases(section, breakingChanges, labelGroups) {
+/** Prefer a direct or uniquely corroborated identity when pairing presentation rows. */
+function citationWitness(row) {
+    return row.ids[0] ?? (row.citation?.exact && row.citation.ids.length === 1 ? row.citation.ids[0] : undefined);
+}
+/** Recognize each document's presentation groups from its own headings and repeated bullets. */
+function presentationAliases(section) {
     const appearances = new Map();
     for (const row of section.rows) {
         if (!row.reference || !("issue" in row.reference) || row.ids.length > 1)
@@ -278,51 +263,96 @@ function presentationAliases(section, breakingChanges, labelGroups) {
     const aliases = new Map();
     /** Each extra group can claim a representative at most once per occurrence. */
     const bind = (extras, entries) => {
-        for (const [extra, entry] of matchOccurrences(extras, entries, (row) => row.ids[0] ?? "")) {
-            if (extra.ids.length && entry.ids.length && extra.ids[0] !== entry.ids[0])
+        for (const [extra, entry] of matchOccurrences(extras, entries, (row) => citationWitness(row) ?? "")) {
+            const extraId = citationWitness(extra);
+            const entryId = citationWitness(entry);
+            if (extraId && entryId && extraId !== entryId)
                 continue;
-            if (!entry.ids.length)
+            if (!entryId && extraId) {
                 entry.ids = extra.ids;
-            if (entry.ids.length) {
-                entry.possibleCitations = undefined;
-                extra.possibleCitations = undefined;
+                entry.citation = extra.citation;
             }
             aliases.set(extra, entry);
         }
     };
     for (const { rows, citationTag } of appearances.values()) {
-        const ordinary = rows.filter((row) => !(breakingChanges && row.breakingPresentation));
-        if (labelGroups) {
-            const confirmed = ordinary.filter((row) => row.heading.toLowerCase() === citationTag);
-            for (const entries of groupRows(ordinary, (row) => row.group).values()) {
-                if (entries[0].heading.toLowerCase() !== citationTag)
-                    bind(entries, confirmed);
-            }
+        const ordinary = rows.filter((row) => !row.breakingPresentation);
+        const confirmed = ordinary.filter((row) => row.heading.toLowerCase() === citationTag);
+        for (const entries of groupRows(ordinary, (row) => row.group).values()) {
+            if (entries[0].heading.toLowerCase() !== citationTag)
+                bind(entries, confirmed);
         }
-        const duplicate = rows.filter((row) => breakingChanges && row.breakingPresentation);
+        const duplicate = rows.filter((row) => row.breakingPresentation);
         bind(duplicate, ordinary.filter((row) => !aliases.has(row)));
     }
     return aliases;
 }
+/** A physical group in one occurrence of a release. */
+function rowScope(row) {
+    return JSON.stringify([row.releaseKey, row.group]);
+}
+/** Reserve IDs in every physical group represented by an ordinary row. */
+function rowSlots(sections, aliases) {
+    const scopes = new Map();
+    const groups = new Map();
+    for (const { rows } of sections.values()) {
+        for (const row of rows) {
+            const scope = rowScope(row);
+            const occupied = groups.get(scope) ?? new Set();
+            groups.set(scope, occupied);
+            const owner = aliases.get(row) ?? row;
+            const presentations = scopes.get(owner) ?? new Set();
+            presentations.add(occupied);
+            scopes.set(owner, presentations);
+        }
+    }
+    /** Test whether an independent row still has room for this identity. */
+    const free = (row, id) => [...scopes.get(row)].every((occupied) => !occupied.has(id));
+    /** Keep a row's witnesses visible to subsequent claims from any citation. */
+    const assign = (row, ids) => {
+        row.ids = ids;
+        for (const occupied of scopes.get(row))
+            for (const id of ids)
+                occupied.add(id);
+    };
+    for (const row of scopes.keys())
+        assign(row, row.ids);
+    return { free, assign };
+}
 /** Match issue-link occurrences by exact prose before reconciling residual rows for each URL. */
-function reconcileIssueRows(before, after, evidence) {
-    const presentations = [];
+function reconcileIssueRows(before, after) {
+    const presentations = { before: new Map(), after: new Map() };
     const renderedIds = new Set([...after.values()].flatMap(({ rows }) => rows.flatMap(({ ids }) => ids)));
     const issues = new Map();
     for (const [side, sections] of [["before", before], ["after", after]]) {
         for (const section of sections.values()) {
-            const aliases = evidence && (evidence.breakingChanges || evidence.labelGroups)
-                ? presentationAliases(section, evidence.breakingChanges, evidence.labelGroups) : undefined;
-            if (aliases?.size)
-                presentations.push(aliases);
+            const aliases = presentationAliases(section);
+            for (const [extra, entry] of aliases)
+                presentations[side].set(extra, entry);
             for (const row of section.rows) {
-                if (aliases?.has(row) || !row.reference || !("issue" in row.reference) || row.ids.length > 1)
+                if (aliases.has(row) || !row.reference || !("issue" in row.reference) || row.ids.length > 1)
                     continue;
                 const { issue } = row.reference;
                 const group = issues.get(issue) ?? { before: [], after: [] };
                 group[side].push(row);
                 issues.set(issue, group);
             }
+        }
+    }
+    if (!issues.size)
+        return;
+    const oldSlots = rowSlots(before, presentations.before);
+    const newSlots = rowSlots(after, presentations.after);
+    const historical = [...issues.values()].flatMap((group) => group.before);
+    for (const exact of [true, false]) {
+        for (const row of historical) {
+            if (row.ids.length || row.citation?.exact !== exact)
+                continue;
+            const ids = row.citation.ids.filter((id) => oldSlots.free(row, id));
+            if (ids.length === 1)
+                oldSlots.assign(row, ids);
+            else if (ids.length > 1)
+                row.possibleCitations = ids;
         }
     }
     for (const [issue, group] of issues) {
@@ -342,17 +372,19 @@ function reconcileIssueRows(before, after, evidence) {
         const scopedText = (row) => JSON.stringify([row.releaseKey, row.group, row.text]);
         /** Match each occurrence once and carry known identity across an unchanged row. */
         const match = (key, includeOld, includeNew) => {
-            const byKey = groupRows([...available].reverse().filter(includeNew), key);
+            const byKey = groupRows([...available].filter(includeNew), key);
             for (const row of unmatched) {
                 if (!includeOld(row))
                     continue;
-                const next = byKey.get(key(row))?.pop();
-                if (!next)
+                const candidates = byKey.get(key(row)) ?? [];
+                const index = candidates.findIndex((next) => (known(row) || oldSlots.free(row, next.ids[0])) && (known(next) || newSlots.free(next, row.ids[0])));
+                if (index < 0)
                     continue;
+                const next = candidates.splice(index, 1)[0];
                 if (known(row))
-                    next.ids = row.ids;
+                    newSlots.assign(next, row.ids);
                 else
-                    row.ids = next.ids;
+                    oldSlots.assign(row, next.ids);
                 available.delete(next);
                 unmatched.delete(row);
             }
@@ -362,30 +394,31 @@ function reconcileIssueRows(before, after, evidence) {
         match((row) => row.ids[0], known, known);
         for (const row of available)
             if (unknown(row))
-                row.ids = fallback();
+                newSlots.assign(row, fallback());
         match(scopedText, unknown, known);
         match((row) => row.text, unknown, known);
         const remaining = [...available];
-        let cursor = 0;
         for (const row of unmatched) {
-            if (unknown(row))
-                row.ids = remaining[cursor++]?.ids ?? [];
+            if (known(row))
+                continue;
+            const index = remaining.findIndex((next) => oldSlots.free(row, next.ids[0]));
+            if (index >= 0)
+                oldSlots.assign(row, remaining.splice(index, 1)[0].ids);
         }
-        for (const rows of groupRows(group.before, (row) => JSON.stringify([row.releaseKey, row.group])).values()) {
-            const claimed = new Set(rows.flatMap(({ ids }) => ids));
+        for (const rows of groupRows(group.before, rowScope).values()) {
             const residual = rows.filter(unknown);
-            const possible = new Set(residual.flatMap(({ possibleCitations }) => (possibleCitations ?? []).filter((id) => renderedIds.has(id) && !claimed.has(id))));
+            const possible = new Set(residual.flatMap((row) => (row.possibleCitations ?? []).filter((id) => renderedIds.has(id) && oldSlots.free(row, id))));
             // One available identity can explain one ordinary occurrence in this group.
             let slots = possible.size;
             for (const row of residual) {
-                if (slots && row.possibleCitations?.some((id) => possible.has(id)))
+                if (slots && row.possibleCitations?.some((id) => possible.has(id) && oldSlots.free(row, id)))
                     slots--;
                 else
-                    row.ids = fallback();
+                    oldSlots.assign(row, fallback());
             }
         }
     }
-    for (const aliases of presentations) {
+    for (const aliases of Object.values(presentations)) {
         for (const [extra, entry] of aliases)
             extra.ids = entry.ids;
     }
@@ -467,7 +500,7 @@ export function observeCheckDrift(committed, generated, recognizeDependencies = 
         && isEntryReorder(committed, generated);
     identifyRows(before, evidence, recognizeDependencies, true, exactReorder);
     identifyRows(after, evidence, recognizeDependencies, false, exactReorder);
-    reconcileIssueRows(before, after, evidence);
+    reconcileIssueRows(before, after);
     const oldRows = [...before.values()].flatMap(({ rows }) => rows);
     const newRows = [...after.values()].flatMap(({ rows }) => rows);
     for (const row of [...oldRows, ...newRows])
@@ -744,8 +777,7 @@ function renderedEvidence(options) {
             ? undefined : false;
     };
     return { ...slots, hasPair, citationIds, historicalDependency, trackerTitle: (id, title) => singletonFor(id).titles.has(title),
-        hasId: (id) => source.has(id),
-        breakingChanges: options.breakingChanges === true, labelGroups: options.sectionBy === "label" };
+        hasId: (id) => source.has(id) };
 }
 /** Build the same classification, diagnostic and recovery receipt for both file-check commands. */
 export function describeCheckDrift(committed, generated, options, parsed, invocation) {

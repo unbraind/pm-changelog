@@ -103,8 +103,11 @@ The counts show items added and removed, affected releases, and moved rows.
 `membership_changed` compares the set of tracker IDs across all releases.
 Plain IDs and TOON links carry tracker IDs. Multiple rows can cite one GitHub
 issue, so the check uses tracker IDs when available and matches individual
-citation occurrences otherwise. An extra Breaking Changes appearance shares
-the ordinary row's identity.
+citation occurrences otherwise. An explicit tracker ID takes precedence over
+a citation match in the same release group. An extra Breaking Changes appearance
+shares the ordinary row's identity. The check uses each file's own headings and
+rows to recognize repeated Breaking Changes and label appearances across layout
+changes.
 
 A row's coordinates are its release name and one-based bullet position.
 Moving an item to another release increments `rows_reassigned` even when
