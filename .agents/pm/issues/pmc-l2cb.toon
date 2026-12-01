@@ -1,0 +1,15 @@
+id: pmc-l2cb
+title: Preserve top-level appendix drift in the pending-only writer check
+description: ""
+type: Issue
+status: open
+priority: 2
+tags: []
+created_at: "2026-12-01T09:33:18.583Z"
+updated_at: "2026-12-01T09:33:23.738Z"
+author: codex-agent
+expected_result: An ordinary file check recognizes prose outside Unreleased as retained content when a new top-level heading ends the pending section.
+actual_result: "When a committed Unreleased section is followed by a level-one Appendix before a stable release, writeChangelog can report pending_only and changed false after the generated file drops the Appendix."
+files[1]{path,scope}:
+  src/generator.ts,project
+body: "Reproduced with writeChangelog and an in-memory closed item in a scratch directory. Generate a versioned changelog, insert an Unreleased bullet and a level-one Appendix before the unchanged release, then check against the same writer inputs. Review withoutUnreleasedSections in src/generator.ts, including prepend and replace boundaries and Setext headings. Related to the ordinary check behavior from #384 and the receipt scope in PR #402."

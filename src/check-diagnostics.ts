@@ -104,16 +104,16 @@ function readSections(markdown: string) {
 function checkProjection(input: string, checkPending: boolean) {
   const markdown = normalizeLineEndings(input);
   const boundaries = checkPending ? [] : fromMarkdown(markdown).children.flatMap((node) => {
-    if (node.type !== "heading" || node.depth !== 2) return [];
+    if (node.type !== "heading" || node.depth > 2) return [];
     const offset = node.position!.start.offset!;
-    const heading = releaseHeading(markdown, offset, node.position!.end.offset!);
-    return heading ? [{ offset, heading }] : [];
+    const heading = node.depth === 2 ? releaseHeading(markdown, offset, node.position!.end.offset!) : undefined;
+    return [{ offset, heading }];
   });
   const retained: string[] = [];
   const omitted: [number, number][] = [];
   let cursor = 0;
   for (const [index, boundary] of boundaries.entries()) {
-    if (normalizeReleaseHeadingKey(boundary.heading) !== "unreleased") continue;
+    if (normalizeReleaseHeadingKey(boundary.heading ?? "") !== "unreleased") continue;
     retained.push(markdown.slice(cursor, boundary.offset));
     cursor = boundaries[index + 1]?.offset ?? markdown.length;
     omitted.push([boundary.offset, cursor]);

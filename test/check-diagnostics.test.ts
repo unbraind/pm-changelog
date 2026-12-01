@@ -50,6 +50,27 @@ test("ordinary receipts preserve released hard breaks beside trailing pending no
   }
 });
 
+test("ordinary receipts preserve content after an Unreleased section's heading boundary", () => {
+  const pending = release("Unreleased", "Stale ([pm-stale](https://example.com/items/pm-stale.toon))");
+  const beforeRelease = release("2.0.0", "A", "B");
+  const afterRelease = release("2.0.0", "B", "A");
+  for (const heading of ["# Appendix", "Appendix\n========", "Appendix\n--------"]) {
+    const appendix = `${heading}\n\nExisting prose.\n\n`;
+    const before = pending + appendix + beforeRelease;
+    for (const prefix of [release("Unreleased", "Fresh"), ""]) {
+      const after = prefix + appendix + afterRelease;
+      const unchangedAppendix = describeCheckDrift(before, after, { items: [] }, {}, ["pm-changelog"]);
+      assert.equal(unchangedAppendix.details.drift.order_only, true, heading);
+      assert.ok(unchangedAppendix.guidance?.command, heading);
+      const editedAppendix = describeCheckDrift(before, after.replace("Existing prose", "Updated prose"), { items: [] }, {}, ["pm-changelog"]);
+      assert.equal(editedAppendix.details.drift.items_removed, 0, heading);
+      assert.equal(editedAppendix.details.drift.rows_moved, 2, heading);
+      assert.equal(editedAppendix.details.drift.order_only, false, heading);
+      assert.equal(editedAppendix.guidance, undefined, heading);
+    }
+  }
+});
+
 test("parenthetical titles supplied without a rendered ID stay unidentified", () => {
   const old = release("1.0.0", "Support HTTPS (stable)");
   const after = release("1.0.0", "Support HTTPS (beta)");
