@@ -204,7 +204,7 @@ order-only drift, and rendering upgrades.
   selected release window.
 - With `--stdin`, rerun the original pipe with the same input and omit the check flag
   for ordinary regeneration. For manual repair, replay that pipe with
-  `--check --stdout` and omit `--json` to see the preview.
+  `--check-preview` in place of the check flag and omit `--json` to see the preview.
 - A `pending_only` advisory already passes. Use `--check-pending` when you also
   want the check to enforce the pending notes.
 

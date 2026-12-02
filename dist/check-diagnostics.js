@@ -363,11 +363,11 @@ function formatObservation(drift) {
 }
 /** Show a read-only preview when the normal writer would leave check drift. */
 function manualCheckRemedy(parsed, invocation, hostPreview) {
-    const preview = regenerationCommand({ ...parsed, json: false, stdout: true }, [...(hostPreview ?? invocation), "--check"]);
+    const preview = regenerationCommand({ ...parsed, json: false, "check-preview": true }, hostPreview ?? invocation);
     const source = hostPreview ? "the preview’s JSON `changelog` field" : "the preview";
     const instructions = `Remedy: Manual repair required. Review and apply the changes from ${source}. Rerun the check.`;
     return instructions + "\n" + (preview.command === undefined
-        ? "For the preview, replay the original pipe with the same input, add --stdout to the original check and omit --json."
+        ? "For the preview, replay the original pipe with the same input, use --check-preview in place of the check flag and omit --json."
         : `Preview: ${preview.command}`);
 }
 /** Build the same classification, diagnostic and recovery receipt for both file-check commands. */

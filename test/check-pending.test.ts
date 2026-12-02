@@ -153,7 +153,7 @@ test("the repair preview keeps the file check scope when the newest tag has no s
   const result = run("--check", "--json");
   assert.equal(result.status, 1, result.stderr);
   assert.match(JSON.parse(result.stdout).remedy, /Manual repair required/u);
-  const preview = run("--check", "--stdout");
+  const preview = run("--check-preview");
   assert.equal(preview.status, 0, preview.stderr);
   assert.match(preview.stdout, /- pending-shipped/u);
   assert.doesNotMatch(preview.stdout, /^## 2026\.11\.13/mu);

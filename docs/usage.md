@@ -142,7 +142,7 @@ the file and exits **0** when generation succeeds.
 The remedy is based on whether the writer can clear the check. When it can,
 the receipt includes a regeneration invocation built from parsed options with
 canonical flag names. When it preserves bytes that still fail the check, the
-receipt gives a read-only preview command and asks the maintainer to apply the
+receipt gives a read-only `--check-preview` command and asks the maintainer to apply the
 reviewed changes by hand. In the pm extension the preview is the JSON
 `changelog` field. Recheck the file after applying the remedy. `--check`, `--check-pending`, `--github-output` and
 `--github-step-summary` are omitted so local regeneration needs no CI output files. Repeated `--pm-arg` values use

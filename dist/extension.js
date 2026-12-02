@@ -155,13 +155,15 @@ export default defineExtension({
                 { long: "--no-dependency-updates", description: "Disable git notes including the itemless default" },
                 { long: "--no-pending-release", description: "Nothing is being released right now: suppress the pending release window for an untagged package version" },
                 { long: "--check-pending", description: "Strict file check including pending notes; implies --check" },
+                { long: "--check-preview", description: "Return the full output expected by a file check without writing it" },
                 { long: "--check", description: "Check released history; pending notes are advisory" },
             ],
             async run(ctx) {
                 const output = ctx.options["output"] ?? "CHANGELOG.md";
-                const stdout = Boolean(ctx.options["stdout"]);
+                const checkPreview = booleanOption(ctx.options, "check-preview", "checkPreview");
+                const stdout = checkPreview || Boolean(ctx.options["stdout"]);
                 const checkPending = booleanOption(ctx.options, "check-pending", "checkPending");
-                const check = checkPending || Boolean(ctx.options["check"]);
+                const check = checkPreview || checkPending || Boolean(ctx.options["check"]);
                 const groupByOption = stringOption(ctx.options, "group-by", "groupBy") ?? "version";
                 const modeOption = ctx.options["mode"] ?? "replace";
                 // Throw (with a numeric exitCode) rather than returning { error }: the
@@ -298,7 +300,7 @@ export default defineExtension({
                 // Full-file history preserves sectionless releases; extraction and
                 // limited history still require the requested version, as in the CLI.
                 if (!requestedReleaseSuppressed(generationOptions) &&
-                    (!allReleaseTags || (stdout && !check) || limitValue !== undefined || generationOptions.sinceVersion !== undefined))
+                    (!allReleaseTags || (stdout && !checkPreview) || limitValue !== undefined || generationOptions.sinceVersion !== undefined))
                     withRequestedReleaseDiagnostics(() => assertRequestedRelease(generationOptions));
                 if (check) {
                     for (const warning of lintChangelogEntries(generationOptions))
@@ -373,7 +375,7 @@ export default defineExtension({
                 }
                 if (stdout) {
                     const generated = createChangelog(generationOptions);
-                    const merged = check
+                    const merged = checkPreview
                         ? writeChangelog({ ...generationOptions, output, mode, check, checkPending })
                         : mode === "prepend"
                             ? mergeChangelog(undefined, generated.markdown, { title: titleOption })

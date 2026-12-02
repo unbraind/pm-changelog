@@ -138,7 +138,7 @@ test("applying each printed check remedy clears the next file check", async (t) 
         assert.ok(failure.stderr.includes(receipt.remedy), failure.stderr);
         const command = /^Preview: (.+)$/mu.exec(failure.stderr);
         const preview = usesStdin
-          ? run(["--stdout"])
+          ? run(["--check-preview"])
           : runCopiedCommand(command?.[1] ?? assert.fail(receipt.remedy), shell, cwd);
         if (usesStdin) assert.match(receipt.remedy, /replay the original pipe with the same input/u);
         assert.equal(preview.status, 0, preview.stderr);
@@ -551,6 +551,9 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
   const reordered = readFileSync(f.output, "utf8");
   const extraHistory = "\n## 0.1.0\n\nKeep these older release notes.\n";
   writeFileSync(f.output, reordered + extraHistory);
+  const { result: directPreview } = await run({ checkPreview: true, mode: "prepend" });
+  assert.ok(directPreview && typeof directPreview === "object" && "changelog" in directPreview);
+  assert.equal(directPreview.changelog, current + extraHistory);
   const strictArgs = [...hostArgs, "--mode=prepend", "--check-pending"];
   const manual = host(["--json", ...strictArgs]);
   assert.equal(manual.status, 1, manual.stderr);

@@ -74,6 +74,7 @@ const KNOWN_OPTIONS = [
     "--check",
     "--check-links",
     "--check-pending",
+    "--check-preview",
     "--conventional",
     "--contributors",
     "--dependency-updates",
@@ -240,7 +241,7 @@ async function main(args = process.argv.slice(2)) {
     // history still require the requested version so an older release cannot
     // stand in for it. The pending opt-out retains its existing narrow meaning.
     if (!requestedReleaseSuppressed(generationOptions) &&
-        (!options.allReleaseTags || (options.stdout && !options.check) || options.limit !== undefined || options.sinceVersion !== undefined))
+        (!options.allReleaseTags || (options.stdout && !options.checkPreview) || options.limit !== undefined || options.sinceVersion !== undefined))
         assertRequestedRelease(generationOptions);
     if (options.auditEvidence) {
         const receipts = options.auditReceipts === undefined ? [] : parseClaimTestReceipts(readFileSync(options.auditReceipts, "utf-8"));
@@ -437,6 +438,7 @@ function parseArgs(args) {
         checkLinks: false,
         check: false,
         checkPending: false,
+        checkPreview: false,
         checkDiff: true,
         explain: false,
         githubOutput: false,
@@ -479,6 +481,11 @@ function parseArgs(args) {
                 break;
             case "--check-pending":
                 options.checkPending = true;
+                options.check = true;
+                break;
+            case "--check-preview":
+                options.checkPreview = true;
+                options.stdout = true;
                 options.check = true;
                 break;
             case "--check":
@@ -973,7 +980,7 @@ function writeCheckDiff(options, outputPath, generated) {
     });
     process.stderr.write(diff.text);
     if (diff.truncated) {
-        process.stderr.write(`... diff truncated: ${diff.omittedLines} more lines not shown (${DEFAULT_MAX_DIFF_LINES}-line cap). Add --stdout to the check command and omit --json to see the full preview.\n`);
+        process.stderr.write(`... diff truncated: ${diff.omittedLines} more lines not shown (${DEFAULT_MAX_DIFF_LINES}-line cap). Use --check-preview in place of the check flag and omit --json to see the full preview.\n`);
     }
 }
 /** Print `--explain` diagnostics to stderr: how many items each filter stage
@@ -1084,6 +1091,7 @@ Options:
                             On drift, also print a unified diff
                             (--- committed vs +++ generated) to stderr
       --check-pending       Strict file check including pending notes; implies --check
+      --check-preview       Print the full output expected by a file check without writing it
       --no-check-diff       With --check, suppress the drift diff; exit code unchanged
       --github-output       Write summary fields to $GITHUB_OUTPUT
       --set-output          Alias for --github-output
