@@ -8,11 +8,11 @@ import { dirname, join, resolve } from "node:path";
 import { PmClient, runInit } from "@unbrained/pm-cli/sdk";
 import { initGitFixture } from "../test/git-fixture.ts";
 import { scaledBudget, selectCommand } from "./acceptance-process.ts";
-import { proofEnvironment, proofHasBun } from "./proof-workspace.ts";
+import { proofEnvironment, proofHasBun, resolveProofCache } from "./proof-workspace.ts";
 
 const scratch = mkdtempSync(join(tmpdir(), "pm-stable-review-pack-"));
 const repository = resolve(import.meta.dirname, "..");
-const cache = process.argv[2] ?? scratch;
+const cache = resolveProofCache(process.argv[2], scratch);
 const pinned = (JSON.parse(readFileSync(join(repository, "package.json"), "utf8")) as { devDependencies: Record<string, string> }).devDependencies["@unbrained/pm-cli"];
 const childEnv: NodeJS.ProcessEnv = { ...proofEnvironment(scratch), npm_config_userconfig: devNull, NPM_CONFIG_PREFER_OFFLINE: "true", npm_config_cache: join(cache, "npm-cache"), BUN_INSTALL_CACHE_DIR: join(cache, "bun-cache"), NPM_CONFIG_AUDIT: "false", NPM_CONFIG_FUND: "false", GIT_CEILING_DIRECTORIES: dirname(scratch), GIT_AUTHOR_NAME: "Fixture", GIT_COMMITTER_NAME: "Fixture", GIT_AUTHOR_EMAIL: "fixture@example.invalid", GIT_COMMITTER_EMAIL: "fixture@example.invalid", GIT_AUTHOR_DATE: "2026-11-07T10:00:00Z", GIT_COMMITTER_DATE: "2026-11-07T10:00:00Z" };
 /** Capture installer output and run the packed launchers without inherited credentials. */

@@ -3,16 +3,24 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cpSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import test from "node:test";
 import { scaledBudget } from "../scripts/acceptance-process.ts";
-import { proofEnvironment, proofHasBun } from "../scripts/proof-workspace.ts";
+import { proofEnvironment, proofHasBun, resolveProofCache } from "../scripts/proof-workspace.ts";
 import { normalizeLineEndings } from "../src/line-endings.ts";
 
 test("proof subprocesses use a regular empty Git config inside their workspace", (t) => {
   const home = mkdtempSync(join(tmpdir(), "pm-proof-git-config-"));
   t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 5 }));
-  const env = proofEnvironment(home);
+  const savedNodeOptions = process.env.NODE_OPTIONS;
+  process.env.NODE_OPTIONS = "--require=proof-isolation-probe";
+  let env: NodeJS.ProcessEnv;
+  try {
+    env = proofEnvironment(home);
+    assert.equal(env.NODE_OPTIONS, undefined, "caller NODE_OPTIONS preloads must not reach proof children");
+  } finally {
+    if (savedNodeOptions === undefined) delete process.env.NODE_OPTIONS; else process.env.NODE_OPTIONS = savedNodeOptions;
+  }
   assert.ok(env.GIT_CONFIG_GLOBAL);
   assert.equal(dirname(env.GIT_CONFIG_GLOBAL), home);
   assert.ok(statSync(env.GIT_CONFIG_GLOBAL).isFile());
@@ -24,18 +32,40 @@ test("proof subprocesses use a regular empty Git config inside their workspace",
 test("the Bun probe distinguishes a Node-only environment from a required Bun gate", (t) => {
   const missing = mkdtempSync(join(tmpdir(), "pm-proof-no-bun-"));
   t.after(() => rmSync(missing, { recursive: true, force: true }));
-  assert.equal(proofHasBun({ PATH: missing }), false);
-  assert.throws(() => proofHasBun({ PATH: missing, PM_TEST_REQUIRE_BUN: "1" }), /requires Bun/);
+  const errors: string[] = [];
+  const writeError = console.error;
+  console.error = (message: unknown) => { errors.push(String(message)); };
+  try {
+    assert.equal(proofHasBun({ PATH: missing }), false);
+    // A .cmd-only Bun shim cannot launch without a shell; the skip must say so.
+    assert.match(errors.at(-1)!, /Bun executable not found.*Node-only/u);
+    assert.throws(() => proofHasBun({ PATH: missing, PM_TEST_REQUIRE_BUN: "1" }), /requires Bun/);
+    assert.equal(errors.length, 1, "the required-Bun refusal is not a logged skip");
+  } finally {
+    console.error = writeError;
+  }
+});
+
+test("the shared proof cache root resolves once for explicit and default roots", () => {
+  const scratch = mkdtempSync(join(tmpdir(), "pm-proof-cache-"));
+  try {
+    assert.equal(resolveProofCache(undefined, scratch), scratch);
+    const explicit = resolveProofCache("nested-cache", scratch);
+    assert.equal(explicit, resolve("nested-cache"));
+    assert.ok(isAbsolute(explicit), "a relative cache argument resolves against the repository, not each child cwd");
+  } finally {
+    rmSync(scratch, { recursive: true, force: true, maxRetries: 5 });
+  }
 });
 
 const cases = [
-  { script: "prove-contract-changes-revert.ts", rule: "shared entry-source policy", target: "src/generator.ts" },
-  { script: "prove-agent-contract-drift-revert.ts", rule: "complete release replay", target: "src/agent-contract-drift.ts" },
-  { script: "prove-agent-contract-drift-revert.ts", rule: "producer bounds", target: "src/agent-contract-drift.ts" },
-  { script: "prove-stable-fixture-hygiene.ts", rule: "stale-packed-dist", target: "scripts/accept-stable-review.ts" },
+  { script: "prove-contract-changes-revert.ts", rule: "shared entry-source policy", target: "src/generator.ts", identity: "rule" },
+  { script: "prove-agent-contract-drift-revert.ts", rule: "complete release replay", target: "src/agent-contract-drift.ts", identity: "rule" },
+  { script: "prove-agent-contract-drift-revert.ts", rule: "producer bounds", target: "src/agent-contract-drift.ts", identity: "rule" },
+  { script: "prove-stable-fixture-hygiene.ts", rule: "stale-packed-dist", target: "scripts/accept-stable-review.ts", identity: "mutation" },
 ];
 
-for (const { script, rule, target } of cases) {
+for (const { script, rule, target, identity } of cases) {
   test(`CRLF proof: ${rule}`, (t) => {
     const scratch = mkdtempSync(join(tmpdir(), "pm-crlf-proof-"));
     t.after(() => rmSync(scratch, { recursive: true, force: true, maxRetries: 5 }));
@@ -54,9 +84,19 @@ for (const { script, rule, target } of cases) {
     assert.equal(result.status, 0, result.error?.message ?? result.stdout + result.stderr);
     const records = result.stdout.trim().split(/\r?\n/).map((line) => JSON.parse(line) as Record<string, unknown>);
     const [receipt] = records;
-    assert.equal(receipt.rule ?? receipt.mutation, rule);
+    // Pin the receipt key each script actually prints instead of accepting either.
+    if (identity === "mutation") {
+      assert.equal(receipt.mutation, rule);
+      assert.equal("rule" in receipt, false, "the hygiene proof reports its mutation, not a rule");
+      assert.ok(receipt.reverted_fail);
+      assert.equal("behavioral_revert_fail" in receipt, false);
+    } else {
+      assert.equal(receipt.rule, rule);
+      assert.equal("mutation" in receipt, false, "the revert proofs report their rule, not a mutation");
+      assert.ok(receipt.behavioral_revert_fail);
+      assert.equal("reverted_fail" in receipt, false);
+    }
     assert.ok(receipt.fixed_pass);
-    assert.ok(receipt.behavioral_revert_fail ?? receipt.reverted_fail);
     assert.ok(receipt.restored_pass);
     assert.equal(receipt.restored_sha256, createHash("sha256").update(crlf, "utf8").digest("hex"));
     assert.equal(readFileSync(file, "utf8"), crlf);

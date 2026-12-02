@@ -10,7 +10,7 @@ import { decode, encode } from "@toon-format/toon";
 import { auditChangelogClaims, buildChangelogDocument, createChangelog, createChangelogSummary, formatClaimAudit, formatSummaryLine } from "../src/index.ts";
 import type { PmItem } from "../src/index.ts";
 import { scaledBudget, selectCommand } from "../scripts/acceptance-process.ts";
-import { proofEnvironment } from "../scripts/proof-workspace.ts";
+import { proofEnvironment, proofHasBun } from "../scripts/proof-workspace.ts";
 
 const declaration = { before: "Allowed", after: "Refused", migrate: "Handle the refusal" };
 const base: PmItem = { id: "fixture-projection", title: "Contract", type: "Task", status: "closed", close_reason: "Delivered PR #12" };
@@ -88,6 +88,9 @@ test("packed contract projections agree in Node and available Bun SDK, CLI and h
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const home = join(cwd, "home"); mkdirSync(home);
   const childEnv = { ...proofEnvironment(home), GIT_CEILING_DIRECTORIES: tmpdir() };
+  // The probe honors PM_TEST_REQUIRE_BUN, so a Bun-free run that requires Bun
+  // refuses here instead of silently passing the packed check Node-only.
+  const bunAvailable = proofHasBun(childEnv);
   /** Run real package tools without inherited credentials and surface assertion failures. */
   const run = (binary: string, args: string[], directory: string) => {
     const command = selectCommand(binary, args, { platform: process.platform, execPath: process.execPath, npmExecPath: process.env.npm_execpath, exists: existsSync });
@@ -106,9 +109,7 @@ test("packed contract projections agree in Node and available Bun SDK, CLI and h
   mkdirSync(join(consumer, "node_modules/@unbrained"), { recursive: true });
   symlinkSync(resolve("node_modules/@unbrained/pm-cli"), join(consumer, "node_modules/@unbrained/pm-cli"), "junction");
   cpSync(resolve("test/fixtures/contract-projection-consumer.ts"), join(consumer, "probe.ts"));
-  const bunVersion = spawnSync("bun", ["--version"], { env: childEnv, encoding: "utf8" });
-  const bunMissing = bunVersion.error !== undefined && "code" in bunVersion.error && bunVersion.error.code === "ENOENT";
-  const runtimes = bunMissing ? [process.execPath] : [process.execPath, "bun"];
+  const runtimes = bunAvailable ? [process.execPath, "bun"] : [process.execPath];
   for (const runtime of runtimes) {
     const output = run(runtime, ["probe.ts", join(cwd, runtime === "bun" ? "bun-tracker" : "node-tracker")], consumer);
     assert.match(output, /packed projections passed/);
@@ -142,4 +143,12 @@ test("packed contract projections run without Bun installed", (t) => {
   });
   assert.equal(result.status, 0, result.error?.message ?? result.stdout + result.stderr);
   assert.match(result.stdout, /pass 1/);
+  // Requiring Bun in the same Bun-free environment must fail the packed check
+  // instead of silently passing it Node-only.
+  const required = spawnSync(process.execPath, ["--test", "--test-concurrency=2", "--test-name-pattern=^packed contract projections agree", "test/contract-projections.test.ts"], {
+    cwd: resolve("."), encoding: "utf8", timeout: scaledBudget(120000),
+    env: { ...childEnv, PM_TEST_REQUIRE_BUN: "1" },
+  });
+  assert.notEqual(required.status, 0, "the required-Bun gate must refuse a Bun-free run");
+  assert.match(required.stdout + required.stderr, /requires Bun/);
 });
