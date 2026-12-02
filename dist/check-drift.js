@@ -1,18 +1,24 @@
 import { normalizeLineEndings, sameChangelogText } from "./line-endings.js";
 import { fromMarkdown } from "mdast-util-from-markdown";
-/** An advisory for file checks whose versioned Markdown still matches. */
+/** The original advisory for file checks with only Unreleased drift. */
 export const PENDING_ONLY_MESSAGE = "Drift classification: pending_only. Only Unreleased differs.";
+/** Read the prepared heading from the tag resolver's synthetic window. */
+export function preparedReleaseHeading(windows) {
+    return windows?.find(({ pending }) => pending)?.heading;
+}
 /** Compare retained bytes first, then the effective document-scoped definitions.
  * A missing file must still be created, even for an empty release history. */
-export function isPendingOnlyDrift(committed, generated, withoutPending) {
+export function comparePendingDrift(committed, generated, withoutPending) {
     if (committed === undefined)
-        return false;
+        return undefined;
     const existing = withoutPending(normalizeLineEndings(committed));
     const candidate = withoutPending(normalizeLineEndings(generated));
     if (existing.markdown !== candidate.markdown)
-        return false;
+        return undefined;
     const definitions = existing.linkedDefinitions();
-    return definitions !== undefined && definitions === candidate.linkedDefinitions();
+    if (definitions === undefined || definitions !== candidate.linkedDefinitions())
+        return undefined;
+    return { preparedChanged: JSON.stringify(existing.preparedBodies) !== JSON.stringify(candidate.preparedBodies) };
 }
 /** Choose an unused, one-code-unit marker so micromark's upper/lower folding
  * cannot turn dotless i into ASCII i. Reserve literal characters and numeric

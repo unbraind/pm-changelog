@@ -275,6 +275,7 @@ export function resolveReleaseTagWindowResolution(options = {}) {
                 ? `${formatTagVersion(tag.name)} - ${formatLocalTimestampDate(tag.timestamp)}`
                 : formatTagVersion(tag.name),
             releaseTag: tag.name,
+            ...(tag.pending ? { pending: true } : {}),
             since: previous?.timestamp,
             sinceExclusive: Boolean(previous),
             until: tag.pending ? undefined : tag.timestamp,
