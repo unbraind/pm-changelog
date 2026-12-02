@@ -98,6 +98,50 @@ test("strict order-only checks offer regeneration for pending and mutable milest
   }
 });
 
+test("strict prepared-release reorder guidance refreshes notes without rewriting published sections", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "pm-prepared-order-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const heading = "2.0.0 - 2026-11-30";
+  const published = "## 1.0.0 - 2026-11-29";
+  const options = {
+    items: [
+      { title: "First feature", type: "Feature", status: "closed", completed_at: "2026-11-30T10:00:00Z" },
+      { title: "Another feature", type: "Feature", status: "closed", completed_at: "2026-11-30T11:00:00Z" },
+      { title: "Published entry", type: "Task", status: "closed", completed_at: "2026-11-29T10:00:00Z" },
+    ],
+    releaseWindows: [
+      { heading, releaseTag: "v2.0.0", pending: true as const, since: "2026-11-29T12:00:00Z" },
+      { heading: published.slice(3), releaseTag: "v1.0.0", until: "2026-11-29T12:00:00Z" },
+    ],
+  };
+  for (const mode of ["replace", "prepend"] as const) {
+    const write = { ...options, mode, output: join(cwd, `${mode}.md`) };
+    const fresh = writeChangelog(write).markdown;
+    const publishedStart = fresh.indexOf(published);
+    assert.ok(publishedStart > 0);
+    const publishedBytes = fresh.slice(publishedStart);
+    const pending = fresh.slice(0, publishedStart);
+    const rows = pending.split("\n").filter((line) => line.startsWith("- "));
+    assert.equal(rows.length, 2);
+    const reorderedPending = pending.replace(rows.join("\n"), [...rows].reverse().join("\n"));
+    const reordered = reorderedPending + publishedBytes;
+    writeFileSync(write.output, reordered);
+    assert.equal(writeChangelog({ ...write, check: true }).classification, "pending_only");
+    const strict = { ...write, checkPending: true };
+    const result = writeChangelog(strict);
+    assert.equal(result.changed, true);
+    const receipt = describeCheckDrift(reordered, result.markdown, strict, {}, ["pm-changelog"]);
+    assert.equal(receipt.details.drift.order_only, true);
+    assert.deepEqual(receipt.details.drift.affected_sections, [heading]);
+    assert.equal(receipt.guidance?.command, "pm-changelog");
+
+    const publishedWithHardBreak = publishedBytes.trimEnd() + "  \n";
+    writeFileSync(write.output, reorderedPending + publishedWithHardBreak);
+    assert.equal(writeChangelog(write).markdown, pending + publishedWithHardBreak);
+    assert.equal(readFileSync(write.output, "utf8"), pending + publishedWithHardBreak);
+  }
+});
+
 test("parenthetical titles supplied without a rendered ID stay unidentified", () => {
   const old = release("1.0.0", "Support HTTPS (stable)");
   const after = release("1.0.0", "Support HTTPS (beta)");

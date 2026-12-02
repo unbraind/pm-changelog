@@ -179,10 +179,14 @@ that already has a tag still needs its own section, and without
 `--all-release-tags` a missing requested section is always refused. Neither option
 is appropriate as a workaround for omitted delivered work.
 
-File checks now accept missing or stale Unreleased notes. `--check` reports
-`pending_only` on stderr when the versioned sections and preamble match.
-Use `--check-pending` to require the complete generated file. Both checks accept
-CRLF and LF line endings, including files checked out with `core.autocrlf=true`.
+File checks accept missing or stale Unreleased notes. With `--all-release-tags`,
+`--check` also accepts stale notes under the prepared release heading while its
+version is untagged. The generator's tag selection and `--release-tag-pattern`
+determine when that release becomes strict. The preamble, prepared heading and
+tagged history must match. The `pending_only` advisory names the untagged version
+when its notes differ. Use `--check-pending` to require the complete generated
+file. Both checks accept CRLF and LF line endings, including files checked out
+with `core.autocrlf=true`.
 Failed checks name affected releases and show a bounded sample of moved rows.
 Explicit TOON links support confirmed membership counts. Use `--item-ref-style toon`
 with `--item-url-base` to render them. Unidentified rows are shown by position

@@ -26,9 +26,9 @@ async function releaseFixture(t: TestContext) {
   const root = join(dir, ".agents/pm");
   await runInit("pending", { path: root }, { defaults: true, agentGuidance: "skip" });
   initGitFixture(dir, ["-b", "main"]);
-  const env = { PATH: process.env.PATH, HOME: dir, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1",
+  const env = { PATH: process.env.PATH, HOME: dir, NODE_OPTIONS: process.env.NODE_OPTIONS, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1",
     GIT_AUTHOR_NAME: "Fixture", GIT_COMMITTER_NAME: "Fixture", GIT_AUTHOR_EMAIL: "fixture@example.invalid",
-    GIT_COMMITTER_EMAIL: "fixture@example.invalid", DO_NOT_TRACK: "1" };
+    GIT_COMMITTER_EMAIL: "fixture@example.invalid", DO_NOT_TRACK: "1", PM_TELEMETRY_DISABLED: "1", PM_SENTRY_DISABLED: "1" };
   const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, env, encoding: "utf8", stdio: "pipe" }).trim();
   const commit = (subject: string, day: number) => {
     const date = `2026-11-${day}T12:00:00Z`;
@@ -58,7 +58,7 @@ async function releaseFixture(t: TestContext) {
   assert.doesNotMatch(published, /## Unreleased/);
   git("add", "CHANGELOG.md");
   commit("Record released history", 12);
-  return { git, commit, manifest, output, read, cli, deliver, published };
+  return { root, git, commit, manifest, output, read, cli, deliver, published };
 }
 
 /** Assert both the exit contract and the machine-readable advisory. */
@@ -69,6 +69,82 @@ function acceptsPending(result: { status: number | null; stdout: string; stderr:
   assert.equal(receipt.changed, false);
   assert.equal(receipt.classification, "pending_only");
 }
+
+test("prepared release notes are advisory until a matching tag publishes the version", async (t) => {
+  const f = await releaseFixture(t);
+  f.manifest("2026.11.30");
+  assert.equal(f.cli().status, 0);
+  const prepared = f.read();
+  const heading = "## 2026.11.30 - 2026-11-30";
+  assert.ok(prepared.includes(heading + "\n\nNo changes."));
+  f.git("add", "package.json", "CHANGELOG.md");
+  f.commit("Prepare release", 29);
+  f.commit("chore(deps): bump example from 1 to 2", 30);
+
+  const check = () => f.cli("--check", "--json");
+  const result = check();
+  acceptsPending(result);
+  assert.match(result.stderr, /pending_only.*untagged version 2026\.11\.30\./);
+  assert.match(JSON.parse(result.stdout).message, /untagged version 2026\.11\.30\./);
+  assert.equal(f.read(), prepared);
+  assert.match(f.cli("--stdout").stdout, /## 2026\.11\.30[^\n]*\n\n### Dependencies\n\n- Bump example from 1 to 2/);
+
+  const strict = f.cli("--check-pending", "--json");
+  assert.equal(strict.status, 1, strict.stderr);
+  assert.equal(JSON.parse(strict.stdout).classification, "tracker_changed");
+  assert.deepEqual(JSON.parse(strict.stdout).drift.affected_sections, [heading.slice(3)]);
+  assert.equal(f.read(), prepared);
+
+  const activation = await activateExtensionForTest(extension, { name: "pm-changelog", capabilities: ["commands", "schema", "importers", "renderers"] });
+  const host = await runRegisteredCommandForTest(activation.commands, { command: "changelog generate", pmRoot: f.root, options: {
+    check: true, output: f.output, "all-release-tags": true, "dependency-updates": true, "include-empty": true,
+    "release-version-from-package": true, "date-from-version": true, "respect-item-release": true, "item-url-base": itemBase,
+  } });
+  assert.equal((host.result as { message: string }).message, JSON.parse(result.stdout).message);
+
+  writeFileSync(f.output, prepared.replace(heading, "## 2026.11.31 - 2026-11-30"));
+  assert.equal(check().status, 1, "an unknown heading cannot hide drift");
+  writeFileSync(f.output, prepared.replace("- pending-shipped", "- Edited tagged entry"));
+  const mixed = check();
+  assert.equal(mixed.status, 1, mixed.stderr);
+  assert.deepEqual(JSON.parse(mixed.stdout).drift.affected_sections, ["2026.11.11 - 2026-11-11"]);
+  writeFileSync(f.output, prepared);
+
+  f.git("tag", "2026.11.30");
+  const tagged = check();
+  assert.equal(tagged.status, 1, tagged.stderr);
+  assert.equal(JSON.parse(tagged.stdout).classification, "tracker_changed");
+  assert.deepEqual(JSON.parse(tagged.stdout).drift.affected_sections, [heading.slice(3)]);
+  const filtered = f.cli("--check", "--json", "--release-tag-pattern", "v*");
+  acceptsPending(filtered);
+  assert.match(filtered.stderr, /untagged version 2026\.11\.30\./);
+  assert.equal(f.read(), prepared);
+});
+
+test("prepared notes preserve top-level appendices and definitions used by retained text", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-prepared-check-"));
+  t.after(() => removeGitFixture(dir));
+  const output = join(dir, "CHANGELOG.md");
+  const heading = "2026.11.30 - 2026-11-30";
+  const options = { items: [], output, includeEmpty: true, dependencyUpdates: false,
+    title: "Changelog [Site][site]",
+    releaseWindows: [{ heading, releaseTag: "v2026.11.30", pending: true as const }] };
+  const { markdown } = writeChangelog(options);
+  const pending = markdown.replace("No changes.", "- Stale");
+  writeFileSync(output, pending);
+  assert.match(writeChangelog({ ...options, check: true }).message!, /untagged version 2026\.11\.30\./);
+  writeFileSync(output, pending + "\n# Appendix\n\nAdditional content\n");
+  assert.equal(writeChangelog({ ...options, check: true }).changed, true);
+  writeFileSync(output, pending + "\n[site]: https://example.invalid\n");
+  assert.equal(writeChangelog({ ...options, check: true }).changed, true, "the pending definition changes retained link resolution");
+});
+
+test("the check documentation includes prepared untagged releases in the pending advisory", () => {
+  const readme = readFileSync(resolve("README.md"), "utf8");
+  assert.match(readme, /accepts stale notes under the prepared release heading while its\s+version is untagged/);
+  const usage = readFileSync(resolve("docs/usage.md"), "utf8");
+  assert.match(usage, /^\| `pending_only` \| 0 \| .*prepared untagged release heading/m);
+});
 
 test("two concurrent PRs keep their committed versioned file through merge and integration", async (t) => {
   const f = await releaseFixture(t);
@@ -152,6 +228,10 @@ for (const [before, after] of [
     const entry = "- B" + after.slice(1, after.indexOf(" (#")) + ` ([#${number}](https://github.com/example/project/pull/${number}))`;
     assert.ok(released.includes(entry), released);
     assert.equal(f.cli("--check").status, 0);
+    f.git("add", "package.json", "CHANGELOG.md");
+    f.commit("Record finalized release", 15);
+    f.git("tag", "v2026.11.15");
+    assert.equal(f.cli("--check").status, 0, "the release is stable after tagging");
     writeFileSync(f.output, released.replace(entry, "- Stale release entry"));
     assert.equal(f.cli("--check").status, 1, "the finalized entry is exact");
   });

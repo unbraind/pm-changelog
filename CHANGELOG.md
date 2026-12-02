@@ -10,6 +10,7 @@
 
 ### Dependencies
 
+- Bump @unbrained/pm-cli ([#408](https://github.com/unbraind/pm-changelog/pull/408))
 - Bump pm-ops ([#407](https://github.com/unbraind/pm-changelog/pull/407))
 
 ## 2026.11.30 - 2026-11-30
