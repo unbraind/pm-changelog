@@ -261,6 +261,7 @@ test("command-flag-only category keywords were already ignored by the previous p
   for (const title of [
     ...Object.values(categoryKeywords).flatMap(words => words.map(word => `Run --${word} check`)),
     "Run --url=docs/security.md,deprecated check",
+    "Run --template=[guide](docs/setup.md),new",
     'Run --config="notes.md",security check',
   ]) {
     const options = { items: [{ id: "entry", type: "Task", status: "closed", title }] };

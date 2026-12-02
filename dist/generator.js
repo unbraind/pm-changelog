@@ -2112,10 +2112,10 @@ function classifyItem(item, context, renderingVersion = RENDERING_VERSION) {
     // Tags and type still contribute their full token, so an explicit
     // `feature`/`added` tag still wins regardless of title content.
     const metadataFirst = RENDERING_PROFILES[renderingVersion].metadataFirst;
-    // Mask document links before flag matching can split a destination. Keep
-    // a quoted path inside a flag value attached to the flag for that pass.
+    // Keep the destination's whitespace boundaries so a flag value stays intact.
+    // Quoted document paths also stay attached to their flag for this pass.
     const title = metadataFirst
-        ? withoutQuotedDocumentPaths(item.title.replace(LINKED_DOCUMENT_DESTINATION, " "))
+        ? withoutQuotedDocumentPaths(item.title.replace(LINKED_DOCUMENT_DESTINATION, destination => destination.replace(/\S+/gu, "|")))
         : item.title;
     const sanitizedTitle = title.replace(/(?<![\w-])-{1,2}[a-z0-9][\w-]*(?:=\S*)?/gi, " ");
     // Two signal tiers:
