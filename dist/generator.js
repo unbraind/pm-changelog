@@ -874,15 +874,16 @@ export function writeChangelog(options, renderingVersion = RENDERING_VERSION) {
     const mode = options.mode ?? "replace";
     const existing = existsSync(output) ? readFileSync(output, "utf-8") : undefined;
     const checking = options.check || options.checkPending;
-    const preserveReleases = RENDERING_PROFILES[renderingVersion].metadataFirst && existing !== undefined;
-    const merged = !checking && preserveReleases
+    const currentFile = RENDERING_PROFILES[renderingVersion].metadataFirst && existing !== undefined;
+    const mutableMilestones = options.groupBy === "milestone" && !options.version && !isInReleaseWindowMode(options);
+    const merged = !checking && currentFile && !mutableMilestones
         ? updateChangelogBlocks(existing, generated.markdown, mode, options.title, renderingVersion)
         : mode === "prepend"
             ? mergeChangelog(existing, generated.markdown, { title: options.title }, renderingVersion)
             : replaceChangelog(existing, generated.markdown);
     const pendingOnly = options.check && !options.checkPending && merged.changed
         && isPendingOnlyDrift(existing, merged.markdown, (markdown) => withoutUnreleasedSections(markdown, mode, renderingVersion));
-    const markdown = preserveReleases && !merged.changed ? existing : merged.markdown;
+    const markdown = currentFile && !merged.changed ? existing : merged.markdown;
     if (!checking) {
         writeFileSync(output, markdown, "utf-8");
     }

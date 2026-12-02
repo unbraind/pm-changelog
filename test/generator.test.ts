@@ -1347,6 +1347,32 @@ test("writeChangelog check mode does not overwrite stale files", () => {
   assert.equal(readFileSync(output, "utf-8"), "# Changelog\n\nOld content\n");
 });
 
+test("writing mutable milestone groups refreshes their entries", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-mutable-milestone-"));
+  t.after(() => removeGitFixture(dir));
+  const first: PmItem = { id: "first", title: "First delivery", status: "closed", milestone: "Sprint 1", release: "2.0.0" };
+  const second: PmItem = { ...first, id: "second", title: "Second delivery" };
+  for (const mode of ["replace", "prepend"] as const) {
+    const options = { output: join(dir, `${mode}.md`), mode, groupBy: "milestone" as const };
+    const saved = writeChangelog({ ...options, items: [first] });
+    assert.match(saved.markdown, /^## Sprint 1$/m);
+    const refreshed = writeChangelog({ ...options, items: [first, second] });
+    assert.equal(refreshed.changed, true, mode);
+    assert.match(readFileSync(options.output, "utf8"), /Second delivery \(second\)/);
+    assert.equal(writeChangelog({ ...options, items: [first, second], checkPending: true }).changed, false);
+
+    for (const release of [
+      { version: "2.0.0" },
+      { releaseWindows: [{ heading: "2.0.0", releaseTag: "v2.0.0" }] },
+    ]) {
+      const versioned = { ...options, output: join(dir, `${mode}-${release.version ?? "window"}.md`), ...release };
+      const published = writeChangelog({ ...versioned, items: [first] });
+      assert.match(published.markdown, /^## 2\.0\.0$/m);
+      assert.equal(writeChangelog({ ...versioned, items: [first, second] }).markdown, published.markdown);
+    }
+  }
+});
+
 test("backfill inserts CRLF blocks in version order around published bytes", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "pm-crlf-backfill-"));
   t.after(() => removeGitFixture(dir));
