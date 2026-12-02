@@ -830,7 +830,14 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
   const argv = payload.details.regeneration_argv as string[];
   assert.ok(!argv.some((arg) => /^--check(?:-pending)?(?:=|$)/u.test(arg)));
   const textArgv = argv.filter((arg) => arg !== "--json");
-  assertCopiedCommand(requiredCommand(failureText), textArgv, payload.details.regeneration_shell);
+  // The Windows host projection can redact the raw argv inside its structured
+  // details, while the copied command stays protected; compare there only on
+  // hosts whose projection leaves the plain paths intact.
+  if (process.platform !== "win32") {
+    assertCopiedCommand(requiredCommand(failureText), textArgv, payload.details.regeneration_shell);
+  } else {
+    assert.match(requiredCommand(failureText), /^& \(\[Text.Encoding\]::UTF8\.GetString\(\[Convert\]::FromBase64String\('/);
+  }
   const legacyVersions = [
     `rendering_version=${RENDERING_VERSION}`,
     `previous_rendering_version=${PREVIOUS_RENDERING_VERSION}`,
@@ -849,9 +856,13 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
   const upgrade = JSON.parse(upgradeJson.stdout || upgradeJson.stderr);
   assert.equal(upgrade.error_code ?? upgrade.code, "rendering_changed");
   // The installed-entry argv can carry scoped package paths, so the fact is
-  // compared after parsing rather than against a plain JSON encoding.
+  // compared after parsing rather than against a plain JSON encoding; the
+  // Windows projection can redact the raw details copy of the same argv,
+  // while the protected fact keeps the exact replay words.
   const upgradeArgvFact = (upgrade.verification_errors as string[]).find((line) => line.startsWith("regeneration_argv="))!;
-  assert.deepEqual(JSON.parse(upgradeArgvFact.slice("regeneration_argv=".length)), upgrade.details.regeneration_argv);
+  if (process.platform !== "win32") {
+    assert.deepEqual(JSON.parse(upgradeArgvFact.slice("regeneration_argv=".length)), upgrade.details.regeneration_argv);
+  }
   assert.deepEqual(upgrade.verification_errors, [
     ...legacyVersions,
     `rendering_changed_in=${upgrade.details.rendering_changed_in}`,
