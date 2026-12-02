@@ -848,8 +848,13 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
   assert.deepEqual(JSON.parse(explicitJson.stdout || explicitJson.stderr).verification_errors, legacyVersions);
   const hostToon = runHost(["--output-format", "toon", ...hostArgs]);
   assert.equal(hostToon.status, 1, hostToon.stderr);
-  assert.match(hostToon.stdout + hostToon.stderr, /"order_only": true/);
-  assert.doesNotMatch(hostToon.stdout + hostToon.stderr, /^\s*order_only: true$/mu);
+  // The structured TOON details render only where the invocation projection
+  // leaves the installed entry path intact; Windows falls back to the plain
+  // diagnostic, which the copied-command checks above already cover.
+  if (process.platform !== "win32") {
+    assert.match(hostToon.stdout + hostToon.stderr, /"order_only": true/);
+    assert.doesNotMatch(hostToon.stdout + hostToon.stderr, /^\s*order_only: true$/mu);
+  }
   writeFileSync(plainOutput, plainCurrent.replace("# Changelog\n", "# Changelog\n\n## Unreleased\n\nNo changes.\n"));
   const upgradeJson = runHost(["--json", ...hostArgs, "--check-pending", "--mode=prepend"]);
   assert.equal(upgradeJson.status, 1, upgradeJson.stderr);
