@@ -66,6 +66,93 @@ async function fixture(t: TestContext, itemReferences: string[] = []) {
   return { cwd, pmRoot, output, args, run, add };
 }
 
+test("applying each printed check remedy clears the next file check", async (t) => {
+  const older = { id: "older", title: "Original delivery", type: "Task", status: "closed", release: "1.0.0" };
+  const newer = { ...older, id: "newer", title: "Recent delivery", release: "2.0.0" };
+  const late = { ...older, id: "late", title: "Late delivery" };
+  const pending = { id: "pending", title: "Pending delivery", type: "Task", status: "closed" };
+  const base = { items: [older, newer, pending], groupBy: "release" as const };
+  const current = createChangelog(base).markdown;
+  const contract = { ...older, type: "Issue", close_reason: "Implemented ordering", contract_change: {
+    api: "listAllComplete", before: "Rows were unordered", after: "Rows use ID order", migrate: "Sort explicitly for other orders",
+  } };
+  const contractual = { ...base, items: [contract, newer] };
+  const legacy = createChangelog(contractual, undefined, "2026.11.7").markdown;
+  const emptyPending = "## Unreleased\n\nNo changes.\n\n";
+  const otherHistory = "\n## 0.1.0\n\nHistorical notes outside generation scope.\n";
+
+  for (const scenario of [
+    { name: "late item in a published release", items: [...base.items, late], before: current, classification: "tracker_changed", remedy: "manual" },
+    { name: "historical published contract formatting", items: contractual.items, before: legacy, classification: "rendering_changed", remedy: "manual" },
+    { name: "published entry reorder in prepend mode", items: [...base.items, late],
+      before: createChangelog({ ...base, items: [...base.items, late] }).markdown.replace(
+        /(- [^\n]+\([^)]+\)\n)(- [^\n]+\([^)]+\)\n)$/u, "$2$1") + otherHistory,
+      classification: "tracker_changed", remedy: "manual", flags: ["--mode=prepend"], retain: otherHistory, orderOnly: true },
+    { name: "missing release", items: base.items, before: createChangelog({ ...base, items: [older, pending] }).markdown,
+      classification: "tracker_changed", remedy: "command" },
+    { name: "strict pending entry reorder", items: [...base.items, { ...pending, id: "second", title: "Second delivery" }],
+      before: current.replace("- Pending delivery (pending)\n", "- Second delivery (second)\n- Pending delivery (pending)\n"),
+      classification: "tracker_changed", remedy: "command", flags: ["--check-pending"], orderOnly: true },
+    { name: "obsolete empty pending block", items: contractual.items, before: createChangelog(contractual).markdown.replace(
+        "# Changelog\n\n", "# Changelog\n\n" + emptyPending),
+      classification: "rendering_changed", remedy: "command", flags: ["--mode=prepend", "--check-pending"] },
+    { name: "pending advisory", items: base.items, before: current.replace("Pending delivery", "Stale pending delivery"),
+      classification: "pending_only", remedy: "none" },
+    { name: "published content from stdin", items: [...base.items, late], before: current, classification: "tracker_changed",
+      remedy: "pipe", flags: ["--stdin"] },
+  ]) {
+    await t.test(scenario.name, (subtest) => {
+      const cwd = mkdtempSync(join(tmpdir(), "pm-check-remedy-"));
+      subtest.after(() => rmSync(cwd, { recursive: true, force: true }));
+      const output = join(cwd, "CHANGELOG.md");
+      const input = JSON.stringify(scenario.items);
+      const usesStdin = scenario.remedy === "pipe";
+      writeFileSync(join(cwd, "items.json"), input);
+      writeFileSync(output, scenario.before);
+      const args = ["--group-by=release", "--no-dependency-updates", "--check", "--no-check-diff",
+        ...(usesStdin ? [] : ["--input=items.json"]), ...scenario.flags ?? []];
+      const run = (extra: string[] = []) => spawnSync(process.execPath, [CLI, ...args, ...extra], { cwd, input, encoding: "utf8" });
+      const failure = run();
+      const advisory = scenario.remedy === "none";
+      assert.equal(failure.status, advisory ? 0 : 1, failure.stderr);
+      assert.match(failure.stderr, new RegExp(`Drift classification: ${scenario.classification}\\b`));
+      const receipt = JSON.parse(run(["--json"]).stdout);
+      assert.equal(receipt.classification, scenario.classification);
+      if (scenario.orderOnly) assert.equal(receipt.drift.order_only, true, failure.stderr);
+      assert.match(receipt.remedy, /^Remedy: /u, failure.stderr);
+      assert.equal(readFileSync(output, "utf8"), scenario.before, "check is read-only");
+      const shell = regenerationCommand({}, []).shell;
+
+      if (advisory) {
+        assert.match(receipt.remedy, /No change is required/u);
+      } else if (scenario.remedy === "command") {
+        assert.ok(receipt.remedy.startsWith(`Remedy: Run ${receipt.regeneration_command}`));
+        const printed = /^Remedy: Run (.+?)(?: \(PowerShell\); argv .*)?\. Then rerun the original check\.$/mu.exec(failure.stderr);
+        assert.ok(printed, failure.stderr);
+        const result = runCopiedCommand(printed[1]!, receipt.regeneration_shell, cwd);
+        assert.equal(result.status, 0, result.stderr);
+      } else {
+        assert.match(receipt.remedy, /Manual repair required.*apply the changes from the preview/u);
+        assert.equal(receipt.regeneration_command, undefined);
+        assert.equal(receipt.regeneration_argv, undefined);
+        assert.ok(failure.stderr.includes(receipt.remedy), failure.stderr);
+        const command = /^Preview: (.+)$/mu.exec(failure.stderr);
+        const preview = usesStdin
+          ? run(["--stdout"])
+          : runCopiedCommand(command?.[1] ?? assert.fail(receipt.remedy), shell, cwd);
+        if (usesStdin) assert.match(receipt.remedy, /replay the original pipe with the same input/u);
+        assert.equal(preview.status, 0, preview.stderr);
+        assert.equal(readFileSync(output, "utf8"), scenario.before, "preview is read-only");
+        if (scenario.retain) assert.ok(preview.stdout.endsWith(scenario.retain));
+        writeFileSync(output, preview.stdout);
+      }
+
+      const checked = run();
+      assert.equal(checked.status, 0, checked.stderr);
+    });
+  }
+});
+
 test("real non-git tracker: a current-rendering reorder is tracker_changed and still exits 1", async (t) => {
   const f = await fixture(t);
   const current = readFileSync(f.output, "utf8");
@@ -461,6 +548,25 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
   const explicitJson = host(["--output-format", "json", ...hostArgs]);
   assert.equal(explicitJson.status, 1, explicitJson.stderr);
   assert.deepEqual(JSON.parse(explicitJson.stdout || explicitJson.stderr).verification_errors, legacyVersions);
+  const reordered = readFileSync(f.output, "utf8");
+  const extraHistory = "\n## 0.1.0\n\nKeep these older release notes.\n";
+  writeFileSync(f.output, reordered + extraHistory);
+  const strictArgs = [...hostArgs, "--mode=prepend", "--check-pending"];
+  const manual = host(["--json", ...strictArgs]);
+  assert.equal(manual.status, 1, manual.stderr);
+  const remedy = JSON.parse(manual.stdout || manual.stderr).details.remedy;
+  assert.match(remedy, /Manual repair required.*JSON `changelog` field/u);
+  const previewCommand = /^Preview: (.+)$/mu.exec(remedy);
+  assert.ok(previewCommand, remedy);
+  const preview = runCopiedCommand(previewCommand[1]!, regenerationCommand({}, []).shell, f.cwd,
+    { ...process.env, PATH: dirname(PM) + delimiter + process.env.PATH });
+  assert.equal(preview.status, 0, preview.stderr);
+  const markdown = JSON.parse(preview.stdout).changelog;
+  assert.equal(readFileSync(f.output, "utf8"), reordered + extraHistory);
+  assert.equal(markdown, current + extraHistory);
+  writeFileSync(f.output, markdown);
+  assert.equal(host(strictArgs).status, 0);
+  writeFileSync(f.output, reordered);
   const hostToon = host(["--output-format", "toon", ...hostArgs]);
   assert.equal(hostToon.status, 1, hostToon.stderr);
   assert.match(hostToon.stdout + hostToon.stderr, /"order_only": true/);

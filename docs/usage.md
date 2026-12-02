@@ -139,9 +139,12 @@ to include pending notes in the same read-only check. `--stdout` takes precedenc
 even with `--check`, it prints the generated output without comparing or writing
 the file and exits **0** when generation succeeds.
 
-A verified renderer upgrade or an order-only difference includes a regeneration
-invocation built from parsed options,
-with canonical flag names. `--check`, `--check-pending`, `--github-output` and
+The remedy is based on whether the writer can clear the check. When it can,
+the receipt includes a regeneration invocation built from parsed options with
+canonical flag names. When it preserves bytes that still fail the check, the
+receipt gives a read-only preview command and asks the maintainer to apply the
+reviewed changes by hand. In the pm extension the preview is the JSON
+`changelog` field. Recheck the file after applying the remedy. `--check`, `--check-pending`, `--github-output` and
 `--github-step-summary` are omitted so local regeneration needs no CI output files. Repeated `--pm-arg` values use
 `--pm-arg=value` spelling so leading dashes remain values. The tool never infers
 an executable from an embedding host's argv. The JSON receipt includes

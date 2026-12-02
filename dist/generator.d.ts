@@ -209,6 +209,8 @@ export declare function resolveInstalledPmCommand(dependencies?: InstalledPmComm
 export declare function readPmItems(options?: ReadPmItemsOptions): PmItem[];
 /** Use opaque release blocks except in historical renderers and mutable milestone views. */
 export declare function preservesPublishedBlocks(options: GenerateChangelogOptions, renderingVersion?: RenderingVersion): boolean;
+/** Test the normal writer's result against the same check without touching disk. */
+export declare function regenerationClearsCheck(existing: string, options: WriteChangelogOptions): boolean;
 /** Update Unreleased and insert new releases while preserving published blocks.
  * Read-only checks compare against a fresh render so existing release drift
  * remains visible in CI diagnostics. */

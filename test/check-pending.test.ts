@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import test, { type TestContext } from "node:test";
 import { decode } from "@toon-format/toon";
 import { runInit, runCreate } from "@unbrained/pm-cli/sdk";
@@ -137,6 +137,29 @@ test("prepared notes preserve top-level appendices and definitions used by retai
   assert.equal(writeChangelog({ ...options, check: true }).changed, true);
   writeFileSync(output, pending + "\n[site]: https://example.invalid\n");
   assert.equal(writeChangelog({ ...options, check: true }).changed, true, "the pending definition changes retained link resolution");
+});
+
+test("the repair preview keeps the file check scope when the newest tag has no section", async (t) => {
+  const f = await releaseFixture(t);
+  f.manifest("2026.11.13");
+  f.git("add", "package.json");
+  f.commit("Release without notes", 13);
+  f.git("tag", "v2026.11.13");
+  writeFileSync(f.output, f.published.replace("- pending-shipped", "- Stale shipped entry"));
+  const run = (...flags: string[]) => spawnSync(process.execPath, [resolve("src/cli.ts"),
+    "--pm-root", f.root, "--all-release-tags", "--no-dependency-updates", "--release-version-from-package",
+    "--respect-item-release", "--date-from-version", "--item-url-base", itemBase, ...flags],
+  { cwd: dirname(f.output), encoding: "utf8" });
+  const result = run("--check", "--json");
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(JSON.parse(result.stdout).remedy, /Manual repair required/u);
+  const preview = run("--check", "--stdout");
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.match(preview.stdout, /- pending-shipped/u);
+  assert.doesNotMatch(preview.stdout, /^## 2026\.11\.13/mu);
+  writeFileSync(f.output, preview.stdout);
+  const recheck = run("--check");
+  assert.equal(recheck.status, 0, recheck.stderr);
 });
 
 test("the check documentation includes prepared untagged releases in the pending advisory", () => {

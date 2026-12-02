@@ -155,7 +155,7 @@ test("truncation triggers past the cap and states the omitted-line count", () =>
   assert.equal(result.status, 1);
   assert.match(result.stderr, /diff truncated: \d+ more lines not shown/);
   assert.match(result.stderr, new RegExp(`${DEFAULT_MAX_DIFF_LINES}-line cap`));
-  assert.match(result.stderr, /Regenerate locally/);
+  assert.match(result.stderr, /Add --stdout to the check command/);
   // The truncated diff body must not exceed the cap (the two file headers are
   // outside the cap; count only the lines after them).
   const diffStart = result.stderr.indexOf("--- committed CHANGELOG.md");

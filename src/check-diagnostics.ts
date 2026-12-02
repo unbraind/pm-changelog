@@ -1,7 +1,7 @@
 import type { ListItem } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { diagnoseCheckDrift, isEntryReorder, preparedReleaseHeading, regenerationCommand, retainedReferenceDefinitions, type RegenerationOptions } from "./check-drift.ts";
-import { HISTORICAL_RENDERING_VERSIONS, normalizeReleaseHeadingKey, preservesPublishedBlocks, PREVIOUS_RENDERING_VERSION, RENDERING_PROFILES, RENDERING_VERSION, writeChangelog } from "./generator.ts";
+import { HISTORICAL_RENDERING_VERSIONS, normalizeReleaseHeadingKey, regenerationClearsCheck, PREVIOUS_RENDERING_VERSION, RENDERING_PROFILES, RENDERING_VERSION, writeChangelog } from "./generator.ts";
 import { normalizeLineEndings } from "./line-endings.ts";
 import { normalizeUnicodeText } from "./output-unicode.ts";
 import type { WriteChangelogOptions } from "./types.ts";
@@ -366,10 +366,20 @@ function formatObservation(drift: ReturnType<typeof observeCheckDrift>): string 
   ].join("\n");
 }
 
+/** Show a read-only preview when the normal writer would leave check drift. */
+function manualCheckRemedy(parsed: RegenerationOptions, invocation: readonly string[], hostPreview: readonly string[] | undefined): string {
+  const preview = regenerationCommand({ ...parsed, json: false, stdout: true }, [...(hostPreview ?? invocation), "--check"]);
+  const source = hostPreview ? "the preview’s JSON `changelog` field" : "the preview";
+  const instructions = `Remedy: Manual repair required. Review and apply the changes from ${source}. Rerun the check.`;
+  return instructions + "\n" + (preview.command === undefined
+    ? "For the preview, replay the original pipe with the same input, add --stdout to the original check and omit --json."
+    : `Preview: ${preview.command}`);
+}
+
 /** Build the same classification, diagnostic and recovery receipt for both file-check commands. */
 export function describeCheckDrift(
   committed: string, generated: string, options: WriteChangelogOptions,
-  parsed: RegenerationOptions, invocation: readonly string[],
+  parsed: RegenerationOptions, invocation: readonly string[], hostPreview?: readonly string[],
 ) {
   const preparedHeading = preparedReleaseHeading(options.releaseWindows);
   const before = checkProjection(committed, options.checkPending === true, preparedHeading);
@@ -382,16 +392,17 @@ export function describeCheckDrift(
       render: () => writeChangelog({ ...options, check: true }, version).markdown,
     })), options.mode ?? "replace");
   const upgrade = classification === "rendering_changed";
-  const releasedOrderDrift = drift.order_only && preservesPublishedBlocks(options)
-    && (!options.checkPending || checkProjection(before.markdown, false, preparedHeading).markdown !== checkProjection(after.markdown, false, preparedHeading).markdown);
-  const guidance = (upgrade || drift.order_only) && !releasedOrderDrift ? regenerationCommand(parsed, invocation) : undefined;
+  const guidance = regenerationClearsCheck(committed, options) ? regenerationCommand(parsed, invocation) : undefined;
+  const remedy = guidance ? `Remedy: ${guidance.message} Then rerun the original check.`
+    : manualCheckRemedy(parsed, invocation, hostPreview);
   const cause = upgrade
     ? ` The generator's rendering changed in ${changedIn} (matches rendering profile ${comparedVersion})`
       + (guidance ? ", so this is a one-time regeneration after a pm-changelog upgrade." : ".")
     : drift.order_only ? " Entry order differs without proof of a rendering-version upgrade; a completed_at edit or manual reorder can cause this." : "";
-  const message = `${formatObservation(drift)}\nDrift classification: ${classification}.${cause}`;
+  const message = `${formatObservation(drift)}\nDrift classification: ${classification}.${cause}\n${remedy}`;
   const details = {
     drift,
+    remedy,
     rendering_version: RENDERING_VERSION,
     previous_rendering_version: PREVIOUS_RENDERING_VERSION,
     ...(changedIn && comparedVersion ? { rendering_changed_in: changedIn, compared_rendering_version: comparedVersion } : {}),

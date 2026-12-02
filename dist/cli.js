@@ -18,7 +18,7 @@ import { auditChangelogClaims, assertChangelogClaims, formatClaimAudit, parseCla
 import { countNonChangeClosures } from "./closure-policy.js";
 import { checkItemLinks } from "./item-links.js";
 import { createUnifiedDiff, DEFAULT_MAX_DIFF_LINES } from "./diff.js";
-import { PENDING_ONLY_MESSAGE } from "./check-drift.js";
+import { PENDING_ONLY_MESSAGE, PENDING_ONLY_REMEDY } from "./check-drift.js";
 import { describeCheckDrift } from "./check-diagnostics.js";
 import { RENDERING_VERSION, PREVIOUS_RENDERING_VERSION, assertRequestedRelease, requestedReleaseSuppressed, MissingRequestedReleaseError, buildChangelogDocument, buildPmListArgs, createChangelog, createChangelogSummary, explainChangelogSelection, formatInferredSources, formatSummaryLine, lintChangelogEntries, parseChangelogEntryFrom, mergeChangelog, parsePmItemsJson, readPmItems, suggestSemver, writeChangelog, } from "./generator.js";
 import { resolveGenerationReleaseWindows, resolveReleaseContext, resolveReleaseTagWindowResolution, } from "./release-context.js";
@@ -240,7 +240,7 @@ async function main(args = process.argv.slice(2)) {
     // history still require the requested version so an older release cannot
     // stand in for it. The pending opt-out retains its existing narrow meaning.
     if (!requestedReleaseSuppressed(generationOptions) &&
-        (!options.allReleaseTags || options.stdout || options.limit !== undefined || options.sinceVersion !== undefined))
+        (!options.allReleaseTags || (options.stdout && !options.check) || options.limit !== undefined || options.sinceVersion !== undefined))
         assertRequestedRelease(generationOptions);
     if (options.auditEvidence) {
         const receipts = options.auditReceipts === undefined ? [] : parseClaimTestReceipts(readFileSync(options.auditReceipts, "utf-8"));
@@ -334,12 +334,13 @@ async function main(args = process.argv.slice(2)) {
             const diagnosis = describeCheckDrift(committed, result.markdown, { ...generationOptions, output: outputPath, mode: options.mode,
                 checkPending: options.checkPending }, regenerationOptions, [process.execPath, fileURLToPath(import.meta.url)]);
             Object.assign(summary, { classification: diagnosis.classification, ...diagnosis.details });
-            driftMessage = diagnosis.message + (diagnosis.guidance ? "\n" + diagnosis.guidance.message : "");
+            driftMessage = diagnosis.message;
             summary.message = driftMessage;
         }
         if (result.classification) {
             summary.classification = result.classification;
-            summary.message = result.message ?? PENDING_ONLY_MESSAGE;
+            summary.remedy = PENDING_ONLY_REMEDY;
+            summary.message = (result.message ?? PENDING_ONLY_MESSAGE) + "\n" + PENDING_ONLY_REMEDY;
             console.error(summary.message);
         }
         if (options.githubOutput)
@@ -972,8 +973,7 @@ function writeCheckDiff(options, outputPath, generated) {
     });
     process.stderr.write(diff.text);
     if (diff.truncated) {
-        process.stderr.write(`... diff truncated: ${diff.omittedLines} more lines not shown (${DEFAULT_MAX_DIFF_LINES}-line cap).`
-            + " Regenerate locally (rerun without --check, e.g. --mode replace) to see the full changelog.\n");
+        process.stderr.write(`... diff truncated: ${diff.omittedLines} more lines not shown (${DEFAULT_MAX_DIFF_LINES}-line cap). Add --stdout to the check command and omit --json to see the full preview.\n`);
     }
 }
 /** Print `--explain` diagnostics to stderr: how many items each filter stage

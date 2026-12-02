@@ -1017,25 +1017,47 @@ export function preservesPublishedBlocks(options: GenerateChangelogOptions, rend
   return RENDERING_PROFILES[renderingVersion].metadataFirst && !mutableMilestones;
 }
 
+/** Plan the same merge for a file write, file check, or regeneration preview. */
+function planChangelogMerge(
+  existing: string | undefined, generated: string, options: WriteChangelogOptions,
+  renderingVersion: RenderingVersion, checking: boolean,
+): MergeChangelogResult {
+  const mode = options.mode ?? "replace";
+  if (!checking && existing !== undefined && preservesPublishedBlocks(options, renderingVersion)) {
+    return updateChangelogBlocks(existing, generated, mode, options.title, renderingVersion, preparedReleaseHeading(options.releaseWindows));
+  }
+  return mode === "prepend"
+    ? mergeChangelog(existing, generated, { title: options.title }, renderingVersion)
+    : replaceChangelog(existing, generated);
+}
+
+/** Apply the ordinary file check's pending-only allowance to a proposed merge. */
+function acceptedPendingDrift(existing: string | undefined, merged: MergeChangelogResult, options: WriteChangelogOptions, renderingVersion: RenderingVersion) {
+  const mode = options.mode ?? "replace";
+  const heading = preparedReleaseHeading(options.releaseWindows);
+  return comparePendingDrift(existing, merged.markdown, (markdown) => withoutPendingNotes(markdown, mode, renderingVersion, heading));
+}
+
+/** Test the normal writer's result against the same check without touching disk. */
+export function regenerationClearsCheck(existing: string, options: WriteChangelogOptions): boolean {
+  const generated = createChangelog(options).markdown;
+  const written = planChangelogMerge(existing, generated, options, RENDERING_VERSION, false).markdown;
+  const checked = planChangelogMerge(written, generated, options, RENDERING_VERSION, true);
+  return !checked.changed || (!options.checkPending && acceptedPendingDrift(written, checked, options, RENDERING_VERSION) !== undefined);
+}
+
 /** Update Unreleased and insert new releases while preserving published blocks.
  * Read-only checks compare against a fresh render so existing release drift
  * remains visible in CI diagnostics. */
 export function writeChangelog(options: WriteChangelogOptions, renderingVersion: RenderingVersion = RENDERING_VERSION): WriteChangelogResult {
   const output = resolve(options.output ?? "CHANGELOG.md");
   const generated = createChangelog(options, undefined, renderingVersion);
-  const mode = options.mode ?? "replace";
   const existing = existsSync(output) ? readFileSync(output, "utf-8") : undefined;
-  const checking = options.check || options.checkPending;
+  const checking = Boolean(options.check || options.checkPending);
   const currentFile = RENDERING_PROFILES[renderingVersion].metadataFirst && existing !== undefined;
-  const preparedHeading = preparedReleaseHeading(options.releaseWindows);
-  const merged = !checking && existing !== undefined && preservesPublishedBlocks(options, renderingVersion)
-    ? updateChangelogBlocks(existing, generated.markdown, mode, options.title, renderingVersion, preparedHeading)
-    : mode === "prepend"
-      ? mergeChangelog(existing, generated.markdown, { title: options.title }, renderingVersion)
-      : replaceChangelog(existing, generated.markdown);
-
+  const merged = planChangelogMerge(existing, generated.markdown, options, renderingVersion, checking);
   const pendingOnly = options.check && !options.checkPending && merged.changed
-    && comparePendingDrift(existing, merged.markdown, (markdown) => withoutPendingNotes(markdown, mode, renderingVersion, preparedHeading));
+    && acceptedPendingDrift(existing, merged, options, renderingVersion);
   const markdown = currentFile && !merged.changed ? existing : merged.markdown;
   if (!checking) {
     writeFileSync(output, markdown, "utf-8");
@@ -1048,7 +1070,7 @@ export function writeChangelog(options: WriteChangelogOptions, renderingVersion:
     changed: merged.changed && !pendingOnly,
     ...(pendingOnly ? { classification: "pending_only" } as const : {}),
     ...(pendingOnly && pendingOnly.preparedChanged ? {
-      message: `Drift classification: pending_only. Ignored pending notes for untagged version ${releaseHeadingLabel(preparedHeading!)}.`,
+      message: `Drift classification: pending_only. Ignored pending notes for untagged version ${releaseHeadingLabel(preparedReleaseHeading(options.releaseWindows)!)}.`,
     } : {}),
     itemCount: generated.itemCount,
     excludedNonChangeCount: generated.excludedNonChangeCount,

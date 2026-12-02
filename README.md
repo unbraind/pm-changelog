@@ -191,11 +191,24 @@ Failed checks name affected releases and show a bounded sample of moved rows.
 Explicit TOON links support confirmed membership counts. Use `--item-ref-style toon`
 with `--item-url-base` to render them. Unidentified rows are shown by position
 and text, with `membership_uncertain: true` when they could
-affect the membership verdict. For order-only drift, the receipt includes a
-regeneration command when the writer can update the affected order and replay
-the input directly. With `--stdin`, rerun the
-original pipe with the same input and omit the check flag. Use `--json` for the
-structured receipt.
+affect the membership verdict. The remedy line applies to tracker changes,
+order-only drift, and rendering upgrades.
+
+- Run the printed regeneration command when the normal writer can clear the
+  check. Review intended tracker changes before running it.
+- When the check says manual repair is required, run the printed read-only
+  preview and edit the changelog to match the checked output. Review any
+  changes to published blocks before applying them. The pm extension returns
+  the preview in the JSON `changelog` field. Rerun the original check after
+  editing. In prepend mode the preview includes existing history outside the
+  selected release window.
+- With `--stdin`, rerun the original pipe with the same input and omit the check flag
+  for ordinary regeneration. For manual repair, replay that pipe with
+  `--check --stdout` and omit `--json` to see the preview.
+- A `pending_only` advisory already passes. Use `--check-pending` when you also
+  want the check to enforce the pending notes.
+
+Use `--json` for the structured receipt, including the remedy.
 Release preparation still writes the pending package version as a versioned section.
 
 ### Without git

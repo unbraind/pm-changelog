@@ -9,7 +9,7 @@ import { CONSUMER_UPGRADE_FLAGS, runConsumerUpgradesCommand } from "./consumer-u
 import { DirectoryReleaseMilestoneStore, assertTrackerMilestoneOptions, createReleaseMilestone, readReleaseMilestones, readTrackerReleaseSnapshot, resolveTrackerReleaseHistory } from "./milestones.js";
 import { auditChangelogClaims, assertChangelogClaims, formatClaimAudit, parseClaimTestReceipts } from "./claim-audit.js";
 import { countNonChangeClosures } from "./closure-policy.js";
-import { PENDING_ONLY_MESSAGE, canonicalRegenerationOptions } from "./check-drift.js";
+import { PENDING_ONLY_MESSAGE, PENDING_ONLY_REMEDY, canonicalRegenerationOptions } from "./check-drift.js";
 import { describeCheckDrift } from "./check-diagnostics.js";
 import { RENDERING_VERSION, PREVIOUS_RENDERING_VERSION, assertRequestedRelease, requestedReleaseSuppressed, MissingRequestedReleaseError, buildChangelogDocument, createChangelog, createChangelogSummary, explainChangelogSelection, formatSummaryLine, lintChangelogEntries, parseChangelogEntryFrom, mergeChangelog, suggestSemver, writeChangelog } from "./generator.js";
 import { MissingTagHistoryError, resolveGenerationReleaseWindows, resolveReleaseContext, resolveReleaseTagWindowResolution, } from "./release-context.js";
@@ -298,7 +298,7 @@ export default defineExtension({
                 // Full-file history preserves sectionless releases; extraction and
                 // limited history still require the requested version, as in the CLI.
                 if (!requestedReleaseSuppressed(generationOptions) &&
-                    (!allReleaseTags || stdout || limitValue !== undefined || generationOptions.sinceVersion !== undefined))
+                    (!allReleaseTags || (stdout && !check) || limitValue !== undefined || generationOptions.sinceVersion !== undefined))
                     withRequestedReleaseDiagnostics(() => assertRequestedRelease(generationOptions));
                 if (check) {
                     for (const warning of lintChangelogEntries(generationOptions))
@@ -371,11 +371,13 @@ export default defineExtension({
                         ...(selectionReport ? { selection_report: selectionReport } : {}),
                     });
                 }
-                const generated = createChangelog(generationOptions);
                 if (stdout) {
-                    const merged = mode === "prepend"
-                        ? mergeChangelog(undefined, generated.markdown, { title: titleOption })
-                        : { markdown: generated.markdown, action: "replaced", changed: true };
+                    const generated = createChangelog(generationOptions);
+                    const merged = check
+                        ? writeChangelog({ ...generationOptions, output, mode, check, checkPending })
+                        : mode === "prepend"
+                            ? mergeChangelog(undefined, generated.markdown, { title: titleOption })
+                            : { markdown: generated.markdown, action: "replaced", changed: true };
                     return {
                         changelog: merged.markdown,
                         action: merged.action,
@@ -395,7 +397,7 @@ export default defineExtension({
                 if (result.changed && check) {
                     const committed = existsSync(result.output) ? readFileSync(result.output, "utf-8") : "";
                     const parsed = canonicalRegenerationOptions(ctx.options, generateCommand.flags ?? []);
-                    const { classification, message, details, guidance } = describeCheckDrift(committed, result.markdown, { ...generationOptions, output, mode, checkPending }, parsed, ["pm", "--path", ctx.pm_root, ...(ctx.global.json ? ["--json"] : []), "changelog", "generate"]);
+                    const { classification, message, details, guidance } = describeCheckDrift(committed, result.markdown, { ...generationOptions, output, mode, checkPending }, parsed, ["pm", "--path", ctx.pm_root, ...(ctx.global.json ? ["--json"] : []), "changelog", "generate"], ["pm", "--path", ctx.pm_root, "--json", "changelog", "generate"]);
                     // The host prints details in ordinary text too. Keep the default refusal
                     // short and include the full receipt when the caller requests an encoding.
                     const json = ctx.global.json || ctx.global.outputFormat === "json";
@@ -406,7 +408,7 @@ export default defineExtension({
                             `rendering_changed_in=${details.rendering_changed_in}`,
                             `compared_rendering_version=${details.compared_rendering_version}`,
                         ] : []),
-                        ...(guidance && classification !== "tracker_changed" ? [`regeneration_argv=${JSON.stringify(guidance.argv)}`] : []),
+                        ...(guidance ? [`regeneration_argv=${JSON.stringify(guidance.argv)}`] : []),
                     ];
                     throw new PmCliError(`Changelog is out of date: ${result.output}\n${message}`, EXIT_CODE.GENERIC_FAILURE, {
                         code: classification, required: guidance?.command,
@@ -414,11 +416,11 @@ export default defineExtension({
                         ...(json || ctx.global.outputFormat ? { details } : {}),
                     });
                 }
-                const pendingMessage = result.message ?? PENDING_ONLY_MESSAGE;
+                const pendingMessage = (result.message ?? PENDING_ONLY_MESSAGE) + "\n" + PENDING_ONLY_REMEDY;
                 if (result.classification)
                     console.error(pendingMessage);
                 return {
-                    ...(result.classification ? { classification: result.classification, message: pendingMessage } : {}),
+                    ...(result.classification ? { classification: result.classification, message: pendingMessage, remedy: PENDING_ONLY_REMEDY } : {}),
                     file: result.output,
                     action: result.action,
                     changed: result.changed,

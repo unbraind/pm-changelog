@@ -25,7 +25,7 @@ import { countNonChangeClosures } from "./closure-policy.ts";
 
 import { checkItemLinks } from "./item-links.ts";
 import { createUnifiedDiff, DEFAULT_MAX_DIFF_LINES } from "./diff.ts";
-import { PENDING_ONLY_MESSAGE } from "./check-drift.ts";
+import { PENDING_ONLY_MESSAGE, PENDING_ONLY_REMEDY } from "./check-drift.ts";
 import { describeCheckDrift } from "./check-diagnostics.ts";
 import {
   RENDERING_VERSION,
@@ -346,7 +346,7 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
   // history still require the requested version so an older release cannot
   // stand in for it. The pending opt-out retains its existing narrow meaning.
   if (!requestedReleaseSuppressed(generationOptions) &&
-      (!options.allReleaseTags || options.stdout || options.limit !== undefined || options.sinceVersion !== undefined)) assertRequestedRelease(generationOptions);
+      (!options.allReleaseTags || (options.stdout && !options.check) || options.limit !== undefined || options.sinceVersion !== undefined)) assertRequestedRelease(generationOptions);
   if (options.auditEvidence) {
     const receipts = options.auditReceipts === undefined ? [] : parseClaimTestReceipts(readFileSync(options.auditReceipts, "utf-8"));
     const report = auditChangelogClaims(generationOptions, receipts);
@@ -440,13 +440,14 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
         checkPending: options.checkPending },
         regenerationOptions, [process.execPath, fileURLToPath(import.meta.url)]);
       Object.assign(summary, { classification: diagnosis.classification, ...diagnosis.details });
-      driftMessage = diagnosis.message + (diagnosis.guidance ? "\n" + diagnosis.guidance.message : "");
+      driftMessage = diagnosis.message;
       summary.message = driftMessage;
     }
 
     if (result.classification) {
       summary.classification = result.classification;
-      summary.message = result.message ?? PENDING_ONLY_MESSAGE;
+      summary.remedy = PENDING_ONLY_REMEDY;
+      summary.message = (result.message ?? PENDING_ONLY_MESSAGE) + "\n" + PENDING_ONLY_REMEDY;
       console.error(summary.message);
     }
     if (options.githubOutput) writeGitHubOutput(summary);
@@ -1108,8 +1109,7 @@ function writeCheckDiff(options: CliOptions, outputPath: string, generated: stri
   process.stderr.write(diff.text);
   if (diff.truncated) {
     process.stderr.write(
-      `... diff truncated: ${diff.omittedLines} more lines not shown (${DEFAULT_MAX_DIFF_LINES}-line cap).`
-      + " Regenerate locally (rerun without --check, e.g. --mode replace) to see the full changelog.\n"
+      `... diff truncated: ${diff.omittedLines} more lines not shown (${DEFAULT_MAX_DIFF_LINES}-line cap). Add --stdout to the check command and omit --json to see the full preview.\n`
     );
   }
 }

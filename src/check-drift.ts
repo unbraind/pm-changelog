@@ -8,6 +8,9 @@ export type CheckDriftClassification = "reorder_only" | "rendering_changed" | "t
 /** The original advisory for file checks with only Unreleased drift. */
 export const PENDING_ONLY_MESSAGE = "Drift classification: pending_only. Only Unreleased differs.";
 
+/** Ordinary checks already succeed when all drift is confined to pending notes. */
+export const PENDING_ONLY_REMEDY = "Remedy: No change is required. The check already passes.";
+
 /** Read the prepared heading from the tag resolver's synthetic window. */
 export function preparedReleaseHeading(windows?: readonly ChangelogReleaseWindow[]): string | undefined {
   return windows?.find(({ pending }) => pending)?.heading;
