@@ -445,6 +445,13 @@ test("backfilling an older release keeps the published bytes and adds only the b
   const rewritten = writeChangelog({ ...options, items });
   const slice = rewritten.markdown.slice(rewritten.markdown.indexOf("## 2.0.0"), rewritten.markdown.indexOf("## 1.0.0"));
   assert.equal(slice, "## 2.0.0\n\n### Added\n\n- Ship it (shipped)\n\n");
+  // A hard break on the last bullet of a nonfinal published section is real
+  // drift the writer reports mid-file, so the backfill rewrites the section
+  // wholesale instead of half-retaining bytes around the boundary.
+  writeFileSync(output, existing.replace("Ship it (shipped)\r\n", "Ship it (shipped)  \r\n"));
+  const hardBroken = writeChangelog({ ...options, items });
+  const brokenSlice = hardBroken.markdown.slice(hardBroken.markdown.indexOf("## 2.0.0"), hardBroken.markdown.indexOf("## 1.0.0"));
+  assert.equal(brokenSlice, "## 2.0.0\n\n### Added\n\n- Ship it (shipped)\n\n");
 });
 
 test("bug-like repairs default to Fixed before a CVE or deprecation in title prose", () => {

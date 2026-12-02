@@ -1641,31 +1641,32 @@ function rawReleaseSections(markdown, version) {
         markdown: markdown.slice(match.index, headings[i + 1]?.index ?? markdown.length),
     }));
 }
-/** Split a release slice into its content and the separator run of blank
- * lines that precedes the next heading (empty at the end of the file): the
- * content runs through the line ending of its last non-blank line, keeping
- * hard-break spaces on that line, so a backfilled boundary can be compared
- * and reattached without rewriting the section. Reports the content's line
- * ending so a newly created boundary can match the retained bytes. */
+/** Split a nonfinal release slice into its content and the separator run of
+ * blank lines that precedes the next heading: the content runs through the
+ * line ending of its last non-blank line, keeping hard-break spaces on that
+ * line, so a backfilled boundary can be compared and reattached without
+ * rewriting the section. Only nonfinal slices reach this helper, and every
+ * such slice ends with the line terminator run before the next heading while
+ * its heading text is never whitespace, so both scans always terminate and
+ * the content always carries exactly one line ending, reported for the
+ * boundary conversion. */
 function splitReleaseTail(markdown) {
     let last = markdown.length - 1;
-    while (last >= 0 && isWhitespaceCharacter(markdown[last]))
+    while (isWhitespaceCharacter(markdown[last]))
         last--;
-    if (last < 0)
-        return { content: "", separator: markdown, ending: "" };
     let end = last + 1;
-    while (end < markdown.length && !isLineTerminator(markdown[end]))
+    while (!isLineTerminator(markdown[end]))
         end++;
-    const ending = markdown[end] === "\r" && markdown[end + 1] === "\n" ? "\r\n" : (markdown[end] ?? "");
-    if (ending)
-        end += ending.length;
-    return { content: markdown.slice(0, end), separator: markdown.slice(end), ending };
+    const ending = markdown.startsWith("\r\n", end) ? "\r\n" : markdown[end];
+    const boundary = end + ending.length;
+    return { content: markdown.slice(0, boundary), separator: markdown.slice(boundary), ending };
 }
 /** The separator a regenerated release needs before the next heading, in the
  * line-ending style of the retained content, so a backfilled boundary never
- * mixes line endings inside one section. */
+ * mixes line endings inside one section. The retained ending is never empty
+ * because every nonfinal section's content ends with a line terminator. */
 function releaseBoundarySeparator(separator, ending) {
-    return ending ? normalizeLineEndings(separator).replaceAll("\n", ending) : separator;
+    return normalizeLineEndings(separator).replaceAll("\n", ending);
 }
 /** Reuse published bytes when the regenerated release matches under the writer's
  * comparison rules, including checkout line endings and end-of-file whitespace.
