@@ -94,10 +94,10 @@ test("real non-git tracker: a current-rendering reorder is tracker_changed and s
   assert.match(result.stderr, /Moved: Unidentified row Delivered check-beta \(check-beta\) 1.2.0 - 2026-11-01 #1 → #2/);
   assert.equal(readFileSync(f.output, "utf8"), committed, "check never writes");
   assertCopiedCommand(receipt.regeneration_command, receipt.regeneration_argv, receipt.regeneration_shell);
-  const fixed = runCopiedCommand(receipt.regeneration_command, receipt.regeneration_shell, f.cwd);
-  assert.equal(fixed.status, 0, fixed.stderr);
-  assert.equal(readFileSync(f.output, "utf8"), current);
-  assert.equal(f.run(["--check"]).status, 0);
+  const preserved = runCopiedCommand(receipt.regeneration_command, receipt.regeneration_shell, f.cwd);
+  assert.equal(preserved.status, 0, preserved.stderr);
+  assert.equal(readFileSync(f.output, "utf8"), committed);
+  assert.equal(f.run(["--check"]).status, 1);
   writeFileSync(f.output, current.replace("# Changelog\n", "# Changelog\n\n## Unreleased\n\nNo changes.\n"));
   const upgrade = f.run(["--check-pending", "--mode", "prepend", "--json"]);
   assert.equal(upgrade.status, 1);
@@ -638,56 +638,43 @@ test("rendering history survives later version bumps and never upgrades equal or
   assert.equal(diagnoseCheckDrift("different", current, RENDERING_VERSION, profiles).classification, "tracker_changed");
 });
 
-test("a renderer-only trailing hard break on the final published bullet is not tracker drift", (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "pm-check-hard-break-"));
+test("prepend category upgrade reports guidance with or without a terminal newline", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-prepend-upgrade-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const output = join(dir, "CHANGELOG.md");
+  const input = join(dir, "items.json");
   const options = {
     groupBy: "release" as const,
     items: [
       { id: "pending", type: "Feature", status: "closed", title: "Parser fix fails on restart" },
-      { id: "shipped", type: "Feature", status: "closed", title: "Parser fix fails on restart", release: "2.0.0" },
       { id: "older", type: "Feature", status: "closed", title: "Deprecated client", release: "1.0.0" },
     ],
-    suggestSemver: true,
-    output,
-    mode: "replace" as const,
   };
-  // The committed file groups Unreleased under the previous rules and keeps a
-  // Markdown hard break (two trailing spaces) on the final published bullet.
-  // Replace mode ignores trailing end-of-file whitespace, so the strict check
-  // must classify the drift as a rendering change with regeneration guidance;
-  // prepend mode treats the hard break as content the writer itself reports,
-  // so its comparison stays exact and the real whitespace change is never
-  // blamed on a rendering upgrade.
-  const committed = createChangelog(options, undefined, PREVIOUS_RENDERING_VERSION).markdown.replace(/\(older\)\n$/, "(older)  \n");
-  writeFileSync(output, committed);
-  for (const mode of ["replace", "prepend"] as const) {
-    const result = writeChangelog({ ...options, mode, check: true, checkPending: true });
-    assert.equal(result.changed, true);
-    const profiles = HISTORICAL_RENDERING_VERSIONS.map((version) => ({
-      version, changedIn: RENDERING_PROFILES[version].changedIn,
-      render: () => writeChangelog({ ...options, mode, check: true }, version).markdown,
-    }));
-    assert.deepEqual(diagnoseCheckDrift(committed, result.markdown, RENDERING_VERSION, profiles, mode),
-      mode === "replace"
-        ? { classification: "rendering_changed", changedIn: RENDERING_PROFILES[PREVIOUS_RENDERING_VERSION].changedIn, comparedVersion: PREVIOUS_RENDERING_VERSION }
-        : { classification: "tracker_changed" }, mode);
-    // An exact historical match in either mode is still a rendering change.
-    writeFileSync(output, committed.replace(/  \n$/, "\n"));
-    const exact = writeChangelog({ ...options, mode, check: true, checkPending: true });
-    assert.deepEqual(diagnoseCheckDrift(committed.replace(/  \n$/, "\n"), exact.markdown, RENDERING_VERSION, profiles, mode),
-      { classification: "rendering_changed", changedIn: RENDERING_PROFILES[PREVIOUS_RENDERING_VERSION].changedIn, comparedVersion: PREVIOUS_RENDERING_VERSION }, `${mode} exact`);
+  const prior = createChangelog(options, undefined, PREVIOUS_RENDERING_VERSION).markdown;
+  writeFileSync(input, JSON.stringify(options.items));
+  for (const [mode, committed, classification] of [
+    ["prepend", prior + "\n \t\n", "rendering_changed"],
+    ["prepend", prior.replaceAll("\n", "\r\n").slice(0, -2), "rendering_changed"],
+    ["prepend", prior.replace(/\n$/, "  \n"), "tracker_changed"],
+    ["replace", prior.replace(/\n$/, "  \n"), "rendering_changed"],
+    ["prepend", prior.replace("Deprecated client", "Stale release entry"), "tracker_changed"],
+  ] as const) {
     writeFileSync(output, committed);
+    const result = spawnSync(process.execPath, [CLI, "--input", "items.json", "--group-by", "release",
+      "--mode", mode, "--no-dependency-updates", "--check-pending", "--json"], { cwd: dir, encoding: "utf8" });
+    assert.equal(result.status, 1, result.stderr);
+    const receipt = JSON.parse(result.stdout);
+    assert.equal(receipt.classification, classification);
+    if (classification === "rendering_changed") {
+      assert.equal(receipt.compared_rendering_version, PREVIOUS_RENDERING_VERSION);
+      assert.equal(receipt.rendering_changed_in, RENDERING_VERSION);
+      assert.ok(receipt.regeneration_argv.includes(`--mode=${mode}`));
+      assert.ok(!receipt.regeneration_argv.includes("--check-pending"));
+    } else {
+      assert.equal(receipt.regeneration_argv, undefined);
+    }
+    assert.equal(readFileSync(output, "utf8"), committed);
   }
-  // A genuinely changed release bullet is still tracker drift.
-  const result = writeChangelog({ ...options, check: true, checkPending: true });
-  const profiles = HISTORICAL_RENDERING_VERSIONS.map((version) => ({
-    version, changedIn: RENDERING_PROFILES[version].changedIn,
-    render: () => writeChangelog({ ...options, check: true }, version).markdown,
-  }));
-  const stale = committed.replace("Deprecated client", "Stale release entry");
-  assert.equal(diagnoseCheckDrift(stale, result.markdown, RENDERING_VERSION, profiles).classification, "tracker_changed");
 });
 
 

@@ -201,12 +201,12 @@ test("the project release note documents the new default and strict opt-in", () 
   assert.match(notice ?? "", /Unreleased.*pending_only.*--check-pending/);
 });
 
-test("checks agree with full regeneration across independent pending and released edits", (t) => {
+test("checks report independent pending and released edits while writes preserve released bytes", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "pm-check-projections-"));
   t.after(() => removeGitFixture(dir));
-  const output = join(dir, "CHANGELOG.md");
   let seed = 384;
   for (let sample = 0; sample < 32; sample++) {
+    const output = join(dir, `CHANGELOG-${sample}.md`);
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     const old = { id: "shipped", status: "closed", title: "Released " + seed, release: "1.0.0" };
     const pending = { id: "next", status: "closed", title: "Pending " + seed };
@@ -219,8 +219,9 @@ test("checks agree with full regeneration across independent pending and release
     const strict = writeChangelog({ ...options, items, checkPending: true });
     assert.equal(readFileSync(output, "utf8"), written);
     const regenerated = writeChangelog({ ...options, items }).markdown;
-    assert.equal(current.markdown, regenerated);
-    assert.equal(strict.changed, written !== regenerated);
+    assert.equal(current.markdown, createChangelog({ ...options, items }).markdown);
+    assert.equal(regenerated, createChangelog({ ...options, items: [old, items[1]!] }).markdown);
+    assert.equal(strict.changed, pendingChanged || versionChanged);
     assert.equal(current.changed, versionChanged);
     assert.equal(current.classification, pendingChanged && !versionChanged ? "pending_only" : undefined);
   }

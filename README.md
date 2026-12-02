@@ -144,8 +144,11 @@ keywords. For example, a Task titled `Inspect security.pdf` falls under Security
 A phrase such as “security-sensitive files” also counts as Security when the
 item has no category metadata.
 
-Versioned sections use the previous category rules. Regenerating the same release
-inputs preserves their Markdown byte for byte, including when Unreleased is regrouped.
+Versioned sections use the previous category rules. When updating a changelog
+file, both modes preserve existing versioned blocks byte for byte, including
+trailing blank lines. New versions are inserted in version order using the
+file's first line ending. Read-only checks still compare against a fresh render
+to report drift in released sections.
 
 ### Requested release notes
 

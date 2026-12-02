@@ -1347,6 +1347,98 @@ test("writeChangelog check mode does not overwrite stale files", () => {
   assert.equal(readFileSync(output, "utf-8"), "# Changelog\n\nOld content\n");
 });
 
+test("backfill inserts CRLF blocks in version order around published bytes", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-crlf-backfill-"));
+  t.after(() => removeGitFixture(dir));
+  const output = join(dir, "CHANGELOG.md");
+  const header = "# Changelog\r\n\r\n";
+  const pending = "## Unreleased\r\n\r\n- Release draft\r\n\r\n";
+  const newer = "## [v03.0.0] - 2026-10-12\r\n\r\n- Published wording\r\n\r\n```md\r\n## 2.0.0\r\n```\r\n \r\n";
+  const older = "## 1.0.0\r\n\r\n- Handwritten note  \r\n";
+  const selected: PmItem[] = [
+    { id: "tail", title: "Backfill the oldest", type: "Feature", status: "closed", release: "0.9.0" },
+    { id: "middle", title: "Backfill the middle", type: "Feature", status: "closed", release: "2.0.0" },
+    { id: "edited", title: "Different tracker wording", type: "Feature", status: "closed", release: "3.0.0" },
+    { id: "head", title: "Publish the newest", type: "Feature", status: "closed", release: "4.0.0" },
+  ];
+  const expected = header + "## 4.0.0\r\n\r\n### Added\r\n\r\n- Publish the newest (head)\r\n\r\n"
+    + newer + "## 2.0.0\r\n\r\n### Added\r\n\r\n- Backfill the middle (middle)\r\n\r\n"
+    + older + "\r\n## 0.9.0\r\n\r\n### Added\r\n\r\n- Backfill the oldest (tail)\r\n";
+  for (const mode of ["replace", "prepend"] as const) {
+    const options = { items: selected, groupBy: "release" as const, output, mode };
+    writeFileSync(output, header + pending + newer + older);
+    assert.equal(writeChangelog(options).changed, true);
+    const bytes = readFileSync(output);
+    assert.ok(bytes.includes("## 2.0.0\r\n\r\n### Added\r\n"), mode);
+    assert.deepEqual(bytes, Buffer.from(expected), mode);
+    assert.equal(writeChangelog(options).changed, false, mode);
+
+    writeFileSync(output, header);
+    const newFile = writeChangelog({ ...options, items: [selected[3]!] }).markdown;
+    assert.equal(newFile, header + "## 4.0.0\r\n\r\n### Added\r\n\r\n- Publish the newest (head)\r\n", mode);
+  }
+
+  writeFileSync(output, header + pending + newer + older);
+  const backfill = writeChangelog({ output, mode: "prepend", groupBy: "release", items: selected.slice(1, 3) });
+  assert.equal(backfill.markdown, header + pending + newer + "## 2.0.0\r\n\r\n### Added\r\n\r\n- Backfill the middle (middle)\r\n\r\n" + older);
+});
+
+/** Drive the real file entry point with a watchdog so a stalled scan can fail the test. */
+function runReleaseBackfill(cwd: string, mode: "replace" | "prepend", ...flags: string[]) {
+  const selected = [
+    { id: "shipped", title: "Ship it", type: "Feature", status: "closed", release: "2.0.0" },
+    { id: "older", title: "Old delivery", type: "Feature", status: "closed", release: "1.0.0" },
+  ];
+  return spawnSync(process.execPath, [
+    join(process.cwd(), "src", "cli.ts"), "--stdin", "--group-by", "release",
+    "--mode", mode, "--no-dependency-updates", ...flags,
+  ], {
+    cwd, input: JSON.stringify(selected), encoding: "utf8", timeout: scaledBudget(5_000), killSignal: "SIGKILL",
+  });
+}
+
+test("backfill preserves an unterminated CRLF release and its hard break", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-crlf-unterminated-"));
+  t.after(() => removeGitFixture(dir));
+  const output = join(dir, "CHANGELOG.md");
+  const release = "# Changelog\r\n\r\n## 2.0.0\r\n\r\n### Added\r\n\r\n- Ship it (shipped)";
+  for (const mode of ["replace", "prepend"] as const) {
+    for (const [tail, separator] of [["  ", "\r\n\r\n"], ["\r\n\r\n \t", "\r\n"]] as const) {
+      writeFileSync(output, release + tail);
+      const result = runReleaseBackfill(dir, mode);
+      assert.ifError(result.error);
+      assert.equal(result.status, 0, result.stderr);
+      const expected = release + tail + separator + "## 1.0.0\r\n\r\n### Added\r\n\r\n- Old delivery (older)\r\n";
+      assert.deepEqual(readFileSync(output), Buffer.from(expected), mode);
+    }
+  }
+});
+
+test("backfill generation and checks finish at the end of an unterminated release", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-unterminated-scan-"));
+  t.after(() => removeGitFixture(dir));
+  const output = join(dir, "CHANGELOG.md");
+  const committed = "# Changelog\n\n## 2.0.0\n\n### Added\n\n- Ship it (shipped)";
+  for (const mode of ["replace", "prepend"] as const) {
+    writeFileSync(output, committed);
+    const check = runReleaseBackfill(dir, mode, "--check-pending");
+    assert.ifError(check.error);
+    assert.equal(check.status, 1, check.stderr);
+    assert.match(check.stderr, /Changelog is out of date/);
+    assert.equal(readFileSync(output, "utf8"), committed);
+    const write = runReleaseBackfill(dir, mode);
+    assert.ifError(write.error);
+    assert.equal(write.status, 0, write.stderr);
+    assert.match(readFileSync(output, "utf8"), /\(shipped\)\n\n## 1\.0\.0\n/);
+
+    const options = { output, mode, version: "1.0.0", includeEmpty: true, items: [] };
+    writeFileSync(output, "## 2.0.0");
+    assert.equal(writeChangelog(options).markdown, "# Changelog\n\n## 2.0.0\n\n## 1.0.0\n\nNo changes.\n");
+    writeFileSync(output, committed + "\r");
+    assert.equal(writeChangelog(options).markdown, committed + "\r\n\n## 1.0.0\n\nNo changes.\n");
+  }
+});
+
 test("CLI writes GitHub Actions outputs", () => {
   const dir = mkdtempSync(join(tmpdir(), "pm-changelog-"));
   const input = join(dir, "items.json");

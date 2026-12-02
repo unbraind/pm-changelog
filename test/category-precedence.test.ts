@@ -137,6 +137,20 @@ test("document filtering matches complete filenames and a confirmed shorthand", 
   }
 });
 
+test("absolute document link fragments leave only labels, titles and tags for classification", () => {
+  for (const [title, expected, tags] of [
+    ["Inspect [the guide](https://example.com/docs/security.md#installation)", "Other", []],
+    ["Inspect [the guide]( <https://example.com:8443/docs/security guide.md#installation> 'Guide')", "Other", []],
+    ["Inspect [the guide](docs/security.md#installation)", "Other", []],
+    ["Inspect [security](https://example.com/docs/setup.md#installation)", "Security", []],
+    ['Inspect [the guide](https://example.com/docs/setup.md#installation "Security")', "Security", []],
+    ["Inspect [the guide](https://example.com/docs/setup.md#installation)", "Security", ["security"]],
+  ] as const) {
+    const items = [{ id: "entry", type: "Task", status: "closed", title, tags: [...tags] }];
+    assert.equal(createChangelogSummary({ items })[0]?.category, expected, title);
+  }
+});
+
 test("quoted document paths remove every category keyword from the full filename", () => {
   const delimiters = [["`", "`"], ["``", "``"], ['"', '"'], ["'", "'"], ["“", "”"], ["‘", "’"]];
   const filenameBodies = [
@@ -348,12 +362,8 @@ test("released file bytes survive replace and prepend when Unreleased is regroup
   assert.ok(start > 0);
   const oldest = prior.indexOf("## 1.0.0\n", start);
   assert.ok(oldest > start);
-  const newestRelease = prior.slice(start, oldest);
-  const oldestRelease = prior.slice(oldest);
-  // One whole release uses CRLF and its neighbor uses LF.
-  const mixed = newestRelease.replaceAll("\n", "\r\n") + oldestRelease;
-  assert.equal(mixed.split("\r\n").length, newestRelease.split("\n").length);
-  assert.ok(mixed.endsWith(oldestRelease));
+  const newestRelease = prior.slice(start, oldest).replaceAll("\n", "\r\n") + " \t\r\n\r\n";
+  const oldestRelease = prior.slice(oldest).replace(/\(older\)\n$/, "(older)  \n\n");
   for (const mode of ["replace", "prepend"] as const) {
     const options = { ...categoryUpgrade, output, mode };
     const checkout = createChangelog(categoryUpgrade).markdown.replaceAll("\n", "\r\n");
@@ -363,95 +373,22 @@ test("released file bytes survive replace and prepend when Unreleased is regroup
     assert.equal(unchanged.markdown, checkout);
     assert.deepEqual(readFileSync(output), Buffer.from(checkout));
 
-    const pending = prior.slice(0, start).replace("# Changelog\n\n", "# Changelog\r\n\r\n");
-    for (const shipped of [mixed, prior.slice(start).trimEnd(), prior.slice(start) + "\n\n"]) {
-      writeFileSync(output, pending + shipped);
-      assert.equal(writeChangelog({ ...options, check: true }).classification, "pending_only");
-      const result = writeChangelog(options);
-      assert.match(result.markdown, /^# Changelog\r\n\r\n## Unreleased\n\n### Added\n/);
-      const bytes = readFileSync(output);
-      assert.deepEqual(bytes.subarray(bytes.indexOf("## 2.0.0")), Buffer.from(shipped));
-      assert.deepEqual(Buffer.from(result.markdown), bytes);
-      assert.equal(writeChangelog({ ...options, checkPending: true }).changed, false);
-      writeFileSync(output, result.markdown.replace("Deprecated client", "Stale release entry"));
-      assert.equal(writeChangelog({ ...options, check: true }).changed, true);
-    }
-  }
-  writeFileSync(output, "# Project\r\n");
-  assert.equal(writeChangelog({ output, items: [] }).markdown.includes("\r"), false);
-});
-
-test("replace mode keeps a published hard break on the last bullet when Unreleased is regrouped", t => {
-  const dir = mkdtempSync(join(tmpdir(), "category-hard-break-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const output = join(dir, "CHANGELOG.md");
-  const prior = createChangelog(categoryUpgrade, undefined, PREVIOUS_RENDERING_VERSION).markdown;
-  // The published file keeps the prior profile's Fixed grouping for the pending
-  // entry and ends the final release with a Markdown hard break: two spaces on
-  // the last content line. Replace mode's drift check ignores those spaces, so
-  // regrouping the Unreleased entry must not strip them from the released bytes.
-  const published = prior.replace(/\(older\)\n$/, "(older)  \n");
-  assert.ok(published.endsWith("  \n"));
-  writeFileSync(output, published);
-  const result = writeChangelog({ ...categoryUpgrade, output, mode: "replace" });
-  assert.equal(result.changed, true, "the regrouped Unreleased entry is real drift");
-  assert.match(result.markdown, /^# Changelog\n\n## Unreleased\n\n### Added\n/);
-  assert.ok(result.markdown.endsWith("(older)  \n"), "the published hard break stays byte-identical");
-  const bytes = readFileSync(output);
-  assert.deepEqual(bytes.subarray(bytes.indexOf("## 1.0.0\n")), Buffer.from(published.slice(published.indexOf("## 1.0.0\n"))));
-
-  // A changed bullet text still rewrites the final section, hard break or not.
-  writeFileSync(output, published.replace("Deprecated client", "Stale release entry"));
-  const rewritten = writeChangelog({ ...categoryUpgrade, output, mode: "replace" });
-  assert.equal(rewritten.markdown.includes("Stale release entry"), false);
-  assert.ok(rewritten.markdown.endsWith("(older)\n"), "a changed bullet rewrites the section");
-
-  // Prepend mode compares hard-break spaces as content, so its writer rewrites.
-  writeFileSync(output, published);
-  const prepended = writeChangelog({ ...categoryUpgrade, output, mode: "prepend" });
-  assert.ok(prepended.markdown.endsWith("(older)\n"), "prepend mode rewrites hard breaks as content");
-});
-
-test("backfilling an older release keeps the published bytes and adds only the boundary line", t => {
-  const dir = mkdtempSync(join(tmpdir(), "category-backfill-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const output = join(dir, "CHANGELOG.md");
-  const items = [
-    { id: "pending", type: "Feature", status: "closed", title: "Pending work" },
-    { id: "shipped", type: "Feature", status: "closed", title: "Ship it", release: "2.0.0" },
-    { id: "older", type: "Feature", status: "closed", title: "Old delivery", release: "1.0.0" },
-  ];
-  // The published checkout is CRLF throughout and ends with the 2.0.0
-  // release. Backfilling 1.0.0 below it makes 2.0.0 nonfinal, so the writer
-  // must keep its committed bytes and add only the blank line the new
-  // boundary needs, in the section's own line-ending style.
-  const existing = createChangelog({ groupBy: "release", items: items.slice(0, 2) }).markdown.replaceAll("\n", "\r\n");
-  const published = existing.slice(existing.indexOf("## 2.0.0"));
-  assert.ok(published.endsWith("- Ship it (shipped)\r\n"));
-  for (const mode of ["replace", "prepend"] as const) {
-    const options = { groupBy: "release" as const, items: items.slice(0, 2), output, mode };
-    writeFileSync(output, existing);
-    const backfilled = writeChangelog({ ...options, items });
-    assert.equal(backfilled.changed, true);
+    const pending = prior.slice(0, start).replaceAll("\n", "\r\n");
+    writeFileSync(output, pending + newestRelease + oldestRelease);
+    const result = writeChangelog(options);
+    assert.equal(result.changed, true);
     const bytes = readFileSync(output);
-    assert.deepEqual(bytes.subarray(bytes.indexOf("## 2.0.0"), bytes.indexOf("## 1.0.0")), Buffer.from(published + "\r\n"), `${mode} keeps the published bytes`);
-    assert.deepEqual(Buffer.from(backfilled.markdown), bytes);
-    // The retained boundary is stable: a second regeneration reports no drift.
-    assert.equal(writeChangelog({ ...options, items, check: true, checkPending: true }).changed, false);
+    assert.deepEqual(bytes.subarray(bytes.indexOf("## 2.0.0"), bytes.indexOf("## 1.0.0")), Buffer.from(newestRelease), mode);
+    assert.deepEqual(bytes.subarray(bytes.indexOf("## 1.0.0")), Buffer.from(oldestRelease), mode);
+    assert.deepEqual(Buffer.from(result.markdown), bytes);
+    assert.match(result.markdown, /^# Changelog\r\n\r\n## Unreleased\r\n\r\n### Added\r\n/);
+
+    const preamble = "# Changelog\r\n\r\n";
+    writeFileSync(output, preamble + "## Unreleased\r\n\r\n" + newestRelease + oldestRelease);
+    assert.equal(writeChangelog({ ...options, items: [] }).markdown, preamble + newestRelease + oldestRelease);
+    writeFileSync(output, preamble + "## Unreleased\r\n\r\nNo changes.\r\n");
+    assert.equal(writeChangelog({ ...options, items: [] }).markdown, "# Changelog\r\n");
   }
-  // A changed bullet in the published release still rewrites the section.
-  const options = { groupBy: "release" as const, items: items.slice(0, 2), output, mode: "replace" as const };
-  writeFileSync(output, existing.replace("Ship it (shipped)", "Ship it now (shipped)"));
-  const rewritten = writeChangelog({ ...options, items });
-  const slice = rewritten.markdown.slice(rewritten.markdown.indexOf("## 2.0.0"), rewritten.markdown.indexOf("## 1.0.0"));
-  assert.equal(slice, "## 2.0.0\n\n### Added\n\n- Ship it (shipped)\n\n");
-  // A hard break on the last bullet of a nonfinal published section is real
-  // drift the writer reports mid-file, so the backfill rewrites the section
-  // wholesale instead of half-retaining bytes around the boundary.
-  writeFileSync(output, existing.replace("Ship it (shipped)\r\n", "Ship it (shipped)  \r\n"));
-  const hardBroken = writeChangelog({ ...options, items });
-  const brokenSlice = hardBroken.markdown.slice(hardBroken.markdown.indexOf("## 2.0.0"), hardBroken.markdown.indexOf("## 1.0.0"));
-  assert.equal(brokenSlice, "## 2.0.0\n\n### Added\n\n- Ship it (shipped)\n\n");
 });
 
 test("bug-like repairs default to Fixed before a CVE or deprecation in title prose", () => {

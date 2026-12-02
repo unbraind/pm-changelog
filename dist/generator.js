@@ -1,6 +1,6 @@
 import { linkedMirror, linkedIssueFields, projectLinkedDeliveries } from "./linked-deliveries.js";
 import { isPendingOnlyDrift, retainedReferenceDefinitions } from "./check-drift.js";
-import { normalizeLineEndings, sameChangelogText } from "./line-endings.js";
+import { isLineTerminator, sameChangelogText, trimMarkdownBlankLinesAtEnd } from "./line-endings.js";
 import { normalizeUnicodeText } from "./output-unicode.js";
 import { readContractChange } from "./contract-changes.js";
 import { spawnSync } from "node:child_process";
@@ -865,22 +865,25 @@ function schemaCommandPrefix(args) {
     }
     return prefix;
 }
-/** Generate and persist a changelog, or with `check` compare against what is on
- * disk without writing. The returned `changed` flag is the drift signal CI acts
- * on; check mode never touches the file, so a failing gate leaves the committed
- * changelog intact. */
+/** Update Unreleased and insert new releases while preserving published blocks.
+ * Read-only checks compare against a fresh render so existing release drift
+ * remains visible in CI diagnostics. */
 export function writeChangelog(options, renderingVersion = RENDERING_VERSION) {
     const output = resolve(options.output ?? "CHANGELOG.md");
     const generated = createChangelog(options, undefined, renderingVersion);
     const mode = options.mode ?? "replace";
     const existing = existsSync(output) ? readFileSync(output, "utf-8") : undefined;
-    const merged = mode === "prepend"
-        ? mergeChangelog(existing, generated.markdown, { title: options.title }, renderingVersion)
-        : replaceChangelog(existing, generated.markdown);
+    const checking = options.check || options.checkPending;
+    const preserveReleases = RENDERING_PROFILES[renderingVersion].metadataFirst && existing !== undefined;
+    const merged = !checking && preserveReleases
+        ? updateChangelogBlocks(existing, generated.markdown, mode, options.title, renderingVersion)
+        : mode === "prepend"
+            ? mergeChangelog(existing, generated.markdown, { title: options.title }, renderingVersion)
+            : replaceChangelog(existing, generated.markdown);
     const pendingOnly = options.check && !options.checkPending && merged.changed
         && isPendingOnlyDrift(existing, merged.markdown, (markdown) => withoutUnreleasedSections(markdown, mode, renderingVersion));
-    const markdown = retainReleasedBytes(existing, merged, renderingVersion, mode);
-    if (!options.check && !options.checkPending) {
+    const markdown = preserveReleases && !merged.changed ? existing : merged.markdown;
+    if (!checking) {
         writeFileSync(output, markdown, "utf-8");
     }
     return {
@@ -1638,77 +1641,89 @@ function rawReleaseSections(markdown, version) {
     return headings.map((match, i) => ({
         heading: match.heading.trim(),
         index: match.index,
+        headingLength: match.end - match.index,
         markdown: markdown.slice(match.index, headings[i + 1]?.index ?? markdown.length),
     }));
 }
-/** Split a nonfinal release slice into its content and the separator run of
- * blank lines that precedes the next heading: the content runs through the
- * line ending of its last non-blank line, keeping hard-break spaces on that
- * line, so a backfilled boundary can be compared and reattached without
- * rewriting the section. Only nonfinal slices reach this helper, and every
- * such slice ends with the line terminator run before the next heading while
- * its heading text is never whitespace, so both scans always terminate and
- * the content always carries exactly one line ending, reported for the
- * boundary conversion. */
-function splitReleaseTail(markdown) {
-    let last = markdown.length - 1;
-    while (isWhitespaceCharacter(markdown[last]))
-        last--;
-    let end = last + 1;
-    while (!isLineTerminator(markdown[end]))
-        end++;
-    const ending = markdown.startsWith("\r\n", end) ? "\r\n" : markdown[end];
-    const boundary = end + ending.length;
-    return { content: markdown.slice(0, boundary), separator: markdown.slice(boundary), ending };
-}
-/** The separator a regenerated release needs before the next heading, in the
- * line-ending style of the retained content, so a backfilled boundary never
- * mixes line endings inside one section. The retained ending is never empty
- * because every nonfinal section's content ends with a line terminator. */
-function releaseBoundarySeparator(separator, ending) {
-    return normalizeLineEndings(separator).replaceAll("\n", ending);
-}
-/** Reuse published bytes when the regenerated release matches under the writer's
- * comparison rules, including checkout line endings and end-of-file whitespace.
- * The final section follows its writer mode: replace mode drifts on `trimEnd`
- * alone, so a published hard break (two trailing spaces) on the last bullet is
- * retained byte for byte, while prepend mode compares with `trimMarkdownEnd`,
- * which keeps hard-break spaces as content the writer itself reports. A
- * nonfinal release compares its content separately from the separator before
- * the next heading, so backfilling a release below a published one adds only
- * the separator the new boundary needs and keeps the original bytes, CRLF
- * included; a changed bullet still fails the comparison and rewrites. */
-function retainReleasedBytes(existing, merged, version, mode) {
-    const { markdown } = merged;
-    if (!RENDERING_PROFILES[version].metadataFirst || existing === undefined)
-        return markdown;
-    if (!merged.changed)
-        return existing;
-    const previous = rawReleaseSections(existing, version);
-    const oldPreamble = existing.slice(0, previous[0]?.index ?? existing.length);
-    const released = new Map(previous
-        .filter(section => sectionVersionKey(section.heading) !== undefined)
-        .map(section => [section.heading, section.markdown]));
-    const sections = rawReleaseSections(markdown, version);
-    const preamble = markdown.slice(0, sections[0]?.index ?? markdown.length);
-    const prefix = sameChangelogText(oldPreamble, preamble) ? oldPreamble : preamble;
-    return prefix + sections.map(section => {
-        const original = released.get(section.heading);
-        if (original === undefined)
-            return section.markdown;
-        const finalSection = section.index + section.markdown.length === markdown.length && existing.endsWith(original);
-        if (finalSection) {
-            const matches = mode === "replace"
-                ? sameChangelogText(original.trimEnd(), section.markdown.trimEnd())
-                : sameChangelogText(trimMarkdownEnd(original, version), trimMarkdownEnd(section.markdown, version));
-            return matches ? original : section.markdown;
+/** Supply the missing line breaks before a new heading without editing its predecessor. */
+function separatorBeforeRelease(markdown, ending) {
+    let index = markdown.length;
+    let breaks = 0;
+    while (index > 0 && breaks < 2) {
+        const character = markdown[--index];
+        if (!isWhitespaceCharacter(character))
+            break;
+        if (isLineTerminator(character)) {
+            breaks++;
+            if (character === "\n" && markdown[index - 1] === "\r")
+                index--;
         }
-        const originalSplit = splitReleaseTail(original);
-        const regeneratedSplit = splitReleaseTail(section.markdown);
-        return sameChangelogText(originalSplit.content, regeneratedSplit.content)
-            ? originalSplit.content + releaseBoundarySeparator(regeneratedSplit.separator, originalSplit.ending)
-            : section.markdown;
-    }).join("");
+    }
+    if (breaks === 2)
+        return isLineTerminator(markdown.at(-1)) ? "" : ending;
+    // An LF appended to a final bare CR completes that break before adding a blank line.
+    return ending.repeat(2 - breaks + Number(ending === "\n" && markdown.endsWith("\r")));
+}
+/** Split once at release headings and merge new headings around the published
+ * blocks. Existing versions keep their order and the full bytes of each block. */
+function updateChangelogBlocks(existing, generated, mode, title, version) {
+    const ending = existing.match(/\r\n|[\n\r\u2028\u2029]/u)?.[0] ?? "\n";
+    const withFileEnding = (markdown) => markdown.replace(/\r\n|[\n\r\u2028\u2029]/gu, ending);
+    const previous = rawReleaseSections(existing, version).map(section => ({ ...section, key: normalizeReleaseHeadingKey(section.heading) }));
+    if (!previous.length) {
+        const merged = mode === "prepend" ? mergeChangelog(existing, generated, { title }, version) : replaceChangelog(existing, generated);
+        return { ...merged, markdown: withFileEnding(merged.markdown) };
+    }
+    const incoming = rawReleaseSections(generated, version).map(section => ({ ...section, key: normalizeReleaseHeadingKey(section.heading) }));
+    const existingKeys = new Set(previous.map(section => section.key));
+    const additions = incoming.filter(section => section.key === UNRELEASED_HEADING_KEY || !existingKeys.has(section.key));
+    const hasPending = incoming.some(section => section.key === UNRELEASED_HEADING_KEY);
+    const promote = incoming[0] && !hasPending && !existingKeys.has(incoming[0].key);
+    const retained = previous.filter(section => {
+        if (section.key !== UNRELEASED_HEADING_KEY)
+            return true;
+        if (mode === "replace" || hasPending || promote)
+            return false;
+        const body = section.markdown.slice(section.headingLength).trim();
+        return body !== "" && body !== "No changes.";
+    });
+    additions.sort((left, right) => Number(right.key === UNRELEASED_HEADING_KEY)
+        - Number(left.key === UNRELEASED_HEADING_KEY) || compareVersionStrings(right.key, left.key));
+    const priorPreamble = existing.slice(0, previous[0].index);
+    const generatedPreamble = generated.slice(0, incoming[0]?.index ?? generated.length);
+    let preamble = priorPreamble;
+    if (!retained.length && !additions.length) {
+        preamble = mode === "replace"
+            ? withFileEnding(generatedPreamble) : trimMarkdownBlankLinesAtEnd(priorPreamble) + ending;
+    }
+    else if (mode === "replace") {
+        if (!sameChangelogText(trimMarkdownBlankLinesAtEnd(priorPreamble), trimMarkdownBlankLinesAtEnd(generatedPreamble))) {
+            preamble = withFileEnding(trimMarkdownBlankLinesAtEnd(generatedPreamble)) + ending.repeat(2);
+        }
+    }
+    else if (additions.length && !findMarkdownHeadings(priorPreamble, "#", version).length) {
+        preamble = withFileEnding(`# ${title ?? DEFAULT_TITLE}\n\n`) + priorPreamble;
+    }
+    const parts = [preamble];
+    let index = 0;
+    /** Attach one new block and its separator while keeping preceding parts intact. */
+    const insert = (hasNext) => {
+        parts.push(separatorBeforeRelease(parts.at(-1), ending)
+            + withFileEnding(trimMarkdownBlankLinesAtEnd(additions[index++].markdown))
+            + ending.repeat(hasNext ? 2 : 1));
+    };
+    for (const section of retained) {
+        while (index < additions.length && section.key !== UNRELEASED_HEADING_KEY
+            && (additions[index].key === UNRELEASED_HEADING_KEY || compareVersionStrings(additions[index].key, section.key) > 0))
+            insert(true);
+        parts.push(section.markdown);
+    }
+    while (index < additions.length)
+        insert(index + 1 < additions.length);
+    const markdown = parts.join("");
+    const changed = markdown !== existing;
+    return { markdown, changed, action: !changed ? "unchanged"
+            : mode === "prepend" && retained.length === previous.length ? "inserted" : "replaced" };
 }
 /** Remove pending spans using the selected writer's heading boundaries.
  * Retain the preamble, versioned bytes and their document-wide references. */
@@ -1774,17 +1789,7 @@ function trimMarkdownStart(markdown, renderingVersion = RENDERING_VERSION) {
 /** Remove trailing blank lines, preserving spaces on the last content line
  * (including Markdown hard breaks). Keep the scan linear on long whitespace. */
 function trimMarkdownEnd(markdown, renderingVersion = RENDERING_VERSION) {
-    if (!RENDERING_PROFILES[renderingVersion].modernMarkdown)
-        return markdown.trimEnd();
-    let lastContent = markdown.length - 1;
-    while (lastContent >= 0 && isWhitespaceCharacter(markdown[lastContent]))
-        lastContent--;
-    if (lastContent < 0)
-        return "";
-    let end = lastContent + 1;
-    while (end < markdown.length && !isLineTerminator(markdown[end]))
-        end++;
-    return markdown.slice(0, end);
+    return RENDERING_PROFILES[renderingVersion].modernMarkdown ? trimMarkdownBlankLinesAtEnd(markdown) : markdown.trimEnd();
 }
 /** Swap one existing release section for a regenerated one, matching on a
  * normalized heading so a date or padding difference still finds it. Reports
@@ -1850,11 +1855,6 @@ function parseBracketedReleaseVersion(heading) {
 /** Extract a release label for display and identity from the same heading grammar. */
 function releaseHeadingLabel(heading) {
     return parseBracketedReleaseVersion(heading.trim()) ?? heading.slice(0, findReleaseSeparatorStart(heading) ?? heading.length);
-}
-/** Return whether a code unit is one of the four ECMAScript line terminators
- * that `.` does not match in a regular expression without the `s` flag. */
-function isLineTerminator(character) {
-    return "\n\r\u2028\u2029".includes(character);
 }
 /** Extract heading identity and reuse release placement's zero-padding normalization,
  * while keeping malformed caller input on a bounded linear path. */
@@ -2181,9 +2181,10 @@ const BARE_DOCUMENT_PATH = new RegExp("(?<![\\p{L}\\p{M}\\p{N}\\w./\\\\" + LEADI
 // CommonMark allows padding spaces or tabs after `](` and spaces inside
 // angle-bracketed destinations (`](<docs/security guide.md>)`, also with a
 // fragment), so both are part of the masked destination, never prose.
+const DOCUMENT_LINK_ROOT = "(?:[a-z][a-z0-9+.-]*://[^/\\s<>?#()]*/)?";
 const LINKED_DOCUMENT_DESTINATION = new RegExp("(?<=\\]\\()[ \\t]*(?:" +
-    "<[ \\t" + DOCUMENT_PATH_CHARS + "]*" + DOCUMENT_EXTENSION + "(?:#[^>]*)?>" +
-    "|[" + DOCUMENT_PATH_CHARS + "]+" + DOCUMENT_EXTENSION + "(?:#[^\\s)]+)?" +
+    "<" + DOCUMENT_LINK_ROOT + "[ \\t" + DOCUMENT_PATH_CHARS + "]*" + DOCUMENT_EXTENSION + "(?:#[^>]*)?>" +
+    "|" + DOCUMENT_LINK_ROOT + "[" + DOCUMENT_PATH_CHARS + "]+" + DOCUMENT_EXTENSION + "(?:#[^\\s)]+)?" +
     ")" + LINKED_FRAGMENT_TAIL, "giu");
 // A distinct quote marker starts a nested reference. Apostrophes attached to
 // a filename word are allowed, including Unicode possessives such as

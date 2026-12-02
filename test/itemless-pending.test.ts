@@ -110,9 +110,9 @@ test("capitalized dependency-only CLI semver uses the same accepted single windo
   ]);
 });
 
-test("capitalized dependency-only CLI check reports and repairs dependency note drift", (t) => {
+test("capitalized dependency-only CLI check reports and adds a missing release", (t) => {
   const { dir, run } = capitalizedBumpFixture(t);
-  const args = ["--since-previous-tag", "--until-release-tag", "--mode", "replace", "--output", "CHANGELOG.md"];
+  const args = ["--since-previous-tag", "--until-release-tag", "--mode", "prepend", "--output", "CHANGELOG.md"];
   const drift = run([...args, "--check"]);
   assert.equal(drift.status, 1, drift.stderr);
   assert.match(drift.stderr, /Changelog is out of date/);

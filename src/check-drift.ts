@@ -1,4 +1,4 @@
-import { normalizeLineEndings, sameChangelogText } from "./line-endings.ts";
+import { normalizeLineEndings, sameChangelogText, trimMarkdownBlankLinesAtEnd } from "./line-endings.ts";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import type { ChangelogOutputMode } from "./types.ts";
 
@@ -142,19 +142,14 @@ export function classifyCheckDrift(committed: string, generated: string, previou
 
 /** One retained comparison profile with the upgrade that changed its output. */
 export interface HistoricalRenderingComparison { version: string; changedIn: string; render: () => string }
-/** Exact historical matches retain their upgrade evidence beyond the last release.
- * A committed renderer-only trailing-whitespace change on the final released
- * bullet is not tracker drift — but only where the writer itself ignores it:
- * replace mode drifts on `trimEnd` alone, so its historical comparison trims
- * both sides while keeping the line-ending normalization; prepend mode treats
- * a final hard break as content the writer reports, so its comparison stays
- * exact and a real whitespace change is never blamed on an upgrade. */
+/** Compare historical renders with the check mode's end-of-file rules.
+ * Prepend ignores final blank lines and keeps hard-break spaces significant. */
 export function diagnoseCheckDrift(committed: string, generated: string, current: string, comparisons: readonly HistoricalRenderingComparison[], mode: ChangelogOutputMode = "replace"): { classification: CheckDriftClassification; changedIn?: string; comparedVersion?: string } {
-  if (!sameChangelogText(committed, generated)) {
+  const trimEnd = mode === "prepend" ? trimMarkdownBlankLinesAtEnd : (markdown: string) => markdown.trimEnd();
+  const before = trimEnd(committed);
+  if (!sameChangelogText(before, trimEnd(generated))) {
     for (const profile of comparisons) {
-      if (profile.version !== current && (mode === "replace"
-        ? sameChangelogText(committed.trimEnd(), profile.render().trimEnd())
-        : sameChangelogText(committed, profile.render()))) {
+      if (profile.version !== current && sameChangelogText(before, trimEnd(profile.render()))) {
         return { classification: "rendering_changed", changedIn: profile.changedIn, comparedVersion: profile.version };
       }
     }

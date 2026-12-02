@@ -207,10 +207,9 @@ export declare function resolveInstalledPmCommand(dependencies?: InstalledPmComm
  * into a parse error that reads like corruption.
  */
 export declare function readPmItems(options?: ReadPmItemsOptions): PmItem[];
-/** Generate and persist a changelog, or with `check` compare against what is on
- * disk without writing. The returned `changed` flag is the drift signal CI acts
- * on; check mode never touches the file, so a failing gate leaves the committed
- * changelog intact. */
+/** Update Unreleased and insert new releases while preserving published blocks.
+ * Read-only checks compare against a fresh render so existing release drift
+ * remains visible in CI diagnostics. */
 export declare function writeChangelog(options: WriteChangelogOptions, renderingVersion?: RenderingVersion): WriteChangelogResult;
 /** Parse caller-supplied pm JSON, preserving receipt-free intentional subsets.
  * Envelopes with explicit read metadata are inspected by the public SDK before
