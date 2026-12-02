@@ -459,8 +459,12 @@ export default defineExtension({
                         ? { drift: details.drift, rendering_version: details.rendering_version, previous_rendering_version: details.previous_rendering_version,
                             ...(details.rendering_changed_in ? { rendering_changed_in: details.rendering_changed_in, compared_rendering_version: details.compared_rendering_version } : {}) }
                         : details;
+                    // The default text diagnostic stays compact; the structured details
+                    // travel only with an encoding the host renders within its own budget.
+                    const json = ctx.global.json || ctx.global.outputFormat === "json";
                     throw new PmCliError(message, EXIT_CODE.GENERIC_FAILURE, {
-                        code: classification, ...action, recovery, details: receiptDetails,
+                        code: classification, ...action, recovery,
+                        ...(json || ctx.global.outputFormat ? { details: receiptDetails } : {}),
                     });
                 }
                 if (result.classification)

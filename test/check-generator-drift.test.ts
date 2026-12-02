@@ -960,6 +960,10 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
       const prefix = shell === "powershell" ? powerShellPrefix : "pm --path ";
       const line = raw.split(/\r?\n/).map((text) => text.trim()).find((text) => text.startsWith(prefix));
       assert.ok(line, raw);
+      // The default text diagnostic stays compact; the structured details render
+      // only with an encoding the host budgets for them, or the diagnostic
+      // ceiling starts omitting replay facts on hosts with longer commands.
+      assert.doesNotMatch(raw, /Details:/);
       const argvFact = /^\s*- regeneration_argv=(.+)$/m.exec(raw);
       assert.ok(argvFact);
       const argv = JSON.parse(argvFact[1]) as string[];
