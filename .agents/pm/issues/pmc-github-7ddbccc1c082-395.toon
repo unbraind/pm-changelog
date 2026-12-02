@@ -7,13 +7,14 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#395","github_author:unbraind"
 created_at: "2026-11-29T15:12:57Z"
-updated_at: "2026-12-01T11:13:03.331Z"
+updated_at: "2026-12-02T00:05:49.911Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #395. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #395. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #395. Required fields can be filled after triage.
-comments[59]{created_at,author,text}:
+actual_result: "Round 6 execution outcome: merged main cd5eb6a (3703bd6) and resolved every open review thread (thread fixes in 7c7bdaa). The merged drift module keeps the Windows installed-entry replay, credential withholding and hosted budget behavior; order-only reorders also carry the copied command. Named regressions all passed: 45/45 in the drift file, 28/28 in the check-diagnostics file, 3/3 proof-environment regressions, 2/2 packed contract consumer tests, 2/2 CI routing tests, and the CRLF producer-bounds and stale-packed-dist proofs from CRLF copies (the latter with real npm and Bun consumers). Each thread fix was revert-proven: removing the Bun skip log, forwarding NODE_OPTIONS again, restoring the raw cache value, probing Bun directly, renaming a proof receipt key and deleting the Windows step gates each failed its named regression; the order-only guidance revert failed the focused reorder test. Typecheck, fresh build and test compilation passed. Coverage and the release gate run in CI."
+comments[61]{created_at,author,text}:
   "2026-11-30T19:58:05.491Z",codex-agent,Reproduced three LF-only mutation seams on equivalent CRLF source and quote loss with PowerShell Legacy native argument passing. Implementing exact copied argv through the shared CLI and extension guidance and exercising the independent behavioral proofs from CRLF copies.
   "2026-11-30T20:08:57.605Z",codex-agent,Recorded separate POSIX shell assumptions in the release preparation entry point under GitHub issue #403. Published-file comparison was tracked under #363 and the generator-drift proof under #346. The copied command launches the installed PM JavaScript entry directly on Windows. The independent proof cases restore the original checkout bytes.
   "2026-11-30T20:19:10.476Z",codex-agent,Behavioral revert proofs ran in disposable package copies. Restoring legacy PowerShell word quoting failed 2 assertions covering the exact standalone and hosted headings. Restoring the Windows pm shim invocation failed the launcher assertion. Removing CRLF normalization failed all 3 independent proof tests at their mutation seams. The unchanged target behavior remains under fixed and restored controls for each proof.
@@ -73,20 +74,24 @@ comments[59]{created_at,author,text}:
   "2026-12-01T10:03:38.950Z",codex-agent,"Round 5 isolated revert proof: reverting only the PowerShell launcher, the normalized credential additions, or the WebDAV UNC distinction each failed its named assertion (one failure per mutation). The restored controls passed 3 of 3. The linked test passed 3 of 3. Native limit cases include an exact boundary, quoted backslashes, surrogate pairs, and a wrapper path that leaves no launch room. OAuth covers bare and encoded query/fragment names, with empty and public controls. WebDAV covers SSL, port, combined and extended paths with genuine URL userinfo and an adjacent credential URL as refusals. The local streaming test executes the Node stdin phase. The named Windows CI test executes the complete PowerShell command."
   "2026-12-01T10:56:04.759Z",codex-agent,"Review thread PRRT_kwDOSfkApc69_pYc confirmed in a scratch copy. The general rule is to split prose on ASCII separators while keeping whitespace accepted as literal URL data inside each candidate. Previously a private value starting with Unicode whitespace escaped replay screening. The scoped test exercises 21 whitespace code points across query, fragment and malformed-authority URLs on Linux and Windows, with an empty-token URL as the positive control. Reverting only the candidate splitter failed 1/1 with an assertion at U+000B. The restored scanner and three adjacent regressions passed 4/4."
   "2026-12-01T11:12:47.965Z",codex-agent,"Round 5 pre-push checks: 469/469 across 28 named files, including fresh clone, source archive, and four identity cases. The final credential scanner passed all 44 drift tests and the pinned linked test passed 4/4. Both suites had zero skips. Typecheck, build, build:test, 341 docstrings in 67 files, the 123-file package privacy scan and diff whitespace check passed. The pinned CLI remains 2026.11.27. The separate raw standalone diff and generic hosted projector remain tracked under pmc-7nqx and pmc-lupq. No complete release or coverage gate ran locally."
-files[12]{path,scope}:
+  "2026-12-02T00:04:08.430Z",pi-glm,"Round 6 review-thread resolutions, after merging main cd5eb6a into the branch (merge commit 3703bd6). The main refactor moved drift diagnosis into the shared describeCheckDrift module; the merge keeps every Windows replay, credential-screening and hosted-budget behavior of this PR inside that structure: the extension passes its Windows-aware installed-entry invocation into describeCheckDrift, keeps the compact recovery object and the always-on typed facts, keeps the protected argv serializer for scoped paths, and withholds an oversized replay atomically by dropping every regeneration field from the structured receipt with it. Order-only reorders now also receive the copied regeneration command, and the host text, JSON and TOON receipts are covered on a plain destination while the scoped @team destination keeps the Windows-sensitive assertions."
+  "2026-12-02T00:04:41.306Z",pi-glm,"Review-thread table, round 6. PRRT_kwDOSfkApc6908qr -> 7c7bdaa: proofHasBun logs 'Bun executable not found; running Node-only proofs' on ENOENT before returning false; the required gate still refuses. Revert proof: removing the log failed 'the Bun probe distinguishes a Node-only environment from a required Bun gate' on the skip-message match. PRRT_kwDOSfkApc6908qv -> 7c7bdaa: the packed contract test probes through proofHasBun(childEnv) before any pack work, so PM_TEST_REQUIRE_BUN applies. Revert proof: restoring the direct probe failed 'packed contract projections run without Bun installed' with 'the required-Bun gate must refuse a Bun-free run'. PRRT_kwDOSfkApc6908q0 -> 7c7bdaa: proofEnvironment stops forwarding NODE_OPTIONS. Revert proof: re-adding the forwarding failed the Git-config proof test with 'caller NODE_OPTIONS preloads must not reach proof children'. PRRT_kwDOSfkApc6908q6 -> 7c7bdaa: resolveProofCache resolves the stable-review cache root once and accept-stable-review.ts uses it. Revert proof: returning the raw value failed 'the shared proof cache root resolves once for explicit and default roots' (relative path instead of the resolved absolute root); the stale-packed-dist CRLF case then passed end to end with the resolved cache. PRRT_kwDOSfkApc6908rD -> 7c7bdaa: the CRLF cases pin the receipt key each script prints (rule for the revert proofs, mutation for the hygiene proof) and assert the other key and revert-fail flag absent. Drift proof: renaming the agent-drift receipt key from rule to mutation failed 'CRLF proof: producer bounds'; the previous ?? form accepted either key. PRRT_kwDOSfkApc6908rJ -> 7c7bdaa: windows-portability runs the shared code-change detector and gates every work step; docs- and tracker-only changes skip the hosted runner with a green check. Revert proof: deleting the step conditions failed 'windows portability gates hosted time on the shared code-change tier' with 'ungated work step: Setup Node.js'. PRRT_kwDOSfkApc694d7Q -> 3703bd6: the long-replay argv check asserts the scoped --output only off Windows, mirroring the file's own suggested_retry caveat, while title and tracker path stay asserted everywhere. The raw-string redaction was reproduced locally (the host redactor rewrites a scoped Windows path) and the argv fact survives only through the protected serializer; the guard removes the assertion's dependence on that protection, and the windows-portability job is the platform evidence. PRRT_kwDOSfkApc698AvH -> this round: execution outcomes now land in the item's actual_result (set in the same round); comments keep decisions and discussion. Already-fixed outdated threads: PRRT_kwDOSfkApc6908qh -> d24dedb ('The three proof scripts below' names exactly the three CRLF-safe scripts); PRRT_kwDOSfkApc691Bvv -> d24dedb (prose-adjacent URL screening with apostrophe-title regressions); PRRT_kwDOSfkApc691Qnx -> d24dedb (exact suggested_retry equality restored, with the documented Windows host omission as the only skip); PRRT_kwDOSfkApc697kU- -> 37ef8f8 (the compact fallback retains the destination whenever it fits); PRRT_kwDOSfkApc69_pYc -> de041f3 (literal Unicode whitespace stays inside URL candidates)."
+files[14]{path,scope}:
   .github/workflows/ci.yml,project
   scripts/accept-stable-review.ts,project
   scripts/proof-workspace.ts,project
   scripts/prove-agent-contract-drift-revert.ts,project
   scripts/prove-contract-changes-revert.ts,project
   scripts/prove-stable-fixture-hygiene.ts,project
+  src/check-diagnostics.ts,project
   src/check-drift.ts,project
   src/extension.ts,project
   test/check-generator-drift.test.ts,project
+  test/ci-routing.test.ts,project
   test/contract-projections.test.ts,project
   test/git-fixture.test.ts,project
   test/independent-proof-portability.test.ts,project
-tests[13]:
+tests[18]:
   - command: node --test --test-concurrency=2 test/check-generator-drift.test.ts test/contract-projections.test.ts test/independent-proof-portability.test.ts
     scope: project
     timeout_seconds: 1200
@@ -182,6 +187,41 @@ tests[13]:
     provenance:
       author: codex-agent
       created_at: "2026-12-01T10:56:20.393Z"
+      source_kind: local_mutation
+      source_ref: fix/windows-copied-regeneration-commands
+  - command: node --test --test-concurrency=2 test/check-diagnostics.test.ts
+    scope: project
+    provenance:
+      author: pi-glm
+      created_at: "2026-12-02T00:05:42.967Z"
+      source_kind: local_mutation
+      source_ref: fix/windows-copied-regeneration-commands
+  - command: "node --test \"--test-name-pattern=^packed contract projections\" test/contract-projections.test.ts"
+    scope: project
+    provenance:
+      author: pi-glm
+      created_at: "2026-12-02T00:05:44.274Z"
+      source_kind: local_mutation
+      source_ref: fix/windows-copied-regeneration-commands
+  - command: "node --test \"--test-name-pattern=CRLF proof: producer bounds\" test/independent-proof-portability.test.ts"
+    scope: project
+    provenance:
+      author: pi-glm
+      created_at: "2026-12-02T00:05:46.095Z"
+      source_kind: local_mutation
+      source_ref: fix/windows-copied-regeneration-commands
+  - command: node --test --test-concurrency=2 test/ci-routing.test.ts
+    scope: project
+    provenance:
+      author: pi-glm
+      created_at: "2026-12-02T00:05:48.562Z"
+      source_kind: local_mutation
+      source_ref: fix/windows-copied-regeneration-commands
+  - command: "node --test --test-name-pattern=\"the Bun probe|shared proof cache|proof subprocesses\" test/independent-proof-portability.test.ts"
+    scope: project
+    provenance:
+      author: pi-glm
+      created_at: "2026-12-02T00:05:49.824Z"
       source_kind: local_mutation
       source_ref: fix/windows-copied-regeneration-commands
 docs[2]{path,scope}:
