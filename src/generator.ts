@@ -2282,9 +2282,11 @@ function classifyItem(item: PmItem, context: ChangelogStatusContext, renderingVe
   // Tags and type still contribute their full token, so an explicit
   // `feature`/`added` tag still wins regardless of title content.
   const metadataFirst = RENDERING_PROFILES[renderingVersion].metadataFirst;
-  // Preserve token boundaries so a quoted path inside a flag value stays
-  // attached to that flag when the entire value is filtered below.
-  const title = metadataFirst ? withoutQuotedDocumentPaths(item.title) : item.title;
+  // Mask document links before flag matching can split a destination. Keep
+  // a quoted path inside a flag value attached to the flag for that pass.
+  const title = metadataFirst
+    ? withoutQuotedDocumentPaths(item.title.replace(LINKED_DOCUMENT_DESTINATION, " "))
+    : item.title;
   const sanitizedTitle = title.replace(/(?<![\w-])-{1,2}[a-z0-9][\w-]*(?:=\S*)?/gi, " ");
   // Two signal tiers:
   //  - STRONG: item type + tags. These are author-controlled, deliberate
@@ -2369,13 +2371,13 @@ const DOCUMENT_PATH_CHARS = "\\p{L}\\p{M}\\p{N}\\w./\\\\" + DOCUMENT_PUNCTUATION
 // author prose, like link text. A `#` outside a link destination still
 // extends a filename token, so security.md#draft and security.md[backup] stay
 // rejected longer filenames.
-const LINKED_FRAGMENT_TAIL =
+const LINKED_DOCUMENT_TAIL =
   "(?=(?:[ \\t]+(?:\"[^\"\\r\\n]*\"|'[^'\\r\\n]*'|\\([^()\\r\\n]*\\)))?[ \\t]*\\))";
 const BARE_DOCUMENT_PATH = new RegExp(
   "(?<![\\p{L}\\p{M}\\p{N}\\w./\\\\" + LEADING_PATH_BOUNDARY + "-])(?:(?<=\\]\\()(?:" +
     "<[" + DOCUMENT_PATH_CHARS + "]+" + DOCUMENT_EXTENSION + "#[^\\s>]*>" +
     "|[" + DOCUMENT_PATH_CHARS + "]+" + DOCUMENT_EXTENSION + "#[^\\s)]+" +
-    ")" + LINKED_FRAGMENT_TAIL +
+    ")" + LINKED_DOCUMENT_TAIL +
     "|[" + DOCUMENT_PATH_CHARS + "]+" + DOCUMENT_EXTENSION +
     "(?![\\p{L}\\p{M}\\p{N}\\w/\\\\" + TRAILING_PATH_BOUNDARY + "-]|\\.[\\p{L}\\p{M}\\p{N}\\w]))", "giu",
 );
@@ -2383,18 +2385,18 @@ const BARE_DOCUMENT_PATH = new RegExp(
 // runs, so the matcher cannot bridge a link label into the destination: for
 // `Address [CVE-2026-1234](advisory.md)` the label keeps its words for
 // classification while the destination reference is excluded. Every
-// destination form the link branch recognizes is masked here — with or
-// without a fragment, angle-bracketed, with an optional title — and a label
-// that is itself a document filename stays excluded by the generic matcher.
+// destination form the link branch recognizes is masked here, including an
+// optional query and fragment. The optional title remains available for
+// classification. A label that is a filename still reaches the generic matcher.
 // CommonMark allows padding spaces or tabs after `](` and spaces inside
-// angle-bracketed destinations (`](<docs/security guide.md>)`, also with a
-// fragment), so both are part of the masked destination, never prose.
+// angle-bracketed destinations (`](<docs/security guide.md>)`). Both forms
+// can carry a query and fragment before any optional title.
 const DOCUMENT_LINK_ROOT = "(?:[a-z][a-z0-9+.-]*://[^/\\s<>?#()]*/)?";
 const LINKED_DOCUMENT_DESTINATION = new RegExp(
   "(?<=\\]\\()[ \\t]*(?:" +
-    "<" + DOCUMENT_LINK_ROOT + "[ \\t" + DOCUMENT_PATH_CHARS + "]*" + DOCUMENT_EXTENSION + "(?:#[^>]*)?>" +
-    "|" + DOCUMENT_LINK_ROOT + "[" + DOCUMENT_PATH_CHARS + "]+" + DOCUMENT_EXTENSION + "(?:#[^\\s)]+)?" +
-    ")" + LINKED_FRAGMENT_TAIL, "giu",
+    "<" + DOCUMENT_LINK_ROOT + "[ \\t" + DOCUMENT_PATH_CHARS + "]*" + DOCUMENT_EXTENSION + "(?:\\?[^#>\\r\\n]*)?(?:#[^>]*)?>" +
+    "|" + DOCUMENT_LINK_ROOT + "[" + DOCUMENT_PATH_CHARS + "]+" + DOCUMENT_EXTENSION + "(?:\\?[^#\\s)]*)?(?:#[^\\s)]*)?" +
+    ")" + LINKED_DOCUMENT_TAIL, "giu",
 );
 // A distinct quote marker starts a nested reference. Apostrophes attached to
 // a filename word are allowed, including Unicode possessives such as
@@ -2469,10 +2471,9 @@ function withoutQuotedDocumentPaths(title: string): string {
     isQuotedProse(reference) ? reference : '""');
 }
 
-/** Remove identifiable document references before interpreting title prose. */
+/** Remove bare document paths and the confirmed filename shorthand from title prose. */
 function withoutDocumentNames(title: string): string {
-  const withoutDestinations = title.replace(LINKED_DOCUMENT_DESTINATION, " ");
-  const withoutPaths = withoutDestinations.replace(BARE_DOCUMENT_PATH, " ");
+  const withoutPaths = title.replace(BARE_DOCUMENT_PATH, " ");
   // Issue #340 names DEVELOPMENT_DEPENDENCY_SECURITY.md by its short name.
   // Recognize that alias when followed by the document noun or a list of docs.
   return withoutPaths.replace(/(?<![\w-])dependency-security(?=(?:(?:,\s*(?:and\s+)?|\s+and\s+)[\w-]+)*\s+docs?\b)/gi, " ");

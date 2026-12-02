@@ -151,6 +151,24 @@ test("absolute document link fragments leave only labels, titles and tags for cl
   }
 });
 
+test("document link query strings and fragments are excluded from title classification", () => {
+  for (const [title, expected, tags] of [
+    ["Inspect [the guide](docs/setup.md?section=security)", "Other", []],
+    ["Inspect [the guide](docs/setup.md?section=security#deprecated)", "Other", []],
+    ["Inspect [the guide](docs/setup.md?#security)", "Other", []],
+    ["Inspect [the guide]( <https://example.com:8443/docs/setup guide.mdx?section=security#deprecated> 'Guide')", "Other", []],
+    ["Inspect [the guide](docs/setup.md?option=--help#security)", "Other", []],
+    ["Inspect [Deprecated](docs/setup.md?section=security#details)", "Deprecated", []],
+    ['Inspect [the guide](docs/setup.md?section=security#deprecated "Fix the parser")', "Fixed", []],
+    ["Inspect [the guide](<docs/setup.md?section=security> (Update guide))", "Changed", []],
+    ["Inspect [the guide](docs/setup.md?section=security)", "Added", ["feature"]],
+    ["Inspect [the guide](docs/setup.pdf?section=security)", "Security", []],
+  ] as const) {
+    const items = [{ id: "entry", type: "Task", status: "closed", title, tags: [...tags] }];
+    assert.equal(createChangelogSummary({ items })[0]?.category, expected, title);
+  }
+});
+
 test("quoted document paths remove every category keyword from the full filename", () => {
   const delimiters = [["`", "`"], ["``", "``"], ['"', '"'], ["'", "'"], ["“", "”"], ["‘", "’"]];
   const filenameBodies = [
