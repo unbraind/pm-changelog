@@ -1,6 +1,6 @@
 import { linkedMirror, linkedIssueFields, projectLinkedDeliveries } from "./linked-deliveries.js";
 import { isPendingOnlyDrift, retainedReferenceDefinitions } from "./check-drift.js";
-import { sameChangelogText } from "./line-endings.js";
+import { normalizeLineEndings, sameChangelogText } from "./line-endings.js";
 import { normalizeUnicodeText } from "./output-unicode.js";
 import { readContractChange } from "./contract-changes.js";
 import { spawnSync } from "node:child_process";
@@ -1641,12 +1641,42 @@ function rawReleaseSections(markdown, version) {
         markdown: markdown.slice(match.index, headings[i + 1]?.index ?? markdown.length),
     }));
 }
+/** Split a release slice into its content and the separator run of blank
+ * lines that precedes the next heading (empty at the end of the file): the
+ * content runs through the line ending of its last non-blank line, keeping
+ * hard-break spaces on that line, so a backfilled boundary can be compared
+ * and reattached without rewriting the section. Reports the content's line
+ * ending so a newly created boundary can match the retained bytes. */
+function splitReleaseTail(markdown) {
+    let last = markdown.length - 1;
+    while (last >= 0 && isWhitespaceCharacter(markdown[last]))
+        last--;
+    if (last < 0)
+        return { content: "", separator: markdown, ending: "" };
+    let end = last + 1;
+    while (end < markdown.length && !isLineTerminator(markdown[end]))
+        end++;
+    const ending = markdown[end] === "\r" && markdown[end + 1] === "\n" ? "\r\n" : (markdown[end] ?? "");
+    if (ending)
+        end += ending.length;
+    return { content: markdown.slice(0, end), separator: markdown.slice(end), ending };
+}
+/** The separator a regenerated release needs before the next heading, in the
+ * line-ending style of the retained content, so a backfilled boundary never
+ * mixes line endings inside one section. */
+function releaseBoundarySeparator(separator, ending) {
+    return ending ? normalizeLineEndings(separator).replaceAll("\n", ending) : separator;
+}
 /** Reuse published bytes when the regenerated release matches under the writer's
  * comparison rules, including checkout line endings and end-of-file whitespace.
  * The final section follows its writer mode: replace mode drifts on `trimEnd`
  * alone, so a published hard break (two trailing spaces) on the last bullet is
  * retained byte for byte, while prepend mode compares with `trimMarkdownEnd`,
- * which keeps hard-break spaces as content the writer itself reports. */
+ * which keeps hard-break spaces as content the writer itself reports. A
+ * nonfinal release compares its content separately from the separator before
+ * the next heading, so backfilling a release below a published one adds only
+ * the separator the new boundary needs and keeps the original bytes, CRLF
+ * included; a changed bullet still fails the comparison and rewrites. */
 function retainReleasedBytes(existing, merged, version, mode) {
     const { markdown } = merged;
     if (!RENDERING_PROFILES[version].metadataFirst || existing === undefined)
@@ -1666,12 +1696,17 @@ function retainReleasedBytes(existing, merged, version, mode) {
         if (original === undefined)
             return section.markdown;
         const finalSection = section.index + section.markdown.length === markdown.length && existing.endsWith(original);
-        const matches = finalSection
-            ? mode === "replace"
+        if (finalSection) {
+            const matches = mode === "replace"
                 ? sameChangelogText(original.trimEnd(), section.markdown.trimEnd())
-                : sameChangelogText(trimMarkdownEnd(original, version), trimMarkdownEnd(section.markdown, version))
-            : sameChangelogText(original, section.markdown);
-        return matches ? original : section.markdown;
+                : sameChangelogText(trimMarkdownEnd(original, version), trimMarkdownEnd(section.markdown, version));
+            return matches ? original : section.markdown;
+        }
+        const originalSplit = splitReleaseTail(original);
+        const regeneratedSplit = splitReleaseTail(section.markdown);
+        return sameChangelogText(originalSplit.content, regeneratedSplit.content)
+            ? originalSplit.content + releaseBoundarySeparator(regeneratedSplit.separator, originalSplit.ending)
+            : section.markdown;
     }).join("");
 }
 /** Remove pending spans using the selected writer's heading boundaries.
@@ -2142,8 +2177,11 @@ const BARE_DOCUMENT_PATH = new RegExp("(?<![\\p{L}\\p{M}\\p{N}\\w./\\\\" + LEADI
 // destination form the link branch recognizes is masked here — with or
 // without a fragment, angle-bracketed, with an optional title — and a label
 // that is itself a document filename stays excluded by the generic matcher.
-const LINKED_DOCUMENT_DESTINATION = new RegExp("(?<=\\]\\()(?:" +
-    "<[" + DOCUMENT_PATH_CHARS + "]+" + DOCUMENT_EXTENSION + "(?:#[^\\s>]*)?>" +
+// CommonMark allows padding spaces or tabs after `](` and spaces inside
+// angle-bracketed destinations (`](<docs/security guide.md>)`, also with a
+// fragment), so both are part of the masked destination, never prose.
+const LINKED_DOCUMENT_DESTINATION = new RegExp("(?<=\\]\\()[ \\t]*(?:" +
+    "<[ \\t" + DOCUMENT_PATH_CHARS + "]*" + DOCUMENT_EXTENSION + "(?:#[^>]*)?>" +
     "|[" + DOCUMENT_PATH_CHARS + "]+" + DOCUMENT_EXTENSION + "(?:#[^\\s)]+)?" +
     ")" + LINKED_FRAGMENT_TAIL, "giu");
 // A distinct quote marker starts a nested reference. Apostrophes attached to

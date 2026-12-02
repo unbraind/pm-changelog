@@ -141,11 +141,15 @@ export function classifyCheckDrift(committed: string, generated: string, previou
 
 /** One retained comparison profile with the upgrade that changed its output. */
 export interface HistoricalRenderingComparison { version: string; changedIn: string; render: () => string }
-/** Exact historical matches retain their upgrade evidence beyond the last release. */
+/** Exact historical matches retain their upgrade evidence beyond the last release.
+ * A committed renderer-only trailing-whitespace change on the final released
+ * bullet is not tracker drift: replace mode's end-of-release rule trims it on
+ * both sides, so the historical comparison keeps the line-ending normalization
+ * but ignores trailing whitespace like the writer's own drift check. */
 export function diagnoseCheckDrift(committed: string, generated: string, current: string, comparisons: readonly HistoricalRenderingComparison[]): { classification: CheckDriftClassification; changedIn?: string; comparedVersion?: string } {
   if (!sameChangelogText(committed, generated)) {
     for (const profile of comparisons) {
-      if (profile.version !== current && sameChangelogText(committed, profile.render())) {
+      if (profile.version !== current && sameChangelogText(committed.trimEnd(), profile.render().trimEnd())) {
         return { classification: "rendering_changed", changedIn: profile.changedIn, comparedVersion: profile.version };
       }
     }

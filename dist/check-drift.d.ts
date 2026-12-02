@@ -31,7 +31,11 @@ export interface HistoricalRenderingComparison {
     changedIn: string;
     render: () => string;
 }
-/** Exact historical matches retain their upgrade evidence beyond the last release. */
+/** Exact historical matches retain their upgrade evidence beyond the last release.
+ * A committed renderer-only trailing-whitespace change on the final released
+ * bullet is not tracker drift: replace mode's end-of-release rule trims it on
+ * both sides, so the historical comparison keeps the line-ending normalization
+ * but ignores trailing whitespace like the writer's own drift check. */
 export declare function diagnoseCheckDrift(committed: string, generated: string, current: string, comparisons: readonly HistoricalRenderingComparison[]): {
     classification: CheckDriftClassification;
     changedIn?: string;

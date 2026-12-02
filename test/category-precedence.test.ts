@@ -112,6 +112,10 @@ test("document filtering matches complete filenames and a confirmed shorthand", 
     ["Address [security-guide](docs/x.md)", "Security"],
     ["Address [CVE-2026-1234](advisory.md#details)", "Security"],
     ["Inspect [docs/security.md](setup.md)", "Other"],
+    ["Inspect [the guide]( docs/security.md#installation)", "Other"],
+    ["Inspect [guide](\tdocs/security.md#install)", "Other"],
+    ["Inspect [guide](<docs/security guide.md>)", "Other"],
+    ["Inspect [guide](<docs/security guide.md#install>)", "Other"],
     ["Inspect {docs/security.md}", "Other"],
     ["Inspect docs/security.md!", "Other"],
     ["Inspect security(2).md", "Other"],
@@ -406,6 +410,41 @@ test("replace mode keeps a published hard break on the last bullet when Unreleas
   writeFileSync(output, published);
   const prepended = writeChangelog({ ...categoryUpgrade, output, mode: "prepend" });
   assert.ok(prepended.markdown.endsWith("(older)\n"), "prepend mode rewrites hard breaks as content");
+});
+
+test("backfilling an older release keeps the published bytes and adds only the boundary line", t => {
+  const dir = mkdtempSync(join(tmpdir(), "category-backfill-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const output = join(dir, "CHANGELOG.md");
+  const items = [
+    { id: "pending", type: "Feature", status: "closed", title: "Pending work" },
+    { id: "shipped", type: "Feature", status: "closed", title: "Ship it", release: "2.0.0" },
+    { id: "older", type: "Feature", status: "closed", title: "Old delivery", release: "1.0.0" },
+  ];
+  // The published checkout is CRLF throughout and ends with the 2.0.0
+  // release. Backfilling 1.0.0 below it makes 2.0.0 nonfinal, so the writer
+  // must keep its committed bytes and add only the blank line the new
+  // boundary needs, in the section's own line-ending style.
+  const existing = createChangelog({ groupBy: "release", items: items.slice(0, 2) }).markdown.replaceAll("\n", "\r\n");
+  const published = existing.slice(existing.indexOf("## 2.0.0"));
+  assert.ok(published.endsWith("- Ship it (shipped)\r\n"));
+  for (const mode of ["replace", "prepend"] as const) {
+    const options = { groupBy: "release" as const, items: items.slice(0, 2), output, mode };
+    writeFileSync(output, existing);
+    const backfilled = writeChangelog({ ...options, items });
+    assert.equal(backfilled.changed, true);
+    const bytes = readFileSync(output);
+    assert.deepEqual(bytes.subarray(bytes.indexOf("## 2.0.0"), bytes.indexOf("## 1.0.0")), Buffer.from(published + "\r\n"), `${mode} keeps the published bytes`);
+    assert.deepEqual(Buffer.from(backfilled.markdown), bytes);
+    // The retained boundary is stable: a second regeneration reports no drift.
+    assert.equal(writeChangelog({ ...options, items, check: true, checkPending: true }).changed, false);
+  }
+  // A changed bullet in the published release still rewrites the section.
+  const options = { groupBy: "release" as const, items: items.slice(0, 2), output, mode: "replace" as const };
+  writeFileSync(output, existing.replace("Ship it (shipped)", "Ship it now (shipped)"));
+  const rewritten = writeChangelog({ ...options, items });
+  const slice = rewritten.markdown.slice(rewritten.markdown.indexOf("## 2.0.0"), rewritten.markdown.indexOf("## 1.0.0"));
+  assert.equal(slice, "## 2.0.0\n\n### Added\n\n- Ship it (shipped)\n\n");
 });
 
 test("bug-like repairs default to Fixed before a CVE or deprecation in title prose", () => {

@@ -541,6 +541,41 @@ test("rendering history survives later version bumps and never upgrades equal or
   assert.equal(diagnoseCheckDrift("different", current, RENDERING_VERSION, profiles).classification, "tracker_changed");
 });
 
+test("a renderer-only trailing hard break on the final published bullet is not tracker drift", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-check-hard-break-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const output = join(dir, "CHANGELOG.md");
+  const options = {
+    groupBy: "release" as const,
+    items: [
+      { id: "pending", type: "Feature", status: "closed", title: "Parser fix fails on restart" },
+      { id: "shipped", type: "Feature", status: "closed", title: "Parser fix fails on restart", release: "2.0.0" },
+      { id: "older", type: "Feature", status: "closed", title: "Deprecated client", release: "1.0.0" },
+    ],
+    suggestSemver: true,
+    output,
+    mode: "replace" as const,
+  };
+  // The committed file groups Unreleased under the previous rules and keeps a
+  // Markdown hard break (two trailing spaces) on the final published bullet.
+  // Only the renderer's end-of-file handling differs, so the strict check must
+  // classify the drift as a rendering change with regeneration guidance, not
+  // report tracker drift.
+  const committed = createChangelog(options, undefined, PREVIOUS_RENDERING_VERSION).markdown.replace(/\(older\)\n$/, "(older)  \n");
+  writeFileSync(output, committed);
+  const result = writeChangelog({ ...options, check: true, checkPending: true });
+  assert.equal(result.changed, true);
+  const profiles = HISTORICAL_RENDERING_VERSIONS.map((version) => ({
+    version, changedIn: RENDERING_PROFILES[version].changedIn,
+    render: () => writeChangelog({ ...options, check: true }, version).markdown,
+  }));
+  assert.deepEqual(diagnoseCheckDrift(committed, result.markdown, RENDERING_VERSION, profiles),
+    { classification: "rendering_changed", changedIn: RENDERING_PROFILES[PREVIOUS_RENDERING_VERSION].changedIn, comparedVersion: PREVIOUS_RENDERING_VERSION });
+  // A genuinely changed release bullet is still tracker drift.
+  const stale = committed.replace("Deprecated client", "Stale release entry");
+  assert.equal(diagnoseCheckDrift(stale, result.markdown, RENDERING_VERSION, profiles).classification, "tracker_changed");
+});
+
 
 test("published 2026.11.6 empty-section output matches an older profile with newest-first evidence", async (t) => {
   const cwd = mkdtempSync(join(tmpdir(), "pm-published-empty-"));
