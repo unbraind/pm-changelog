@@ -39,7 +39,7 @@ function capitalizedBumpFixture(t: { after: (fn: () => void) => void }) {
   const context = fixture(t);
   const { dir, git, commit, env, input } = context;
   writeFileSync(input, JSON.stringify({ items: [{ id: "old", title: "Historical delivery", status: "closed", type: "Task", completed_at: "2026-10-31T09:00:00Z", updated_at: "2026-10-31T09:00:00Z" }] }));
-  writeFileSync(join(dir, "CHANGELOG.md"), "# Changelog\n\n## 2026.10.31 - 2026-10-31\n\n### Changed\n\n- Historical delivery (old)\n");
+  writeFileSync(join(dir, "CHANGELOG.md"), "# Changelog\n\n## 2026.10.31 - 2026-10-31\n\n### Other\n\n- Historical delivery (old)\n");
   git("add", "CHANGELOG.md");
   commit("docs: historical release notes", "2026-10-31T10:00:00Z");
   git("tag", "--force", "v2026.10.31");
@@ -337,11 +337,13 @@ test("CLI uses custom output from a nested git cwd; stdout always reads CHANGELO
   const context = fixture(t);
   mkdirSync(join(context.dir, "notes"));
   tagWindow(context, "notes/RELEASES.md", "## 2026.11.1\n");
+  const output = join(context.dir, "notes/RELEASES.md");
+  writeFileSync(output, "# Changelog\n");
   const args = [resolve("src/cli.ts"), "--input", context.input, "--all-release-tags", "--version", "2026.11.1", "--date-from-version", "--output", "RELEASES.md", "--limit", "1"];
   const run = (extra: string[]) => spawnSync(process.execPath, [...args, ...extra], { cwd: join(context.dir, "notes"), env: context.env, encoding: "utf8" });
   const rendered = run(["--mode", "replace"]);
   assert.equal(rendered.status, 0, rendered.stderr);
-  assert.match(readFileSync(join(context.dir, "notes/RELEASES.md"), "utf8"), /Bump preserved/);
+  assert.match(readFileSync(output, "utf8"), /Bump preserved/);
   const stdout = run(["--stdout"]);
   assert.equal(stdout.status, 1, stdout.stderr);
   assert.equal(stdout.stdout, "");
@@ -352,10 +354,12 @@ test("CLI resolves --output from the process cwd even when --pm-cwd names anothe
   const context = fixture(t);
   mkdirSync(join(context.dir, "notes"));
   tagWindow(context, "notes/RELEASES.md", "## 2026.11.1\n");
+  const output = join(context.dir, "notes/RELEASES.md");
+  writeFileSync(output, "# Changelog\n");
   const args = [resolve("src/cli.ts"), "--input", context.input, "--pm-cwd", context.dir, "--all-release-tags", "--version", "2026.11.1", "--date-from-version", "--output", "RELEASES.md", "--limit", "1", "--mode", "replace"];
   const rendered = spawnSync(process.execPath, args, { cwd: join(context.dir, "notes"), env: context.env, encoding: "utf8" });
   assert.equal(rendered.status, 0, rendered.stderr);
-  assert.match(readFileSync(join(context.dir, "notes/RELEASES.md"), "utf8"), /Bump preserved/);
+  assert.match(readFileSync(output, "utf8"), /Bump preserved/);
 });
 
 for (const state of ["pending", "tagged"]) {

@@ -7,7 +7,7 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#340","github_author:unbraind"
 created_at: "2026-11-11T08:05:31Z"
-updated_at: "2026-12-02T04:47:53.483Z"
+updated_at: "2026-12-02T04:59:10.867Z"
 author: pm-github
 acceptance_criteria: "Regeneration keeps every released section byte for byte across the classifier upgrade and applies the new precedence to Unreleased.; Repaired Issue, Bug, Bugfix and Defect items default to Fixed before title-only CVE or deprecation signals.; Markdown, structured sections, summaries and claim categories agree on release-specific grouping.; Document the five supported filename extensions and the category for the PDF control in Unreleased.; Warn once per item with a qualifying Fixed occurrence across visible release windows even when an earlier occurrence is Added."
 deferred_fields[2]{field,reason}:
@@ -15,7 +15,7 @@ deferred_fields[2]{field,reason}:
   estimated_minutes,Imported from GitHub issue #340. Required fields can be filled after triage.
 expected_result: "Unreleased entries use explicit type and tags, then the repaired bug-type default, then title prose. A changelog update preserves every released section byte for byte, including trailing blank lines, and writes newly inserted versions in the file line-ending style."
 actual_result: "Full regeneration matched all 55,802 bytes and 133 released sections in the 2026.11.30 tag (SHA-256 cadfc2e6df6b3f6447044eb57afbe8dd97e17b610bb1dfb72a51f47e9535d134). The 2026.10.23 entry pmc-txk1 is Fixed. In the mixed-release fixture the pending Feature changed from Fixed to Added while both release bodies retained their published bytes in replace and prepend. Markdown, JSON, summaries, claim categories, lint and semver agree. All four repaired bug types retained Fixed for title-only CVE and deprecation, with explicit security tag and Task controls. Five named files passed 116/116 locally. After extending the byte checks to missing and extra terminal newlines, the five linked regressions passed through pm, four writer compatibility cases passed, and all six isolated regressions passed after undoing their respective reverts. The writer now retains the original CRLF bytes on a no-op and preserves an equivalent preamble during a pending change. The linked two-regression run passed and independent preamble, no-op, first-newline and whole-section fixture reverts each failed. The README lists .md, .mdx, .rst, .adoc and .txt as the filename exclusions and gives PDF as a title-keyword control. The linked regression passed for bare and quoted paths, and the category-precedence file passed 51/51. Defect-title lint emits one warning when an item appears as Added in Unreleased and Fixed in two named releases at a shared inclusive boundary. The linked regression passed and the category-precedence file passed 52/52."
-comments[77]{created_at,author,text}:
+comments[79]{created_at,author,text}:
   "2026-11-29T19:55:04.956Z",codex-agent,"Confirmed with the shipped SDK at 9776e9f. A release-tagged Task naming the dependency-security doc renders as Security while its neutral sibling renders as Other. A feature tag loses to deprecated prose, a refactor tag loses to fix prose, and a repaired Issue loses to security prose. The explicit security tag control renders as Security. Plan: order all category signals by source, keep genuine title fallbacks and exact historical rendering, and verify consumer projections."
   "2026-11-29T19:59:19.981Z",codex-agent,"Behavioral revert in a disposable source copy: restoring only classifyItem from 9776e9f failed 13 of 24 category-precedence tests (11 controls passed). Failures covered both reported doc titles, the security/deprecation/fix precedence collisions, the bug-like type default, public projections and semver/lint. Restoring the fixed function passed 24/24."
   "2026-11-29T20:05:23.215Z",codex-agent,Declared the operator regeneration action for this rendering revision. Apply the rendering-change tag at verified closure so release preparation can attribute the action to its actual delivery.
@@ -93,7 +93,9 @@ comments[77]{created_at,author,text}:
   "2026-12-02T04:21:03.971Z",codex-sol,"Review round: six open threads on PR #398. Replace released-section tail comparisons with heading-delimited opaque blocks. Preserve published bytes during writes, add new versions in version order using the existing line ending, and retain read-only drift diagnostics. Align prepend upgrade comparisons with the merge writer and extend the existing document-link destination rule. Verify each regression on a behavioral revert using only named generator, check, and category tests."
   "2026-12-02T04:38:49.267Z",codex-sol,"Behavioral reverts in a disposable copy each exited 1. YgB-: old writes lack the CRLF backfill block. YoV4: a bounded copy of the old tail scan still fails the exact unterminated CRLF byte assertion. YoV6: reverting the block writer loses the extra separator between existing releases. YoV_: reverting only the link destination matcher yields Security instead of Other. Yy4X: reverting only historical prepend comparison yields tracker_changed without guidance. aRmV: the old unbounded scan times out under the check subprocess watchdog. All six pass with the fixes restored."
   "2026-12-02T04:47:49.135Z",codex-sol,"Local gates passed: npm run build, npm run build:test, npm run docstring, and node --test --test-concurrency=2 on test/generator.test.ts, test/check-generator-drift.test.ts, test/check-pending.test.ts, and test/category-precedence.test.ts (253/253). The package-install fixture initially hit a registry timeout and passed on retry against the public npm registry. The selected pinned pm test command passed 6/6. Published dependency-window assertions continue to exercise a fresh render, and in-place writes are checked for byte preservation. The existing pull request will carry the full CI runs."
-files[14]:
+  "2026-12-02T04:58:31.882Z",codex-sol,Initial exact-head Actions CI found four fixture conflicts with immutable versioned blocks. The CLI and host fixtures now retain the tag as heading evidence and generate into fresh release outputs. The historical dependency fixture now seeds the canonical Other heading so the full-file check starts from matching published text. The six review regressions and full named checks covered the implementation before the fixture follow-up. The follow-up will be checked by the same Actions workflow.
+  "2026-12-02T04:59:08.251Z",codex-sol,"Fixture follow-up passed npm run build:test and the selected pinned pm test command (6/6). Both first-head Actions test jobs reported the same four fixture failures. The follow-up leaves those fixtures to Actions within the named local test budget."
+files[15]:
   - path: CHANGELOG.md
     scope: project
     note: Published 2026.10.23 grouping and byte comparison with the release tag.
@@ -120,6 +122,8 @@ files[14]:
   - path: test/claim-audit.test.ts
     scope: project
   - path: test/cli-coverage.test.ts
+    scope: project
+  - path: test/extension.test.ts
     scope: project
   - path: test/generator.test.ts
     scope: project

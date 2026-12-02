@@ -874,6 +874,8 @@ test("generate and export retain itemless Dependabot notes at the output path af
   for (const command of ["changelog generate", "changelog export"]) {
     const modeOptions = command === "changelog generate" ? { mode: "replace" } : {};
     for (const range of [{ "since-previous-tag": true, "until-release-tag": true }, ...(command === "changelog generate" ? [{ "all-release-tags": true }] : [])]) {
+      // The tagged file supplies release evidence for a fresh output.
+      writeFileSync(output, "# Changelog\n");
       const options = { ...modeOptions, output, "release-version": "2026.11.1", "date-from-version": true, ...range };
       const result = commandResult(await runRegisteredCommandForTest(commands, { command, options, pmRoot: root })) as { file: string };
       assert.equal(result.file, output);
