@@ -275,9 +275,16 @@ function carriesRegenerationCredentials(arg) {
     const base = arg.startsWith("--item-url-base=") ? "https://example.invalid" : undefined;
     if (carriesUrlCredentials(value, base))
         return true;
-    // The URL parser ignores these controls, including inside userinfo and parameter values.
-    const normalized = value.replace(/[\t\r\n]/g, "");
-    return wordsCarryUrlCredentials(value) || (normalized !== value && wordsCarryUrlCredentials(normalized));
+    // The URL parser ignores tab, CR and LF anywhere, including inside userinfo and
+    // parameter values, so the word split screens the control-stripped form. A
+    // literal space instead fragments a URL across the word split, so the fully
+    // coalesced form is screened as well; the plain strip still isolates a URL that
+    // only its leading space separated from prose.
+    const stripped = value.replace(/[\t\r\n]/g, "");
+    const coalesced = value.replace(/[\t\r\n ]/g, "");
+    return wordsCarryUrlCredentials(value)
+        || (stripped !== value && wordsCarryUrlCredentials(stripped))
+        || (coalesced !== stripped && wordsCarryUrlCredentials(coalesced));
 }
 /** Recognize URLs adjacent to prose punctuation as well as whitespace-delimited URLs. */
 function wordsCarryUrlCredentials(value) {

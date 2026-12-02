@@ -385,6 +385,8 @@ test("regeneration screens credentials before any replay representation", () => 
       { "pm-arg": ["--url=https:f\tixture:replay-\tsecret@example.invalid"] }, { title: "https:fixture:replay-secret@example.invalid" },
       { "pm-arg": ["--url=https://fixture:replay-secret%40example.invalid"] }, { stdin: true, "item-url-base": credential },
       ...["'", '"', "<", ">"].map((char) => ({ title: `Notes https://fixture:replay${char}secret@example.invalid/path` })),
+      { title: "Notes https://fixture:two words@example.invalid/path" },
+      { title: "Notes https://fixture:multi word secret@example.invalid/path and more prose" },
       { title: "Notes https://example.invalid/path,https://fixture:replay'secret@other.invalid/path" },
       { title: "Notes <//fixture:replay-secret@example.invalid/path>" },
       { title: "Reference =//fixture:replay-secret@example.invalid/path" },
@@ -544,6 +546,10 @@ test("regeneration preserves ordinary titles across shells and diagnostics", (t)
     assert.ok(relative.input_required);
     const publicLink = regenerationCommand({ "item-url-base": "https://example.invalid:bad/path?view=https:public" }, [process.execPath, "cli.js"], platform);
     assert.ok(publicLink.command);
+    // A public link followed by a prose email stays replayable: only a
+    // credential inside the coalesced URL authority is withheld.
+    const spaced = regenerationCommand({ title: "Notes https://example.invalid/path and user@example.invalid today" }, [process.execPath, "cli.js"], platform);
+    assert.ok(spaced.command);
     const guide = regenerationCommand({ title, output }, [process.execPath, "cli.js"], platform);
     assert.ok(guide.command);
     assert.ok(guide.argv.includes(`--title=${title}`));
