@@ -796,7 +796,12 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
     assert.equal(error.exitCode, 1);
     assert.equal(error.code, "tracker_changed");
     assert.match(error.message, /completed_at edit or manual reorder/);
-    assert.match(error.context.required!, /--release-version=1.2.0/);
+    assert.ok(error.context.required);
+    // Windows carries the replay argv inside the base64 PowerShell payload, so
+    // the flag is asserted through the structured argv there.
+    const reorderArgv = error.context.details?.regeneration_argv as string[];
+    assert.ok(reorderArgv.includes("--release-version=1.2.0"));
+    if (process.platform !== "win32") assert.match(error.context.required!, /--release-version=1.2.0/);
     assert.deepEqual(error.context.details?.drift, observeCheckDrift(readFileSync(f.output, "utf8"), current));
     return true;
   });
@@ -804,7 +809,8 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
   // without the scoped path that Windows projection may redact.
   const plainOutput = join(f.cwd, "CHANGELOG.md");
   const hostArgs = ["--path", f.pmRoot, "changelog", "generate", "--release-version=1.2.0", "--date=2026-11-01", "--output=CHANGELOG.md", "--check"];
-  const runHost = (args: string[]) => spawnSync(process.execPath, [PM, ...args],
+  const installedHost = resolveInstalledPmCommand();
+  const runHost = (args: string[]) => spawnSync(installedHost.bin, [...installedHost.argsPrefix, ...args],
     { cwd: f.cwd, env: { ...process.env, PM_TELEMETRY_DISABLED: "1", PM_SENTRY_DISABLED: "1" }, encoding: "utf8" });
   assert.equal(runHost(hostArgs.slice(0, -1)).status, 0, "create the plain destination once");
   const plainCurrent = readFileSync(plainOutput, "utf8");
@@ -842,11 +848,15 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
   assert.equal(upgradeJson.status, 1, upgradeJson.stderr);
   const upgrade = JSON.parse(upgradeJson.stdout || upgradeJson.stderr);
   assert.equal(upgrade.error_code ?? upgrade.code, "rendering_changed");
+  // The installed-entry argv can carry scoped package paths, so the fact is
+  // compared after parsing rather than against a plain JSON encoding.
+  const upgradeArgvFact = (upgrade.verification_errors as string[]).find((line) => line.startsWith("regeneration_argv="))!;
+  assert.deepEqual(JSON.parse(upgradeArgvFact.slice("regeneration_argv=".length)), upgrade.details.regeneration_argv);
   assert.deepEqual(upgrade.verification_errors, [
     ...legacyVersions,
     `rendering_changed_in=${upgrade.details.rendering_changed_in}`,
     `compared_rendering_version=${upgrade.details.compared_rendering_version}`,
-    `regeneration_argv=${JSON.stringify(upgrade.details.regeneration_argv)}`,
+    upgradeArgvFact,
     `regeneration_shell=${upgrade.details.regeneration_shell}`,
   ]);
   writeFileSync(plainOutput, plainCurrent.replace("# Changelog\n", "# Former title\n\n## Unreleased\n\n### Fixed\n\n- Stale (pending)\n"));

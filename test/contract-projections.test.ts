@@ -137,9 +137,13 @@ test("packed contract projections run without Bun installed", (t) => {
     assert.ok(sh, "a POSIX shell is required for npm");
     symlinkSync(sh, join(bin, "sh"));
   }
+  // CI exports PM_TEST_REQUIRE_BUN at the job level; the passing Node-only control
+  // must clear it, while the refusal control sets it explicitly.
+  const nodeOnlyEnv: NodeJS.ProcessEnv = { ...childEnv };
+  delete nodeOnlyEnv.PM_TEST_REQUIRE_BUN;
   const result = spawnSync(process.execPath, ["--test", "--test-concurrency=2", "--test-name-pattern=^packed contract projections agree", "test/contract-projections.test.ts"], {
     cwd: resolve("."), encoding: "utf8", timeout: scaledBudget(120000),
-    env: childEnv,
+    env: nodeOnlyEnv,
   });
   assert.equal(result.status, 0, result.error?.message ?? result.stdout + result.stderr);
   assert.match(result.stdout, /pass 1/);
