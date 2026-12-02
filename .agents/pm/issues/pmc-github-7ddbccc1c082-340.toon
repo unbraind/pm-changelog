@@ -3,11 +3,13 @@ title: "classifyItem lets a title keyword (security, deprecated) outrank type an
 description: "GH issue #340: https://github.com/unbraind/pm-changelog/issues/340 · author @unbraind · created 2026-11-11T08:05:31Z · updated 2026-11-11T08:05:31Z"
 type: Issue
 pm_format_version: 4
-status: open
+status: in_progress
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#340","github_author:unbraind"
 created_at: "2026-11-11T08:05:31Z"
-updated_at: "2026-12-02T05:10:36.409Z"
+updated_at: "2026-12-02T12:02:56.517Z"
+assignee: codex-agent
+claim_principal: codex-agent
 author: pm-github
 acceptance_criteria: "Regeneration keeps every released section byte for byte across the classifier upgrade and applies the new precedence to Unreleased.; Repaired Issue, Bug, Bugfix and Defect items default to Fixed before title-only CVE or deprecation signals.; Markdown, structured sections, summaries and claim categories agree on release-specific grouping.; Document the five supported filename extensions and the category for the PDF control in Unreleased.; Warn once per item with a qualifying Fixed occurrence across visible release windows even when an earlier occurrence is Added."
 deferred_fields[2]{field,reason}:
@@ -15,7 +17,7 @@ deferred_fields[2]{field,reason}:
   estimated_minutes,Imported from GitHub issue #340. Required fields can be filled after triage.
 expected_result: "Unreleased entries use explicit type and tags, then the repaired bug-type default, then title prose. A changelog update preserves every released section byte for byte, including trailing blank lines, and writes newly inserted versions in the file line-ending style."
 actual_result: "Full regeneration matched all 55,802 bytes and 133 released sections in the 2026.11.30 tag (SHA-256 cadfc2e6df6b3f6447044eb57afbe8dd97e17b610bb1dfb72a51f47e9535d134). The 2026.10.23 entry pmc-txk1 is Fixed. In the mixed-release fixture the pending Feature changed from Fixed to Added while both release bodies retained their published bytes in replace and prepend. Markdown, JSON, summaries, claim categories, lint and semver agree. All four repaired bug types retained Fixed for title-only CVE and deprecation, with explicit security tag and Task controls. Five named files passed 116/116 locally. After extending the byte checks to missing and extra terminal newlines, the five linked regressions passed through pm, four writer compatibility cases passed, and all six isolated regressions passed after undoing their respective reverts. The writer now retains the original CRLF bytes on a no-op and preserves an equivalent preamble during a pending change. The linked two-regression run passed and independent preamble, no-op, first-newline and whole-section fixture reverts each failed. The README lists .md, .mdx, .rst, .adoc and .txt as the filename exclusions and gives PDF as a title-keyword control. The linked regression passed for bare and quoted paths, and the category-precedence file passed 51/51. Defect-title lint emits one warning when an item appears as Added in Unreleased and Fixed in two named releases at a shared inclusive boundary. The linked regression passed and the category-precedence file passed 52/52."
-comments[81]{created_at,author,text}:
+comments[83]{created_at,author,text}:
   "2026-11-29T19:55:04.956Z",codex-agent,"Confirmed with the shipped SDK at 9776e9f. A release-tagged Task naming the dependency-security doc renders as Security while its neutral sibling renders as Other. A feature tag loses to deprecated prose, a refactor tag loses to fix prose, and a repaired Issue loses to security prose. The explicit security tag control renders as Security. Plan: order all category signals by source, keep genuine title fallbacks and exact historical rendering, and verify consumer projections."
   "2026-11-29T19:59:19.981Z",codex-agent,"Behavioral revert in a disposable source copy: restoring only classifyItem from 9776e9f failed 13 of 24 category-precedence tests (11 controls passed). Failures covered both reported doc titles, the security/deprecation/fix precedence collisions, the bug-like type default, public projections and semver/lint. Restoring the fixed function passed 24/24."
   "2026-11-29T20:05:23.215Z",codex-agent,Declared the operator regeneration action for this rendering revision. Apply the rendering-change tag at verified closure so release preparation can attribute the action to its actual delivery.
@@ -97,7 +99,9 @@ comments[81]{created_at,author,text}:
   "2026-12-02T04:59:08.251Z",codex-sol,"Fixture follow-up passed npm run build:test and the selected pinned pm test command (6/6). Both first-head Actions test jobs reported the same four fixture failures. The follow-up leaves those fixtures to Actions within the named local test budget."
   "2026-12-02T05:09:10.024Z",codex-sol,Actions passed on 03db587. New review thread byE4 identified mutable milestone groups being treated as released versions. The writer now selects mutable grouping using the same options precedence as generation. Explicit versions and release windows keep the published-block rule. The current review round covers this regression on the same item.
   "2026-12-02T05:10:31.289Z",codex-sol,"byE4 revert proof: the pre-fix writer returned changed=false after adding a closed item to an existing Sprint 1 group. The new regression passed through the pinned pm runner and checks both file modes, explicit versions and release windows. The six other review regressions also passed after this change. npm run build:test passed."
-files[15]:
+  "2026-12-02T11:50:39.603Z",codex-agent,"Continuing PR #398 from 19fb48c. The two open threads are PRRT_kwDOSfkApc6-c6wt (misleading regeneration guidance for a reordered published section) and PRRT_kwDOSfkApc6-c6wx (document-link queries reaching title classification). I will keep the released-block rule from 3d0899d and verify each fix with a named regression and an isolated source revert. GitHub currently reports a merge conflict with main, which can suppress the pull-request CI workflows."
+  "2026-12-02T12:02:56.499Z",codex-agent,"PRRT_kwDOSfkApc6-c6wt omits regeneration guidance for order-only drift in sections the writer preserves. Strict checks still offer working guidance for Unreleased and mutable milestone groups. Reverting only src/check-diagnostics.ts in an isolated copy and rebuilding dist made `node --test --test-concurrency=2 --test-name-pattern='^real non-git tracker: a current-rendering reorder' test/check-generator-drift.test.ts` exit 1 with one failing assertion. The reverted CLI printed a Run command for the reordered published release. With the fix, both named diagnostics files passed 61/61. The write in the regression preserved the published bytes and the check still reported the reorder."
+files[17]:
   - path: CHANGELOG.md
     scope: project
     note: Published 2026.10.23 grouping and byte comparison with the release tag.
@@ -105,6 +109,8 @@ files[15]:
     scope: project
     note: Documents that a Markdown link destination carries its fragment anchor with the document path.
   - path: scripts/prove-contract-changes-revert.ts
+    scope: project
+  - path: src/check-diagnostics.ts
     scope: project
   - path: src/check-drift.ts
     scope: project
@@ -117,6 +123,8 @@ files[15]:
   - path: test/category-precedence.test.ts
     scope: project
     note: "Validates the five documented extensions, quoted paths, and PDF control."
+  - path: test/check-diagnostics.test.ts
+    scope: project
   - path: test/check-generator-drift.test.ts
     scope: project
   - path: test/check-pending.test.ts
@@ -133,7 +141,7 @@ files[15]:
     scope: project
   - path: test/published-section-stability.test.ts
     scope: project
-tests[16]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+tests[17]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   node --test --test-concurrency=2 test/category-precedence.test.ts,project,codex-agent,"2026-11-29T19:59:32.630Z",local_mutation,fix/classify-by-type-and-tags-before-title
   node --test --test-concurrency=2 --test-name-pattern='^category precedence upgrade' test/check-generator-drift.test.ts,project,codex-agent,"2026-11-29T22:30:42.587Z",local_mutation,fix/classify-by-type-and-tags-before-title
   node --test --test-concurrency=2 --test-name-pattern='quoted prose retains' test/category-precedence.test.ts,project,pi-glm,"2026-11-30T01:55:26.279Z",local_mutation,fix/classify-by-type-and-tags-before-title
@@ -150,9 +158,10 @@ tests[16]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   node --test --test-concurrency=2 test/check-generator-drift.test.ts,project,pi-glm,"2026-12-02T00:43:57.860Z",local_mutation,fix/classify-by-type-and-tags-before-title
   node --test --test-concurrency=2 --test-name-pattern='backfill inserts CRLF|backfill preserves an unterminated|backfill generation and checks|released file bytes|absolute document link fragments|prepend category upgrade' test/generator.test.ts test/check-generator-drift.test.ts test/category-precedence.test.ts,project,codex-sol,"2026-12-02T04:38:47.699Z",local_mutation,fix/classify-by-type-and-tags-before-title
   node --test --test-concurrency=2 --test-name-pattern='^writing mutable milestone' test/generator.test.ts,project,codex-sol,"2026-12-02T05:09:50.565Z",local_mutation,fix/classify-by-type-and-tags-before-title
+  node --test --test-concurrency=2 test/check-generator-drift.test.ts test/check-diagnostics.test.ts,project,codex-agent,"2026-12-02T11:55:33.432Z",local_mutation,fix/classify-by-type-and-tags-before-title
 docs[2]{path,scope,note}:
   docs/consumer-upgrades.md,project,Scopes regeneration to Unreleased.
-  README.md,project,Names all four repaired types and documents the title-only CVE case and supported filename extensions.; Describes byte-preserving release blocks and backfill line endings in both file modes.
+  README.md,project,Names all four repaired types and documents the title-only CVE case and supported filename extensions.; Describes byte-preserving release blocks and backfill line endings in both file modes.; Describes when order-only drift can use regeneration.
 change_facets[1]:
   - audience: operator
     text: Unreleased category grouping now uses type and tags before title prose and excludes document filenames. Regenerate affected Unreleased entries once after upgrading. Versioned sections retain their published grouping.

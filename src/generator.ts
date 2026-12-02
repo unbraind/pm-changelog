@@ -1011,6 +1011,12 @@ function schemaCommandPrefix(args: string[]): string[] {
   return prefix;
 }
 
+/** Use opaque release blocks except in historical renderers and mutable milestone views. */
+export function preservesPublishedBlocks(options: GenerateChangelogOptions, renderingVersion: RenderingVersion = RENDERING_VERSION): boolean {
+  const mutableMilestones = options.groupBy === "milestone" && !options.version && !isInReleaseWindowMode(options);
+  return RENDERING_PROFILES[renderingVersion].metadataFirst && !mutableMilestones;
+}
+
 /** Update Unreleased and insert new releases while preserving published blocks.
  * Read-only checks compare against a fresh render so existing release drift
  * remains visible in CI diagnostics. */
@@ -1021,8 +1027,7 @@ export function writeChangelog(options: WriteChangelogOptions, renderingVersion:
   const existing = existsSync(output) ? readFileSync(output, "utf-8") : undefined;
   const checking = options.check || options.checkPending;
   const currentFile = RENDERING_PROFILES[renderingVersion].metadataFirst && existing !== undefined;
-  const mutableMilestones = options.groupBy === "milestone" && !options.version && !isInReleaseWindowMode(options);
-  const merged = !checking && currentFile && !mutableMilestones
+  const merged = !checking && existing !== undefined && preservesPublishedBlocks(options, renderingVersion)
     ? updateChangelogBlocks(existing, generated.markdown, mode, options.title, renderingVersion)
     : mode === "prepend"
       ? mergeChangelog(existing, generated.markdown, { title: options.title }, renderingVersion)

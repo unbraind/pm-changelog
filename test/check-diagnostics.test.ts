@@ -61,13 +61,40 @@ test("ordinary receipts preserve content after an Unreleased section's heading b
       const after = prefix + appendix + afterRelease;
       const unchangedAppendix = describeCheckDrift(before, after, { items: [] }, {}, ["pm-changelog"]);
       assert.equal(unchangedAppendix.details.drift.order_only, true, heading);
-      assert.ok(unchangedAppendix.guidance?.command, heading);
+      assert.equal(unchangedAppendix.guidance, undefined, heading);
       const editedAppendix = describeCheckDrift(before, after.replace("Existing prose", "Updated prose"), { items: [] }, {}, ["pm-changelog"]);
       assert.equal(editedAppendix.details.drift.items_removed, 0, heading);
       assert.equal(editedAppendix.details.drift.rows_moved, 2, heading);
       assert.equal(editedAppendix.details.drift.order_only, false, heading);
       assert.equal(editedAppendix.guidance, undefined, heading);
     }
+  }
+});
+
+test("strict order-only checks offer regeneration for pending and mutable milestone groups", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "pm-mutable-order-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const items = [
+    { id: "alpha", title: "Alpha", type: "Task", status: "closed", milestone: "Next" },
+    { id: "beta", title: "Beta", type: "Task", status: "closed", milestone: "Next" },
+  ];
+  for (const [groupBy, heading] of [["release", "Unreleased"], ["milestone", "Next"]] as const) {
+    const output = join(cwd, `${groupBy}.md`);
+    const options = { items, groupBy, output };
+    const generated = writeChangelog(options).markdown;
+    const rows = generated.split("\n").filter((line) => line.startsWith("- "));
+    assert.equal(rows.length, 2);
+    const reordered = generated.replace(rows.join("\n"), [...rows].reverse().join("\n"));
+    writeFileSync(output, reordered);
+    const check = { ...options, checkPending: true };
+    const result = writeChangelog(check);
+    assert.equal(result.changed, true);
+    const receipt = describeCheckDrift(reordered, result.markdown, check, {}, ["pm-changelog"]);
+    assert.equal(receipt.details.drift.order_only, true);
+    assert.deepEqual(receipt.details.drift.affected_sections, [heading]);
+    assert.equal(receipt.guidance?.command, "pm-changelog");
+    writeChangelog(options);
+    assert.equal(writeChangelog(check).changed, false);
   }
 });
 
@@ -124,7 +151,7 @@ test("drift reports exact counts ahead of bounded section and move samples", () 
   assert.deepEqual(drift.moved_rows[0], { item: "pm-0", before: { section: "release-0", row: 1 }, after: { section: "release-0", row: 10 } });
   const refusal = describeCheckDrift(before, after, { items: [] }, {}, ["pm-changelog"]);
   assert.match(refusal.message, /sections changed: 8[\s\S]*Sections: release-0, release-1, release-2, …/);
-  assert.deepEqual(refusal.guidance?.argv, ["pm-changelog"]);
+  assert.equal(refusal.guidance, undefined);
 });
 
 test("drift keeps rendered mirrors, duplicate breaking rows and optional entry trailers in the same item set", () => {
@@ -344,7 +371,7 @@ test("membership compares rendered TOON pairs and reports plain reorders as unid
     const receipt = describeCheckDrift(reordered, generated, options, {}, ["pm-changelog"]);
     assert.equal(receipt.details.drift.order_only, true);
     assert.equal(receipt.details.drift.rows_moved, 2);
-    assert.ok(receipt.guidance?.command);
+    assert.equal(receipt.guidance, undefined);
     const movedPair = receipt.details.drift.moved_rows.find((row) => row.items?.length === 2 || row.text?.startsWith("Delivery"));
     assert.ok(movedPair);
     if (itemRefStyle === "toon") assert.deepEqual(movedPair.items, ["pm-local", "pm-mirror"]);
@@ -423,7 +450,7 @@ test("the order of released references does not change their pending definitions
   const receipt = describeCheckDrift(before, after, { items: [] }, {}, ["pm-changelog"]);
   assert.equal(receipt.details.drift.rows_moved, 2);
   assert.equal(receipt.details.drift.order_only, true);
-  assert.deepEqual(receipt.guidance?.argv, ["pm-changelog"]);
+  assert.equal(receipt.guidance, undefined);
 });
 
 test("unresolvable reference definitions cannot confirm an order-only change", () => {

@@ -187,8 +187,9 @@ Failed checks name affected releases and show a bounded sample of moved rows.
 Explicit TOON links support confirmed membership counts. Use `--item-ref-style toon`
 with `--item-url-base` to render them. Unidentified rows are shown by position
 and text, with `membership_uncertain: true` when they could
-affect the membership verdict. Order-only drift includes a regeneration
-command when the input can be replayed directly. With `--stdin`, rerun the
+affect the membership verdict. For order-only drift, the receipt includes a
+regeneration command when the writer can update the affected order and replay
+the input directly. With `--stdin`, rerun the
 original pipe with the same input and omit the check flag. Use `--json` for the
 structured receipt.
 Release preparation still writes the pending package version as a versioned section.

@@ -207,6 +207,8 @@ export declare function resolveInstalledPmCommand(dependencies?: InstalledPmComm
  * into a parse error that reads like corruption.
  */
 export declare function readPmItems(options?: ReadPmItemsOptions): PmItem[];
+/** Use opaque release blocks except in historical renderers and mutable milestone views. */
+export declare function preservesPublishedBlocks(options: GenerateChangelogOptions, renderingVersion?: RenderingVersion): boolean;
 /** Update Unreleased and insert new releases while preserving published blocks.
  * Read-only checks compare against a fresh render so existing release drift
  * remains visible in CI diagnostics. */

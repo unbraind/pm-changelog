@@ -1,7 +1,7 @@
 import type { ListItem } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { diagnoseCheckDrift, isEntryReorder, regenerationCommand, retainedReferenceDefinitions, type RegenerationOptions } from "./check-drift.ts";
-import { HISTORICAL_RENDERING_VERSIONS, normalizeReleaseHeadingKey, PREVIOUS_RENDERING_VERSION, RENDERING_PROFILES, RENDERING_VERSION, writeChangelog } from "./generator.ts";
+import { HISTORICAL_RENDERING_VERSIONS, normalizeReleaseHeadingKey, preservesPublishedBlocks, PREVIOUS_RENDERING_VERSION, RENDERING_PROFILES, RENDERING_VERSION, writeChangelog } from "./generator.ts";
 import { normalizeLineEndings } from "./line-endings.ts";
 import { normalizeUnicodeText } from "./output-unicode.ts";
 import type { WriteChangelogOptions } from "./types.ts";
@@ -377,11 +377,14 @@ export function describeCheckDrift(
       render: () => writeChangelog({ ...options, check: true }, version).markdown,
     })), options.mode ?? "replace");
   const upgrade = classification === "rendering_changed";
-  const guidance = upgrade || drift.order_only ? regenerationCommand(parsed, invocation) : undefined;
+  const releasedOrderDrift = drift.order_only && preservesPublishedBlocks(options)
+    && (!options.checkPending || checkProjection(before.markdown, false).markdown !== checkProjection(after.markdown, false).markdown);
+  const guidance = (upgrade || drift.order_only) && !releasedOrderDrift ? regenerationCommand(parsed, invocation) : undefined;
   const cause = upgrade
-    ? ` The generator's rendering changed in ${changedIn} (matches rendering profile ${comparedVersion}), so`
+    ? ` The generator's rendering changed in ${changedIn} (matches rendering profile ${comparedVersion})`
+      + (guidance ? ", so this is a one-time regeneration after a pm-changelog upgrade." : ".")
     : drift.order_only ? " Entry order differs without proof of a rendering-version upgrade; a completed_at edit or manual reorder can cause this." : "";
-  const message = `${formatObservation(drift)}\nDrift classification: ${classification}.${cause}${upgrade ? " this is a one-time regeneration after a pm-changelog upgrade." : ""}`;
+  const message = `${formatObservation(drift)}\nDrift classification: ${classification}.${cause}`;
   const details = {
     drift,
     rendering_version: RENDERING_VERSION,
