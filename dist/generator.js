@@ -1690,7 +1690,8 @@ function updateChangelogBlocks(existing, generated, mode, title, version, prepar
     const hasPending = incoming.some(section => section.key === UNRELEASED_HEADING_KEY);
     const promote = incoming[0] && !hasPending && !existingKeys.has(incoming[0].key);
     const retained = previous.filter(section => {
-        if (section.heading === prepared?.heading)
+        // Match the prepared version even when its existing heading has a stale date.
+        if (section.key === prepared?.key)
             return false;
         if (section.key !== UNRELEASED_HEADING_KEY)
             return true;

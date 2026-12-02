@@ -139,6 +139,11 @@ test("strict prepared-release reorder guidance refreshes notes without rewriting
     writeFileSync(write.output, reorderedPending + publishedWithHardBreak);
     assert.equal(writeChangelog(write).markdown, pending + publishedWithHardBreak);
     assert.equal(readFileSync(write.output, "utf8"), pending + publishedWithHardBreak);
+
+    const staleHeading = reorderedPending.replace(heading, "2.0.0 - 2026-11-28");
+    writeFileSync(write.output, staleHeading + publishedBytes);
+    assert.equal(writeChangelog({ ...write, check: true }).changed, true);
+    assert.equal(writeChangelog(write).markdown, fresh);
   }
 });
 
