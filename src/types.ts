@@ -130,6 +130,8 @@ export interface ChangelogReleaseWindow {
    * timestamps, eliminating duplicates from `pm update --release` bumping
    * `updated_at` after the tag was created. */
   releaseTag?: string;
+  /** This window represents a prepared release without a matching Git tag. */
+  pending?: true;
   since?: string;
   sinceExclusive?: boolean;
   until?: string;
@@ -362,15 +364,17 @@ export interface WriteChangelogOptions extends GenerateChangelogOptions {
   output?: string;
   mode?: ChangelogOutputMode;
   check?: boolean;
-  /** Strict read-only check including the Unreleased section. */
+  /** Strict read-only check including Unreleased and prepared release notes. */
   checkPending?: boolean;
 }
 
 /** What a write produced: the destination, the markdown, and whether anything
  * actually differed from what was already on disk. */
 export interface WriteChangelogResult {
-  /** Advisory when a check accepts a difference confined to Unreleased. */
+  /** Advisory when a check accepts a difference confined to pending notes. */
   classification?: "pending_only";
+  /** Advisory naming the prepared version when its notes differed. */
+  message?: string;
   output: string;
   markdown: string;
   action: ChangelogMergeAction;

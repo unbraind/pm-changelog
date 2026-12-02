@@ -154,8 +154,8 @@ export default defineExtension({
                 { long: "--dependency-updates", description: "Add Dependabot notes to every git window; default non-merge Dependabot notes for itemless pending windows, retained after tagging only when the output changelog at that tag contains the version heading" },
                 { long: "--no-dependency-updates", description: "Disable git notes including the itemless default" },
                 { long: "--no-pending-release", description: "Nothing is being released right now: suppress the pending release window for an untagged package version" },
-                { long: "--check-pending", description: "Strict file check including Unreleased; implies --check" },
-                { long: "--check", description: "Check versioned output; Unreleased drift is advisory" },
+                { long: "--check-pending", description: "Strict file check including pending notes; implies --check" },
+                { long: "--check", description: "Check released history; pending notes are advisory" },
             ],
             async run(ctx) {
                 const output = ctx.options["output"] ?? "CHANGELOG.md";
@@ -414,10 +414,11 @@ export default defineExtension({
                         ...(json || ctx.global.outputFormat ? { details } : {}),
                     });
                 }
+                const pendingMessage = result.message ?? PENDING_ONLY_MESSAGE;
                 if (result.classification)
-                    console.error(PENDING_ONLY_MESSAGE);
+                    console.error(pendingMessage);
                 return {
-                    ...(result.classification ? { classification: result.classification, message: PENDING_ONLY_MESSAGE } : {}),
+                    ...(result.classification ? { classification: result.classification, message: pendingMessage } : {}),
                     file: result.output,
                     action: result.action,
                     changed: result.changed,

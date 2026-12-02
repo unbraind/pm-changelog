@@ -87,18 +87,25 @@ content changes, the unified diff shows the changed lines with LF line endings.
 File-output checks classify differences in both the message and the `--json`
 receipt. The default treats a missing or stale `## Unreleased` section as pending.
 Bracketed labels such as `## [Unreleased]` and `## \[Unreleased\]` identify the same section.
-A difference confined to that section prints `pending_only` on stderr and exits
-**0**. Reference links and images in the preamble and versioned sections
-still check their resolved destinations and titles, including definitions placed in Unreleased.
+With `--all-release-tags`, notes under the generated prepared release heading
+are also pending until the version matches a release tag. The check uses the
+generator's tag selection, including `--release-tag-pattern` and supported version
+tag spellings. The prepared heading itself must match. The advisory names the
+untagged version when its notes differ. Reference links and images in retained
+Markdown still check their resolved destinations and titles, including definitions
+placed in pending notes.
 Both the standalone JSON receipt and pm host JSON/TOON receipt report
 `classification: pending_only` and `changed: false`. The SDK returns the same
 fields from `writeChangelog({ check: true, ...options })`. Its `markdown` and
 `action` still describe full regeneration. When the SDK selects an older rendering
 profile, the check uses that profile's section boundaries and whitespace rules.
 
-For a failing difference, an exact match to any older rendering profile reports `rendering_changed`
-and names the matched profile; profiles are tried newest first. Other differences,
-including entry-only reorders without that evidence, are `tracker_changed`.
+| Classification | Exit | Difference |
+| --- | --- | --- |
+| `pending_only` | 0 | Confined to Unreleased or notes under the prepared untagged release heading. |
+| `rendering_changed` | 1 | Committed output exactly matches an older rendering profile. The receipt names the matched profile. Profiles are tried newest first. |
+| `tracker_changed` | 1 | Other drift, including a changed tagged section or an entry reorder without evidence of a rendering change. |
+
 The counts show confirmed item additions and removals, affected releases, and
 moved rows. A matching TOON link label and filename establish a tracker ID.
 Plain parentheticals, GitHub citations and Git notes have unidentified tracker
@@ -123,12 +130,12 @@ TOON errors. Host JSON retains the legacy `verification_errors` entries for
 rendering versions and upgrade regeneration arguments. Each structured sample
 contains up to five entries, with reassigned moves first. A preamble-only edit
 can have zero affected release sections. Ordinary failure receipts omit
-Unreleased rows. `--check-pending` includes them.
+Unreleased and prepared untagged rows. `--check-pending` includes them.
 
 File-output checks (`--check` with `--output`, including its default
-`CHANGELOG.md`) exit **1** for drift in versioned sections or the preamble, and for
-a missing file. Use `--check-pending` (SDK `checkPending: true`) to include
-Unreleased in the same read-only check. `--stdout` takes precedence:
+`CHANGELOG.md`) exit **1** for drift in tagged sections, the prepared heading or
+the preamble, and for a missing file. Use `--check-pending` (SDK `checkPending: true`)
+to include pending notes in the same read-only check. `--stdout` takes precedence:
 even with `--check`, it prints the generated output without comparing or writing
 the file and exits **0** when generation succeeds.
 
@@ -529,7 +536,7 @@ and its history untouched in the tracker. Both flags are reported by `--explain`
 | `--mode <mode>` | `replace` | `replace` or `prepend` existing changelog |
 | `--json` | false | Print JSON summary for automation |
 | `--check` | false | Check the file without writing. Unreleased-only drift is advisory. On failure, also prints a unified diff (`--- committed` vs `+++ generated`) to **stderr** so the cause is visible without rerunning the generator — the common case (a PR branch behind `main`, so the CI merge ref sees a release the branch lacks) shows up as a missing release section in seconds. Capped at ~200 diff lines with an explicit truncation notice |
-| `--check-pending` | false | Strict read-only check including Unreleased. Implies `--check`. |
+| `--check-pending` | false | Strict read-only check including Unreleased and prepared release notes. Implies `--check`. |
 | `--no-check-diff` | false | With `--check`, suppress the drift diff; the exit code is unchanged. For callers that only want the pass/fail signal |
 | `--github-output` | false | Write summary fields to `$GITHUB_OUTPUT` |
 | `--github-step-summary` | false | Append generated markdown to `$GITHUB_STEP_SUMMARY` |
