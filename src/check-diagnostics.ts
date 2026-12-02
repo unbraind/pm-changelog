@@ -375,7 +375,7 @@ export function describeCheckDrift(
     HISTORICAL_RENDERING_VERSIONS.map((version) => ({
       version, changedIn: RENDERING_PROFILES[version].changedIn,
       render: () => writeChangelog({ ...options, check: true }, version).markdown,
-    })));
+    })), options.mode ?? "replace");
   const upgrade = classification === "rendering_changed";
   const guidance = upgrade || drift.order_only ? regenerationCommand(parsed, invocation) : undefined;
   const cause = upgrade

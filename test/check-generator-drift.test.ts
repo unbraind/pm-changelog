@@ -655,20 +655,37 @@ test("a renderer-only trailing hard break on the final published bullet is not t
   };
   // The committed file groups Unreleased under the previous rules and keeps a
   // Markdown hard break (two trailing spaces) on the final published bullet.
-  // Only the renderer's end-of-file handling differs, so the strict check must
-  // classify the drift as a rendering change with regeneration guidance, not
-  // report tracker drift.
+  // Replace mode ignores trailing end-of-file whitespace, so the strict check
+  // must classify the drift as a rendering change with regeneration guidance;
+  // prepend mode treats the hard break as content the writer itself reports,
+  // so its comparison stays exact and the real whitespace change is never
+  // blamed on a rendering upgrade.
   const committed = createChangelog(options, undefined, PREVIOUS_RENDERING_VERSION).markdown.replace(/\(older\)\n$/, "(older)  \n");
   writeFileSync(output, committed);
+  for (const mode of ["replace", "prepend"] as const) {
+    const result = writeChangelog({ ...options, mode, check: true, checkPending: true });
+    assert.equal(result.changed, true);
+    const profiles = HISTORICAL_RENDERING_VERSIONS.map((version) => ({
+      version, changedIn: RENDERING_PROFILES[version].changedIn,
+      render: () => writeChangelog({ ...options, mode, check: true }, version).markdown,
+    }));
+    assert.deepEqual(diagnoseCheckDrift(committed, result.markdown, RENDERING_VERSION, profiles, mode),
+      mode === "replace"
+        ? { classification: "rendering_changed", changedIn: RENDERING_PROFILES[PREVIOUS_RENDERING_VERSION].changedIn, comparedVersion: PREVIOUS_RENDERING_VERSION }
+        : { classification: "tracker_changed" }, mode);
+    // An exact historical match in either mode is still a rendering change.
+    writeFileSync(output, committed.replace(/  \n$/, "\n"));
+    const exact = writeChangelog({ ...options, mode, check: true, checkPending: true });
+    assert.deepEqual(diagnoseCheckDrift(committed.replace(/  \n$/, "\n"), exact.markdown, RENDERING_VERSION, profiles, mode),
+      { classification: "rendering_changed", changedIn: RENDERING_PROFILES[PREVIOUS_RENDERING_VERSION].changedIn, comparedVersion: PREVIOUS_RENDERING_VERSION }, `${mode} exact`);
+    writeFileSync(output, committed);
+  }
+  // A genuinely changed release bullet is still tracker drift.
   const result = writeChangelog({ ...options, check: true, checkPending: true });
-  assert.equal(result.changed, true);
   const profiles = HISTORICAL_RENDERING_VERSIONS.map((version) => ({
     version, changedIn: RENDERING_PROFILES[version].changedIn,
     render: () => writeChangelog({ ...options, check: true }, version).markdown,
   }));
-  assert.deepEqual(diagnoseCheckDrift(committed, result.markdown, RENDERING_VERSION, profiles),
-    { classification: "rendering_changed", changedIn: RENDERING_PROFILES[PREVIOUS_RENDERING_VERSION].changedIn, comparedVersion: PREVIOUS_RENDERING_VERSION });
-  // A genuinely changed release bullet is still tracker drift.
   const stale = committed.replace("Deprecated client", "Stale release entry");
   assert.equal(diagnoseCheckDrift(stale, result.markdown, RENDERING_VERSION, profiles).classification, "tracker_changed");
 });

@@ -1,3 +1,4 @@
+import type { ChangelogOutputMode } from "./types.ts";
 /** Failure categories describe observable output, never a successful check. */
 export type CheckDriftClassification = "reorder_only" | "rendering_changed" | "tracker_changed";
 /** An advisory for file checks whose versioned Markdown still matches. */
@@ -33,10 +34,12 @@ export interface HistoricalRenderingComparison {
 }
 /** Exact historical matches retain their upgrade evidence beyond the last release.
  * A committed renderer-only trailing-whitespace change on the final released
- * bullet is not tracker drift: replace mode's end-of-release rule trims it on
- * both sides, so the historical comparison keeps the line-ending normalization
- * but ignores trailing whitespace like the writer's own drift check. */
-export declare function diagnoseCheckDrift(committed: string, generated: string, current: string, comparisons: readonly HistoricalRenderingComparison[]): {
+ * bullet is not tracker drift — but only where the writer itself ignores it:
+ * replace mode drifts on `trimEnd` alone, so its historical comparison trims
+ * both sides while keeping the line-ending normalization; prepend mode treats
+ * a final hard break as content the writer reports, so its comparison stays
+ * exact and a real whitespace change is never blamed on an upgrade. */
+export declare function diagnoseCheckDrift(committed: string, generated: string, current: string, comparisons: readonly HistoricalRenderingComparison[], mode?: ChangelogOutputMode): {
     classification: CheckDriftClassification;
     changedIn?: string;
     comparedVersion?: string;
