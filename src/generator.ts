@@ -837,8 +837,9 @@ export function mergeChangelog(
 
   const releaseSections = extractReleaseSections(generated, renderingVersion, configuredTitleEnd(generated, options.title, renderingVersion));
   const knownKeys = new Set(releaseSections.map(section => section.key));
-  let next = !RENDERING_PROFILES[renderingVersion].modernMarkdown ? existing
+  const initial = !RENDERING_PROFILES[renderingVersion].modernMarkdown ? { markdown: existing, blocks: undefined }
     : omitEmptyUnreleasedSections(existing, renderingVersion, configuredTitleEnd(existing, options.title, renderingVersion), knownKeys);
+  let next = initial.markdown;
   let action: MergeChangelogResult["action"] = next === existing ? "unchanged" : "replaced";
   if (releaseSections.length === 0) {
     return {
@@ -848,8 +849,11 @@ export function mergeChangelog(
     };
   }
 
-  next = ensureTitle(next, options.title, renderingVersion);
-  const preamblePrefix = configuredTitleEnd(next, options.title, renderingVersion);
+  let preamblePrefix = configuredTitleEnd(next, options.title, renderingVersion);
+  if (preamblePrefix === 0) {
+    next = ensureTitle(next, options.title, renderingVersion);
+    preamblePrefix = configuredTitleEnd(next, options.title, renderingVersion);
+  }
 
   // Keep a Changelog semantics (issue #47): when a release is generated — i.e.
   // the generated output carries a concrete version section and no `Unreleased`
@@ -865,7 +869,11 @@ export function mergeChangelog(
 
   for (const [index, releaseSection] of releaseSections.entries()) {
     const replacement = trimMarkdownEnd(releaseSection.markdown, renderingVersion);
-    const replaced = replaceReleaseSection(next, releaseSection.heading, replacement, renderingVersion, preamblePrefix, knownKeys);
+    // Resolve the boundaries once for this snapshot. Each candidate splice
+    // uses the same offsets until one of them changes the document.
+    const initialBlocks = index === 0 && next === initial.markdown ? initial.blocks : undefined;
+    const blocks = initialBlocks ?? changelogBlocks(next, renderingVersion, preamblePrefix, knownKeys);
+    const replaced = replaceReleaseSection(next, releaseSection.key!, replacement, renderingVersion, blocks);
 
     if (replaced.replaced) {
       next = replaced.markdown;
@@ -878,7 +886,7 @@ export function mergeChangelog(
     // that is missing could steal the pending `## Unreleased` and overwrite it,
     // losing the pending changes (GH #48 review).
     if (canPromoteUnreleased && index === 0) {
-      const promoted = replaceReleaseSection(next, "Unreleased", replacement, renderingVersion, preamblePrefix, knownKeys);
+      const promoted = replaceReleaseSection(next, UNRELEASED_HEADING_KEY, replacement, renderingVersion, blocks);
       if (promoted.replaced) {
         next = promoted.markdown;
         action = "replaced";
@@ -886,7 +894,7 @@ export function mergeChangelog(
       }
     }
 
-    next = insertReleaseSection(next, releaseSection.heading, replacement, renderingVersion, preamblePrefix, knownKeys);
+    next = insertReleaseSection(next, releaseSection.key!, replacement, renderingVersion, preamblePrefix, blocks);
     if (action !== "replaced") action = "inserted";
   }
 
@@ -2161,21 +2169,22 @@ function withoutPendingNotes(original: string, mode: NonNullable<WriteChangelogO
   };
 }
 
-/** Drop legacy empty pending placeholders during prepend regeneration, including
- * when there are no generated releases. Preserve every meaningful pending body. */
+/** Drop empty pending placeholders and retain the parsed boundaries
+ * when cleanup leaves the source intact. Keep every meaningful pending body. */
 function omitEmptyUnreleasedSections(markdown: string, version: RenderingVersion, preamblePrefix: number,
-  knownKeys: ReadonlySet<string | undefined>): string {
+  knownKeys: ReadonlySet<string | undefined>): { markdown: string; blocks: ReturnType<typeof changelogBlocks> | undefined } {
+  const blocks = changelogBlocks(markdown, version, preamblePrefix, knownKeys);
   const parts: string[] = [];
   let cursor = 0;
-  for (const block of changelogBlocks(markdown, version, preamblePrefix, knownKeys)) {
+  for (const block of blocks) {
     if (block.key !== UNRELEASED_HEADING_KEY) continue;
     if (!isEmptyUnreleasedBody(markdown.slice(block.headingEnd, block.end))) continue;
     parts.push(markdown.slice(cursor, block.index));
     cursor = block.end;
   }
-  if (parts.length === 0) return markdown;
+  if (parts.length === 0) return { markdown, blocks };
   parts.push(markdown.slice(cursor));
-  return parts.map((part) => trimMarkdownStart(trimMarkdownEnd(part))).filter(Boolean).join("\n\n");
+  return { markdown: parts.map((part) => trimMarkdownStart(trimMarkdownEnd(part))).filter(Boolean).join("\n\n"), blocks: undefined };
 }
 
 /** Remove blank leading lines without consuming the indentation of content. */
@@ -2202,14 +2211,12 @@ function trimMarkdownEnd(markdown: string, renderingVersion: RenderingVersion = 
  * untouched for the caller to insert instead. */
 function replaceReleaseSection(
   markdown: string,
-  heading: string,
+  key: string,
   replacement: string,
   renderingVersion: RenderingVersion,
-  preamblePrefix: number,
-  knownKeys: ReadonlySet<string | undefined>,
+  blocks: ReturnType<typeof changelogBlocks>,
 ): { markdown: string; replaced: boolean } {
-  const targetHeadingKey = normalizeReleaseHeadingKey(heading);
-  const match = changelogBlocks(markdown, renderingVersion, preamblePrefix, knownKeys).find(block => block.key === targetHeadingKey);
+  const match = blocks.find(block => block.key === key);
   if (!match) return { markdown, replaced: false };
 
   const start = match.index;
@@ -2279,12 +2286,10 @@ function ensureTitle(markdown: string, title: string | undefined, renderingVersi
  * so a backfilled older release cannot land above newer ones or the pending
  * `## Unreleased` section (GH #48 review).
  */
-function insertReleaseSection(markdown: string, heading: string, replacement: string, renderingVersion: RenderingVersion,
-  preamblePrefix: number, knownKeys: ReadonlySet<string | undefined>): string {
-  const blocks = changelogBlocks(markdown, renderingVersion, preamblePrefix, knownKeys);
+function insertReleaseSection(markdown: string, newKey: string, replacement: string, renderingVersion: RenderingVersion,
+  preamblePrefix: number, blocks: ReturnType<typeof changelogBlocks>): string {
   if (blocks.length === 0) return insertAfterTitle(markdown, replacement, renderingVersion, preamblePrefix);
 
-  const newKey = normalizeReleaseHeadingKey(heading);
   const insertBefore = blocks.find(({ key }) => {
     if (key === undefined) return true; // keep new releases above the appendix
     if (key === UNRELEASED_HEADING_KEY) return false; // never displace the pending section

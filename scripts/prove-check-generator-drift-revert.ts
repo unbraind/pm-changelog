@@ -97,10 +97,10 @@ async function runCases(scratch: string, only?: RegExp, controlPattern?: string)
   mutationCase("remove-previous-rendering-profile", "^same real tracker:", 1, (check) => {
     try {
       const call = "omitEmptyUnreleasedSections(existing, renderingVersion, configuredTitleEnd(existing, options.title, renderingVersion), knownKeys);";
-      const from = `let next = !RENDERING_PROFILES[renderingVersion].modernMarkdown ? existing
+      const from = `const initial = !RENDERING_PROFILES[renderingVersion].modernMarkdown ? { markdown: existing, blocks: undefined }
     : ${call}`;
       assert.ok(fixedGenerator.includes(from));
-      writeFileSync(generator, fixedGenerator.replace(from, `let next = ${call}`));
+      writeFileSync(generator, fixedGenerator.replace(from, `const initial = ${call}`));
       check();
     } finally { writeFileSync(generator, fixedGenerator); }
   });
