@@ -1,0 +1,19 @@
+id: pmc-changelog-writer-413
+title: Preserve changelog writer bytes and validate release previews
+description: "Fix the five writer and preview regressions reported in GitHub issue 413, with independent revert proofs."
+type: Issue
+status: in_progress
+priority: 1
+tags[2]: changelog,"gh:unbraind/pm-changelog#413"
+created_at: "2026-12-03T23:27:55.028Z"
+updated_at: "2026-12-03T23:30:40.584Z"
+assignee: codex-sol
+claim_principal: codex-sol
+author: codex-sol
+comments[2]{created_at,author,text}:
+  "2026-12-03T23:27:57.426Z",codex-sol,"Start from origin/main after the CommonMark heading parser migration. Verify the BOM round trip first, then escaped destinations, Unicode separators, requested-release validation and CRLF milestone replacement. Run only the named test files that exercise these changes."
+  "2026-12-03T23:30:40.583Z",codex-sol,"BOM fix: split the BOM before planning writes, checks and regeneration, then restore it on output. The CommonMark writer fixture table now runs with and without a BOM for LF, CRLF and CR, including a configured title with a release-shaped heading and interleaved pending notes. Restoring the baseline generator made the configured-title property fail: the BOM was removed and the title heading duplicated. The fixed regression passes."
+files[2]{path,scope}:
+  src/generator.ts,project
+  test/markdown-retention.test.ts,project
+body: ""

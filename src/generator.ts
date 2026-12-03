@@ -825,6 +825,18 @@ export function mergeChangelog(
   options: MergeChangelogOptions = {},
   renderingVersion: RenderingVersion = RENDERING_VERSION,
 ): MergeChangelogResult {
+  const { bom, markdown } = splitChangelogBom(existingMarkdown);
+  const merged = mergeChangelogContent(markdown, generatedMarkdown, options, renderingVersion);
+  return { ...merged, markdown: bom + merged.markdown };
+}
+
+/** Splice releases using offsets within the document content. */
+function mergeChangelogContent(
+  existingMarkdown: string | undefined,
+  generatedMarkdown: string,
+  options: MergeChangelogOptions,
+  renderingVersion: RenderingVersion,
+): MergeChangelogResult {
   const existing = existingMarkdown === undefined ? undefined : trimMarkdownEnd(existingMarkdown, renderingVersion);
   const generated = trimMarkdownEnd(generatedMarkdown, renderingVersion);
   if (!existing) {
@@ -1040,6 +1052,13 @@ export function preservesPublishedBlocks(options: GenerateChangelogOptions, rend
   return RENDERING_PROFILES[renderingVersion].metadataFirst && !mutableMilestones;
 }
 
+/** Keep the initial UTF-8 BOM outside the Markdown document and its offsets. */
+function splitChangelogBom(markdown: string | undefined): { bom: string; markdown: string | undefined } {
+  return markdown?.startsWith("\uFEFF")
+    ? { bom: "\uFEFF", markdown: markdown.slice(1) }
+    : { bom: "", markdown };
+}
+
 /** Plan the same merge for a file write, file check, or regeneration preview. */
 function planChangelogMerge(
   existing: string | undefined, generated: GeneratedChangelog, options: WriteChangelogOptions,
@@ -1060,7 +1079,7 @@ function planChangelogMerge(
       mode === "replace" ? options.releaseWindows : undefined, checking && mode === "prepend");
   } else {
     result = mode === "prepend"
-      ? mergeChangelog(existing, generated.markdown, { title: options.title }, renderingVersion)
+      ? mergeChangelogContent(existing, generated.markdown, { title: options.title }, renderingVersion)
       : replaceChangelog(existing, generated.markdown);
   }
   if (RENDERING_PROFILES[renderingVersion].metadataFirst) {
@@ -1105,9 +1124,10 @@ function acceptedPendingDrift(existing: string | undefined, merged: MergeChangel
 /** Test whether normal regeneration can produce the expected check output. */
 export function regenerationClearsCheck(existing: string, expected: string, options: WriteChangelogOptions): boolean {
   const generated = createChangelog(options);
-  const write = planChangelogMerge(existing, generated, options, RENDERING_VERSION, false);
-  const written = write.changed ? write.markdown : existing;
-  if (options.mode !== "prepend") return written === expected;
+  const { bom, markdown } = splitChangelogBom(existing);
+  const write = planChangelogMerge(markdown, generated, options, RENDERING_VERSION, false);
+  const written = write.changed ? write.markdown : markdown!;
+  if (options.mode !== "prepend") return bom + written === expected;
   const checked = planChangelogMerge(written, generated, options, RENDERING_VERSION, true);
   return !checked.changed || (!options.checkPending && acceptedPendingDrift(written, checked, options, RENDERING_VERSION) !== undefined);
 }
@@ -1118,13 +1138,13 @@ export function regenerationClearsCheck(existing: string, expected: string, opti
 export function writeChangelog(options: WriteChangelogOptions, renderingVersion: RenderingVersion = RENDERING_VERSION): WriteChangelogResult {
   const output = resolve(options.output ?? "CHANGELOG.md");
   const generated = createChangelog(options, undefined, renderingVersion);
-  const existing = existsSync(output) ? readFileSync(output, "utf-8") : undefined;
+  const { bom, markdown: existing } = splitChangelogBom(existsSync(output) ? readFileSync(output, "utf-8") : undefined);
   const checking = Boolean(options.check || options.checkPending);
   const currentFile = RENDERING_PROFILES[renderingVersion].metadataFirst && existing !== undefined;
   const merged = planChangelogMerge(existing, generated, options, renderingVersion, checking);
   const pendingOnly = options.check && !options.checkPending && merged.changed
     && acceptedPendingDrift(existing, merged, options, renderingVersion);
-  const markdown = currentFile && !merged.changed ? existing : merged.markdown;
+  const markdown = bom + (currentFile && !merged.changed ? existing : merged.markdown);
   if (!checking) {
     writeFileSync(output, markdown, "utf-8");
   }
@@ -1992,7 +2012,7 @@ function updateChangelogBlocks(
   const knownKeys = new Set([...incoming.map(section => section.key), draftKey, ...windowOrder.keys()]);
   const previous = changelogBlocks(existing, version, preamblePrefix, knownKeys);
   if (!previous.length && !titlePending) {
-    const merged = mode === "prepend" ? mergeChangelog(existing, generated, { title }, version) : replaceChangelog(existing, generated);
+    const merged = mode === "prepend" ? mergeChangelogContent(existing, generated, { title }, version) : replaceChangelog(existing, generated);
     return { ...merged, markdown: withFileEnding(merged.markdown) };
   }
 
