@@ -114,6 +114,11 @@ test("document filtering matches complete filenames and a confirmed shorthand", 
     ["Inspect [guide](docs/setup(v2(beta)).md)[security](other.md)", "Security"],
     ["Inspect [guide](docs/setup.md?filter=(security)#deprecated)", "Other"],
     ["Inspect [guide](docs\\setup\\(security\\).md)", "Other"],
+    ["Inspect [outer](,[guide](docs/setup.md?filter=security)", "Other"],
+    ['Inspect [outer](,[guide](docs/setup.md?filter=security "Guide")', "Other"],
+    ["Inspect [outer](,[guide]( \tdocs/setup.md?filter=security)", "Other"],
+    ["Inspect [outer](<[guide](<docs/setup.md?filter=security>)", "Other"],
+    ["Inspect [guide](<docs/setup.md?filter=security", "Security"],
     ["Inspect [security]()", "Security"],
     ["Inspect security [guide](docs/setup.md", "Security"],
     ["Inspect security [guide](docs/setup(v2 beta).md)", "Security"],
@@ -175,6 +180,30 @@ test("document link query strings and fragments are excluded from title classifi
     const items = [{ id: "entry", type: "Task", status: "closed", title, tags: [...tags] }];
     assert.equal(createChangelogSummary({ items })[0]?.category, expected, title);
   }
+});
+
+test("malformed document link openers scale linearly and preserve the category", () => {
+  const scale = 100;
+  const baseline = "](,".repeat(667);
+  const classify = (title: string) => createChangelogSummary({
+    items: [{ id: "entry", type: "Task", status: "closed", title, tags: ["feature"] }],
+  })[0]?.category;
+
+  assert.equal(classify(baseline), "Added");
+  // Measure equal amounts of title text in the same process. CPU time
+  // excludes scheduler delays and the repeated baseline amortizes noise.
+  const baselineStart = process.cpuUsage();
+  for (let index = 0; index < scale; index++) classify(baseline);
+  const baselineCpu = process.cpuUsage(baselineStart);
+  const longTitle = baseline.repeat(scale);
+  const longStart = process.cpuUsage();
+  const category = classify(longTitle);
+  const longCpu = process.cpuUsage(longStart);
+
+  assert.equal(category, "Added");
+  const budget = 8 * (baselineCpu.user + baselineCpu.system);
+  const used = longCpu.user + longCpu.system;
+  assert.ok(used <= budget, `Malformed link scan used ${used} µs CPU; scaled baseline budget ${budget} µs`);
 });
 
 test("quoted document paths remove every category keyword from the full filename", () => {

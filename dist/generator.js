@@ -2245,34 +2245,60 @@ const LINKED_DOCUMENT_DESTINATION = new RegExp("^(?:" +
     "|" + DOCUMENT_LINK_ROOT + "[" + DOCUMENT_PATH_CHARS + "]+" + DOCUMENT_EXTENSION + "(?:\\?[^#\\s]*)?(?:#[^\\s]*)?" +
     ")$", "iu");
 const LINKED_DOCUMENT_CLOSER = new RegExp(LINKED_DOCUMENT_TAIL, "y");
-/** Find the end of one unbracketed destination, allowing balanced and escaped parentheses. */
-function plainLinkDestinationEnd(title, start) {
-    let depth = 0;
+/** Record plain destination ends, including nested candidates, up to the next scan boundary. */
+function scanPlainLinkDestinationEnds(title, start, ends) {
+    const nestedStarts = [];
     for (let index = start; index < title.length; index++) {
         const character = title[index];
-        if (isWhitespaceCharacter(character))
-            return depth === 0 ? index : -1;
+        if (isWhitespaceCharacter(character)) {
+            // Whitespace terminates only the innermost destination. The others
+            // still have unmatched opening parentheses and have no end.
+            ends.set(nestedStarts.at(-1) ?? start, index);
+            return index;
+        }
         if (character === "\\" && /[()\\]/u.test(title.charAt(index + 1)))
             index++;
         else if (character === "(")
-            depth++;
+            nestedStarts.push(index + 1);
         else if (character === ")") {
-            if (depth === 0)
+            const destinationStart = nestedStarts.pop() ?? start;
+            ends.set(destinationStart, index);
+            if (destinationStart === start)
                 return index;
-            depth--;
         }
     }
-    return -1;
+    return title.length;
 }
 /** Mask each destination up to its own closing delimiter, leaving labels and titles visible. */
 function maskLinkedDocumentDestinations(title) {
     const parts = [];
     const openers = /\]\([ \t]*/gu;
+    const plainEnds = new Map();
+    let plainScannedTo = -1;
+    let nextAngleCloser = -1;
     let copied = 0;
     for (let opener = openers.exec(title); opener; opener = openers.exec(title)) {
         const start = openers.lastIndex;
-        const bracketed = title[start] === "<";
-        const end = bracketed ? title.indexOf(">", start + 1) + 1 : plainLinkDestinationEnd(title, start);
+        let end;
+        if (title[start] === "<") {
+            if (nextAngleCloser <= start) {
+                const closer = title.indexOf(">", start + 1);
+                nextAngleCloser = closer === -1 ? title.length : closer;
+            }
+            if (nextAngleCloser === title.length)
+                continue;
+            end = nextAngleCloser + 1;
+        }
+        else {
+            // A later start inside the scan follows a nested "(" whose end was
+            // recorded, or whose end is absent. Padding moves a start past the
+            // whitespace that stopped the previous scan.
+            if (start >= plainScannedTo) {
+                plainEnds.clear();
+                plainScannedTo = scanPlainLinkDestinationEnds(title, start, plainEnds);
+            }
+            end = plainEnds.get(start) ?? -1;
+        }
         if (end <= start)
             continue;
         LINKED_DOCUMENT_CLOSER.lastIndex = end;
