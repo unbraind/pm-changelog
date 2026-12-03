@@ -1445,51 +1445,6 @@ test("replace preserves published bytes across the ATX heading shape table", (t)
   }
 });
 
-test("CommonMark heading shapes preserve published bytes across write, check and rewrite", async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "pm-commonmark-headings-"));
-  t.after(() => removeGitFixture(dir));
-  const output = join(dir, "CHANGELOG.md");
-  const header = "# Changelog\n\n";
-  const prose = "Published with a hard break  \n\n";
-  const backfill = "## 1.0.0\n\nNo changes.\n";
-  const retained = "## 2.0.0\n\n" + prose;
-  for (const [label, published, appendix, closer] of [
-    ...["## 2.0.0", " ## 2.0.0", "  ## 2.0.0", "   ## 2.0.0", "   ##\t2.0.0 ### \t",
-      "## [2.0.0] ##", "2.0.0\n--------", "  2.0.0  \n  -------- "]
-      .map(heading => [heading, heading + "\n\n" + prose, "", ""] as const),
-    ...["    ## 9.9.9", "\t  ## 9.9.9", "##\u00a09.9.9", "## ###", "   ```md\n# Appendix\n## 9.9.9\n   ```",
-      "~~~md\n# Appendix\n## 9.9.9\n~~~", "<!--\n# Appendix\n## 9.9.9\n-->", "<pre>\n# Appendix\n## 9.9.9\n</pre>",
-      "> # Appendix\n> ## 9.9.9\n> 8.8.8\n> -------", "- example\n  # Appendix\n  ## 9.9.9\n  8.8.8\n  -------",
-      "- example\n  ```md\n  # Appendix", "> ```md\n> # Appendix"]
-      .map(block => [block, retained + block + "\n\n", "# Appendix ##\n\n## 1.0.0\n\nExample only.  \n", ""] as const),
-    ["setext appendix", retained, "Appendix\n========\n\n## 1.0.0\n\nExample only.  \n", ""],
-    ["open backticks", retained + "   ````md\n# Appendix  \n", "", "````\n\n"],
-    ["open tildes", retained + " ~~~~~md\n## 9.9.9  \n", "", "~~~~~\n\n"],
-  ] as const) {
-    await t.test(label.replaceAll("\n", " / "), () => {
-      for (const mode of ["prepend", "replace"] as const) {
-        for (const eol of ["\n", "\r\n", "\r"]) {
-          const file = (text: string): string => text.replaceAll("\n", eol);
-          const options = { output, mode, version: "1.0.0", includeEmpty: true, items: [] };
-          const before = file(header + published + appendix);
-          const expected = file(header + published + closer + backfill + (appendix ? "\n" + appendix : ""));
-          writeFileSync(output, before);
-          const preview = writeChangelog({ ...options, checkPending: true });
-          assert.equal(readFileSync(output, "utf8"), before);
-          assert.deepEqual(writeChangelog(options), preview);
-          assert.equal(preview.markdown, expected);
-          assert.ok(fromMarkdown(preview.markdown).children.some(node => node.type === "heading" && node.depth === 2
-            && node.position?.start.offset === expected.indexOf(file(backfill))));
-          assert.equal(writeChangelog({ ...options, check: true }).changed, false);
-          assert.equal(writeChangelog({ ...options, checkPending: true }).changed, false);
-          assert.equal(writeChangelog(options).changed, false);
-          assert.deepEqual(readFileSync(output), Buffer.from(expected));
-        }
-      }
-    });
-  }
-});
-
 test("CommonMark heading offsets exclude BOM, preceding definitions and line endings", () => {
   const title = "   # Changelog ###  ";
   const release = "  [2.0.0](/notes)  \r\n ---  ";

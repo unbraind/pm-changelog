@@ -1,20 +1,70 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { fromMarkdown } from "mdast-util-from-markdown";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { buildChangelogDocument, createChangelog, createChangelogSummary, mergeChangelog, resolveReleaseTagWindows } from "../src/index.ts";
+import { buildChangelogDocument, createChangelog, createChangelogSummary, mergeChangelog, resolveReleaseTagWindows, writeChangelog } from "../src/index.ts";
 import { fixtureEnvironment, initGitFixture, removeGitFixture } from "./git-fixture.ts";
 
 const generated = "# Changelog\n\n## 2.0.0\n\nNew delivery.\n";
 const history = "## 1.0.0\n\nRetained delivery.\n";
 const empty = "## Unreleased\n\nNo changes.\n\n";
 
+/** CommonMark line endings. Unicode separators remain ordinary source text. */
+const commonMarkLineEndings = ["\n", "\r\n", "\r"];
+
+test("property: CommonMark heading shapes preserve published bytes across write, check and rewrite", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-commonmark-headings-"));
+  t.after(() => removeGitFixture(dir));
+  const output = join(dir, "CHANGELOG.md");
+  const header = "# Changelog\n\n";
+  const prose = "Published with a hard break  \n\n";
+  const backfill = "## 1.0.0\n\nNo changes.\n";
+  const retained = "## 2.0.0\n\n" + prose;
+  for (const [label, published, appendix, closer] of [
+    ...["## 2.0.0", " ## 2.0.0", "  ## 2.0.0", "   ## 2.0.0", "   ##\t2.0.0 ### \t",
+      "## [2.0.0] ##", "2.0.0\n--------", "  2.0.0  \n  -------- "]
+      .map(heading => [heading, heading + "\n\n" + prose, "", ""] as const),
+    ...["    ## 9.9.9", "\t  ## 9.9.9", "##\u00a09.9.9", "## ###", "   ```md\n# Appendix\n## 9.9.9\n   ```",
+      "~~~md\n# Appendix\n## 9.9.9\n~~~", "<!--\n# Appendix\n## 9.9.9\n-->", "<pre>\n# Appendix\n## 9.9.9\n</pre>",
+      "> # Appendix\n> ## 9.9.9\n> 8.8.8\n> -------", "- example\n  # Appendix\n  ## 9.9.9\n  8.8.8\n  -------",
+      "- example\n  ```md\n  # Appendix", "> ```md\n> # Appendix"]
+      .map(block => [block, retained + block + "\n\n", "# Appendix ##\n\n## 1.0.0\n\nExample only.  \n", ""] as const),
+    ["setext appendix", retained, "Appendix\n========\n\n## 1.0.0\n\nExample only.  \n", ""],
+    ["open backticks", retained + "   ````md\n# Appendix  \n", "", "````\n\n"],
+    ["open tildes", retained + " ~~~~~md\n## 9.9.9  \n", "", "~~~~~\n\n"],
+  ] as const) {
+    await t.test(label.replaceAll("\n", " / "), () => {
+      for (const mode of ["prepend", "replace"] as const) {
+        for (const eol of commonMarkLineEndings) {
+          const file = (text: string): string => text.replaceAll("\n", eol);
+          const options = { output, mode, version: "1.0.0", includeEmpty: true, items: [] };
+          const before = file(header + published + appendix);
+          const expected = file(header + published + closer + backfill + (appendix ? "\n" + appendix : ""));
+          writeFileSync(output, before);
+          const preview = writeChangelog({ ...options, checkPending: true });
+          assert.equal(readFileSync(output, "utf8"), before);
+          assert.deepEqual(writeChangelog(options), preview);
+          assert.equal(preview.markdown, expected);
+          assert.ok(fromMarkdown(preview.markdown).children.some(node => node.type === "heading" && node.depth === 2
+            && node.position?.start.offset === expected.indexOf(file(backfill))));
+          assert.equal(writeChangelog({ ...options, check: true }).changed, false);
+          assert.equal(writeChangelog({ ...options, checkPending: true }).changed, false);
+          assert.equal(writeChangelog(options).changed, false);
+          assert.deepEqual(readFileSync(output), Buffer.from(expected));
+        }
+      }
+    });
+  }
+});
+
+
 test("property: fenced headings are opaque in cleanup, extraction, replacement, insertion and promotion", () => {
   let cases = 0;
   for (const marker of ["`", "~"]) for (const size of [3, 4, 9]) {
-    for (const indent of ["", " ", "   "]) for (const eol of ["\n", "\r\n", "\r", "\u2028", "\u2029"]) {
+    for (const indent of ["", " ", "   "]) for (const eol of commonMarkLineEndings) {
       const fence = marker.repeat(size);
       // Short, mismatched and suffixed fences cannot close the example.
       const example = [indent + fence + "markdown", "# Example title", "## Unreleased", "", "No changes.",
@@ -37,7 +87,7 @@ test("property: fenced headings are opaque in cleanup, extraction, replacement, 
       cases++;
     }
   }
-  assert.equal(cases, 90);
+  assert.equal(cases, 54);
 });
 
 test("property: container fences never consume subsequent releases in any Markdown splice", () => {
@@ -48,7 +98,7 @@ test("property: container fences never consume subsequent releases in any Markdo
     ["- - ", "    "], ["1. 2) ", "      "], ["  - ", "    "], ["-\t", "\t"],
     ["-     ", "      "],
   ]) for (const fence of ["```", "~~~~", "`````````"]) {
-    for (const eol of ["\n", "\r\n", "\r", "\u2028", "\u2029"]) {
+    for (const eol of commonMarkLineEndings) {
       const example = [open + fence + "text", continuation + "sample", continuation + "## Unreleased",
         continuation + "No changes.", continuation + "# Example title", continuation + "## 9.0.0",
         continuation + fence].join(eol);
@@ -68,7 +118,7 @@ test("property: container fences never consume subsequent releases in any Markdo
       cases++;
     }
   }
-  assert.equal(cases, 210);
+  assert.equal(cases, 126);
 });
 
 test("container exits, continuation fences, sibling lists and quoted literals preserve history", () => {
@@ -99,7 +149,7 @@ test("property: thematic breaks never create list containers or expose fenced he
   let cases = 0;
   for (const marker of ["-", "*", "_"]) for (const separator of [marker.repeat(3), `${marker} ${marker} ${marker}`, `${marker}\t${marker}\t${marker}`, `${marker}  ${marker} ${marker} ${marker} \t`]) {
     for (const indent of ["", " ", "  ", "   "]) for (const blank of ["", "\n"]) {
-      for (const fence of ["```", "~~~~"]) for (const eol of ["\n", "\r\n", "\r", "\u2028", "\u2029"]) {
+      for (const fence of ["```", "~~~~"]) for (const eol of commonMarkLineEndings) {
         for (const [open, continuation] of [["", ""], ["+ ", "  "], ["> ", "> "], ["> + ", ">   "]]) {
           const continued = open.endsWith("+ ") ? continuation + indent : continuation;
           const example = [open + indent + separator, ...(blank ? [""] : []), continued + "  " + fence + "markdown",
@@ -122,7 +172,7 @@ test("property: thematic breaks never create list containers or expose fenced he
       }
     }
   }
-  assert.equal(cases, 3840);
+  assert.equal(cases, 2304);
 });
 
 test("unclosed fences hide all remaining headings, while invalid openers do not hide releases", () => {

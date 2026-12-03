@@ -168,7 +168,7 @@ async function runCases(scratch: string, only?: RegExp, controlPattern?: string)
   });
   mutationCase("remove-historical-rendering-match", "^retained pre-2026", 1, (check) => {
     try {
-      const from = "sameChangelogText(committed, profile.render())";
+      const from = "sameChangelogText(before, trimEnd(profile.render()))";
       assert.ok(fixedDrift.includes(from));
       writeFileSync(driftFile, fixedDrift.replace(from, "false"));
       check();
@@ -245,11 +245,11 @@ async function runCases(scratch: string, only?: RegExp, controlPattern?: string)
     { name: "ignore-frozen-facets", path: "scripts/attribute-rendering-release.ts", from: '|| !isDeepStrictEqual(item.change_facets, frozen.change_facets)', to: '', pattern: "^frozen delivery facts", test: "test/release-rendering-attribution.test.ts" },
     { name: "posix-only-copied-command-assertion", path: "test/check-generator-drift.test.ts", from: 'assert.equal(command, regenerationCommand({}, argv, shell === "powershell" ? "win32" : "linux").command);', to: 'assert.match(command, /^pm --path /);', pattern: "^copied-command fixtures", test: "test/check-generator-drift.test.ts" },
     { name: "copied-command-uses-default-shell", path: "test/check-generator-drift.test.ts", from: 'return shell === "powershell"', to: 'return false', pattern: "^copied-command fixtures", test: "test/check-generator-drift.test.ts" },
-    { name: "document-helper-as-receipt", path: "docs/usage.md", from: 'including entry-only reorders without that evidence, are `tracker_changed`.', to: 'The file receipt can report `reorder_only`.', pattern: "^stdout checks", test: "test/check-generator-drift.test.ts" },
+    { name: "document-helper-as-receipt", path: "docs/usage.md", from: 'reports `rendering_changed`.', to: 'reports `reorder_only`.', pattern: "^stdout checks", test: "test/check-generator-drift.test.ts" },
     { name: "drop-release-decision-base", path: "package.json", from: '$(git rev-parse HEAD)', to: 'invalid-base', pattern: "^selected release attributes", test: "test/release-rendering-attribution.test.ts" },
     { name: "new-format-in-old-profiles", path: "src/generator.ts", from: 'contractFormatting: false', to: 'contractFormatting: true', all: true, pattern: "^published legacy contract", test: "test/check-generator-drift.test.ts" },
-    { name: "assert-cli-committed-version", path: "src/cli.ts", from: 'matches rendering profile ${diagnosis.comparedVersion}', to: 'committed rendering ${diagnosis.comparedVersion}', pattern: "^published 2026", test: "test/check-generator-drift.test.ts" },
-    { name: "assert-extension-committed-version", path: "src/extension.ts", from: 'matches rendering profile ${drift.comparedVersion}', to: 'committed rendering ${drift.comparedVersion}', pattern: "^retained pre-2026", test: "test/check-generator-drift.test.ts" },
+    { name: "assert-cli-committed-version", path: "src/check-diagnostics.ts", from: 'matches rendering profile ${comparedVersion}', to: 'committed rendering ${comparedVersion}', pattern: "^published 2026", test: "test/check-generator-drift.test.ts" },
+    { name: "assert-extension-committed-version", path: "src/check-diagnostics.ts", from: 'matches rendering profile ${comparedVersion}', to: 'committed rendering ${comparedVersion}', pattern: "^retained pre-2026", test: "test/check-generator-drift.test.ts" },
     { name: "consumer-tracker-instructions", path: "docs/consumer-upgrades.md", from: "run this query from its root", to: "run this query from a consumer root", pattern: "^package catalog documentation", test: "test/check-generator-drift.test.ts" },
   ]) {
     mutationCase(mutation.name, mutation.pattern, 1, (check) => {
