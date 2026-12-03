@@ -1589,6 +1589,23 @@ test("configured multiline titles containing Appendix headings keep releases dis
     otherTitle + lower + "\n" + appendix);
 });
 
+test("prepend checks leave release-shaped headings inside the configured title alone", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-title-version-heading-"));
+  t.after(() => removeGitFixture(dir));
+  const output = join(dir, "CHANGELOG.md");
+  for (const label of ["2.0.0", "Unreleased"]) {
+    const title = `Release notes\n\n## ${label}\n\nVersion overview.`;
+    const options = { output, title, version: "2.0.0", includeEmpty: true, items: [], mode: "prepend" as const };
+    const expected = `# ${title}\n\n## 2.0.0\n\nNo changes.\n`;
+    writeFileSync(output, `# ${title}\n`);
+    assert.equal(writeChangelog({ ...options, checkPending: true }).markdown, expected);
+    assert.equal(writeChangelog(options).markdown, expected);
+    assert.equal(writeChangelog({ ...options, checkPending: true }).changed, false);
+    assert.equal(writeChangelog({ ...options, check: true }).changed, false);
+    assert.equal(readFileSync(output, "utf8"), expected);
+  }
+});
+
 test("copied reference definitions preserve a multiline Appendix title on subsequent writes", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "pm-appendix-reference-title-"));
   t.after(() => removeGitFixture(dir));
@@ -1607,6 +1624,9 @@ test("copied reference definitions preserve a multiline Appendix title on subseq
 
   // Prose, a different heading, or a longer first line do not prove the configured title.
   for (const [prefix, appendixTitle] of [
+    ["# Release notes\n\n## 7.0.0\n\nPublished notes.\n\n", "# Appendix notes"],
+    ["# Release notes\n\n## 8.0.0\n\nRecent notes.\n\n## 7.0.0\n\nPublished notes.\n\n", "# Appendix notes"],
+    ["# Release notes\n\n# Unreleased\n\nAppendix context.\n\n", "# Appendix notes"],
     ["# Release notes\n\nA prose paragraph.\n\n", "# Appendix notes"],
     ["# Release notes\n\nSee [guide]: /prose\n\n", "# Appendix notes"],
     ["# Release notes\n\n[guide]: /published\n\n", "# Appendix examples"],

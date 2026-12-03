@@ -1056,7 +1056,7 @@ function acceptedPendingDrift(existing: string | undefined, merged: MergeChangel
   const mode = options.mode ?? "replace";
   const heading = preparedReleaseHeading(options.releaseWindows);
   return comparePendingDrift(existing, merged.markdown, (markdown) =>
-    withoutPendingNotes(markdown, mode, renderingVersion, heading, configuredTitleEnd(markdown, options.title, renderingVersion)));
+    withoutPendingNotes(markdown, mode, renderingVersion, heading, configuredTitleBounds(markdown, options.title, renderingVersion)));
 }
 
 /** Test whether normal regeneration can produce the expected check output. */
@@ -1880,30 +1880,46 @@ export function findMarkdownHeadings(markdown: string, marker: "#" | "##" | "bot
   return scanMarkdownHeadings(markdown, marker, renderingVersion).matches;
 }
 
+interface ConfiguredTitleBounds {
+  end: number;
+  pending?: [number, number];
+}
+
 /** Exclude the caller's complete configured title from current release matching. */
 function configuredTitleEnd(markdown: string, title: string | undefined, version: RenderingVersion): number {
-  if (!RENDERING_PROFILES[version].metadataFirst) return 0;
+  return configuredTitleBounds(markdown, title, version)?.end ?? 0;
+}
+
+/** Locate a configured title and any pending notes interleaved before its continuation. */
+function configuredTitleBounds(markdown: string, title: string | undefined, version: RenderingVersion): ConfiguredTitleBounds | undefined {
+  if (!RENDERING_PROFILES[version].metadataFirst) return undefined;
   const configured = `# ${title ?? DEFAULT_TITLE}`;
   const lineEnding = /\r\n|[\n\r\u2028\u2029]/gu;
   const checkout = configured.replace(lineEnding, markdown.match(/\r\n|[\n\r\u2028\u2029]/u)?.[0] ?? "\n");
-  for (const candidate of [configured, checkout]) {
-    const end = markdown.startsWith(candidate) ? candidate.length : titleEndAfterDefinitions(markdown, candidate, version);
-    if (end > 0 && (markdown.length === end || isLineTerminator(markdown[end]!))) return end;
+  for (const candidate of new Set([configured, checkout])) {
+    const bounds = markdown.startsWith(candidate) ? { end: candidate.length } : titleAcrossPendingNotes(markdown, candidate, version);
+    if (bounds && (markdown.length === bounds.end || isLineTerminator(markdown[bounds.end]!))) return bounds;
   }
-  return 0;
+  return undefined;
 }
 
-/** Recognize a title split only by reference definitions copied after its first line. */
-function titleEndAfterDefinitions(markdown: string, title: string, version: RenderingVersion): number {
+/** Match a title split by copied definitions or by an older Unreleased block. */
+function titleAcrossPendingNotes(markdown: string, title: string, version: RenderingVersion): ConfiguredTitleBounds | undefined {
   const firstLineEnd = title.search(/[\r\n\u2028\u2029]/u);
   if (firstLineEnd < 0 || !markdown.startsWith(title.slice(0, firstLineEnd))
-    || !isLineTerminator(markdown.charAt(firstLineEnd))) return 0;
+    || !isLineTerminator(markdown.charAt(firstLineEnd))) return undefined;
   const continuation = trimMarkdownStart(title.slice(firstLineEnd), version);
   const continuationStart = markdown.indexOf(continuation, firstLineEnd);
-  if (continuationStart < 0) return 0;
+  if (continuationStart <= firstLineEnd) return undefined;
   const gap = markdown.slice(firstLineEnd, continuationStart);
-  return gap.includes("]:") && fromMarkdown(gap).children.every(node => node.type === "definition")
-    ? continuationStart + continuation.length : 0;
+  const headings = findMarkdownHeadings(gap, "both", version);
+  const pending = headings[0];
+  if (pending && (headings.length !== 1 || pending.marker !== "##"
+    || normalizeReleaseHeadingKey(pending.heading) !== UNRELEASED_HEADING_KEY)) return undefined;
+  const before = pending ? gap.slice(0, pending.index) : gap;
+  if (fromMarkdown(before).children.some(node => node.type !== "definition")) return undefined;
+  const end = continuationStart + continuation.length;
+  return pending ? { end, pending: [firstLineEnd + pending.index, continuationStart] } : { end };
 }
 
 /** Find releases and trailing appendices. An explicit appendix heading
@@ -1912,7 +1928,7 @@ function titleEndAfterDefinitions(markdown: string, title: string, version: Rend
 function changelogBlocks(markdown: string, version: RenderingVersion, preamblePrefix = 0, knownKeys: ReadonlySet<string | undefined> = new Set()) {
   const marker = RENDERING_PROFILES[version].metadataFirst ? "both" : "##";
   const matches = findMarkdownHeadings(markdown, marker, version)
-    .filter(match => match.marker === "#" ? match.index >= preamblePrefix : match.heading !== "");
+    .filter(match => match.index >= preamblePrefix && (match.marker === "#" || match.heading !== ""));
   const firstHeading = matches.findIndex(match => match.marker === "#");
   const contentStart = preamblePrefix > 0 ? 0 : firstHeading + 1;
   const explicitAppendix = matches.findIndex((match, index) =>
@@ -2120,16 +2136,21 @@ function updateChangelogBlocks(
 /** Omit pending notes using the selected writer's heading boundaries.
  * Keep the prepared heading itself and the references used by retained text. */
 function withoutPendingNotes(original: string, mode: NonNullable<WriteChangelogOptions["mode"]>, renderingVersion: RenderingVersion,
-  preparedHeading: string | undefined, preamblePrefix: number): PendingDriftProjection {
+  preparedHeading: string | undefined, title: ConfiguredTitleBounds | undefined): PendingDriftProjection {
   const retainsBlocks = mode === "replace" && RENDERING_PROFILES[renderingVersion].metadataFirst;
   const content = retainsBlocks ? trimMarkdownBlankLinesAtEnd(original)
     : mode === "prepend" ? trimMarkdownEnd(original, renderingVersion) : original.trimEnd();
   const markdown = content + "\n";
-  const blocks = changelogBlocks(markdown, renderingVersion, preamblePrefix);
+  const blocks = changelogBlocks(markdown, renderingVersion, title?.end);
   const parts: string[] = [];
   const pending: [number, number][] = [];
   const preparedBodies: string[] = [];
   let cursor = 0;
+  if (title?.pending) {
+    parts.push(markdown.slice(0, title.pending[0]));
+    pending.push(title.pending);
+    cursor = title.pending[1];
+  }
   for (const block of blocks) {
     if (block.key === undefined) continue;
     const prepared = block.heading === preparedHeading;
