@@ -626,6 +626,32 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
   await assert.rejects(() => run({ check: true }), (error: unknown) => error instanceof PmCliError && error.code === "tracker_changed" && error.exitCode === 1);
 });
 
+test("file-check preview uses the custom output for itemless tagged dependency notes", async (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "pm-check-preview-output-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const pmRoot = join(cwd, ".agents/pm");
+  await runInit("preview", { path: pmRoot }, { defaults: true, agentGuidance: "skip" });
+  initGitFixture(cwd);
+  const output = "RELEASE_NOTES.md";
+  const published = "# Changelog\n\n## 1.0.0 - 2026-11-01\n\n### Dependencies\n\n- Bump fixture from 1.0.0 to 1.1.0 (#1)\n";
+  writeFileSync(join(cwd, output), published);
+  const env = { ...fixtureEnvironment(), GIT_AUTHOR_DATE: "2026-11-01T00:00:00Z", GIT_COMMITTER_DATE: "2026-11-01T00:00:00Z" };
+  for (const args of [["add", output], ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "-m", "chore(deps): bump fixture from 1.0.0 to 1.1.0 (#1)"], ["tag", "v1.0.0"]]) {
+    execFileSync("git", args, { cwd, env, stdio: "pipe" });
+  }
+  const run = (flag: string) => spawnSync(process.execPath,
+    [CLI, "--pm-root", pmRoot, "--all-release-tags", "--output", output, flag], { cwd, encoding: "utf8" });
+  const check = run("--check");
+  assert.equal(check.status, 0, check.stderr);
+  const preview = run("--check-preview");
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.equal(preview.stdout, published);
+  assert.equal(readFileSync(join(cwd, output), "utf8"), published);
+  const extract = run("--stdout");
+  assert.equal(extract.status, 0, extract.stderr);
+  assert.doesNotMatch(extract.stdout, /Bump fixture/u);
+});
+
 test("previous dependency selection uses previous heading rules on the same real tracker and Git snapshot", async (t) => {
   const cwd = mkdtempSync(join(tmpdir(), "pm-rendering-tag-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));

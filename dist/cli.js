@@ -926,7 +926,7 @@ function buildGenerationOptions(options, items) {
         excludeTags: options.excludeTags.length > 0 ? options.excludeTags : undefined,
         dependencyUpdates: options.dependencyUpdates,
         // Absolute, because the generator resolves relative paths against gitCwd (--pm-cwd), not this process cwd.
-        changelogPath: options.stdout ? "CHANGELOG.md" : resolve(options.output),
+        changelogPath: options.stdout && !options.checkPreview ? "CHANGELOG.md" : resolve(options.output),
         pendingRelease: options.pendingReleaseWindow,
         gitCwd: options.pmCwd ? resolve(options.pmCwd) : process.cwd(),
         dependencySinceRef: options.dependencySinceRef,

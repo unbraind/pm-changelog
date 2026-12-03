@@ -104,6 +104,14 @@ describe("shipped Markdown checks", () => {
 });
 
 describe("shipped Markdown", () => {
+  it("scopes the byte-preservation guarantee to published releases", () => {
+    const readme = readFileSync(join(ROOT, "README.md"), "utf8");
+    const paragraph = /Versioned sections use the previous category rules\.[\s\S]*?(?=\r?\n\r?\n)/u.exec(readme)?.[0] ?? "";
+    match(paragraph, /preserve published release blocks byte for byte/u);
+    match(paragraph, /named prepared releases\s+can refresh before their tag exists/iu);
+    match(paragraph, /mutable milestone groups can\s+refresh when neither an explicit version nor\s+release-window mode is active/iu);
+  });
+
   it("documents the empty Unreleased exception in every include-empty options row", () => {
     const rows = SHIPPED_MARKDOWN.flatMap((file) => readFileSync(join(ROOT, file), "utf8").split("\n")
       .filter((line) => /^\|\s*`--include-empty`\s*\|/.test(line)).map((row) => ({ file, row })));

@@ -145,10 +145,12 @@ A phrase such as “security-sensitive files” also counts as Security when the
 item has no category metadata.
 
 Versioned sections use the previous category rules. When updating a changelog
-file, both modes preserve existing versioned blocks byte for byte, including
-trailing blank lines. New versions are inserted in version order using the
-file's first line ending. Read-only checks still compare against a fresh render
-to report drift in released sections.
+file, both modes preserve published release blocks byte for byte, including
+trailing blank lines. Named prepared releases can refresh before their tag exists.
+Mutable milestone groups can refresh when neither an explicit version nor
+release-window mode is active. New versions are inserted in version order using
+the file's first line ending. Read-only checks still compare against a fresh
+render to report drift in released sections.
 
 ### Requested release notes
 

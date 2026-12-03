@@ -874,7 +874,9 @@ export function preservesPublishedBlocks(options, renderingVersion = RENDERING_V
 function planChangelogMerge(existing, generated, options, renderingVersion, checking) {
     const mode = options.mode ?? "replace";
     if (!checking && existing !== undefined && preservesPublishedBlocks(options, renderingVersion)) {
-        return updateChangelogBlocks(existing, generated, mode, options.title, renderingVersion, preparedReleaseHeading(options.releaseWindows));
+        const namedDraft = options.pendingRelease && options.version?.trim() && !isInReleaseWindowMode(options);
+        const heading = namedDraft ? buildVersionHeading(options.version, options.date) : preparedReleaseHeading(options.releaseWindows);
+        return updateChangelogBlocks(existing, generated, mode, options.title, renderingVersion, heading);
     }
     return mode === "prepend"
         ? mergeChangelog(existing, generated, { title: options.title }, renderingVersion)
@@ -1593,7 +1595,7 @@ function markdownContainerLine(line, containers, fenced, paragraph) {
  * the rest of its block container. List and quote prefixes are tracked before
  * fences, so a contained closer cannot become a document-wide opener. All
  * callers share this structural boundary. */
-function findMarkdownHeadings(markdown, marker, renderingVersion = RENDERING_VERSION) {
+function scanMarkdownHeadings(markdown, marker, renderingVersion) {
     const matches = [];
     let lineStart = 0;
     let containers = [];
@@ -1651,7 +1653,11 @@ function findMarkdownHeadings(markdown, marker, renderingVersion = RENDERING_VER
         if (markdown[lineEnd] === "\r" && lineStart < markdown.length && markdown[lineStart] === "\n")
             lineStart++;
     }
-    return matches;
+    return { matches, openFence: containers.length === 0 ? fence : undefined };
+}
+/** Find top-level headings outside fenced code blocks. */
+function findMarkdownHeadings(markdown, marker, renderingVersion = RENDERING_VERSION) {
+    return scanMarkdownHeadings(markdown, marker, renderingVersion).matches;
 }
 /** Split existing changelog markdown into its `##` release sections, each
  * spanning from its own heading to the next one. */
@@ -1747,6 +1753,14 @@ function updateChangelogBlocks(existing, generated, mode, title, version, prepar
             && (additions[index].key === UNRELEASED_HEADING_KEY || compareVersionStrings(additions[index].key, section.key) > 0))
             insert(true);
         parts.push(section.markdown);
+    }
+    if (index < additions.length && retained.at(-1) === previous.at(-1)) {
+        const tail = retained.at(-1).markdown;
+        const { openFence } = scanMarkdownHeadings(tail, "##", version);
+        if (openFence) {
+            const lineBreak = isLineTerminator(tail.at(-1)) ? "" : ending;
+            parts.push(lineBreak + openFence.character.repeat(openFence.length) + ending.repeat(2));
+        }
     }
     while (index < additions.length)
         insert(index + 1 < additions.length);
@@ -2115,7 +2129,7 @@ function classifyItem(item, context, renderingVersion = RENDERING_VERSION) {
     // Keep the destination's whitespace boundaries so a flag value stays intact.
     // Quoted document paths also stay attached to their flag for this pass.
     const title = metadataFirst
-        ? withoutQuotedDocumentPaths(item.title.replace(LINKED_DOCUMENT_DESTINATION, destination => destination.replace(/\S+/gu, "|")))
+        ? withoutQuotedDocumentPaths(maskLinkedDocumentDestinations(item.title))
         : item.title;
     const sanitizedTitle = title.replace(/(?<![\w-])-{1,2}[a-z0-9][\w-]*(?:=\S*)?/gi, " ");
     // Two signal tiers:
@@ -2226,10 +2240,53 @@ const BARE_DOCUMENT_PATH = new RegExp("(?<![\\p{L}\\p{M}\\p{N}\\w./\\\\" + LEADI
 // angle-bracketed destinations (`](<docs/security guide.md>)`). Both forms
 // can carry a query and fragment before any optional title.
 const DOCUMENT_LINK_ROOT = "(?:[a-z][a-z0-9+.-]*://[^/\\s<>?#()]*/)?";
-const LINKED_DOCUMENT_DESTINATION = new RegExp("(?<=\\]\\()[ \\t]*(?:" +
+const LINKED_DOCUMENT_DESTINATION = new RegExp("^(?:" +
     "<" + DOCUMENT_LINK_ROOT + "[ \\t" + DOCUMENT_PATH_CHARS + "]*" + DOCUMENT_EXTENSION + "(?:\\?[^#>\\r\\n]*)?(?:#[^>]*)?>" +
-    "|" + DOCUMENT_LINK_ROOT + "[" + DOCUMENT_PATH_CHARS + "]+" + DOCUMENT_EXTENSION + "(?:\\?[^#\\s)]*)?(?:#[^\\s)]*)?" +
-    ")" + LINKED_DOCUMENT_TAIL, "giu");
+    "|" + DOCUMENT_LINK_ROOT + "[" + DOCUMENT_PATH_CHARS + "]+" + DOCUMENT_EXTENSION + "(?:\\?[^#\\s]*)?(?:#[^\\s]*)?" +
+    ")$", "iu");
+const LINKED_DOCUMENT_CLOSER = new RegExp(LINKED_DOCUMENT_TAIL, "y");
+/** Find the end of one unbracketed destination, allowing balanced and escaped parentheses. */
+function plainLinkDestinationEnd(title, start) {
+    let depth = 0;
+    for (let index = start; index < title.length; index++) {
+        const character = title[index];
+        if (isWhitespaceCharacter(character))
+            return depth === 0 ? index : -1;
+        if (character === "\\" && /[()\\]/u.test(title.charAt(index + 1)))
+            index++;
+        else if (character === "(")
+            depth++;
+        else if (character === ")") {
+            if (depth === 0)
+                return index;
+            depth--;
+        }
+    }
+    return -1;
+}
+/** Mask each destination up to its own closing delimiter, leaving labels and titles visible. */
+function maskLinkedDocumentDestinations(title) {
+    const parts = [];
+    const openers = /\]\([ \t]*/gu;
+    let copied = 0;
+    for (let opener = openers.exec(title); opener; opener = openers.exec(title)) {
+        const start = openers.lastIndex;
+        const bracketed = title[start] === "<";
+        const end = bracketed ? title.indexOf(">", start + 1) + 1 : plainLinkDestinationEnd(title, start);
+        if (end <= start)
+            continue;
+        LINKED_DOCUMENT_CLOSER.lastIndex = end;
+        if (!LINKED_DOCUMENT_CLOSER.test(title))
+            continue;
+        const destination = title.slice(start, end);
+        if (!LINKED_DOCUMENT_DESTINATION.test(destination))
+            continue;
+        parts.push(title.slice(copied, start), destination.replace(/\S+/gu, "|"));
+        copied = end;
+        openers.lastIndex = end;
+    }
+    return parts.length === 0 ? title : parts.join("") + title.slice(copied);
+}
 // A distinct quote marker starts a nested reference. Apostrophes attached to
 // a filename word are allowed, including Unicode possessives such as
 // “security チーム’ handbook.md” and a decomposed “security-cafe\u0301’s

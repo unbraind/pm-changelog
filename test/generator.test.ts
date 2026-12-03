@@ -1373,6 +1373,21 @@ test("writing mutable milestone groups refreshes their entries", (t) => {
   }
 });
 
+test("a pending single-version write refreshes its draft and clears the next check", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-single-version-draft-"));
+  t.after(() => removeGitFixture(dir));
+  const output = join(dir, "CHANGELOG.md");
+  const first = { id: "first", title: "First delivery", type: "Task", status: "closed" };
+  const second = { ...first, id: "second", title: "Second delivery" };
+  const options = { output, version: "2.0.0", pendingRelease: true, mode: "replace" as const, items: [first] };
+  writeChangelog(options);
+  const updated = { ...options, items: [first, second] };
+  assert.equal(writeChangelog({ ...updated, pendingRelease: false }).changed, false);
+  const written = writeChangelog(updated);
+  assert.equal(writeChangelog({ ...updated, check: true }).changed, false, "the refreshed draft must pass the file check");
+  assert.match(written.markdown, /Second delivery/);
+});
+
 test("backfill inserts CRLF blocks in version order around published bytes", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "pm-crlf-backfill-"));
   t.after(() => removeGitFixture(dir));
@@ -1436,6 +1451,29 @@ test("backfill preserves an unterminated CRLF release and its hard break", (t) =
       assert.equal(result.status, 0, result.stderr);
       const expected = release + tail + separator + "## 1.0.0\r\n\r\n### Added\r\n\r\n- Old delivery (older)\r\n";
       assert.deepEqual(readFileSync(output), Buffer.from(expected), mode);
+    }
+  }
+});
+
+test("backfill after an open release fence preserves the prefix and writes once", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-backfill-open-fence-"));
+  t.after(() => removeGitFixture(dir));
+  const output = join(dir, "CHANGELOG.md");
+  const ending = "\r\n";
+  for (const mode of ["replace", "prepend"] as const) {
+    for (const { fence, prefix, tail, boundary } of [
+      { fence: "````", prefix: "", tail: "", boundary: `${ending}\`\`\`\`${ending.repeat(2)}` },
+      { fence: "~~~~~", prefix: "", tail: ending, boundary: `~~~~~${ending.repeat(2)}` },
+      { fence: "```", prefix: "> ", tail: "", boundary: ending.repeat(2) },
+    ]) {
+      const published = ["# Changelog", "", "## 2.0.0", "", `${prefix}${fence}md`, `${prefix}## Example  `].join(ending) + tail;
+      writeFileSync(output, published);
+      const options = { output, mode, version: "1.0.0", includeEmpty: true, items: [] };
+      const first = writeChangelog(options);
+      const second = writeChangelog(options);
+      assert.equal(second.changed, false, "the next write should find the backfilled heading");
+      assert.deepEqual(readFileSync(output), Buffer.from(first.markdown));
+      assert.equal(first.markdown, published + boundary + ["## 1.0.0", "", "No changes.", ""].join(ending));
     }
   }
 });

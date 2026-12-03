@@ -7,7 +7,7 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#340","github_author:unbraind"
 created_at: "2026-11-11T08:05:31Z"
-updated_at: "2026-12-02T22:59:40.636Z"
+updated_at: "2026-12-03T02:03:46.919Z"
 author: pm-github
 acceptance_criteria: "Regeneration keeps every released section byte for byte across the classifier upgrade and applies the new precedence to Unreleased.; Repaired Issue, Bug, Bugfix and Defect items default to Fixed before title-only CVE or deprecation signals.; Markdown, structured sections, summaries and claim categories agree on release-specific grouping.; Document the five supported filename extensions and the category for the PDF control in Unreleased.; Warn once per item with a qualifying Fixed occurrence across visible release windows even when an earlier occurrence is Added."
 deferred_fields[2]{field,reason}:
@@ -15,7 +15,7 @@ deferred_fields[2]{field,reason}:
   estimated_minutes,Imported from GitHub issue #340. Required fields can be filled after triage.
 expected_result: "Unreleased entries use explicit type and tags, then the repaired bug-type default, then title prose. A changelog update preserves every released section byte for byte, including trailing blank lines, and writes newly inserted versions in the file line-ending style."
 actual_result: "Full regeneration matched all 55,802 bytes and 133 released sections in the 2026.11.30 tag (SHA-256 cadfc2e6df6b3f6447044eb57afbe8dd97e17b610bb1dfb72a51f47e9535d134). The 2026.10.23 entry pmc-txk1 is Fixed. In the mixed-release fixture the pending Feature changed from Fixed to Added while both release bodies retained their published bytes in replace and prepend. Markdown, JSON, summaries, claim categories, lint and semver agree. All four repaired bug types retained Fixed for title-only CVE and deprecation, with explicit security tag and Task controls. Five named files passed 116/116 locally. After extending the byte checks to missing and extra terminal newlines, the five linked regressions passed through pm, four writer compatibility cases passed, and all six isolated regressions passed after undoing their respective reverts. The writer now retains the original CRLF bytes on a no-op and preserves an equivalent preamble during a pending change. The linked two-regression run passed and independent preamble, no-op, first-newline and whole-section fixture reverts each failed. The README lists .md, .mdx, .rst, .adoc and .txt as the filename exclusions and gives PDF as a title-keyword control. The linked regression passed for bare and quoted paths, and the category-precedence file passed 51/51. Defect-title lint emits one warning when an item appears as Added in Unreleased and Fixed in two named releases at a shared inclusive boundary. The linked regression passed and the category-precedence file passed 52/52."
-comments[98]{created_at,author,text}:
+comments[105]{created_at,author,text}:
   "2026-11-29T19:55:04.956Z",codex-agent,"Confirmed with the shipped SDK at 9776e9f. A release-tagged Task naming the dependency-security doc renders as Security while its neutral sibling renders as Other. A feature tag loses to deprecated prose, a refactor tag loses to fix prose, and a repaired Issue loses to security prose. The explicit security tag control renders as Security. Plan: order all category signals by source, keep genuine title fallbacks and exact historical rendering, and verify consumer projections."
   "2026-11-29T19:59:19.981Z",codex-agent,"Behavioral revert in a disposable source copy: restoring only classifyItem from 9776e9f failed 13 of 24 category-precedence tests (11 controls passed). Failures covered both reported doc titles, the security/deprecation/fix precedence collisions, the bug-like type default, public projections and semver/lint. Restoring the fixed function passed 24/24."
   "2026-11-29T20:05:23.215Z",codex-agent,Declared the operator regeneration action for this rendering revision. Apply the rendering-change tag at verified closure so release preparation can attribute the action to its actual delivery.
@@ -114,7 +114,14 @@ comments[98]{created_at,author,text}:
   "2026-12-02T22:42:49.248Z",codex-sol,"Fixes are in 7575060 and 6629c99. Local checks passed for the eight-scenario remedy table, the installed extension preview, sectionless-tag preview, and pinned category tests (54 passed). Build, test typecheck, docstrings, package allowlist and content scan, production audit, release date and attestation, and pm validate passed. The linked five-file check run is in progress. Full release gates are delegated to exact-head PR CI under the named-test budget."
   "2026-12-02T22:56:21.164Z",codex-sol,"CI on 6ce8688 found two existing itemless-pending assertions that require --check --stdout to keep standalone extraction semantics. The remedy now emits a dedicated --check-preview flag so it can reproduce full-file check output while ordinary stdout retains that contract. Node 26 reported 100 percent lines, branches and functions on the first head."
   "2026-12-02T22:59:37.282Z",codex-sol,"The pinned focused rerun passed 14 of 14, including the two original sectionless extraction tests and all eight remedy-table scenarios. A second registered-extension run passed with the additional in-process check-preview assertion. Test typecheck, docstrings, rebuilt dist, package allowlist and content scan passed. Releasing this item open before final changelog generation and the fast-forward push."
-files[20]:
+  "2026-12-03T01:50:45.612Z",codex-sol,Taking over the five unresolved CodeRabbit findings on PR #398 at adb9c9a. Will verify each change with an isolated revert and run only the affected named test files before rebuilding and regenerating the changelog.
+  "2026-12-03T01:55:36.950Z",codex-sol,"PRRT_kwDOSfkApc6-5Obc revert proof: reverting only the pending single-version merge hunk to adb9c9a made the named generator.test.ts regression exit 1. The write left the draft stale and the next replace-mode file check reported changed=true. Restoring the fix exited 0 (1/1)."
+  "2026-12-03T01:55:38.617Z",codex-sol,"PRRT_kwDOSfkApc6-5ObQ revert proof: reverting only the README paragraph to adb9c9a made the shipped-docs.test.ts preservation contract exit 1 because it promised preservation for every existing versioned block. Restoring the published-release wording and both refresh exceptions exited 0 (1/1)."
+  "2026-12-03T01:55:40.381Z",codex-sol,"PRRT_kwDOSfkApc6-5ObU revert proof: reverting only the CLI output-path condition to adb9c9a made the custom-output regression in check-generator-drift.test.ts exit 1. The direct file check passed, but the preview omitted the tagged dependency notes from RELEASE_NOTES.md. Restoring the fix exited 0 (1/1), including the plain stdout control."
+  "2026-12-03T01:55:42.016Z",codex-sol,"PRRT_kwDOSfkApc6-5Obn revert proof: reverting only the fence scanner and boundary repair hunks to adb9c9a made the open-fence regression in generator.test.ts exit 1. The second write reported changed=true and appended the same heading again. Restoring the fix exited 0 (1/1), with identical bytes on the second write in both modes."
+  "2026-12-03T01:55:44.077Z",codex-sol,"PRRT_kwDOSfkApc6-5Obt revert proof: reverting only the link destination mask hunks to adb9c9a made the link-label table in category-precedence.test.ts exit 1. The adjacent link title classified as Other instead of Security. Restoring the fix exited 0 (1/1), including nested destination parentheses and a balanced query."
+  "2026-12-03T02:03:41.375Z",codex-sol,"Local gates passed: the pinned pm runner executed node --test --test-concurrency=2 test/generator.test.ts test/check-generator-drift.test.ts test/category-precedence.test.ts test/shipped-docs.test.ts (256 passed, zero failed or skipped). Build, test typecheck, docstrings, package allowlist and content scan, production audit, and release workflow checks passed. The full test and coverage gate remains assigned to exact-head PR CI. The broad dev audit finding is tracked separately in pmc-dev-tar-audit-1203."
+files[21]:
   - path: CHANGELOG.md
     scope: project
     note: Published 2026.10.23 grouping and byte comparison with the release tag.
@@ -160,7 +167,10 @@ files[20]:
     scope: project
   - path: test/published-section-stability.test.ts
     scope: project
-tests[22]:
+  - path: test/shipped-docs.test.ts
+    scope: project
+    note: Checks that the published-byte guarantee states both refresh exceptions.
+tests[23]:
   - command: node --test --test-concurrency=2 test/category-precedence.test.ts
     scope: project
     provenance:
@@ -317,10 +327,17 @@ tests[22]:
       created_at: "2026-12-02T22:56:33.252Z"
       source_kind: local_mutation
       source_ref: fix/classify-by-type-and-tags-before-title
+  - command: node --test --test-concurrency=2 test/generator.test.ts test/check-generator-drift.test.ts test/category-precedence.test.ts test/shipped-docs.test.ts
+    scope: project
+    provenance:
+      author: codex-sol
+      created_at: "2026-12-03T01:54:37.705Z"
+      source_kind: local_mutation
+      source_ref: fix/classify-by-type-and-tags-before-title
 docs[3]{path,scope,note}:
   docs/consumer-upgrades.md,project,Scopes regeneration to Unreleased.
   docs/usage.md,project,Describe verified regeneration and read-only previews for manual check repairs.
-  README.md,project,"Names all four repaired types and documents the title-only CVE case and supported filename extensions.; Describes byte-preserving release blocks and backfill line endings in both file modes.; Describes when order-only drift can use regeneration.; Documents query and fragment exclusion in document-link destinations.; Document the remedies for tracker changes, order drift, rendering upgrades, stdin and pending-only checks."
+  README.md,project,"Names all four repaired types and documents the title-only CVE case and supported filename extensions.; Describes byte-preserving release blocks and backfill line endings in both file modes.; Describes when order-only drift can use regeneration.; Documents query and fragment exclusion in document-link destinations.; Document the remedies for tracker changes, order drift, rendering upgrades, stdin and pending-only checks.; Limits the byte-preservation guarantee to published releases and documents both refresh exceptions."
 change_facets[1]:
   - audience: operator
     text: Unreleased category grouping now uses type and tags before title prose and excludes document filenames. Regenerate affected Unreleased entries once after upgrading. Versioned sections retain their published grouping.
