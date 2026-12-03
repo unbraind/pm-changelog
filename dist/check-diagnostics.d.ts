@@ -19,7 +19,7 @@ type UnidentifiedRow = RowPosition & {
     text: string;
 };
 /** Compare confirmed identities and independently report anonymous physical differences. */
-export declare function observeCheckDrift(committed: string, generated: string, sameDefinitions?: boolean): {
+export declare function observeCheckDrift(committed: string, generated: string, sameDefinitions?: boolean, hideRowLinks?: boolean): {
     items_added: number;
     items_removed: number;
     sections_changed: number;

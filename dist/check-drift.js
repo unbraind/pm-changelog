@@ -1,5 +1,6 @@
 import { normalizeLineEndings, sameChangelogText } from "./line-endings.js";
 import { fromMarkdown } from "mdast-util-from-markdown";
+import * as pmSdk from "@unbrained/pm-cli/sdk";
 /** The original advisory for file checks with only Unreleased drift. */
 export const PENDING_ONLY_MESSAGE = "Drift classification: pending_only. Only Unreleased differs.";
 /** Read the prepared heading from the tag resolver's synthetic window. */
@@ -178,10 +179,205 @@ export function canonicalRegenerationOptions(options, flags) {
     }
     return result;
 }
-/** Build from parsed flags, never process.argv or an inferred host entrypoint.
- * Equals syntax keeps leading-dash option values intact, notably --pm-arg pairs.
- * Receipts always include argv, and Windows text explicitly targets PowerShell. */
-export function regenerationCommand(options, invocation, platform = process.platform) {
+/** Count UTF-16 units including separators, Windows quoting, and the final NUL. */
+function windowsCommandLineLength(argv, quoteAll = false) {
+    return argv.reduce((length, arg) => length + (quoteAll || !arg || /[ \t"]/.test(arg)
+        ? pmSdk.quoteWindowsCommandArg(arg).length : arg.length), argv.length);
+}
+/** CreateProcessW maximum length, including the terminating NUL. */
+const WINDOWS_COMMAND_LINE_LIMIT = 32_767;
+/** Launch with exact argv through Node and stream large wrapper payloads outside the native command line. */
+function powerShellRegenerationCommand(argv) {
+    if (windowsCommandLineLength(argv) > WINDOWS_COMMAND_LINE_LIMIT)
+        return undefined;
+    const [runtime, ...args] = argv;
+    const launch = [runtime, "--input-type=commonjs", "-e"];
+    const wrapper = (input) => [
+        `const args = JSON.parse(Buffer.from(${input}, 'base64').toString('utf8'));`,
+        "const result = require('node:child_process').spawnSync(process.execPath, args, { stdio: 'inherit' });",
+        "if (result.error) throw result.error;",
+        "process.exitCode = result.status ?? 1;",
+    ].join(" ");
+    const quote = (arg) => "'" + arg.replaceAll("'", "''") + "'";
+    const executable = Buffer.from(runtime, "utf8").toString("base64");
+    const payload = Buffer.from(JSON.stringify(args), "utf8").toString("base64");
+    const prefix = `& ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${executable}'))) ${launch.slice(1).join(" ")}`;
+    const inline = wrapper("process.argv[1]");
+    if (windowsCommandLineLength([...launch, inline, payload], true) <= WINDOWS_COMMAND_LINE_LIMIT)
+        return `${prefix} ${quote(inline)} ${payload}`;
+    // Base64 is ASCII; both PowerShell editions can pipe it even with legacy output encoding.
+    const streamed = wrapper("require('node:fs').readFileSync(0, 'utf8')");
+    if (windowsCommandLineLength([...launch, streamed], true) > WINDOWS_COMMAND_LINE_LIMIT)
+        return undefined;
+    return `${quote(payload)} | ${prefix} ${quote(streamed)}`;
+}
+/** Normalized URL parameter names that can carry authentication or signing secrets. */
+const CREDENTIAL_PARAMETERS = new Set([
+    "accesstoken", "apikey", "auth", "authorization", "authtoken", "awsaccesskeyid", "clientassertion", "clientsecret", "code", "codeverifier",
+    "credential", "idtoken", "key", "passwd", "password", "refreshtoken", "secret", "sig", "signature",
+    "sastoken", "securitytoken", "sessiontoken", "subscriptionkey", "token", "xamzcredential",
+    "xamzsecuritytoken", "xamzsignature", "xgoogcredential",
+    "xgoogsecuritytoken", "xgoogsignature",
+]);
+/** Credential-specific suffixes also recognize provider-prefixed key names. */
+const CREDENTIAL_KEY_SUFFIXES = ["apikey", "apitoken", "privatekey", "secretaccesskey", "secretkey", "signingkey"];
+/** These names identify private values when qualified by an OAuth prefix. */
+const OAUTH_CREDENTIAL_PARAMETERS = new Set(["consumersecret", "verifier"]);
+/** Check names after URL decoding, preserving ordinary selectors and empty parameters. */
+function hasCredentialParameter(parameters) {
+    for (const [name, value] of parameters) {
+        const normalized = name.toLowerCase().replace(/[-_]/g, "");
+        const oauthStart = normalized.lastIndexOf("oauth");
+        const oauthName = oauthStart === -1 ? "" : normalized.slice(oauthStart + "oauth".length)
+            .replace(/^[12]/, "").replace(/tokensecret$/, "token");
+        if (value && (CREDENTIAL_PARAMETERS.has(normalized) || CREDENTIAL_PARAMETERS.has(oauthName) || OAUTH_CREDENTIAL_PARAMETERS.has(oauthName) ||
+            CREDENTIAL_KEY_SUFFIXES.some((suffix) => normalized.endsWith(suffix))))
+            return true;
+    }
+    return false;
+}
+/** Recognize URL-shaped input even when its authority cannot be parsed. */
+const NETWORK_URL_PREFIX = /^(?:(?:https?|wss?|ftp):[\\/]*|(?:[a-z][a-z\d+.-]*:)?[\\/]{2})/i;
+/** Path, query and fragment separators terminate a URL authority. */
+const AUTHORITY_END = /[\\/?#]/;
+/** Match literal or encoded userinfo separators, including cmd's escaped percent. */
+const USERINFO_SEPARATOR = /@|%\^?40/i;
+/** WebDAV uses @SSL and @port in backslash-delimited UNC authorities. */
+const WEB_DAV_UNC = /^(?:\\\\\?\\UNC\\|\\\\)[\p{L}\p{N}_.-]+(?:@ssl(?:@\d{1,5})?|@\d{1,5})(?:\\[^<>:"/\\|?*\x00-\x1f]+)*\\?$/iu;
+/** Recognize named parameters in URL fragments, including repeated separators. */
+function hasFragmentCredential(fragment) {
+    return hasCredentialParameter(new URLSearchParams(fragment.replace(/[?#]/g, "&")));
+}
+/** Recognize userinfo and credential parameters in a whole URL or network reference. */
+function carriesUrlCredentials(candidate, base) {
+    if (base === undefined && WEB_DAV_UNC.test(candidate))
+        return false;
+    const relative = candidate.startsWith("//") || candidate.startsWith("\\\\");
+    const url = URL.parse(relative ? `https:${candidate}` : candidate, base);
+    if (url?.hostname) {
+        if (url.username || url.password)
+            return true;
+        if (hasCredentialParameter(url.searchParams))
+            return true;
+        if (hasFragmentCredential(url.hash.slice(1)))
+            return true;
+    }
+    // Encoded userinfo and malformed authorities still resemble network URLs.
+    const prefix = NETWORK_URL_PREFIX.exec(candidate);
+    if (!prefix)
+        return false;
+    const network = candidate.slice(prefix[0].length);
+    const [authority] = network.split(AUTHORITY_END, 1);
+    if (USERINFO_SEPARATOR.test(authority))
+        return true;
+    if (url?.hostname)
+        return false;
+    const hash = network.indexOf("#");
+    const path = hash === -1 ? network : network.slice(0, hash);
+    const query = path.indexOf("?");
+    if (query !== -1 && hasCredentialParameter(new URLSearchParams(path.slice(query + 1))))
+        return true;
+    return hash !== -1 && hasFragmentCredential(network.slice(hash + 1));
+}
+/** Screen URL values embedded in flags or prose before encoding replay data. */
+function carriesRegenerationCredentials(arg) {
+    const value = arg.replace(/^(?:--[^=\s]+=[ \t]*)+/, "");
+    const base = arg.startsWith("--item-url-base=") ? "https://example.invalid" : undefined;
+    if (carriesUrlCredentials(value, base))
+        return true;
+    // The URL parser ignores tab, CR and LF anywhere, including inside userinfo and
+    // parameter values. Keep both word scans because a control character can
+    // also be the only separator between prose and an embedded URL.
+    const stripped = value.replace(/[\t\r\n]/g, "");
+    return wordsCarryUrlCredentials(value)
+        || (stripped !== value && wordsCarryUrlCredentials(stripped));
+}
+/** A colon in an unfinished authority may introduce a password containing spaces. */
+function startsSpacedPassword(candidate) {
+    const prefix = NETWORK_URL_PREFIX.exec(candidate);
+    if (!prefix)
+        return false;
+    const authority = candidate.slice(prefix[0].length);
+    if (!authority.includes(":") || AUTHORITY_END.test(authority))
+        return false;
+    const relative = candidate.startsWith("//") || candidate.startsWith("\\\\");
+    return authority.endsWith(":") || !URL.canParse(relative ? `https:${candidate}` : candidate);
+}
+/** Recognize URLs adjacent to prose punctuation as well as whitespace-delimited URLs. */
+function wordsCarryUrlCredentials(value) {
+    // Unicode whitespace can be literal URL data, including at the start of a secret.
+    const words = value.split(/[ \t\r\n]+/);
+    let continuingPassword = false;
+    for (const [index, token] of words.entries()) {
+        // A word after a trailing equals sign can continue a URL parameter value.
+        // Use a placeholder only for screening so the URL parser sees a nonempty
+        // value. An assignment at the end of the input stays genuinely empty.
+        const continued = token.endsWith("=") && words[index + 1] ? token + "x" : token;
+        // Close the parameter at a Markdown autolink boundary. A separator keeps
+        // any following prose punctuation from becoming part of an empty value.
+        const word = continued.replace(/(<[a-z][a-z\d+.-]*:[^<>]*)>/gi, "$1#");
+        if (continuingPassword) {
+            const end = word.search(AUTHORITY_END);
+            if (USERINFO_SEPARATOR.test(end === -1 ? word : word.slice(0, end)))
+                return true;
+            continuingPassword = end === -1;
+        }
+        // The full word may contain a credential whose value starts with a scheme.
+        if (carriesUrlCredentials(word))
+            return true;
+        const adjacent = word.split(/(?=(?:https?|wss?|ftp):)|[^a-z\d+./\\-](?=(?:[a-z][a-z\d+.-]*:)?[\\/]{2})/i);
+        continuingPassword ||= adjacent.some(startsSpacedPassword);
+        if (adjacent.length === 1)
+            continue;
+        if (adjacent.some((candidate) => carriesUrlCredentials(candidate)))
+            return true;
+        // Keep named values intact even when another URL begins inside a parameter.
+        if (adjacent.some((candidate) => NETWORK_URL_PREFIX.test(candidate)) &&
+            hasFragmentCredential(word))
+            return true;
+    }
+    return false;
+}
+/** Protect JSON strings from PM's text redactor while preserving the original argv on parse. */
+function regenerationArgvJson(argv, protect, redact = Reflect.get(pmSdk, "redactUrlCredentialsInText")) {
+    if (!protect)
+        return JSON.stringify(argv);
+    // Earlier supported hosts do not export their redactor. Keep the fully escaped
+    // representation there. Newer hosts can identify strings actually affected by
+    // invocation-scoped redaction so a long unrelated value stays compact.
+    const encode = (arg) => '"' + arg.replace(/[\s\S]/g, escapeJsonCharacter) + '"';
+    if (!redact)
+        return `[${argv.map(encode).join(",")}]`;
+    const escapeMarkers = (word) => word.replace(/@|%(?=\^?40)/gi, escapeJsonCharacter);
+    const words = argv.map((arg) => {
+        const word = escapeMarkers(JSON.stringify(arg));
+        if (redact(word) === word)
+            return word;
+        // Break the redactor's fragment matches without expanding every code unit.
+        const sparse = '"' + arg.replace(/[\s\S]{1,4}/g, (chunk) => escapeJsonCharacter(chunk[0]) + JSON.stringify(chunk.slice(1)).slice(1, -1)) + '"';
+        const protectedWord = escapeMarkers(sparse);
+        return redact(protectedWord) === protectedWord ? protectedWord : encode(arg);
+    });
+    const compact = `[${words.join(",")}]`;
+    return redact(compact) === compact ? compact : `[${argv.map(encode).join(",")}]`;
+}
+/** Exposes the replay serializer for testing projections with and without a host redactor. */
+export const checkDriftTestSurface = { regenerationArgvJson };
+/** Escape one UTF-16 code unit without changing the JSON-decoded value. */
+function escapeJsonCharacter(char) {
+    return "\\u" + char.charCodeAt(0).toString(16).padStart(4, "0");
+}
+/** Render a protected POSIX word, preserving the trailing newlines stripped by command substitution. */
+function protectedPosixWord(arg) {
+    let end = arg.length;
+    while (arg[end - 1] === "\n")
+        end--;
+    const octal = Array.from(Buffer.from(arg.slice(0, end)), (byte) => "\\0" + byte.toString(8).padStart(3, "0")).join("");
+    const tail = end === arg.length ? "" : "'" + arg.slice(end) + "'";
+    return `"$(printf '%b' '${octal}')"${tail}`;
+}
+/** Render accepted options as individual replay arguments. */
+function regenerationArguments(options) {
     const args = [];
     for (const [name, value] of Object.entries(options)) {
         if (name === "check" || name === "check-pending" || name === "github-output" || name === "github-step-summary" || value === undefined || value === false)
@@ -192,15 +388,42 @@ export function regenerationCommand(options, invocation, platform = process.plat
             for (const entry of Array.isArray(value) ? value : [value])
                 args.push(`--${name}=${entry}`);
     }
-    const argv = [...invocation, ...args];
+    return args;
+}
+/** Check options on hosted failures that do not offer a regeneration command. */
+export function regenerationOptionsCarryCredentials(options) {
+    return regenerationArguments(options).some(carriesRegenerationCredentials);
+}
+/** Build from parsed flags, never process.argv or an inferred host entrypoint.
+ * Equals syntax keeps leading-dash option values intact, notably --pm-arg pairs.
+ * Windows text targets PowerShell. Receipts withhold replay when any word contains credentials. */
+export function regenerationCommand(options, invocation, platform = process.platform) {
+    const args = regenerationArguments(options);
     const shell = platform === "win32" ? "powershell" : "posix";
+    const argv = [...invocation, ...args];
+    const runtime = invocation[0] ?? "";
+    const absoluteRuntime = runtime === process.execPath || /^(?:[a-z]:[\\/]|\\\\[^\\])/i.test(runtime);
+    if (shell === "powershell" && !absoluteRuntime)
+        argv.splice(0, invocation.length > 0 ? 1 : 0, process.execPath);
+    if (argv.some(carriesRegenerationCredentials)) {
+        return { argv: [], argv_json: "[]", input_required: true, shell, omission_reason: "credentials",
+            message: "Regeneration requires the original options with credentials supplied privately. Rerun without --check or --check-pending." };
+    }
+    // The host can redact a credential-shaped literal and shared fragments.
+    const protect = argv.some((arg) => /@|%\^?40/i.test(arg));
+    const argv_json = regenerationArgvJson(argv, protect);
     if (options.stdin === true)
-        return { argv, input_required: true, shell,
-            message: `Regeneration requires the same stdin input or original pipe. Rerun the original pipe without --check or --check-pending; regeneration argv ${JSON.stringify(argv)}.` };
+        return { argv, argv_json, input_required: true, shell,
+            message: `Regeneration requires the same stdin input or original pipe. Rerun the original pipe without --check or --check-pending; regeneration argv ${argv_json}.` };
     const command = shell === "powershell"
-        ? "& " + argv.map((arg) => "'" + arg.replace(/'/g, "''") + "'").join(" ")
-        : argv.map((arg) => /^[a-zA-Z0-9_./:=@,+-]+$/.test(arg) ? arg : "'" + arg.replace(/'/g, "'\\''") + "'").join(" ");
-    return { argv, command, input_required: false, shell,
-        message: `Run ${command}${shell === "powershell" ? ` (PowerShell); argv ${JSON.stringify(argv)}` : ""}.` };
+        ? powerShellRegenerationCommand(argv)
+        : argv.map(protect && argv.some((arg) => arg.includes(":") && /@|%\^?40/i.test(arg))
+            ? protectedPosixWord
+            : (arg) => /^[a-zA-Z0-9_./:=@,+-]+$/.test(arg) ? arg : "'" + arg.replace(/'/g, "'\\''") + "'").join(" ");
+    if (command === undefined)
+        return { argv: [], argv_json: "[]", input_required: true, shell, omission_reason: "windows_command_line_limit",
+            message: "Regeneration exceeds the Windows native command-line limit. Rerun the original command without --check or --check-pending using the same options." };
+    return { argv, argv_json, command, input_required: false, shell,
+        message: `Run ${command}${shell === "powershell" ? ` (PowerShell); argv ${argv_json}` : ""}.` };
 }
 //# sourceMappingURL=check-drift.js.map

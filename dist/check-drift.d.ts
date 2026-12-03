@@ -48,8 +48,10 @@ export type RegenerationOptions = Readonly<Record<string, string | number | bool
 /** A ready command or an explicit requirement to restore the original input. */
 export interface RegenerationGuidance {
     argv: string[];
+    argv_json: string;
     command?: string;
     input_required: boolean;
+    omission_reason?: "credentials" | "windows_command_line_limit";
     shell: "posix" | "powershell";
     message: string;
 }
@@ -58,8 +60,17 @@ export interface RegenerationGuidance {
 export declare function canonicalRegenerationOptions(options: Readonly<Record<string, unknown>>, flags: readonly {
     long?: string;
 }[]): RegenerationOptions;
+/** Protect JSON strings from PM's text redactor while preserving the original argv on parse. */
+declare function regenerationArgvJson(argv: readonly string[], protect: boolean, redact?: ((text: string) => string) | null | undefined): string;
+/** Exposes the replay serializer for testing projections with and without a host redactor. */
+export declare const checkDriftTestSurface: {
+    regenerationArgvJson: typeof regenerationArgvJson;
+};
+/** Check options on hosted failures that do not offer a regeneration command. */
+export declare function regenerationOptionsCarryCredentials(options: RegenerationOptions): boolean;
 /** Build from parsed flags, never process.argv or an inferred host entrypoint.
  * Equals syntax keeps leading-dash option values intact, notably --pm-arg pairs.
- * Receipts always include argv, and Windows text explicitly targets PowerShell. */
+ * Windows text targets PowerShell. Receipts withhold replay when any word contains credentials. */
 export declare function regenerationCommand(options: RegenerationOptions, invocation: readonly string[], platform?: NodeJS.Platform): RegenerationGuidance;
+export {};
 //# sourceMappingURL=check-drift.d.ts.map

@@ -233,7 +233,7 @@ function releaseLabels(sections) {
     return labels;
 }
 /** Compare confirmed identities and independently report anonymous physical differences. */
-export function observeCheckDrift(committed, generated, sameDefinitions = true) {
+export function observeCheckDrift(committed, generated, sameDefinitions = true, hideRowLinks = false) {
     const { sections: before, outside: beforeOutside } = readSections(normalizeLineEndings(committed));
     const { sections: after, outside: afterOutside } = readSections(normalizeLineEndings(generated));
     const oldRows = [...before.values()].flatMap(({ rows }) => rows);
@@ -253,6 +253,13 @@ export function observeCheckDrift(committed, generated, sameDefinitions = true) 
     const position = (row) => ({
         ...row.position, section: labels.get(sampleLabel(row.position.section)).get(row.releaseKey),
     });
+    /** Withhold a link-bearing excerpt before truncation can expose a partial target. */
+    const sampleRow = (row) => {
+        const text = row.text.slice(2);
+        // Include reference links, raw HTML and bare URLs alongside inline links.
+        return hideRowLinks && /(?:[\[<]|(?:\b[a-z][a-z\d+.-]*:|\/\/|\bwww\.)\S)/iu.test(text)
+            ? "[text withheld]" : sampleLabel(text);
+    };
     const affectedSections = [];
     const movedRows = [];
     const unidentifiedRows = [];
@@ -271,7 +278,7 @@ export function observeCheckDrift(committed, generated, sameDefinitions = true) 
             const items = ids.map((id) => sampleLabel(id));
             movedRows.push({
                 item: items[0] ?? null, ...(items.length > 1 ? { items } : {}),
-                ...(items.length === 0 ? { text: sampleLabel(next.text.slice(2)) } : {}),
+                ...(items.length === 0 ? { text: sampleRow(next) } : {}),
                 before: position(old), after: position(next),
             });
         }
@@ -305,7 +312,7 @@ export function observeCheckDrift(committed, generated, sameDefinitions = true) 
                     continue;
                 unidentifiedCount++;
                 if (unidentifiedRows.length < SAMPLE_LIMIT) {
-                    unidentifiedRows.push({ side, ...position(row), text: sampleLabel(row.text.slice(2)) });
+                    unidentifiedRows.push({ side, ...position(row), text: sampleRow(row) });
                 }
             }
         }
@@ -367,7 +374,7 @@ export function describeCheckDrift(committed, generated, options, parsed, invoca
     const before = checkProjection(committed, options.checkPending === true, preparedHeading);
     const after = checkProjection(generated, options.checkPending === true, preparedHeading);
     const sameDefinitions = before.definitions !== undefined && before.definitions === after.definitions;
-    const drift = observeCheckDrift(before.markdown, after.markdown, sameDefinitions);
+    const drift = observeCheckDrift(before.markdown, after.markdown, sameDefinitions, parsed["no-check-diff"] === true);
     const { classification, changedIn, comparedVersion } = diagnoseCheckDrift(committed, generated, RENDERING_VERSION, HISTORICAL_RENDERING_VERSIONS.map((version) => ({
         version, changedIn: RENDERING_PROFILES[version].changedIn,
         render: () => writeChangelog({ ...options, check: true }, version).markdown,
