@@ -18,7 +18,7 @@ import { auditChangelogClaims, assertChangelogClaims, formatClaimAudit, parseCla
 import { countNonChangeClosures } from "./closure-policy.js";
 import { checkItemLinks } from "./item-links.js";
 import { createUnifiedDiff, DEFAULT_MAX_DIFF_LINES } from "./diff.js";
-import { PENDING_ONLY_MESSAGE } from "./check-drift.js";
+import { PENDING_ONLY_MESSAGE, PENDING_ONLY_REMEDY } from "./check-drift.js";
 import { describeCheckDrift } from "./check-diagnostics.js";
 import { RENDERING_VERSION, PREVIOUS_RENDERING_VERSION, assertRequestedRelease, requestedReleaseSuppressed, MissingRequestedReleaseError, buildChangelogDocument, buildPmListArgs, createChangelog, createChangelogSummary, explainChangelogSelection, formatInferredSources, formatSummaryLine, lintChangelogEntries, parseChangelogEntryFrom, mergeChangelog, parsePmItemsJson, readPmItems, suggestSemver, writeChangelog, } from "./generator.js";
 import { resolveGenerationReleaseWindows, resolveReleaseContext, resolveReleaseTagWindowResolution, } from "./release-context.js";
@@ -74,6 +74,7 @@ const KNOWN_OPTIONS = [
     "--check",
     "--check-links",
     "--check-pending",
+    "--check-preview",
     "--conventional",
     "--contributors",
     "--dependency-updates",
@@ -240,7 +241,7 @@ async function main(args = process.argv.slice(2)) {
     // history still require the requested version so an older release cannot
     // stand in for it. The pending opt-out retains its existing narrow meaning.
     if (!requestedReleaseSuppressed(generationOptions) &&
-        (!options.allReleaseTags || options.stdout || options.limit !== undefined || options.sinceVersion !== undefined))
+        (!options.allReleaseTags || (options.stdout && !options.checkPreview) || options.limit !== undefined || options.sinceVersion !== undefined))
         assertRequestedRelease(generationOptions);
     if (options.auditEvidence) {
         const receipts = options.auditReceipts === undefined ? [] : parseClaimTestReceipts(readFileSync(options.auditReceipts, "utf-8"));
@@ -334,12 +335,13 @@ async function main(args = process.argv.slice(2)) {
             const diagnosis = describeCheckDrift(committed, result.markdown, { ...generationOptions, output: outputPath, mode: options.mode,
                 checkPending: options.checkPending }, regenerationOptions, [process.execPath, fileURLToPath(import.meta.url)]);
             Object.assign(summary, { classification: diagnosis.classification, ...diagnosis.details });
-            driftMessage = diagnosis.message + (diagnosis.guidance ? "\n" + diagnosis.guidance.message : "");
+            driftMessage = diagnosis.message;
             summary.message = driftMessage;
         }
         if (result.classification) {
             summary.classification = result.classification;
-            summary.message = result.message ?? PENDING_ONLY_MESSAGE;
+            summary.remedy = PENDING_ONLY_REMEDY;
+            summary.message = (result.message ?? PENDING_ONLY_MESSAGE) + "\n" + PENDING_ONLY_REMEDY;
             console.error(summary.message);
         }
         if (options.githubOutput)
@@ -373,39 +375,39 @@ async function main(args = process.argv.slice(2)) {
         }
         return;
     }
-    const generated = createChangelog(generationOptions);
-    const existing = options.mode === "prepend" && existsSync(outputPath)
+    const preview = options.checkPreview
+        ? writeChangelog({ ...generationOptions, output: outputPath, mode: options.mode, check: true, checkPending: options.checkPending })
+        : undefined;
+    const generated = preview ?? createChangelog(generationOptions);
+    const existing = !preview && options.mode === "prepend" && existsSync(outputPath)
         ? readFileSync(outputPath, "utf-8")
         : undefined;
-    const merged = options.mode === "prepend"
+    const merged = preview ?? (options.mode === "prepend"
         ? mergeChangelog(existing, generated.markdown, { title: options.title })
-        : { markdown: generated.markdown, action: "replaced", changed: true };
-    if (options.stdout) {
-        if (options.json) {
-            const summary = buildSummary(options, {
-                output: outputPath,
-                markdown: merged.markdown,
-                action: merged.action,
-                changed: merged.changed,
-                itemCount: generated.itemCount,
-                excludedNonChangeCount: generated.excludedNonChangeCount,
-                bytes: Buffer.byteLength(merged.markdown, "utf-8"),
-            }, outputPath, selectionReport);
-            if (options.githubOutput)
-                writeGitHubOutput(summary);
-            if (options.githubStepSummary)
-                writeGitHubStepSummary(merged.markdown);
-            process.stdout.write(stringifyUnicodeOutput(summary) + "\n");
-            return;
-        }
-        if (selectionReport) {
-            writeSelectionReport(selectionReport);
-        }
+        : { markdown: generated.markdown, action: "replaced", changed: true });
+    if (options.json) {
+        const summary = buildSummary(options, {
+            output: outputPath,
+            markdown: merged.markdown,
+            action: merged.action,
+            changed: merged.changed,
+            itemCount: generated.itemCount,
+            excludedNonChangeCount: generated.excludedNonChangeCount,
+            bytes: Buffer.byteLength(merged.markdown, "utf-8"),
+        }, outputPath, selectionReport);
+        if (options.githubOutput)
+            writeGitHubOutput(summary);
         if (options.githubStepSummary)
             writeGitHubStepSummary(merged.markdown);
-        process.stdout.write(merged.markdown);
+        process.stdout.write(stringifyUnicodeOutput(summary) + "\n");
         return;
     }
+    if (selectionReport) {
+        writeSelectionReport(selectionReport);
+    }
+    if (options.githubStepSummary)
+        writeGitHubStepSummary(merged.markdown);
+    process.stdout.write(merged.markdown);
 }
 /** Turn argv into validated options, rejecting an unknown flag with a
  * near-miss suggestion rather than ignoring it - a silently dropped flag would
@@ -436,6 +438,7 @@ function parseArgs(args) {
         checkLinks: false,
         check: false,
         checkPending: false,
+        checkPreview: false,
         checkDiff: true,
         explain: false,
         githubOutput: false,
@@ -478,6 +481,11 @@ function parseArgs(args) {
                 break;
             case "--check-pending":
                 options.checkPending = true;
+                options.check = true;
+                break;
+            case "--check-preview":
+                options.checkPreview = true;
+                options.stdout = true;
                 options.check = true;
                 break;
             case "--check":
@@ -918,7 +926,7 @@ function buildGenerationOptions(options, items) {
         excludeTags: options.excludeTags.length > 0 ? options.excludeTags : undefined,
         dependencyUpdates: options.dependencyUpdates,
         // Absolute, because the generator resolves relative paths against gitCwd (--pm-cwd), not this process cwd.
-        changelogPath: options.stdout ? "CHANGELOG.md" : resolve(options.output),
+        changelogPath: options.stdout && !options.checkPreview ? "CHANGELOG.md" : resolve(options.output),
         pendingRelease: options.pendingReleaseWindow,
         gitCwd: options.pmCwd ? resolve(options.pmCwd) : process.cwd(),
         dependencySinceRef: options.dependencySinceRef,
@@ -972,8 +980,7 @@ function writeCheckDiff(options, outputPath, generated) {
     });
     process.stderr.write(diff.text);
     if (diff.truncated) {
-        process.stderr.write(`... diff truncated: ${diff.omittedLines} more lines not shown (${DEFAULT_MAX_DIFF_LINES}-line cap).`
-            + " Regenerate locally (rerun without --check, e.g. --mode replace) to see the full changelog.\n");
+        process.stderr.write(`... diff truncated: ${diff.omittedLines} more lines not shown (${DEFAULT_MAX_DIFF_LINES}-line cap). Use --check-preview in place of the check flag and omit --json to see the full preview.\n`);
     }
 }
 /** Print `--explain` diagnostics to stderr: how many items each filter stage
@@ -1084,6 +1091,7 @@ Options:
                             On drift, also print a unified diff
                             (--- committed vs +++ generated) to stderr
       --check-pending       Strict file check including pending notes; implies --check
+      --check-preview       Print the full output expected by a file check without writing it
       --no-check-diff       With --check, suppress the drift diff; exit code unchanged
       --github-output       Write summary fields to $GITHUB_OUTPUT
       --set-output          Alias for --github-output

@@ -36,7 +36,7 @@ try {
     { rule: "active-extension update registration", path: "src/extension.ts", pattern: "^active extension runUpdate", rebuild: true,
       from: ', { name: "contract_change", type: "object", optional: true }', to: "" },
     { rule: "category grouping publish policy", path: "src/generator.ts", pattern: "^declared issues without repair", rebuild: false,
-      from: 'const category = RENDERING_PROFILES[renderingVersion].contractFormatting && readContractChange(item) ? "Changed (SDK contract)" : classifyItem(item, context);', to: 'const category = needsNeutralClosure(item, context) ? "Closed" : (readContractChange(item) ? "Changed (SDK contract)" : classifyItem(item, context));' },
+      from: 'const category = RENDERING_PROFILES[renderingVersion].contractFormatting && readContractChange(item) ? "Changed (SDK contract)" : classifyItem(item, context, renderingVersion);', to: 'const category = needsNeutralClosure(item, context) ? "Closed" : (readContractChange(item) ? "Changed (SDK contract)" : classifyItem(item, context, renderingVersion));' },
     { rule: "field grouping publish policy", path: "src/generator.ts", pattern: "^declared issues without repair", rebuild: false,
       from: "if (RENDERING_PROFILES[renderingVersion].contractFormatting && readContractChange(item)) {", to: "if (!needsNeutralClosure(item, context) && RENDERING_PROFILES[renderingVersion].contractFormatting && readContractChange(item)) {" },
     { rule: "markdown bullet publish policy", path: "src/generator.ts", pattern: "^declared issues without repair", rebuild: false,

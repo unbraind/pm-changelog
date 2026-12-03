@@ -16,7 +16,7 @@ test("proof reports every mutation and restored control after an early missing s
   proof.run("missing-seam", () => emptyUnreleasedMutation("missing", "revert-prepend-cleanup"));
   proof.run("later-mutation", () => {
     const mutation = emptyUnreleasedMutation(source, "revert-prepend-cleanup");
-    assert.ok(mutation.from.includes("RENDERING_PROFILES"));
+    assert.ok(mutation.from.includes('trimmed === "No changes."'));
     try {
       writeFileSync(file, source.replace(mutation.from, mutation.to));
       assert.notEqual(readFileSync(file, "utf8"), source);

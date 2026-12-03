@@ -64,6 +64,7 @@ interface CliOptions {
     checkLinks: boolean;
     check: boolean;
     checkPending: boolean;
+    checkPreview: boolean;
     checkDiff: boolean;
     explain: boolean;
     githubOutput: boolean;

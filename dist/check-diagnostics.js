@@ -1,6 +1,6 @@
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { diagnoseCheckDrift, isEntryReorder, preparedReleaseHeading, regenerationCommand, retainedReferenceDefinitions } from "./check-drift.js";
-import { HISTORICAL_RENDERING_VERSIONS, normalizeReleaseHeadingKey, PREVIOUS_RENDERING_VERSION, RENDERING_PROFILES, RENDERING_VERSION, writeChangelog } from "./generator.js";
+import { findMarkdownHeadings, HISTORICAL_RENDERING_VERSIONS, normalizeReleaseHeadingKey, regenerationClearsCheck, PREVIOUS_RENDERING_VERSION, RENDERING_PROFILES, RENDERING_VERSION, writeChangelog } from "./generator.js";
 import { normalizeLineEndings } from "./line-endings.js";
 import { normalizeUnicodeText } from "./output-unicode.js";
 /** Maximum number of sampled sections, moves and unidentified rows in the structured receipt. */
@@ -9,9 +9,11 @@ const SAMPLE_LIMIT = 5;
 const TEXT_LIMIT = 3;
 /** Display labels and sample text have a UTF-8 ceiling even with wide characters. */
 const LABEL_BYTES = 80;
-/** Read the explicit ATX headings used by changelog releases. */
-function releaseHeading(markdown, start, end) {
-    return /^##[ 	]+(.+)$/u.exec(markdown.slice(start, end))?.[1]?.trim();
+/** Treat a setext Appendix label as outside the release context. */
+function diagnosticReleaseHeading(heading) {
+    if (heading.marker !== "##" || (!heading.atx && /^appendix(?:[ \t:]|$)/iu.test(heading.heading)))
+        return undefined;
+    return heading.heading;
 }
 /** Accept only actual TOON ID links with the displayed label and target basename in agreement. */
 function explicitIds(item, markdown) {
@@ -41,6 +43,8 @@ function explicitIds(item, markdown) {
 }
 /** Parse physical bullets with their explicit references and release context. */
 function readSections(markdown) {
+    const headings = findMarkdownHeadings(markdown, "both");
+    let headingIndex = 0;
     const sections = new Map();
     const occurrences = new Map();
     const groups = new Map();
@@ -51,15 +55,17 @@ function readSections(markdown) {
     for (const node of fromMarkdown(markdown).children) {
         const offset = node.position.start.offset;
         if (node.type === "heading" && node.depth <= 2) {
+            const heading = headings[headingIndex++];
+            const boundary = heading.index;
             if (active)
-                active.text = markdown.slice(start, offset).replace(/\n\n$/u, "\n");
+                active.text = markdown.slice(start, boundary).replace(/\n\n$/u, "\n");
             else
-                outside.push(markdown.slice(start, offset));
+                outside.push(markdown.slice(start, boundary));
             active = undefined;
             group = "";
             groups.clear();
-            start = offset;
-            const name = node.depth === 2 ? releaseHeading(markdown, offset, node.position.end.offset) : undefined;
+            start = boundary;
+            const name = diagnosticReleaseHeading(heading);
             if (name) {
                 const label = normalizeReleaseHeadingKey(name);
                 const occurrence = (occurrences.get(label) ?? 0) + 1;
@@ -95,14 +101,9 @@ function readSections(markdown) {
 /** Project the check scope while retaining definitions used by released Markdown. */
 function checkProjection(input, checkPending, preparedHeading) {
     const markdown = normalizeLineEndings(input);
-    const boundaries = checkPending ? [] : fromMarkdown(markdown).children.flatMap((node) => {
-        if (node.type !== "heading" || node.depth > 2)
-            return [];
-        const offset = node.position.start.offset;
-        const end = node.position.end.offset;
-        const heading = node.depth === 2 ? releaseHeading(markdown, offset, end) : undefined;
-        return [{ offset, end, heading }];
-    });
+    const boundaries = checkPending ? [] : findMarkdownHeadings(markdown, "both").map(match => ({
+        offset: match.index, end: match.end, heading: diagnosticReleaseHeading(match),
+    }));
     const retained = [];
     const omitted = [];
     let cursor = 0;
@@ -368,8 +369,20 @@ function formatObservation(drift) {
         ...(unidentified ? ["Unidentified: " + unidentified.side + " " + unidentified.section + " #" + unidentified.row + " " + unidentified.text] : []),
     ].join("\n");
 }
+/** Show a read-only preview when the normal writer would leave check drift. */
+function manualCheckRemedy(parsed, invocation, hostPreview) {
+    const preview = regenerationCommand({ ...parsed, json: false, "check-preview": true }, hostPreview ?? invocation);
+    const source = hostPreview ? "the preview’s JSON `changelog` field" : "the preview";
+    const instructions = `Remedy: Manual repair required. Review and apply the changes from ${source}. Rerun the check.`;
+    if (preview.omission_reason)
+        return instructions
+            + "\nRun the original options privately with --check-preview in place of the check flag.";
+    return instructions + "\n" + (preview.command === undefined
+        ? "For the preview, replay the original pipe with the same input, use --check-preview in place of the check flag and omit --json."
+        : `Preview: ${preview.command}`);
+}
 /** Build the same classification, diagnostic and recovery receipt for both file-check commands. */
-export function describeCheckDrift(committed, generated, options, parsed, invocation) {
+export function describeCheckDrift(committed, generated, options, parsed, invocation, hostPreview) {
     const preparedHeading = preparedReleaseHeading(options.releaseWindows);
     const before = checkProjection(committed, options.checkPending === true, preparedHeading);
     const after = checkProjection(generated, options.checkPending === true, preparedHeading);
@@ -378,15 +391,20 @@ export function describeCheckDrift(committed, generated, options, parsed, invoca
     const { classification, changedIn, comparedVersion } = diagnoseCheckDrift(committed, generated, RENDERING_VERSION, HISTORICAL_RENDERING_VERSIONS.map((version) => ({
         version, changedIn: RENDERING_PROFILES[version].changedIn,
         render: () => writeChangelog({ ...options, check: true }, version).markdown,
-    })));
+    })), options.mode ?? "replace");
     const upgrade = classification === "rendering_changed";
-    const guidance = upgrade || drift.order_only ? regenerationCommand(parsed, invocation) : undefined;
+    const guidance = regenerationClearsCheck(committed, generated, options) ? regenerationCommand(parsed, invocation) : undefined;
+    const remedy = guidance ? `Remedy: ${guidance.message} Then rerun the original check.`
+        : manualCheckRemedy(parsed, invocation, hostPreview);
     const cause = upgrade
-        ? ` The generator's rendering changed in ${changedIn} (matches rendering profile ${comparedVersion}), so`
+        ? ` The generator's rendering changed in ${changedIn} (matches rendering profile ${comparedVersion})`
+            + (guidance ? ", so this is a one-time regeneration after a pm-changelog upgrade." : ".")
         : drift.order_only ? " Entry order differs without proof of a rendering-version upgrade; a completed_at edit or manual reorder can cause this." : "";
-    const message = `${formatObservation(drift)}\nDrift classification: ${classification}.${cause}${upgrade ? " this is a one-time regeneration after a pm-changelog upgrade." : ""}`;
+    const explanation = `${formatObservation(drift)}\nDrift classification: ${classification}.${cause}`;
+    const message = `${explanation}\n${remedy}`;
     const details = {
         drift,
+        remedy,
         rendering_version: RENDERING_VERSION,
         previous_rendering_version: PREVIOUS_RENDERING_VERSION,
         ...(changedIn && comparedVersion ? { rendering_changed_in: changedIn, compared_rendering_version: comparedVersion } : {}),
@@ -397,6 +415,6 @@ export function describeCheckDrift(committed, generated, options, parsed, invoca
             ...(guidance.command ? { regeneration_command: guidance.command } : {}),
         } : {}),
     };
-    return { classification, message, details, guidance };
+    return { classification, explanation, message, details, guidance };
 }
 //# sourceMappingURL=check-diagnostics.js.map

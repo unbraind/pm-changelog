@@ -39,6 +39,21 @@ test("only strict failure receipts include stale Unreleased rows", () => {
   }
 });
 
+test("receipts use the writer's indented ATX heading identities", () => {
+  const title = "# Changelog\n\n";
+  const pending = release("Unreleased", "Stale ([pm-stale](https://example.com/items/pm-stale.toon))")
+    .replace("## Unreleased", "  ## Unreleased ###") + "Pending context.\n\n";
+  const released = release("2.0.0", "Stable ([pm-stable](https://example.com/items/pm-stable.toon))")
+    .replace("## 2.0.0", "   ## 2.0.0 ##");
+  const before = title + pending + released;
+  const after = title + released.replace("Stable", "Updated");
+  for (const checkPending of [false, true]) {
+    const { drift } = describeCheckDrift(before, after, { items: [], checkPending }, {}, ["pm-changelog"]).details;
+    assert.equal(drift.items_removed, checkPending ? 1 : 0);
+    assert.deepEqual(drift.affected_sections, checkPending ? ["Unreleased", "2.0.0"] : ["2.0.0"]);
+  }
+});
+
 test("ordinary receipts preserve released hard breaks beside trailing pending notes", () => {
   const releaseWithBreak = release("2.0.0", "Stable  ");
   const pending = release("Unreleased", "Stale");
@@ -61,13 +76,89 @@ test("ordinary receipts preserve content after an Unreleased section's heading b
       const after = prefix + appendix + afterRelease;
       const unchangedAppendix = describeCheckDrift(before, after, { items: [] }, {}, ["pm-changelog"]);
       assert.equal(unchangedAppendix.details.drift.order_only, true, heading);
-      assert.ok(unchangedAppendix.guidance?.command, heading);
+      assert.equal(unchangedAppendix.guidance, undefined, heading);
       const editedAppendix = describeCheckDrift(before, after.replace("Existing prose", "Updated prose"), { items: [] }, {}, ["pm-changelog"]);
       assert.equal(editedAppendix.details.drift.items_removed, 0, heading);
       assert.equal(editedAppendix.details.drift.rows_moved, 2, heading);
       assert.equal(editedAppendix.details.drift.order_only, false, heading);
       assert.equal(editedAppendix.guidance, undefined, heading);
     }
+  }
+});
+
+test("strict order-only checks offer regeneration for pending and mutable milestone groups", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "pm-mutable-order-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const items = [
+    { id: "alpha", title: "Alpha", type: "Task", status: "closed", milestone: "Next" },
+    { id: "beta", title: "Beta", type: "Task", status: "closed", milestone: "Next" },
+  ];
+  for (const [groupBy, heading] of [["release", "Unreleased"], ["milestone", "Next"]] as const) {
+    const output = join(cwd, `${groupBy}.md`);
+    const options = { items, groupBy, output };
+    const generated = writeChangelog(options).markdown;
+    const rows = generated.split("\n").filter((line) => line.startsWith("- "));
+    assert.equal(rows.length, 2);
+    const reordered = generated.replace(rows.join("\n"), [...rows].reverse().join("\n"));
+    writeFileSync(output, reordered);
+    const check = { ...options, checkPending: true };
+    const result = writeChangelog(check);
+    assert.equal(result.changed, true);
+    const receipt = describeCheckDrift(reordered, result.markdown, check, {}, ["pm-changelog"]);
+    assert.equal(receipt.details.drift.order_only, true);
+    assert.deepEqual(receipt.details.drift.affected_sections, [heading]);
+    assert.equal(receipt.guidance?.command, "pm-changelog");
+    writeChangelog(options);
+    assert.equal(writeChangelog(check).changed, false);
+  }
+});
+
+test("strict prepared-release reorder guidance refreshes notes without rewriting published sections", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "pm-prepared-order-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const heading = "2.0.0 - 2026-11-30";
+  const published = "## 1.0.0 - 2026-11-29";
+  const options = {
+    items: [
+      { title: "First feature", type: "Feature", status: "closed", completed_at: "2026-11-30T10:00:00Z" },
+      { title: "Another feature", type: "Feature", status: "closed", completed_at: "2026-11-30T11:00:00Z" },
+      { title: "Published entry", type: "Task", status: "closed", completed_at: "2026-11-29T10:00:00Z" },
+    ],
+    releaseWindows: [
+      { heading, releaseTag: "v2.0.0", pending: true as const, since: "2026-11-29T12:00:00Z" },
+      { heading: published.slice(3), releaseTag: "v1.0.0", until: "2026-11-29T12:00:00Z" },
+    ],
+  };
+  for (const mode of ["replace", "prepend"] as const) {
+    const write = { ...options, mode, output: join(cwd, `${mode}.md`) };
+    const fresh = writeChangelog(write).markdown;
+    const publishedStart = fresh.indexOf(published);
+    assert.ok(publishedStart > 0);
+    const publishedBytes = fresh.slice(publishedStart);
+    const pending = fresh.slice(0, publishedStart);
+    const rows = pending.split("\n").filter((line) => line.startsWith("- "));
+    assert.equal(rows.length, 2);
+    const reorderedPending = pending.replace(rows.join("\n"), [...rows].reverse().join("\n"));
+    const reordered = reorderedPending + publishedBytes;
+    writeFileSync(write.output, reordered);
+    assert.equal(writeChangelog({ ...write, check: true }).classification, "pending_only");
+    const strict = { ...write, checkPending: true };
+    const result = writeChangelog(strict);
+    assert.equal(result.changed, true);
+    const receipt = describeCheckDrift(reordered, result.markdown, strict, {}, ["pm-changelog"]);
+    assert.equal(receipt.details.drift.order_only, true);
+    assert.deepEqual(receipt.details.drift.affected_sections, [heading]);
+    assert.equal(receipt.guidance?.command, "pm-changelog");
+
+    const publishedWithHardBreak = publishedBytes.trimEnd() + "  \n";
+    writeFileSync(write.output, reorderedPending + publishedWithHardBreak);
+    assert.equal(writeChangelog(write).markdown, pending + publishedWithHardBreak);
+    assert.equal(readFileSync(write.output, "utf8"), pending + publishedWithHardBreak);
+
+    const staleHeading = reorderedPending.replace(heading, "2.0.0 - 2026-11-28");
+    writeFileSync(write.output, staleHeading + publishedBytes);
+    assert.equal(writeChangelog({ ...write, check: true }).changed, true);
+    assert.equal(writeChangelog(write).markdown, fresh);
   }
 });
 
@@ -124,7 +215,7 @@ test("drift reports exact counts ahead of bounded section and move samples", () 
   assert.deepEqual(drift.moved_rows[0], { item: "pm-0", before: { section: "release-0", row: 1 }, after: { section: "release-0", row: 10 } });
   const refusal = describeCheckDrift(before, after, { items: [] }, {}, ["pm-changelog"]);
   assert.match(refusal.message, /sections changed: 8[\s\S]*Sections: release-0, release-1, release-2, …/);
-  assert.deepEqual(refusal.guidance?.argv, ["pm-changelog"]);
+  assert.equal(refusal.guidance, undefined);
 });
 
 test("drift keeps rendered mirrors, duplicate breaking rows and optional entry trailers in the same item set", () => {
@@ -195,7 +286,7 @@ test("standalone refusal prints counts before capped samples and leaves JSON det
   }));
   writeFileSync(input, JSON.stringify(items));
   const run = (extra: string[] = []) => spawnSync(process.execPath, [
-    resolve("src/cli.ts"), "--input", input, "--output", output, "--version", "1.2.0", "--date", "2026-11-01", ...extra,
+    resolve("src/cli.ts"), "--input", input, "--output", output, "--version", "1.2.0", "--date", "2026-11-01", "--mode=prepend", ...extra,
   ], { cwd, encoding: "utf8" });
   assert.equal(run().status, 0);
   const generated = readFileSync(output, "utf8");
@@ -276,7 +367,7 @@ test("the standalone check scopes pending rows and reports real stdin parentheti
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const output = join(cwd, "CHANGELOG.md");
   const run = (title: string, extra: string[] = []) => spawnSync(process.execPath, [
-    resolve("src/cli.ts"), "--stdin", "--output", output, "--version", "1.0.0", "--date", "2026-11-01", ...extra,
+    resolve("src/cli.ts"), "--stdin", "--output", output, "--version", "1.0.0", "--date", "2026-11-01", "--mode=prepend", ...extra,
   ], { cwd, encoding: "utf8", input: JSON.stringify([{ title, type: "Task", status: "closed" }]) });
   assert.equal(run("Support HTTPS (stable)").status, 0);
   const check = run("Support HTTPS (beta)", ["--check", "--json", "--no-check-diff"]);
@@ -290,7 +381,7 @@ test("the standalone check scopes pending rows and reports real stdin parentheti
   writeFileSync(output, generated.replace("# Changelog\n\n", "# Old title\n\n" +
     release("Unreleased", "Stale ([pm-stale](https://example.com/items/pm-stale.toon))")));
   for (const flag of ["--check", "--check-pending"]) {
-    const result = run("Support HTTPS (stable)", [flag, "--json", "--no-check-diff"]);
+    const result = run("Support HTTPS (stable)", [flag, "--json", "--no-check-diff", "--mode=replace"]);
     assert.equal(result.status, 1, result.stderr);
     const { drift } = JSON.parse(result.stdout);
     assert.deepEqual(drift.affected_sections, flag === "--check" ? [] : ["Unreleased"]);
@@ -344,7 +435,7 @@ test("membership compares rendered TOON pairs and reports plain reorders as unid
     const receipt = describeCheckDrift(reordered, generated, options, {}, ["pm-changelog"]);
     assert.equal(receipt.details.drift.order_only, true);
     assert.equal(receipt.details.drift.rows_moved, 2);
-    assert.ok(receipt.guidance?.command);
+    assert.equal(receipt.guidance, undefined);
     const movedPair = receipt.details.drift.moved_rows.find((row) => row.items?.length === 2 || row.text?.startsWith("Delivery"));
     assert.ok(movedPair);
     if (itemRefStyle === "toon") assert.deepEqual(movedPair.items, ["pm-local", "pm-mirror"]);
@@ -423,7 +514,7 @@ test("the order of released references does not change their pending definitions
   const receipt = describeCheckDrift(before, after, { items: [] }, {}, ["pm-changelog"]);
   assert.equal(receipt.details.drift.rows_moved, 2);
   assert.equal(receipt.details.drift.order_only, true);
-  assert.deepEqual(receipt.guidance?.argv, ["pm-changelog"]);
+  assert.equal(receipt.guidance, undefined);
 });
 
 test("unresolvable reference definitions cannot confirm an order-only change", () => {

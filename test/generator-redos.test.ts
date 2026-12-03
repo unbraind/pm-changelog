@@ -115,7 +115,7 @@ test("GitHub URL rejection completes for a long non-GitHub URL", async () => {
 });
 
 for (const operation of ["container-lists", "container-quotes", "container-mixed", "container-separator", "container-near-separator"]) {
-  test(`hostile ${operation} remains bounded across blank continuations and all Markdown splices`, async () => {
+  test(`hostile ${operation} refuses within budget across all Markdown splices`, async () => {
     await assertCompletesWithinBudget(operation, scaledBudget(1000));
   });
 }

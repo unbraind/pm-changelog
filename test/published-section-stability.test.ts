@@ -72,27 +72,29 @@ function publishedFixture(t: { after: (fn: () => void) => void }) {
   return { dir, git, commit, writePackage, withItems, cli, read, publishedSection };
 }
 
-test("a late-closed item in a published itemless section keeps its dependency bullets", (t) => {
+test("a late-closed item appears in the render and leaves the published file intact", (t) => {
   const f = publishedFixture(t);
+  const committed = f.read();
   f.withItems([{
     id: "sweep-1", title: "Delivered in 2026.11.11, closed by the sweep", type: "Task",
     status: "closed", release: "2026.11.11", completed_at: "2026-11-14T12:00:00Z", updated_at: "2026-11-14T12:00:00Z",
   }]);
-  const stale = f.cli("--mode", "replace", "--output", "CHANGELOG.md", "--check");
+  const stale = f.cli("--mode", "prepend", "--output", "CHANGELOG.md", "--check");
   assert.equal(stale.status, 1, stale.stderr);
   assert.match(stale.stderr, /Changelog is out of date/);
   // The check's diff must only add the item's own rendering, never a removal.
   assert.doesNotMatch(stale.stderr, /^-Bump dep[1-5] from 1 to 2 \(#10[1-5]\)$/m);
-  const generated = f.cli("--mode", "replace", "--output", "CHANGELOG.md");
-  assert.equal(generated.status, 0, generated.stderr);
-  const markdown = f.read();
-  // The published section gains exactly its own bullet...
-  assert.match(markdown, /## 2026\.11\.11 - 2026-11-11\n\n### Other\n\n- Delivered in 2026\.11\.11, closed by the sweep \(sweep-1\)\n\n### Dependencies\n\n/);
-  // ...and keeps every published dependency bullet, removing nothing.
-  for (const bullet of DEPENDENCY_BULLETS) assert.ok(markdown.includes(bullet), `kept ${bullet}`);
+  const rendered = f.cli("--stdout");
+  assert.equal(rendered.status, 0, rendered.stderr);
+  assert.match(rendered.stdout, /## 2026\.11\.11 - 2026-11-11\n\n### Other\n\n- Delivered in 2026\.11\.11, closed by the sweep \(sweep-1\)\n\n### Dependencies\n\n/);
+  for (const bullet of DEPENDENCY_BULLETS) assert.ok(rendered.stdout.includes(bullet), `kept ${bullet}`);
+  const written = f.cli("--mode", "replace", "--output", "CHANGELOG.md");
+  assert.equal(written.status, 0, written.stderr);
+  assert.equal(f.read(), committed);
   const checked = f.cli("--mode", "replace", "--output", "CHANGELOG.md", "--check");
   assert.equal(checked.status, 0, checked.stderr);
   assert.match(checked.stderr, /Changelog is up to date/);
+  assert.equal(f.read(), committed);
 });
 
 test("a tagged-release item without any timestamp keeps the published dependency bullets", (t) => {
@@ -101,9 +103,9 @@ test("a tagged-release item without any timestamp keeps the published dependency
     id: "missing-closure", title: "Release assignment without timestamp evidence", type: "Task",
     status: "closed", release: "2026.11.11",
   }]);
-  const generated = f.cli("--mode", "replace", "--output", "CHANGELOG.md");
+  const generated = f.cli("--stdout");
   assert.equal(generated.status, 0, generated.stderr);
-  const section = sectionOf(f.read(), "2026.11.11 - 2026-11-11");
+  const section = sectionOf(generated.stdout, "2026.11.11 - 2026-11-11");
   assert.match(section, /- Release assignment without timestamp evidence \(missing-closure\)/);
   for (const bullet of DEPENDENCY_BULLETS) assert.ok(section.includes(bullet), `kept ${bullet}`);
 });
@@ -115,9 +117,9 @@ test("a tagged-release item with an unparseable closure keeps the published depe
     status: "closed", release: "2026.11.11", closed_at: "not-a-timestamp",
     completed_at: "2026-11-11T11:00:00Z",
   }]);
-  const generated = f.cli("--mode", "replace", "--output", "CHANGELOG.md");
+  const generated = f.cli("--stdout");
   assert.equal(generated.status, 0, generated.stderr);
-  const section = sectionOf(f.read(), "2026.11.11 - 2026-11-11");
+  const section = sectionOf(generated.stdout, "2026.11.11 - 2026-11-11");
   assert.match(section, /- Release assignment with invalid closure evidence \(invalid-closure\)/);
   for (const bullet of DEPENDENCY_BULLETS) assert.ok(section.includes(bullet), `kept ${bullet}`);
 });
@@ -128,9 +130,9 @@ test("an item closed inside the tag window keeps today's dependency behaviour", 
     id: "in-window", title: "Closed inside the release window", type: "Task",
     status: "closed", release: "2026.11.11", completed_at: "2026-11-11T11:00:00Z", updated_at: "2026-11-11T11:00:00Z",
   }]);
-  const generated = f.cli("--mode", "replace", "--output", "CHANGELOG.md");
+  const generated = f.cli("--stdout");
   assert.equal(generated.status, 0, generated.stderr);
-  const section = sectionOf(f.read(), "2026.11.11 - 2026-11-11");
+  const section = sectionOf(generated.stdout, "2026.11.11 - 2026-11-11");
   assert.match(section, /- Closed inside the release window \(in-window\)/);
   // An in-window item still drops the section's dependency notes, exactly as
   // before the published-section-stability rule: only work closed after the
@@ -151,9 +153,9 @@ for (const { closedAt, insideTagWindow } of [
       status: "closed", release: "2026.11.11", closed_at: closedAt,
       completed_at: "2026-11-11T11:00:00Z", updated_at: "2026-11-11T11:00:00Z",
     }]);
-    const generated = f.cli("--mode", "replace", "--output", "CHANGELOG.md");
+    const generated = f.cli("--stdout");
     assert.equal(generated.status, 0, generated.stderr);
-    const section = sectionOf(f.read(), "2026.11.11 - 2026-11-11");
+    const section = sectionOf(generated.stdout, "2026.11.11 - 2026-11-11");
     assert.match(section, /- Closure at the tag boundary \(boundary-closure\)/);
     // Git records only whole seconds: even .999 belongs to the tag's second.
     // Completion stays inside the window in every case, isolating closed_at.
@@ -175,9 +177,9 @@ test("the closure timestamp, not a re-attributed completion, protects a publishe
     status: "closed", release: "2026.11.11",
     completed_at: "2026-11-11T10:00:03Z", closed_at: "2026-11-14T08:55:52Z", updated_at: "2026-11-14T10:11:05Z",
   }]);
-  const generated = f.cli("--mode", "replace", "--output", "CHANGELOG.md");
+  const generated = f.cli("--stdout");
   assert.equal(generated.status, 0, generated.stderr);
-  const section = sectionOf(f.read(), "2026.11.11 - 2026-11-11");
+  const section = sectionOf(generated.stdout, "2026.11.11 - 2026-11-11");
   assert.match(section, /- Merged in the release, closed by the sweep \(sweep-merge-time\)/);
   assert.match(section, /### Dependencies/);
   for (const bullet of DEPENDENCY_BULLETS) assert.ok(section.includes(bullet), `kept ${bullet}`);
@@ -189,9 +191,9 @@ test("the closure timestamp, not a re-attributed completion, protects a publishe
     status: "closed", release: "2026.11.11",
     completed_at: "2026-11-14T09:00:00Z", closed_at: "2026-11-11T11:00:00Z", updated_at: "2026-11-14T09:00:00Z",
   }]);
-  const mirror = f.cli("--mode", "replace", "--output", "CHANGELOG.md");
+  const mirror = f.cli("--stdout");
   assert.equal(mirror.status, 0, mirror.stderr);
-  const mirrorSection = sectionOf(f.read(), "2026.11.11 - 2026-11-11");
+  const mirrorSection = sectionOf(mirror.stdout, "2026.11.11 - 2026-11-11");
   assert.match(mirrorSection, /- Closed in the window, completed late \(closed-in-window\)/);
   assert.doesNotMatch(mirrorSection, /### Dependencies/);
 });

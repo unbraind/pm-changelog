@@ -12,14 +12,14 @@ import { readProofBaseline } from "./proof-baseline.ts";
 import { listAllComplete } from "@unbrained/pm-cli/sdk";
 
 /** Run selected cases in an owned package and remove it even when a control fails. */
-export async function proveGeneratorDrift(only?: RegExp): Promise<void> {
+export async function proveGeneratorDrift(only?: RegExp, controlPattern?: string): Promise<void> {
   const scratch = mkdtempSync(join(tmpdir(), "pm-check-drift-revert-"));
-  try { await runCases(scratch, only); }
+  try { await runCases(scratch, only, controlPattern); }
   finally { rmSync(scratch, { recursive: true, force: true }); }
 }
 
 /** Stage the checked-out sources and run each requested behavioral mutation. */
-async function runCases(scratch: string, only?: RegExp): Promise<void> {
+async function runCases(scratch: string, only?: RegExp, controlPattern?: string): Promise<void> {
   for (const directory of ["src", "dist", "test", "docs", "scripts", ".github"]) cpSync(resolve(directory), join(scratch, directory), { recursive: true });
   for (const file of ["package.json", "manifest.json"]) cpSync(resolve(file), join(scratch, file));
   normalizeDriftProofInputs(scratch);
@@ -58,7 +58,7 @@ async function runCases(scratch: string, only?: RegExp): Promise<void> {
   }
   let passCount = 0;
   proof.run("fixed-controls", () => {
-    const baseline = run();
+    const baseline = run(controlPattern);
     assert.equal(baseline.status, 0, baseline.stdout + baseline.stderr);
     passCount = Number(/# pass (\d+)/.exec(baseline.stdout)?.[1] ?? 0);
     assert.ok(passCount > 0);
@@ -96,17 +96,20 @@ async function runCases(scratch: string, only?: RegExp): Promise<void> {
   const generator = join(scratch, "src/generator.ts"), fixedGenerator = readFileSync(generator, "utf8");
   mutationCase("remove-previous-rendering-profile", "^same real tracker:", 1, (check) => {
     try {
-      const from = "let next = !RENDERING_PROFILES[renderingVersion].modernMarkdown ? existing : omitEmptyUnreleasedSections(existing);";
+      const call = "omitEmptyUnreleasedSections(existing, renderingVersion, configuredTitleEnd(existing, options.title, renderingVersion), knownKeys);";
+      const from = `const initial = !RENDERING_PROFILES[renderingVersion].modernMarkdown ? { markdown: existing, blocks: undefined }
+    : ${call}`;
       assert.ok(fixedGenerator.includes(from));
-      writeFileSync(generator, fixedGenerator.replace(from, "let next = omitEmptyUnreleasedSections(existing);"));
+      writeFileSync(generator, fixedGenerator.replace(from, `const initial = ${call}`));
       check();
     } finally { writeFileSync(generator, fixedGenerator); }
   });
   mutationCase("remove-previous-dependency-selection", "^previous dependency selection", 1, (check) => {
     try {
-      const from = "if (!RENDERING_PROFILES[renderingVersion].modernMarkdown) {";
+      const from = 'findMarkdownHeadings(result.stdout, "##", renderingVersion)';
+      const to = 'findMarkdownHeadings(result.stdout, "##", RENDERING_VERSION)';
       assert.ok(fixedGenerator.includes(from));
-      writeFileSync(generator, fixedGenerator.replace(from, "if (false) {"));
+      writeFileSync(generator, fixedGenerator.replace(from, to));
       check();
     } finally { writeFileSync(generator, fixedGenerator); }
   });
@@ -165,7 +168,7 @@ async function runCases(scratch: string, only?: RegExp): Promise<void> {
   });
   mutationCase("remove-historical-rendering-match", "^retained pre-2026", 1, (check) => {
     try {
-      const from = "sameChangelogText(committed, profile.render())";
+      const from = "sameChangelogText(before, trimEnd(profile.render()))";
       assert.ok(fixedDrift.includes(from));
       writeFileSync(driftFile, fixedDrift.replace(from, "false"));
       check();
@@ -242,11 +245,11 @@ async function runCases(scratch: string, only?: RegExp): Promise<void> {
     { name: "ignore-frozen-facets", path: "scripts/attribute-rendering-release.ts", from: '|| !isDeepStrictEqual(item.change_facets, frozen.change_facets)', to: '', pattern: "^frozen delivery facts", test: "test/release-rendering-attribution.test.ts" },
     { name: "posix-only-copied-command-assertion", path: "test/check-generator-drift.test.ts", from: 'assert.equal(command, regenerationCommand({}, argv, shell === "powershell" ? "win32" : "linux").command);', to: 'assert.match(command, /^pm --path /);', pattern: "^copied-command fixtures", test: "test/check-generator-drift.test.ts" },
     { name: "copied-command-uses-default-shell", path: "test/check-generator-drift.test.ts", from: 'return shell === "powershell"', to: 'return false', pattern: "^copied-command fixtures", test: "test/check-generator-drift.test.ts" },
-    { name: "document-helper-as-receipt", path: "docs/usage.md", from: 'including entry-only reorders without that evidence, are `tracker_changed`.', to: 'The file receipt can report `reorder_only`.', pattern: "^stdout checks", test: "test/check-generator-drift.test.ts" },
+    { name: "document-helper-as-receipt", path: "docs/usage.md", from: 'reports `rendering_changed`.', to: 'reports `reorder_only`.', pattern: "^stdout checks", test: "test/check-generator-drift.test.ts" },
     { name: "drop-release-decision-base", path: "package.json", from: '$(git rev-parse HEAD)', to: 'invalid-base', pattern: "^selected release attributes", test: "test/release-rendering-attribution.test.ts" },
     { name: "new-format-in-old-profiles", path: "src/generator.ts", from: 'contractFormatting: false', to: 'contractFormatting: true', all: true, pattern: "^published legacy contract", test: "test/check-generator-drift.test.ts" },
-    { name: "assert-cli-committed-version", path: "src/cli.ts", from: 'matches rendering profile ${diagnosis.comparedVersion}', to: 'committed rendering ${diagnosis.comparedVersion}', pattern: "^published 2026", test: "test/check-generator-drift.test.ts" },
-    { name: "assert-extension-committed-version", path: "src/extension.ts", from: 'matches rendering profile ${drift.comparedVersion}', to: 'committed rendering ${drift.comparedVersion}', pattern: "^retained pre-2026", test: "test/check-generator-drift.test.ts" },
+    { name: "assert-cli-committed-version", path: "src/check-diagnostics.ts", from: 'matches rendering profile ${comparedVersion}', to: 'committed rendering ${comparedVersion}', pattern: "^published 2026", test: "test/check-generator-drift.test.ts" },
+    { name: "assert-extension-committed-version", path: "src/check-diagnostics.ts", from: 'matches rendering profile ${comparedVersion}', to: 'committed rendering ${comparedVersion}', pattern: "^retained pre-2026", test: "test/check-generator-drift.test.ts" },
     { name: "consumer-tracker-instructions", path: "docs/consumer-upgrades.md", from: "run this query from its root", to: "run this query from a consumer root", pattern: "^package catalog documentation", test: "test/check-generator-drift.test.ts" },
   ]) {
     mutationCase(mutation.name, mutation.pattern, 1, (check) => {
@@ -299,7 +302,7 @@ async function runCases(scratch: string, only?: RegExp): Promise<void> {
     });
   }
   proof.run("restored-controls", () => {
-    const restored = run();
+    const restored = run(controlPattern);
     assert.equal(restored.status, 0, restored.stdout + restored.stderr);
     assert.match(restored.stdout, new RegExp(`# pass ${passCount}\\b`));
     console.log(JSON.stringify({ fixed_pass: passCount, restored_pass: passCount }));
@@ -309,5 +312,11 @@ async function runCases(scratch: string, only?: RegExp): Promise<void> {
 }
 
 if (isMainInvocation(process.argv, import.meta.url)) {
-  await proveGeneratorDrift(process.argv.includes("--baseline-only") ? /^(fixed|restored)-controls$/ : undefined);
+  if (process.argv.includes("--baseline-only")) {
+    // The full file already runs in CI. Exercise both real-tracker check
+    // controls in each portable package without repeating unrelated fixtures.
+    await proveGeneratorDrift(/^(fixed|restored)-controls$/, "^real non-git tracker:");
+  } else {
+    await proveGeneratorDrift();
+  }
 }

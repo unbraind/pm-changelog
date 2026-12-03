@@ -34,8 +34,9 @@ export declare function observeCheckDrift(committed: string, generated: string, 
     unidentified_rows?: UnidentifiedRow[] | undefined;
 };
 /** Build the same classification, diagnostic and recovery receipt for both file-check commands. */
-export declare function describeCheckDrift(committed: string, generated: string, options: WriteChangelogOptions, parsed: RegenerationOptions, invocation: readonly string[]): {
+export declare function describeCheckDrift(committed: string, generated: string, options: WriteChangelogOptions, parsed: RegenerationOptions, invocation: readonly string[], hostPreview?: readonly string[]): {
     classification: import("./check-drift.ts").CheckDriftClassification;
+    explanation: string;
     message: string;
     details: {
         drift: {
@@ -52,6 +53,7 @@ export declare function describeCheckDrift(committed: string, generated: string,
             unidentified_rows_count?: number | undefined;
             unidentified_rows?: UnidentifiedRow[] | undefined;
         };
+        remedy: string;
         rendering_version: string;
         previous_rendering_version: string;
         rendering_changed_in?: string | undefined;

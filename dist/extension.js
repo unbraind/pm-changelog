@@ -9,7 +9,7 @@ import { CONSUMER_UPGRADE_FLAGS, runConsumerUpgradesCommand } from "./consumer-u
 import { DirectoryReleaseMilestoneStore, assertTrackerMilestoneOptions, createReleaseMilestone, readReleaseMilestones, readTrackerReleaseSnapshot, resolveTrackerReleaseHistory } from "./milestones.js";
 import { auditChangelogClaims, assertChangelogClaims, formatClaimAudit, parseClaimTestReceipts } from "./claim-audit.js";
 import { countNonChangeClosures } from "./closure-policy.js";
-import { PENDING_ONLY_MESSAGE, canonicalRegenerationOptions, regenerationCommand, regenerationOptionsCarryCredentials } from "./check-drift.js";
+import { PENDING_ONLY_MESSAGE, PENDING_ONLY_REMEDY, canonicalRegenerationOptions, regenerationCommand, regenerationOptionsCarryCredentials } from "./check-drift.js";
 import { describeCheckDrift } from "./check-diagnostics.js";
 import { RENDERING_VERSION, PREVIOUS_RENDERING_VERSION, assertRequestedRelease, requestedReleaseSuppressed, MissingRequestedReleaseError, buildChangelogDocument, createChangelog, createChangelogSummary, explainChangelogSelection, formatSummaryLine, lintChangelogEntries, parseChangelogEntryFrom, mergeChangelog, resolveInstalledPmCommand, suggestSemver, writeChangelog } from "./generator.js";
 import { MissingTagHistoryError, resolveGenerationReleaseWindows, resolveReleaseContext, resolveReleaseTagWindowResolution, } from "./release-context.js";
@@ -33,10 +33,11 @@ function hostedDriftReceiptDetails(details, guidance) {
     const { regeneration_argv: _argv, ...rest } = details;
     if (!guidance)
         return rest;
+    const { remedy: _remedy, ...replayDetails } = rest;
     const { argv, argv_json } = guidance;
     return argv_json === JSON.stringify(argv)
-        ? { ...rest, regeneration_argv: argv }
-        : { ...rest, regeneration_argv_json: argv_json };
+        ? { ...replayDetails, regeneration_argv: argv }
+        : { ...replayDetails, regeneration_argv_json: argv_json };
 }
 /** Reserve bytes for PM's formatting, refusal metadata and compact recovery fields. */
 const HOSTED_ERROR_ENVELOPE_BYTES = { text: 512, json: 1024 };
@@ -199,13 +200,15 @@ export default defineExtension({
                 { long: "--no-dependency-updates", description: "Disable git notes including the itemless default" },
                 { long: "--no-pending-release", description: "Nothing is being released right now: suppress the pending release window for an untagged package version" },
                 { long: "--check-pending", description: "Strict file check including pending notes; implies --check" },
+                { long: "--check-preview", description: "Return the full output expected by a file check without writing it" },
                 { long: "--check", description: "Check released history; pending notes are advisory" },
             ],
             async run(ctx) {
                 const output = ctx.options["output"] ?? "CHANGELOG.md";
-                const stdout = Boolean(ctx.options["stdout"]);
+                const checkPreview = booleanOption(ctx.options, "check-preview", "checkPreview");
+                const stdout = checkPreview || Boolean(ctx.options["stdout"]);
                 const checkPending = booleanOption(ctx.options, "check-pending", "checkPending");
-                const check = checkPending || Boolean(ctx.options["check"]);
+                const check = checkPreview || checkPending || Boolean(ctx.options["check"]);
                 const groupByOption = stringOption(ctx.options, "group-by", "groupBy") ?? "version";
                 const modeOption = ctx.options["mode"] ?? "replace";
                 // Throw (with a numeric exitCode) rather than returning { error }: the
@@ -342,7 +345,7 @@ export default defineExtension({
                 // Full-file history preserves sectionless releases; extraction and
                 // limited history still require the requested version, as in the CLI.
                 if (!requestedReleaseSuppressed(generationOptions) &&
-                    (!allReleaseTags || stdout || limitValue !== undefined || generationOptions.sinceVersion !== undefined))
+                    (!allReleaseTags || (stdout && !checkPreview) || limitValue !== undefined || generationOptions.sinceVersion !== undefined))
                     withRequestedReleaseDiagnostics(() => assertRequestedRelease(generationOptions));
                 if (check) {
                     for (const warning of lintChangelogEntries(generationOptions))
@@ -415,11 +418,13 @@ export default defineExtension({
                         ...(selectionReport ? { selection_report: selectionReport } : {}),
                     });
                 }
-                const generated = createChangelog(generationOptions);
                 if (stdout) {
-                    const merged = mode === "prepend"
-                        ? mergeChangelog(undefined, generated.markdown, { title: titleOption })
-                        : { markdown: generated.markdown, action: "replaced", changed: true };
+                    const generated = createChangelog(generationOptions);
+                    const merged = checkPreview
+                        ? writeChangelog({ ...generationOptions, output, mode, check, checkPending })
+                        : mode === "prepend"
+                            ? mergeChangelog(undefined, generated.markdown, { title: titleOption })
+                            : { markdown: generated.markdown, action: "replaced", changed: true };
                     return {
                         changelog: merged.markdown,
                         action: merged.action,
@@ -439,7 +444,7 @@ export default defineExtension({
                 if (result.changed && check) {
                     const committed = existsSync(result.output) ? readFileSync(result.output, "utf-8") : "";
                     const parsed = canonicalRegenerationOptions(ctx.options, generateCommand.flags ?? []);
-                    const { classification, message: driftExplanation, details, guidance } = describeCheckDrift(committed, result.markdown, { ...generationOptions, output, mode, checkPending }, parsed, extensionRegenerationInvocation(ctx.pm_root, ctx.global.json));
+                    const { classification, explanation: driftExplanation, details, guidance } = describeCheckDrift(committed, result.markdown, { ...generationOptions, output, mode, checkPending }, parsed, extensionRegenerationInvocation(ctx.pm_root, ctx.global.json), extensionRegenerationInvocation(ctx.pm_root, true));
                     // Keep the host from echoing a second, unbounded copy of the input.
                     const privateReplay = guidance
                         ? guidance.omission_reason === "credentials"
@@ -458,7 +463,7 @@ export default defineExtension({
                     const title = `Changelog is out of date: ${result.output}`;
                     const remedy = guidance?.command
                         ? " Use the supplied regeneration command."
-                        : guidance ? ` ${guidance.message}` : "";
+                        : guidance ? ` ${guidance.message}` : `\n${details.remedy}`;
                     const detail = `${title}\n${driftExplanation}${remedy}`;
                     // The budget that fits the payload must be the one the host emits with:
                     // `--output-format json` is a JSON encoding even without `--json`.
@@ -474,11 +479,14 @@ export default defineExtension({
                     };
                     // A withheld replay stays atomic: the structured receipt drops every
                     // regeneration field with it instead of leaking the oversized argv.
-                    const receiptDetails = rerunOriginal
+                    const compactManual = !fits && guidance === undefined;
+                    const receiptDetails = rerunOriginal || compactManual
                         ? { drift: details.drift, rendering_version: details.rendering_version, previous_rendering_version: details.previous_rendering_version,
                             ...(details.rendering_changed_in ? { rendering_changed_in: details.rendering_changed_in, compared_rendering_version: details.compared_rendering_version } : {}) }
                         : fullDetails;
-                    const message = fits ? detail : compactHostedDriftDetail(title, `${driftExplanation}${rerunOriginal ? "" : remedy}`, { ...action, details: receiptDetails }, json);
+                    const compactRemedy = compactManual ? "\nRemedy: Manual repair required. Review a read-only check preview."
+                        : rerunOriginal ? "" : remedy;
+                    const message = fits ? detail : compactHostedDriftDetail(title, `${driftExplanation}${compactRemedy}`, { ...action, details: receiptDetails }, json);
                     // The default text diagnostic stays compact; the structured details
                     // travel only with an encoding the host renders within its own budget.
                     throw new PmCliError(message, EXIT_CODE.GENERIC_FAILURE, {
@@ -486,11 +494,11 @@ export default defineExtension({
                         ...(structured ? { details: receiptDetails } : {}),
                     });
                 }
-                const pendingMessage = result.message ?? PENDING_ONLY_MESSAGE;
+                const pendingMessage = (result.message ?? PENDING_ONLY_MESSAGE) + "\n" + PENDING_ONLY_REMEDY;
                 if (result.classification)
                     console.error(pendingMessage);
                 return {
-                    ...(result.classification ? { classification: result.classification, message: pendingMessage } : {}),
+                    ...(result.classification ? { classification: result.classification, message: pendingMessage, remedy: PENDING_ONLY_REMEDY } : {}),
                     file: result.output,
                     action: result.action,
                     changed: result.changed,

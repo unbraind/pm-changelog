@@ -1,14 +1,17 @@
-import { normalizeLineEndings, sameChangelogText } from "./line-endings.ts";
+import { normalizeLineEndings, sameChangelogText, trimMarkdownBlankLinesAtEnd } from "./line-endings.ts";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import * as pmSdk from "@unbrained/pm-cli/sdk";
-
-import type { ChangelogReleaseWindow } from "./types.ts";
+import type { Definition } from "mdast";
+import type { ChangelogOutputMode, ChangelogReleaseWindow } from "./types.ts";
 
 /** Failure categories describe observable output, never a successful check. */
 export type CheckDriftClassification = "reorder_only" | "rendering_changed" | "tracker_changed";
 
 /** The original advisory for file checks with only Unreleased drift. */
 export const PENDING_ONLY_MESSAGE = "Drift classification: pending_only. Only Unreleased differs.";
+
+/** Ordinary checks already succeed when all drift is confined to pending notes. */
+export const PENDING_ONLY_REMEDY = "Remedy: No change is required. The check already passes.";
 
 /** Read the prepared heading from the tag resolver's synthetic window. */
 export function preparedReleaseHeading(windows?: readonly ChangelogReleaseWindow[]): string | undefined {
@@ -48,37 +51,83 @@ function dotlessIMarker(markdown: string): string | undefined {
   return undefined;
 }
 
-/** Compare the first definition of each retained link or image reference.
+/** Find the first definition of each retained link or image reference.
  * Parse the whole input so definitions in pending, nested, or later blocks can
- * still resolve retained text. Walk in source order so the pending cursor only
- * advances. Definition layout and shadowed definitions have no link effect. */
-export function retainedReferenceDefinitions(markdown: string, pending: readonly (readonly [number, number])[]): string | undefined {
-  if (!markdown.includes("]:")) return "[]";
+ * still resolve retained text. Walk in source order so the skip cursor only
+ * advances. */
+function referenceDefinitionsInUse(markdown: string, skipped: readonly (readonly [number, number])[]) {
   const marker = markdown.includes("ı") ? dotlessIMarker(markdown) : "";
   if (marker === undefined) return undefined;
   const source = marker ? markdown.replaceAll("ı", marker) : markdown;
-  const nodes = fromMarkdown(source).children.reverse();
-  const firstDefinitions = new Map<string, readonly [string, string | null]>();
+  const sourceLabels = new WeakMap<Definition, string>();
+  const children = fromMarkdown(source, { mdastExtensions: [{ exit: {
+    /** Capture the source spelling without blockquote or list prefixes. */
+    definitionLabel(token) {
+      const definition = this.stack.at(-1) as Definition;
+      sourceLabels.set(definition, this.sliceSerialize(token));
+    },
+  } }] }).children;
+  const topLevel = new Set(children);
+  const nodes = children.reverse();
+  const firstDefinitions = new Map<string, Definition>();
   const retainedLabels = new Set<string>();
-  let pendingIndex = 0;
+  let skipIndex = 0;
   for (let node = nodes.pop(); node; node = nodes.pop()) {
     if (node.type === "definition" && !firstDefinitions.has(node.identifier)) {
-      firstDefinitions.set(node.identifier, [node.url, node.title ?? null]);
+      firstDefinitions.set(node.identifier, node);
     }
     if (node.type === "linkReference" || node.type === "imageReference") {
       const offset = node.position!.start.offset!;
-      while (pending[pendingIndex] && pending[pendingIndex][1] <= offset) pendingIndex++;
-      if (!pending[pendingIndex] || offset < pending[pendingIndex][0]) retainedLabels.add(node.identifier);
+      while (skipped[skipIndex] && skipped[skipIndex][1] <= offset) skipIndex++;
+      if (!skipped[skipIndex] || offset < skipped[skipIndex][0]) retainedLabels.add(node.identifier);
     }
     if ("children" in node) {
       for (let index = node.children.length - 1; index >= 0; index--) nodes.push(node.children[index]!);
     }
   }
+  /** Undo the case-folding protection in parsed values. */
   const restore = (value: string): string => marker ? value.replaceAll(marker, "ı") : value;
-  return JSON.stringify([...retainedLabels].map((label) => {
-    const [url, title] = firstDefinitions.get(label)!;
-    return [restore(label), restore(url), title === null ? null : restore(title)];
-  }));
+  return { definitions: [...retainedLabels].map(label => firstDefinitions.get(label)!), restore, topLevel, sourceLabels, firstDefinitions };
+}
+
+/** Compare the effective definitions independently of layout or shadowed definitions. */
+export function retainedReferenceDefinitions(markdown: string, pending: readonly (readonly [number, number])[]): string | undefined {
+  if (!markdown.includes("]:")) return "[]";
+  const references = referenceDefinitionsInUse(markdown, pending);
+  return references && JSON.stringify(references.definitions.map(({ identifier, url, title }) =>
+    [references.restore(identifier), references.restore(url), title == null ? null : references.restore(title)]));
+}
+
+/** Keep the parsed value of a definition when moving it out of a Markdown container. */
+function escapeDefinitionValue(value: string): string {
+  return value.replace(/[&<>"\\\t\r\n]/gu, character => `&#${character.charCodeAt(0)};`);
+}
+
+/** Copy original winners when a replace would remove or shadow a definition
+ * used by retained Markdown. Install these ahead of new definitions. */
+export function copyDisplacedReferenceDefinitions(
+  markdown: string, skipped: readonly (readonly [number, number])[], candidate: string,
+): string[] | undefined {
+  if (markdown === candidate || !markdown.includes("]:")) return [];
+  const references = referenceDefinitionsInUse(markdown, skipped);
+  if (!references || !references.definitions.length) return references && [];
+  const next = referenceDefinitionsInUse(candidate, []);
+  if (!next) return undefined;
+  const { definitions, restore, topLevel, sourceLabels } = references;
+  const candidates = new Map([...next.firstDefinitions].map(([label, node]) => [next.restore(label), node]));
+  return definitions
+    .filter(node => {
+      const other = candidates.get(restore(node.identifier));
+      return other === undefined || next.restore(other.url) !== restore(node.url)
+        || (other.title == null ? null : next.restore(other.title)) !== (node.title == null ? null : restore(node.title));
+    })
+    .sort((left, right) => left.position!.start.offset! - right.position!.start.offset!)
+    .map(node => {
+      if (topLevel.has(node)) return markdown.slice(node.position!.start.offset!, node.position!.end.offset!);
+      const label = restore(sourceLabels.get(node)!).replace(/[ \t]*[\r\n]+[ \t\r\n]*/gu, " ");
+      const title = node.title == null ? "" : ` "${escapeDefinitionValue(restore(node.title))}"`;
+      return `${label}: <${escapeDefinitionValue(restore(node.url))}>${title}`;
+    });
 }
 
 /** Canonicalize complete entry blocks within each heading-delimited section.
@@ -151,11 +200,14 @@ export function classifyCheckDrift(committed: string, generated: string, previou
 
 /** One retained comparison profile with the upgrade that changed its output. */
 export interface HistoricalRenderingComparison { version: string; changedIn: string; render: () => string }
-/** Exact historical matches retain their upgrade evidence beyond the last release. */
-export function diagnoseCheckDrift(committed: string, generated: string, current: string, comparisons: readonly HistoricalRenderingComparison[]): { classification: CheckDriftClassification; changedIn?: string; comparedVersion?: string } {
-  if (!sameChangelogText(committed, generated)) {
+/** Compare historical renders with the check mode's end-of-file rules.
+ * Prepend ignores final blank lines and keeps hard-break spaces significant. */
+export function diagnoseCheckDrift(committed: string, generated: string, current: string, comparisons: readonly HistoricalRenderingComparison[], mode: ChangelogOutputMode = "replace"): { classification: CheckDriftClassification; changedIn?: string; comparedVersion?: string } {
+  const trimEnd = mode === "prepend" ? trimMarkdownBlankLinesAtEnd : (markdown: string) => markdown.trimEnd();
+  const before = trimEnd(committed);
+  if (!sameChangelogText(before, trimEnd(generated))) {
     for (const profile of comparisons) {
-      if (profile.version !== current && sameChangelogText(committed, profile.render())) {
+      if (profile.version !== current && sameChangelogText(before, trimEnd(profile.render()))) {
         return { classification: "rendering_changed", changedIn: profile.changedIn, comparedVersion: profile.version };
       }
     }

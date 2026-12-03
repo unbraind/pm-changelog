@@ -88,6 +88,93 @@ async function fixture(t: TestContext, extra: string | readonly string[] = "pm-c
   return { cwd, pmRoot, output, args, run, add };
 }
 
+test("applying each printed check remedy clears the next file check", async (t) => {
+  const older = { id: "older", title: "Original delivery", type: "Task", status: "closed", release: "1.0.0" };
+  const newer = { ...older, id: "newer", title: "Recent delivery", release: "2.0.0" };
+  const late = { ...older, id: "late", title: "Late delivery" };
+  const pending = { id: "pending", title: "Pending delivery", type: "Task", status: "closed" };
+  const base = { items: [older, newer, pending], groupBy: "release" as const };
+  const current = createChangelog(base).markdown;
+  const contract = { ...older, type: "Issue", close_reason: "Implemented ordering", contract_change: {
+    api: "listAllComplete", before: "Rows were unordered", after: "Rows use ID order", migrate: "Sort explicitly for other orders",
+  } };
+  const contractual = { ...base, items: [contract, newer] };
+  const legacy = createChangelog(contractual, undefined, "2026.11.7").markdown;
+  const emptyPending = "## Unreleased\n\nNo changes.\n\n";
+  const otherHistory = "\n## 0.1.0\n\nHistorical notes outside generation scope.\n";
+
+  for (const scenario of [
+    { name: "late item in a published release", items: [...base.items, late], before: current, classification: "tracker_changed", remedy: "manual", flags: ["--mode=prepend"] },
+    { name: "historical published contract formatting", items: contractual.items, before: legacy, classification: "rendering_changed", remedy: "manual", flags: ["--mode=prepend"] },
+    { name: "published entry reorder in prepend mode", items: [...base.items, late],
+      before: createChangelog({ ...base, items: [...base.items, late] }).markdown.replace(
+        /(- [^\n]+\([^)]+\)\n)(- [^\n]+\([^)]+\)\n)$/u, "$2$1") + otherHistory,
+      classification: "tracker_changed", remedy: "manual", flags: ["--mode=prepend"], retain: otherHistory, orderOnly: true },
+    { name: "missing release", items: base.items, before: createChangelog({ ...base, items: [older, pending] }).markdown,
+      classification: "tracker_changed", remedy: "command" },
+    { name: "strict pending entry reorder", items: [...base.items, { ...pending, id: "second", title: "Second delivery" }],
+      before: current.replace("- Pending delivery (pending)\n", "- Second delivery (second)\n- Pending delivery (pending)\n"),
+      classification: "tracker_changed", remedy: "command", flags: ["--check-pending"], orderOnly: true },
+    { name: "obsolete empty pending block", items: contractual.items, before: createChangelog(contractual).markdown.replace(
+        "# Changelog\n\n", "# Changelog\n\n" + emptyPending),
+      classification: "rendering_changed", remedy: "command", flags: ["--mode=prepend", "--check-pending"] },
+    { name: "pending advisory", items: base.items, before: current.replace("Pending delivery", "Stale pending delivery"),
+      classification: "pending_only", remedy: "none" },
+    { name: "published content from stdin", items: [...base.items, late], before: current, classification: "tracker_changed",
+      remedy: "pipe", flags: ["--stdin", "--mode=prepend"] },
+  ]) {
+    await t.test(scenario.name, (subtest) => {
+      const cwd = mkdtempSync(join(tmpdir(), "pm-check-remedy-"));
+      subtest.after(() => rmSync(cwd, { recursive: true, force: true }));
+      const output = join(cwd, "CHANGELOG.md");
+      const input = JSON.stringify(scenario.items);
+      const usesStdin = scenario.remedy === "pipe";
+      writeFileSync(join(cwd, "items.json"), input);
+      writeFileSync(output, scenario.before);
+      const args = ["--group-by=release", "--no-dependency-updates", "--check", "--no-check-diff",
+        ...(usesStdin ? [] : ["--input=items.json"]), ...scenario.flags ?? []];
+      const run = (extra: string[] = []) => spawnSync(process.execPath, [CLI, ...args, ...extra], { cwd, input, encoding: "utf8" });
+      const failure = run();
+      const advisory = scenario.remedy === "none";
+      assert.equal(failure.status, advisory ? 0 : 1, failure.stderr);
+      assert.match(failure.stderr, new RegExp(`Drift classification: ${scenario.classification}\\b`));
+      const receipt = JSON.parse(run(["--json"]).stdout);
+      assert.equal(receipt.classification, scenario.classification);
+      if (scenario.orderOnly) assert.equal(receipt.drift.order_only, true, failure.stderr);
+      assert.match(receipt.remedy, /^Remedy: /u, failure.stderr);
+      assert.equal(readFileSync(output, "utf8"), scenario.before, "check is read-only");
+      const shell = regenerationCommand({}, []).shell;
+
+      if (advisory) {
+        assert.match(receipt.remedy, /No change is required/u);
+      } else if (scenario.remedy === "command") {
+        assert.ok(receipt.remedy.startsWith(`Remedy: Run ${receipt.regeneration_command}`));
+        const printed = /^Remedy: Run (.+?)(?: \(PowerShell\); argv .*)?\. Then rerun the original check\.$/mu.exec(failure.stderr);
+        assert.ok(printed, failure.stderr);
+        const result = runCopiedCommand(printed[1]!, receipt.regeneration_shell, cwd);
+        assert.equal(result.status, 0, result.stderr);
+      } else {
+        assert.match(receipt.remedy, /Manual repair required.*apply the changes from the preview/u);
+        assert.equal(receipt.regeneration_command, undefined);
+        assert.equal(receipt.regeneration_argv, undefined);
+        assert.ok(failure.stderr.includes(receipt.remedy), failure.stderr);
+        const command = /^Preview: (.+)$/mu.exec(failure.stderr);
+        const preview = usesStdin
+          ? run(["--check-preview"])
+          : runCopiedCommand(command?.[1] ?? assert.fail(receipt.remedy), shell, cwd);
+        if (usesStdin) assert.match(receipt.remedy, /replay the original pipe with the same input/u);
+        assert.equal(preview.status, 0, preview.stderr);
+        assert.equal(readFileSync(output, "utf8"), scenario.before, "preview is read-only");
+        if (scenario.retain) assert.ok(preview.stdout.endsWith(scenario.retain));
+        writeFileSync(output, preview.stdout);
+      }
+
+      const checked = run();
+      assert.equal(checked.status, 0, checked.stderr);
+    });
+  }
+});
+
 /** Load the packaged extension through the pinned PM host in a disposable tracker. */
 function installFixtureExtension(pmRoot: string): void {
   const installed = join(pmRoot, "extensions/pm-changelog");
@@ -109,12 +196,13 @@ test("real non-git tracker: a current-rendering reorder is tracker_changed and s
   assert.equal(entries.length, 2);
   const committed = current.replace(entries.join("\n"), [...entries].reverse().join("\n"));
   writeFileSync(f.output, committed);
-  const result = run(["--check"]);
+  const result = run(["--check", "--mode=prepend"]);
   assert.equal(result.status, 1);
   assert.match(result.stderr, /Drift classification: tracker_changed/);
   assert.match(result.stderr, /completed_at edit or manual reorder/);
   assert.doesNotMatch(result.stderr, /one-time regeneration/);
-  const json = run(["--check", "--json"]);
+  assert.doesNotMatch(result.stderr, /^Run /mu);
+  const json = run(["--check", "--json", "--mode=prepend"]);
   assert.equal(json.status, 1);
   const receipt = JSON.parse(json.stdout);
   assert.equal(receipt.classification, "tracker_changed");
@@ -129,11 +217,18 @@ test("real non-git tracker: a current-rendering reorder is tracker_changed and s
   assert.deepEqual(receipt.drift.moved_rows.map(({ item }: { item: string | null }) => item), [null, null]);
   assert.match(result.stderr, /Moved: Unidentified row Delivered check-beta \(check-beta\) 1.2.0 - 2026-11-01 #1 → #2/);
   assert.equal(readFileSync(f.output, "utf8"), committed, "check never writes");
-  assertCopiedCommand(receipt.regeneration_command, receipt.regeneration_argv, receipt.regeneration_shell);
-  const fixed = runCopiedCommand(receipt.regeneration_command, receipt.regeneration_shell, f.cwd);
-  assert.equal(fixed.status, 0, fixed.stderr);
-  assert.equal(readFileSync(f.output, "utf8"), current);
+  assert.equal(receipt.regeneration_command, undefined);
+  assert.equal(receipt.regeneration_argv, undefined);
+  const strict = run(["--check-pending", "--mode=prepend", "--json"]);
+  assert.equal(strict.status, 1, strict.stderr);
+  const strictReceipt = JSON.parse(strict.stdout);
+  assert.equal(strictReceipt.drift.order_only, true);
+  assert.equal(strictReceipt.regeneration_command, undefined);
+  const preserved = run();
+  assert.equal(preserved.status, 0, preserved.stderr);
+  assert.equal(readFileSync(f.output, "utf8"), committed);
   assert.equal(run(["--check"]).status, 0);
+  assert.equal(run(["--check", "--mode=prepend"]).status, 1);
   writeFileSync(f.output, current.replace(heading, heading + "\n## Unreleased\n\nNo changes.\n"));
   const upgrade = run(["--check-pending", "--mode", "prepend", "--json"]);
   assert.equal(upgrade.status, 1);
@@ -160,11 +255,11 @@ test("real non-git tracker: a current-rendering reorder is tracker_changed and s
 test("real non-git tracker: a new item is tracker_changed and still exits 1", async (t) => {
   const f = await fixture(t);
   await f.add("check-new");
-  const text = f.run(["--check"]);
+  const text = f.run(["--check", "--mode=prepend"]);
   assert.equal(text.status, 1);
   assert.match(text.stderr, /Drift classification: tracker_changed/);
   assert.doesNotMatch(text.stderr, /one-time regeneration/);
-  const json = f.run(["--check", "--json"]);
+  const json = f.run(["--check", "--json", "--mode=prepend"]);
   assert.equal(json.status, 1);
   assert.equal(JSON.parse(json.stdout).classification, "tracker_changed");
   assert.equal(JSON.parse(json.stdout).regeneration_command, undefined);
@@ -230,14 +325,14 @@ test("in-process checks expose all three diagnoses on the same real tracker", as
   try {
     const check = async (extra: string[] = []) => {
       captured = "";
-      await cliTestSurface.main([...f.args, "--output", f.output, "--check", "--json", "--no-check-diff", ...extra]);
+      await cliTestSurface.main([...f.args, "--output", f.output, "--check", "--json", "--no-check-diff", "--mode=prepend", ...extra]);
       assert.equal(process.exitCode, 1);
       return JSON.parse(captured);
     };
     writeFileSync(f.output, original.replace(entries.join("\n"), [...entries].reverse().join("\n")));
     const reorder = await check();
     assert.equal(reorder.classification, "tracker_changed");
-    assertCopiedCommand(reorder.regeneration_command, reorder.regeneration_argv, reorder.regeneration_shell);
+    assert.equal(reorder.regeneration_command, undefined);
     assert.equal(reorder.drift.order_only, true);
     writeFileSync(f.output, original.replace("# Changelog\n", "# Changelog\n\n## Unreleased\n\nNo changes.\n"));
     assert.equal((await check(["--check-pending", "--mode", "prepend"])).classification, "rendering_changed");
@@ -677,11 +772,11 @@ test("standalone diagnostics withhold links in unidentified samples when the dif
   const committed = current.replace(/^- /m, `- See [notes](${privateLink})\n- See ${bareUrl}\n- `);
   assert.notEqual(committed, current);
   writeFileSync(f.output, committed);
-  const text = f.run(["--check", "--no-check-diff"]);
+  const text = f.run(["--check", "--mode=prepend", "--no-check-diff"]);
   assert.equal(text.status, 1, text.stderr);
   assert.match(text.stderr, /Unidentified: committed .* #1 \[text withheld\]/u);
   assert.doesNotMatch(text.stdout + text.stderr, privateMarker);
-  const json = f.run(["--check", "--no-check-diff", "--json"]);
+  const json = f.run(["--check", "--mode=prepend", "--no-check-diff", "--json"]);
   assert.equal(json.status, 1, json.stderr);
   const { drift } = JSON.parse(json.stdout);
   assert.deepEqual(drift.unidentified_rows.slice(0, 2).map(({ row, text }: { row: number; text: string }) => [row, text]),
@@ -730,6 +825,14 @@ test("standalone diagnostics withhold a credential-bearing regeneration", async 
     assert.deepEqual(receipt.regeneration_argv, []);
     assert.equal(receipt.regeneration_input_required, true);
     assert.doesNotMatch(checked.stdout, /synthetic-title-marker/);
+
+    writeFileSync(f.output, current.replace("Delivered check-alpha", "Changed published entry"));
+    const manual = f.run([...args, "--check-pending", "--json", "--no-check-diff"]);
+    assert.equal(manual.status, 1, manual.stderr);
+    const manualReceipt = JSON.parse(manual.stdout);
+    assert.match(manualReceipt.remedy, /original options privately with --check-preview/);
+    assert.equal(manualReceipt.regeneration_command, undefined);
+    assert.doesNotMatch(manual.stdout + manual.stderr, /synthetic-title-marker/);
   }
 });
 
@@ -791,7 +894,7 @@ test("same-version reorder never becomes an upgrade even when a supplied rendere
   assert.equal(classify(reordered, current, () => reordered, { current: RENDERING_VERSION, previous: PREVIOUS_RENDERING_VERSION }), "reorder_only");
   assert.equal(classify(reordered, current, () => current, { current: RENDERING_VERSION, previous: PREVIOUS_RENDERING_VERSION }), "tracker_changed");
   await runUpdate("check-beta", { completedAt: "2026-11-02T00:00:00Z" }, { path: f.pmRoot });
-  const checked = f.run(["--check", "--json"]);
+  const checked = f.run(["--check", "--json", "--mode=prepend"]);
   assert.equal(checked.status, 1);
   const receipt = JSON.parse(checked.stdout);
   assert.equal(receipt.classification, "tracker_changed");
@@ -844,7 +947,7 @@ test("historical dependency profiles reproduce published subject-matcher bytes i
   const modern = published.replace("- Bump lower fixture", "- Bump mixed fixture (#3)\n- Bump upper fixture (#2)\n- Bump lower fixture");
   for (const extra of [{}, { releaseWindows: [{ heading: "1.0.0", releaseTag: "v1.0.0" }] }]) {
     const options = { items, gitCwd: cwd, version: "1.0.0", dependencyUpdates: true, ...extra };
-    for (const profile of HISTORICAL_RENDERING_VERSIONS) assert.equal(createChangelog(options, undefined, profile).markdown, profile === "2026.11.12" ? modern : published, profile);
+    for (const profile of HISTORICAL_RENDERING_VERSIONS) assert.equal(createChangelog(options, undefined, profile).markdown, ["2026.11.29", "2026.11.12"].includes(profile) ? modern : published, profile);
     const current = createChangelog(options).markdown;
     assert.equal(current, modern);
     assert.deepEqual(diagnoseCheckDrift(published, current, RENDERING_VERSION, HISTORICAL_RENDERING_VERSIONS.map((version) => ({ version,
@@ -887,7 +990,7 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
   const activation = await activateExtensionForTest(extension, { name: "pm-changelog", capabilities: ["commands", "schema", "importers", "renderers"] });
   assert.deepEqual(activation.failed, []);
   const options = { output: f.output, title: quotedTitle, releaseVersion: "1.2.0", date: "2026-11-01", contributors: false, "emoji-prefix": undefined };
-  const run = (extra = {}) => runRegisteredCommandForTest(activation.commands, { command: "changelog generate", options: { ...options, ...extra }, pmRoot: f.pmRoot });
+  const run = (extra = {}) => runRegisteredCommandForTest(activation.commands, { command: "changelog generate", options: { ...options, mode: "prepend", ...extra }, pmRoot: f.pmRoot });
   await run();
   const current = readFileSync(f.output, "utf8");
   const entries = current.split("\n").filter((line) => line.startsWith("- "));
@@ -897,18 +1000,14 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
     assert.equal(error.exitCode, 1);
     assert.equal(error.code, "tracker_changed");
     assert.match(error.message, /completed_at edit or manual reorder/);
-    assert.ok(error.context.required);
-    // Windows carries the replay argv inside the base64 PowerShell payload, so
-    // the flag is asserted through the structured argv there.
-    assert.ok(hostedReceiptArgv(error.context.details).includes("--release-version=1.2.0"), "order-only replay retains the release version");
-    if (process.platform !== "win32") assert.match(error.context.required!, /--release-version=1.2.0/);
+    assert.equal(error.context.required, undefined);
     assert.deepEqual(error.context.details?.drift, observeCheckDrift(readFileSync(f.output, "utf8"), current));
     return true;
   });
   // A plain destination exercises the host's own text, JSON and TOON receipts
   // without the scoped path that Windows projection may redact.
   const plainOutput = join(f.cwd, "CHANGELOG.md");
-  const hostArgs = ["--path", f.pmRoot, "changelog", "generate", "--release-version=1.2.0", "--date=2026-11-01", "--output=CHANGELOG.md", "--check"];
+  const hostArgs = ["--path", f.pmRoot, "changelog", "generate", "--release-version=1.2.0", "--date=2026-11-01", "--output=CHANGELOG.md", "--mode=prepend", "--check"];
   const installedHost = resolveInstalledPmCommand();
   const runHost = (args: string[]) => spawnSync(installedHost.bin, [...installedHost.argsPrefix, ...args],
     { cwd: f.cwd, env: { ...process.env, PM_TELEMETRY_DISABLED: "1", PM_SENTRY_DISABLED: "1" }, encoding: "utf8" });
@@ -927,11 +1026,8 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
   const payload = JSON.parse(hostJson.stdout || hostJson.stderr);
   assert.deepEqual(payload.details.drift, observeCheckDrift(readFileSync(plainOutput, "utf8"), plainCurrent));
   assert.equal(payload.details.rendering_version, RENDERING_VERSION);
-  const argv = hostedReceiptArgv(payload.details);
-  assert.ok(argv.includes("--release-version=1.2.0"));
-  assert.ok(!argv.some((arg) => /^--check(?:-pending)?(?:=|$)/u.test(arg)));
-  const textArgv = argv.filter((arg) => arg !== "--json");
-  assertCopiedCommand(requiredCommand(failureText), textArgv, payload.details.regeneration_shell);
+  assert.equal(payload.details.regeneration_argv, undefined);
+  assert.equal(payload.details.regeneration_command, undefined);
   const legacyVersions = [
     `rendering_version=${RENDERING_VERSION}`,
     `previous_rendering_version=${PREVIOUS_RENDERING_VERSION}`,
@@ -940,6 +1036,30 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
   const explicitJson = runHost(["--output-format", "json", ...hostArgs]);
   assert.equal(explicitJson.status, 1, explicitJson.stderr);
   assert.deepEqual(JSON.parse(explicitJson.stdout || explicitJson.stderr).verification_errors, legacyVersions);
+  const reordered = readFileSync(f.output, "utf8");
+  const extraHistory = "\n## 0.1.0\n\nKeep these older release notes.\n";
+  writeFileSync(f.output, reordered + extraHistory);
+  const { result: directPreview } = await run({ checkPreview: true, mode: "prepend" });
+  assert.ok(directPreview && typeof directPreview === "object" && "changelog" in directPreview);
+  assert.equal(directPreview.changelog, current + extraHistory);
+  const plainReordered = readFileSync(plainOutput, "utf8");
+  writeFileSync(plainOutput, plainReordered + extraHistory);
+  const strictArgs = [...hostArgs, "--check-pending"];
+  const manual = runHost(["--json", ...strictArgs]);
+  assert.equal(manual.status, 1, manual.stderr);
+  const remedy = JSON.parse(manual.stdout || manual.stderr).details.remedy;
+  assert.match(remedy, /Manual repair required.*JSON `changelog` field/u);
+  const previewCommand = /^Preview: (.+)$/mu.exec(remedy);
+  assert.ok(previewCommand, remedy);
+  const preview = runCopiedCommand(previewCommand[1]!, regenerationCommand({}, []).shell, f.cwd,
+    { ...process.env, PATH: dirname(PM) + delimiter + process.env.PATH });
+  assert.equal(preview.status, 0, preview.stderr);
+  const markdown = JSON.parse(preview.stdout).changelog;
+  assert.equal(readFileSync(plainOutput, "utf8"), plainReordered + extraHistory);
+  assert.equal(markdown, plainCurrent + extraHistory);
+  writeFileSync(plainOutput, markdown);
+  assert.equal(runHost(strictArgs).status, 0);
+  writeFileSync(plainOutput, plainReordered);
   const hostToon = runHost(["--output-format", "toon", ...hostArgs]);
   assert.equal(hostToon.status, 1, hostToon.stderr);
   // The structured TOON details render only where the invocation projection
@@ -950,7 +1070,7 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
     assert.doesNotMatch(hostToon.stdout + hostToon.stderr, /^\s*order_only: true$/mu);
   }
   writeFileSync(plainOutput, plainCurrent.replace("# Changelog\n", "# Changelog\n\n## Unreleased\n\nNo changes.\n"));
-  const upgradeJson = runHost(["--json", ...hostArgs, "--check-pending", "--mode=prepend"]);
+  const upgradeJson = runHost(["--json", ...hostArgs, "--check-pending"]);
   assert.equal(upgradeJson.status, 1, upgradeJson.stderr);
   const upgrade = JSON.parse(upgradeJson.stdout || upgradeJson.stderr);
   assert.equal(upgrade.error_code ?? upgrade.code, "rendering_changed");
@@ -965,10 +1085,9 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
   ]);
   const usage = readFileSync(resolve("docs/usage.md"), "utf8").replace(/\s+/gu, " ");
   assert.ok(usage.includes("A rendering upgrade includes the `regeneration_argv` and `regeneration_shell` facts when the replay fits the diagnostic budget."));
-  assert.ok(usage.includes("An order-only manual reorder stays `tracker_changed` and receives the copied command alone."));
   writeFileSync(plainOutput, plainCurrent.replace("# Changelog\n", "# Former title\n\n## Unreleased\n\n### Fixed\n\n- Stale (pending)\n"));
   for (const flags of [[], ["--check-pending"]]) {
-    const result = runHost(["--json", ...hostArgs, ...flags]);
+    const result = runHost(["--json", ...hostArgs, "--mode=replace", ...flags]);
     assert.equal(result.status, 1, result.stderr);
     const drift = JSON.parse(result.stdout || result.stderr).details.drift;
     assert.deepEqual(drift.affected_sections, flags.length ? ["Unreleased"] : []);
@@ -1125,6 +1244,32 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
   await assert.rejects(() => run({ check: true }), (error: unknown) => error instanceof PmCliError && error.code === "tracker_changed" && error.exitCode === 1);
 });
 
+test("file-check preview uses the custom output for itemless tagged dependency notes", async (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "pm-check-preview-output-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const pmRoot = join(cwd, ".agents/pm");
+  await runInit("preview", { path: pmRoot }, { defaults: true, agentGuidance: "skip" });
+  initGitFixture(cwd);
+  const output = "RELEASE_NOTES.md";
+  const published = "# Changelog\n\n## 1.0.0 - 2026-11-01\n\n### Dependencies\n\n- Bump fixture from 1.0.0 to 1.1.0 (#1)\n";
+  writeFileSync(join(cwd, output), published);
+  const env = { ...fixtureEnvironment(), GIT_AUTHOR_DATE: "2026-11-01T00:00:00Z", GIT_COMMITTER_DATE: "2026-11-01T00:00:00Z" };
+  for (const args of [["add", output], ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "-m", "chore(deps): bump fixture from 1.0.0 to 1.1.0 (#1)"], ["tag", "v1.0.0"]]) {
+    execFileSync("git", args, { cwd, env, stdio: "pipe" });
+  }
+  const run = (flag: string) => spawnSync(process.execPath,
+    [CLI, "--pm-root", pmRoot, "--all-release-tags", "--output", output, flag], { cwd, encoding: "utf8" });
+  const check = run("--check");
+  assert.equal(check.status, 0, check.stderr);
+  const preview = run("--check-preview");
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.equal(preview.stdout, published);
+  assert.equal(readFileSync(join(cwd, output), "utf8"), published);
+  const extract = run("--stdout");
+  assert.equal(extract.status, 0, extract.stderr);
+  assert.doesNotMatch(extract.stdout, /Bump fixture/u);
+});
+
 test("registered generate checks keep long replay receipts inside the pinned host diagnostic budget", async (t) => {
   const f = await fixture(t, "pm-rendering-scope-");
   installFixtureExtension(f.pmRoot);
@@ -1247,6 +1392,18 @@ test("registered generate checks budget the structured receipt for both JSON fla
     assert.equal(receipt.details.regeneration_argv, undefined);
     assert.equal(receipt.details.regeneration_argv_json, undefined);
   }
+
+  const longTitle = title.padEnd(5500, "x");
+  writeFileSync(f.output, current.replace(title, longTitle).replace("Delivered check-alpha", "Changed published entry"));
+  const manual = spawnSync(host.bin, [...host.argsPrefix, "--json", ...flags.slice(0, -1), `--title=${longTitle}`, "--check-pending"],
+    { cwd: f.cwd, encoding: "utf8", env: { ...process.env, PM_TELEMETRY_DISABLED: "1", PM_SENTRY_DISABLED: "1" } });
+  assert.equal(manual.status, 1, manual.stderr);
+  const manualReceipt = JSON.parse(manual.stdout || manual.stderr);
+  assert.equal(manualReceipt.code, "tracker_changed");
+  assert.match(manualReceipt.detail, /Manual repair required\. Review a read-only check preview\./u);
+  assert.ok(manualReceipt.details.drift);
+  assert.equal(manualReceipt.details.regeneration_argv, undefined);
+  assert.doesNotMatch(manual.stdout + manual.stderr, /--title=|regeneration_replay=rerun_original/u);
 });
 
 test("hosted replay budgets count UTF-8 bytes and JSON escaping across the whole bundle", () => {
@@ -1334,7 +1491,7 @@ test("previous dependency selection uses previous heading rules on the same real
     execFileSync("git", args, { cwd, env, stdio: "pipe" });
   }
   const options = { items: (await listAllComplete({}, { pmRoot })).items, gitCwd: cwd, output, check: true,
-    releaseWindows: [{ heading: "1.0.0 - 2026-11-01", releaseTag: "v1.0.0", until: "2026-11-01T23:59:59Z" }] };
+    releaseWindows: [{ heading: "1.0.0 - 2026-11-01", releaseTag: "v1.0.0", pending: true as const, until: "2026-11-01T23:59:59Z" }] };
   const current = writeChangelog(options).markdown;
   const previous = writeChangelog(options, "2026.11.10").markdown;
   assert.equal(current, "# Changelog\n");
@@ -1381,7 +1538,7 @@ test("retained pre-2026.11.7 ordering is rendering_changed with its original upg
   t.mock.timers.tick(1000);
   await client.comments("check-active-alpha", { add: "Updated progress evidence" });
   const items = (await listAllComplete({}, { pmRoot: f.pmRoot })).items;
-  const options = { items, includeStatuses: ["closed", "in_progress"], version: "1.2.0", date: "2026-11-01", output: f.output, check: true };
+  const options = { items, includeStatuses: ["closed", "in_progress"], version: "1.2.0", date: "2026-11-01", output: f.output, mode: "prepend" as const, check: true };
   assert.ok(HISTORICAL_RENDERING_VERSIONS.includes("2026.11.6"));
   assert.equal(RENDERING_PROFILES["2026.11.6"].changedIn, "2026.11.7");
   const old = writeChangelog(options, "2026.11.6").markdown;
@@ -1394,41 +1551,45 @@ test("retained pre-2026.11.7 ordering is rendering_changed with its original upg
     assert.notEqual(writeChangelog({ ...options, ...extra }, "2026.11.6").markdown, writeChangelog({ ...options, ...extra }).markdown);
   }
   writeFileSync(f.output, old);
-  const result = f.run(["--check", "--json", "--status", "closed,in_progress"]);
+  const result = f.run(["--check", "--json", "--status", "closed,in_progress", "--mode=prepend"]);
   assert.equal(result.status, 1, result.stderr);
   const receipt = JSON.parse(result.stdout);
   assert.equal(receipt.classification, "rendering_changed");
   assert.equal(receipt.rendering_changed_in, "2026.11.7");
   assert.equal(receipt.compared_rendering_version, "2026.11.6");
   assert.match(receipt.message, /rendering changed in 2026\.11\.7/);
-  assert.match(receipt.message, /one-time regeneration/);
-  assert.ok(receipt.regeneration_command);
+  assert.equal(receipt.drift.order_only, true);
+  const usage = readFileSync(resolve("docs/usage.md"), "utf8").replace(/\s+/gu, " ");
+  assert.match(usage, /An order-only drift stays `tracker_changed` unless the reordered entries match a historical rendering profile\. The check then reports `rendering_changed`\./);
+  assert.match(usage, /The remedy follows the same writer check for reordered entries\. A historical profile match can still require manual repair\./);
+  assert.doesNotMatch(receipt.message, /one-time regeneration/);
+  assert.equal(receipt.regeneration_command, undefined);
   assert.equal(readFileSync(f.output, "utf8"), old);
   const activation = await activateExtensionForTest(extension, { name: "pm-changelog", capabilities: ["commands", "schema", "importers", "renderers"] });
   assert.deepEqual(activation.failed, []);
   await assert.rejects(() => runRegisteredCommandForTest(activation.commands, { command: "changelog generate", pmRoot: f.pmRoot,
-    options: { output: f.output, "release-version": "1.2.0", date: "2026-11-01", status: "closed,in_progress", check: true } }), (error: unknown) => {
+    options: { output: f.output, "release-version": "1.2.0", date: "2026-11-01", status: "closed,in_progress", mode: "prepend", check: true } }), (error: unknown) => {
     assert.ok(error instanceof PmCliError);
     assert.equal(error.code, "rendering_changed");
     assert.equal(error.exitCode, 1);
     assert.match(error.message, /rendering changed in 2026\.11\.7/);
     assert.equal(error.context.details?.rendering_changed_in, "2026.11.7");
     assert.equal(error.context.details?.compared_rendering_version, "2026.11.6");
+    assert.equal(error.context.required, undefined);
     assert.deepEqual(error.context.verification_errors, [
       `rendering_version=${RENDERING_VERSION}`,
       `previous_rendering_version=${PREVIOUS_RENDERING_VERSION}`,
       "rendering_changed_in=2026.11.7",
       "compared_rendering_version=2026.11.6",
-      `regeneration_argv=${error.context.details?.regeneration_argv_json ?? JSON.stringify(hostedReceiptArgv(error.context.details))}`,
-      `regeneration_shell=${error.context.details?.regeneration_shell}`,
     ]);
     assert.match(error.message, /matches rendering profile 2026\.11\.6/);
+    assert.match(error.message, /Manual repair required/);
     assert.doesNotMatch(error.message, /committed rendering/);
     return true;
   });
   // Older profiles must not hide genuinely new tracker data.
   await f.add("check-new");
-  assert.equal(JSON.parse(f.run(["--check", "--json", "--status", "closed,in_progress"]).stdout).classification, "tracker_changed");
+  assert.equal(JSON.parse(f.run(["--check", "--json", "--status", "closed,in_progress", "--mode=prepend"]).stdout).classification, "tracker_changed");
 });
 
 
@@ -1439,13 +1600,52 @@ test("rendering history survives later version bumps and never upgrades equal or
     { classification: "rendering_changed", changedIn: "2026.11.7", comparedVersion: "2026.11.6" });
   assert.deepEqual(diagnoseCheckDrift(current, current, "2026.11.12", [profile]), { classification: "tracker_changed" });
   assert.deepEqual(diagnoseCheckDrift(old, current, "2026.11.12", [{ ...profile, version: "2026.11.12" }]), { classification: "tracker_changed" });
-  assert.deepEqual(HISTORICAL_RENDERING_VERSIONS, ["2026.11.12", "2026.11.11", "2026.11.10", "2026.11.7", "2026.11.6"]);
+  assert.deepEqual(HISTORICAL_RENDERING_VERSIONS, ["2026.11.29", "2026.11.12", "2026.11.11", "2026.11.10", "2026.11.7", "2026.11.6"]);
   const tried: string[] = [];
   const profiles = HISTORICAL_RENDERING_VERSIONS.map((version) => ({ version, changedIn: RENDERING_PROFILES[version].changedIn,
-    render: () => { tried.push(version); return version === "2026.11.12" || version === "2026.11.11" || version === "2026.11.10" ? current : old; } }));
+    render: () => { tried.push(version); return ["2026.11.29", "2026.11.12", "2026.11.11", "2026.11.10"].includes(version) ? current : old; } }));
   assert.equal(diagnoseCheckDrift(old, current, RENDERING_VERSION, profiles).comparedVersion, "2026.11.7");
-  assert.deepEqual(tried, ["2026.11.12", "2026.11.11", "2026.11.10", "2026.11.7"]);
+  assert.deepEqual(tried, ["2026.11.29", "2026.11.12", "2026.11.11", "2026.11.10", "2026.11.7"]);
   assert.equal(diagnoseCheckDrift("different", current, RENDERING_VERSION, profiles).classification, "tracker_changed");
+});
+
+test("prepend category upgrade reports guidance with or without a terminal newline", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-prepend-upgrade-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const output = join(dir, "CHANGELOG.md");
+  const input = join(dir, "items.json");
+  const options = {
+    groupBy: "release" as const,
+    items: [
+      { id: "pending", type: "Feature", status: "closed", title: "Parser fix fails on restart" },
+      { id: "older", type: "Feature", status: "closed", title: "Deprecated client", release: "1.0.0" },
+    ],
+  };
+  const prior = createChangelog(options, undefined, PREVIOUS_RENDERING_VERSION).markdown;
+  writeFileSync(input, JSON.stringify(options.items));
+  for (const [mode, committed, classification] of [
+    ["prepend", prior + "\n \t\n", "rendering_changed"],
+    ["prepend", prior.replaceAll("\n", "\r\n").slice(0, -2), "rendering_changed"],
+    ["prepend", prior.replace(/\n$/, "  \n"), "tracker_changed"],
+    ["replace", prior.replace(/\n$/, "  \n"), "rendering_changed"],
+    ["prepend", prior.replace("Deprecated client", "Stale release entry"), "tracker_changed"],
+  ] as const) {
+    writeFileSync(output, committed);
+    const result = spawnSync(process.execPath, [CLI, "--input", "items.json", "--group-by", "release",
+      "--mode", mode, "--no-dependency-updates", "--check-pending", "--json"], { cwd: dir, encoding: "utf8" });
+    assert.equal(result.status, 1, result.stderr);
+    const receipt = JSON.parse(result.stdout);
+    assert.equal(receipt.classification, classification);
+    if (classification === "rendering_changed") {
+      assert.equal(receipt.compared_rendering_version, PREVIOUS_RENDERING_VERSION);
+      assert.equal(receipt.rendering_changed_in, RENDERING_VERSION);
+      assert.ok(receipt.regeneration_argv.includes(`--mode=${mode}`));
+      assert.ok(!receipt.regeneration_argv.includes("--check-pending"));
+    } else {
+      assert.equal(receipt.regeneration_argv, undefined);
+    }
+    assert.equal(readFileSync(output, "utf8"), committed);
+  }
 });
 
 
@@ -1537,6 +1737,16 @@ test("package catalog documentation links every rendering action to its package 
 });
 
 
+test("category precedence upgrade guidance distinguishes filenames from standalone flags", () => {
+  const usage = readFileSync(resolve("docs/consumer-upgrades.md"), "utf8");
+  const paragraph = usage.split("\n\n").find(text => text.includes("2026.11.29-1")) ?? "";
+  assert.match(paragraph, /conflicts with their type or tags/);
+  assert.match(paragraph, /dependency-security\.md/);
+  assert.match(paragraph, /"security guide\.md"/);
+  assert.match(paragraph, /--security.*were\s+already ignored/);
+  assert.match(paragraph, /needs no regeneration/);
+});
+
 test("package published prepend cleanup obligation carries its 2026.11.11 delivery", async () => {
   const report = await readConsumerUpgrades(resolve(".agents/pm"), { audience: "operator", from: "2026.11.10", to: "2026.11.11" });
   const action = report.steps.find((step) => step.id === "regenerate-changelog-prepend-cleanup-337");
@@ -1569,7 +1779,7 @@ test("published legacy contract formatting reproduces its own grouping and entry
   }
   assert.match(writeChangelog(options).markdown, /Changed \(SDK contract\)[\s\S]*Migrate:/);
   writeFileSync(output, readFileSync(resolve("test/fixtures/changelog-2026.11.6-contract-title.md"), "utf8"));
-  const result = spawnSync(process.execPath, [CLI, "--pm-root", pmRoot, "--version", "1.2.0", "--date", "2026-11-01", "--output", output, "--check", "--json"], { cwd, encoding: "utf8" });
+  const result = spawnSync(process.execPath, [CLI, "--pm-root", pmRoot, "--version", "1.2.0", "--date", "2026-11-01", "--output", output, "--check", "--json", "--mode=prepend"], { cwd, encoding: "utf8" });
   assert.equal(result.status, 1, result.stderr);
   const receipt = JSON.parse(result.stdout);
   assert.equal(receipt.classification, "rendering_changed");

@@ -1,8 +1,10 @@
-import type { ChangelogReleaseWindow } from "./types.ts";
+import type { ChangelogOutputMode, ChangelogReleaseWindow } from "./types.ts";
 /** Failure categories describe observable output, never a successful check. */
 export type CheckDriftClassification = "reorder_only" | "rendering_changed" | "tracker_changed";
 /** The original advisory for file checks with only Unreleased drift. */
 export declare const PENDING_ONLY_MESSAGE = "Drift classification: pending_only. Only Unreleased differs.";
+/** Ordinary checks already succeed when all drift is confined to pending notes. */
+export declare const PENDING_ONLY_REMEDY = "Remedy: No change is required. The check already passes.";
 /** Read the prepared heading from the tag resolver's synthetic window. */
 export declare function preparedReleaseHeading(windows?: readonly ChangelogReleaseWindow[]): string | undefined;
 /** Retained Markdown bytes and the link definitions that affect those bytes. */
@@ -16,11 +18,11 @@ export interface PendingDriftProjection {
 export declare function comparePendingDrift(committed: string | undefined, generated: string, withoutPending: (markdown: string) => PendingDriftProjection): {
     preparedChanged: boolean;
 } | undefined;
-/** Compare the first definition of each retained link or image reference.
- * Parse the whole input so definitions in pending, nested, or later blocks can
- * still resolve retained text. Walk in source order so the pending cursor only
- * advances. Definition layout and shadowed definitions have no link effect. */
+/** Compare the effective definitions independently of layout or shadowed definitions. */
 export declare function retainedReferenceDefinitions(markdown: string, pending: readonly (readonly [number, number])[]): string | undefined;
+/** Copy original winners when a replace would remove or shadow a definition
+ * used by retained Markdown. Install these ahead of new definitions. */
+export declare function copyDisplacedReferenceDefinitions(markdown: string, skipped: readonly (readonly [number, number])[], candidate: string): string[] | undefined;
 /** Rendering revisions belonging to the two renderings being compared. */
 export interface RenderingRevisions {
     current: string;
@@ -37,8 +39,9 @@ export interface HistoricalRenderingComparison {
     changedIn: string;
     render: () => string;
 }
-/** Exact historical matches retain their upgrade evidence beyond the last release. */
-export declare function diagnoseCheckDrift(committed: string, generated: string, current: string, comparisons: readonly HistoricalRenderingComparison[]): {
+/** Compare historical renders with the check mode's end-of-file rules.
+ * Prepend ignores final blank lines and keeps hard-break spaces significant. */
+export declare function diagnoseCheckDrift(committed: string, generated: string, current: string, comparisons: readonly HistoricalRenderingComparison[], mode?: ChangelogOutputMode): {
     classification: CheckDriftClassification;
     changedIn?: string;
     comparedVersion?: string;

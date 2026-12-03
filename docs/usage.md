@@ -133,15 +133,19 @@ can have zero affected release sections. Ordinary failure receipts omit
 Unreleased and prepared untagged rows. `--check-pending` includes them.
 
 File-output checks (`--check` with `--output`, including its default
-`CHANGELOG.md`) exit **1** for drift in tagged sections, the prepared heading or
-the preamble, and for a missing file. Use `--check-pending` (SDK `checkPending: true`)
-to include pending notes in the same read-only check. `--stdout` takes precedence:
+`CHANGELOG.md`) exit **1** for a missing file or required changes to the file.
+Both modes use the writer's release matching and planned output. Prepend checks
+also compare the selected published note bodies with a fresh render. Use `--check-pending` (SDK `checkPending: true`) to include
+pending notes in the same read-only check. `--stdout` takes precedence:
 even with `--check`, it prints the generated output without comparing or writing
 the file and exits **0** when generation succeeds.
 
-A verified renderer upgrade or an order-only difference includes a regeneration
-invocation built from parsed options,
-with canonical flag names. `--check`, `--check-pending`, `--github-output` and
+The remedy is based on whether the writer can clear the check. When it can,
+the receipt includes a regeneration invocation built from parsed options with
+canonical flag names. When it preserves bytes that still fail the check, the
+receipt gives a read-only `--check-preview` command and asks the maintainer to apply the
+reviewed changes by hand. In the pm extension the preview is the JSON
+`changelog` field. Recheck the file after applying the remedy. `--check`, `--check-pending`, `--github-output` and
 `--github-step-summary` are omitted so local regeneration needs no CI output files. Repeated `--pm-arg` values use
 `--pm-arg=value` spelling so leading dashes remain values. The tool never infers
 an executable from an embedding host's argv. The JSON receipt includes
@@ -151,8 +155,12 @@ The command uses the absolute path of the runtime that produced the diagnostic
 and preserves embedded quotes across the Windows argument parser. The pm
 extension includes the command in its default diagnostic. A rendering upgrade
 includes the `regeneration_argv` and `regeneration_shell` facts when the replay
-fits the diagnostic budget. An order-only manual reorder stays
-`tracker_changed` and receives the copied command alone.
+fits the diagnostic budget. An order-only drift stays `tracker_changed` unless
+the reordered entries match a historical rendering profile. The check then
+reports `rendering_changed`.
+
+The remedy follows the same writer check for reordered entries. A historical
+profile match can still require manual repair.
 Large PowerShell replay payloads travel through standard input to the launcher.
 If the native process still cannot accept the complete arguments, the diagnostic
 asks you to rerun the original command without the check flags.
