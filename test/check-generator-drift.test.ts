@@ -336,7 +336,7 @@ test("win32 regeneration gives PowerShell-safe quotes and lossless argv", () => 
   }
 });
 
-test("win32 regeneration streams large arguments within the native limit", (t) => {
+test("Windows regeneration streams large arguments within the native limit", (t) => {
   const cwd = mkdtempSync(join(tmpdir(), "pm-win32-replay-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const capture = join(cwd, "capture arguments.mjs");
@@ -387,6 +387,9 @@ test("regeneration screens credentials before any replay representation", () => 
       ...["'", '"', "<", ">"].map((char) => ({ title: `Notes https://fixture:replay${char}secret@example.invalid/path` })),
       { title: "Notes https://fixture:two words@example.invalid/path" },
       { title: "Notes https://fixture:multi word secret@example.invalid/path and more prose" },
+      { title: "Notes https://fixture: spaced password@example.invalid/path" },
+      { title: "Notes <//fixture:two words@example.invalid/path>" },
+      { title: "Notes https://fixture:two words%40example.invalid/path" },
       { title: "Notes https://example.invalid/path,https://fixture:replay'secret@other.invalid/path" },
       { title: "Notes <//fixture:replay-secret@example.invalid/path>" },
       { title: "Reference =//fixture:replay-secret@example.invalid/path" },
@@ -546,10 +549,20 @@ test("regeneration preserves ordinary titles across shells and diagnostics", (t)
     assert.ok(relative.input_required);
     const publicLink = regenerationCommand({ "item-url-base": "https://example.invalid:bad/path?view=https:public" }, [process.execPath, "cli.js"], platform);
     assert.ok(publicLink.command);
-    // A public link followed by a prose email stays replayable: only a
-    // credential inside the coalesced URL authority is withheld.
-    const spaced = regenerationCommand({ title: "Notes https://example.invalid/path and user@example.invalid today" }, [process.execPath, "cli.js"], platform);
-    assert.ok(spaced.command);
+    // A public link followed by a prose email stays replayable with or without
+    // a path, and so does one with a port: joining those with the later prose
+    // email would invent URL userinfo that is not there.
+    for (const publicTitle of [
+      "Notes https://example.invalid and user@example.invalid today",
+      "Notes https://example.invalid/path and user@example.invalid today",
+      "Notes https://example.invalid:8080 and user@example.invalid today",
+      "Notes https://example.invalid:bad/path and user@example.invalid today",
+      "Notes https://example.invalid:bad /path and user@example.invalid today",
+    ]) {
+      const spaced = regenerationCommand({ title: publicTitle }, [process.execPath, "cli.js"], platform);
+      assert.ok(spaced.command, publicTitle);
+      assert.ok(spaced.argv.includes(`--title=${publicTitle}`));
+    }
     const guide = regenerationCommand({ title, output }, [process.execPath, "cli.js"], platform);
     assert.ok(guide.command);
     assert.ok(guide.argv.includes(`--title=${title}`));
@@ -568,10 +581,10 @@ test("regeneration preserves ordinary titles across shells and diagnostics", (t)
   }
 });
 
-test("documented drift proof reaches its host-argv mutation and restores controls", () => {
+test("documented drift proof isolates the host-argv and Windows quoting mutations", () => {
   const entry = new URL("../scripts/prove-check-generator-drift-revert.ts", import.meta.url).href;
   const script = `import { proveGeneratorDrift } from ${JSON.stringify(entry)};
-    await proveGeneratorDrift(/^host-argv-replay$/);`;
+    await proveGeneratorDrift(/^(host-argv-replay|posix-only-windows-command)$/);`;
   const result = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
     encoding: "utf8", timeout: 240_000,
     env: { ...process.env, PM_TELEMETRY_DISABLED: "1", PM_SENTRY_DISABLED: "1" },
@@ -580,16 +593,19 @@ test("documented drift proof reaches its host-argv mutation and restores control
   const receipts = result.stdout.trim().split(/\r?\n/).map((line) => JSON.parse(line) as Record<string, unknown>);
   assert.deepEqual(receipts.find((receipt) => receipt.mutation === "host-argv-replay"),
     { mutation: "host-argv-replay", fixed_pass: 1, reverted_fail: 1, restored_pass: 1 });
+  assert.deepEqual(receipts.find((receipt) => receipt.mutation === "posix-only-windows-command"),
+    { mutation: "posix-only-windows-command", fixed_pass: 1, reverted_fail: 1, restored_pass: 1 });
 });
 
 test("regeneration screens credentials in bounded time on long separator runs", () => {
   const entry = new URL("../src/check-drift.ts", import.meta.url).href;
   const script = `import assert from "node:assert/strict";
     import { regenerationCommand } from ${JSON.stringify(entry)};
-    const title = "!:" + "=!:".repeat(240_000);
-    const guidance = regenerationCommand({ title }, [process.execPath, "cli.js"], "linux");
-    assert.equal(guidance.argv[2], "--title=" + title);
-    assert.ok(guidance.command);`;
+    for (const title of ["!:" + "=!:".repeat(240_000), "Notes " + "https://example.invalid:bad ".repeat(12_000)]) {
+      const guidance = regenerationCommand({ title }, [process.execPath, "cli.js"], "linux");
+      assert.equal(guidance.argv[2], "--title=" + title);
+      assert.ok(guidance.command);
+    }`;
   const result = spawnSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8", timeout: 30_000 });
   assert.equal(result.status, 0, result.error?.message ?? result.stderr);
 });
@@ -805,8 +821,8 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
     assert.ok(error.context.required);
     // Windows carries the replay argv inside the base64 PowerShell payload, so
     // the flag is asserted through the structured argv there.
-    const reorderArgv = error.context.details?.regeneration_argv as string[];
-    assert.ok(reorderArgv.includes("--release-version=1.2.0"));
+    const reorderArgv = error.context.details?.regeneration_argv;
+    assert.ok(Array.isArray(reorderArgv) && reorderArgv.includes("--release-version=1.2.0"), "order-only replay retains the release version");
     if (process.platform !== "win32") assert.match(error.context.required!, /--release-version=1.2.0/);
     assert.deepEqual(error.context.details?.drift, observeCheckDrift(readFileSync(f.output, "utf8"), current));
     return true;
@@ -827,6 +843,7 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
   const failureText = hostText.stdout + hostText.stderr;
   assert.match(failureText, /Membership changed: false. Order-only: true./);
   assert.match(failureText, /Moved: /);
+  assert.doesNotMatch(failureText, /regeneration_(argv|shell)=/);
   const hostJson = runHost(["--json", ...hostArgs]);
   assert.equal(hostJson.status, 1, hostJson.stderr);
   const payload = JSON.parse(hostJson.stdout || hostJson.stderr);
@@ -881,6 +898,9 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
     upgradeArgvFact,
     `regeneration_shell=${upgrade.details.regeneration_shell}`,
   ]);
+  const usage = readFileSync(resolve("docs/usage.md"), "utf8").replace(/\s+/gu, " ");
+  assert.ok(usage.includes("A rendering upgrade includes the `regeneration_argv` and `regeneration_shell` facts when the replay fits the diagnostic budget."));
+  assert.ok(usage.includes("An order-only manual reorder stays `tracker_changed` and receives the copied command alone."));
   writeFileSync(plainOutput, plainCurrent.replace("# Changelog\n", "# Former title\n\n## Unreleased\n\n### Fixed\n\n- Stale (pending)\n"));
   for (const flags of [[], ["--check-pending"]]) {
     const result = runHost(["--json", ...hostArgs, ...flags]);
@@ -1074,6 +1094,38 @@ test("registered generate checks keep long replay argv inside the pinned host di
     if (process.platform !== "win32") assert.ok(argv.includes(`--output=${output}`));
     assert.ok(argv.includes(f.pmRoot));
     assertCopiedCommand(receipt.required, argv, shell);
+  }
+});
+
+test("registered generate checks use the JSON replay budget for explicit JSON output", async (t) => {
+  const f = await fixture(t);
+  installFixtureExtension(f.pmRoot);
+  const host = resolveInstalledPmCommand();
+  const title = "Release notes ".padEnd(1450, "x");
+  const flags = ["--path", f.pmRoot, "changelog", "generate", "--release-version=1.2.0", "--date=2026-11-01",
+    "--mode=prepend", "--output=CHANGELOG.md", `--title=${title}`];
+  const run = (format: string[] = [], check: string[] = []) => spawnSync(host.bin, [...host.argsPrefix, ...format, ...flags, ...check],
+    { cwd: f.cwd, encoding: "utf8", env: { ...process.env, PM_TELEMETRY_DISABLED: "1", PM_SENTRY_DISABLED: "1" } });
+  rmSync(f.output);
+  assert.equal(run().status, 0);
+  const current = readFileSync(f.output, "utf8");
+  const heading = `# ${title}\n`;
+  assert.ok(current.startsWith(heading));
+  writeFileSync(f.output, current.replace(heading, heading + "\n## Unreleased\n\nNo changes.\n"));
+
+  const text = run([], ["--check-pending"]);
+  assert.equal(text.status, 1, text.stderr);
+  assert.match(text.stdout + text.stderr, /regeneration_replay=rerun_original/u);
+  for (const format of [["--json"], ["--output-format", "json"]]) {
+    const result = run(format, ["--check-pending"]);
+    assert.equal(result.status, 1, result.stderr);
+    const receipt = JSON.parse(result.stdout || result.stderr) as { code: string; required: string; verification_errors: string[] };
+    assert.equal(receipt.code, "rendering_changed");
+    const fact = receipt.verification_errors.find((line) => line.startsWith("regeneration_argv="));
+    assert.ok(fact, `${format.join(" ")} preserves the replay when it fits the JSON budget`);
+    const argv = JSON.parse(fact.slice("regeneration_argv=".length)) as string[];
+    assert.ok(argv.includes(`--title=${title}`));
+    assertCopiedCommand(receipt.required, argv, regenerationCommand({}, []).shell);
   }
 });
 

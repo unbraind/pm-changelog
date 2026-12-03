@@ -265,6 +265,12 @@ function hasCredentialParameter(parameters: URLSearchParams): boolean {
 /** Recognize URL-shaped input even when its authority cannot be parsed. */
 const NETWORK_URL_PREFIX = /^(?:(?:https?|wss?|ftp):[\\/]*|(?:[a-z][a-z\d+.-]*:)?[\\/]{2})/i;
 
+/** Path, query and fragment separators terminate a URL authority. */
+const AUTHORITY_END = /[\\/?#]/;
+
+/** Match literal or encoded userinfo separators, including cmd's escaped percent. */
+const USERINFO_SEPARATOR = /@|%\^?40/i;
+
 /** WebDAV uses @SSL and @port in backslash-delimited UNC authorities. */
 const WEB_DAV_UNC = /^(?:\\\\\?\\UNC\\|\\\\)[\p{L}\p{N}_.-]+(?:@ssl(?:@\d{1,5})?|@\d{1,5})(?:\\[^<>:"/\\|?*\x00-\x1f]+)*\\?$/iu;
 
@@ -287,8 +293,8 @@ function carriesUrlCredentials(candidate: string, base?: string): boolean {
   const prefix = NETWORK_URL_PREFIX.exec(candidate);
   if (!prefix) return false;
   const network = candidate.slice(prefix[0].length);
-  const [authority] = network.split(/[\\/?#]/, 1);
-  if (/@|%\^?40/i.test(authority)) return true;
+  const [authority] = network.split(AUTHORITY_END, 1);
+  if (USERINFO_SEPARATOR.test(authority)) return true;
   if (url?.hostname) return false;
   const hash = network.indexOf("#");
   const path = hash === -1 ? network : network.slice(0, hash);
@@ -303,24 +309,37 @@ function carriesRegenerationCredentials(arg: string): boolean {
   const base = arg.startsWith("--item-url-base=") ? "https://example.invalid" : undefined;
   if (carriesUrlCredentials(value, base)) return true;
   // The URL parser ignores tab, CR and LF anywhere, including inside userinfo and
-  // parameter values, so the word split screens the control-stripped form. A
-  // literal space instead fragments a URL across the word split, so the fully
-  // coalesced form is screened as well; the plain strip still isolates a URL that
-  // only its leading space separated from prose.
+  // parameter values. Keep both word scans because a control character can
+  // also be the only separator between prose and an embedded URL.
   const stripped = value.replace(/[\t\r\n]/g, "");
-  const coalesced = value.replace(/[\t\r\n ]/g, "");
   return wordsCarryUrlCredentials(value)
-    || (stripped !== value && wordsCarryUrlCredentials(stripped))
-    || (coalesced !== stripped && wordsCarryUrlCredentials(coalesced));
+    || (stripped !== value && wordsCarryUrlCredentials(stripped));
+}
+
+/** A colon in an unfinished authority may introduce a password containing spaces. */
+function startsSpacedPassword(candidate: string): boolean {
+  const prefix = NETWORK_URL_PREFIX.exec(candidate);
+  if (!prefix) return false;
+  const authority = candidate.slice(prefix[0].length);
+  if (!authority.includes(":") || AUTHORITY_END.test(authority)) return false;
+  const relative = candidate.startsWith("//") || candidate.startsWith("\\\\");
+  return authority.endsWith(":") || !URL.canParse(relative ? `https:${candidate}` : candidate);
 }
 
 /** Recognize URLs adjacent to prose punctuation as well as whitespace-delimited URLs. */
 function wordsCarryUrlCredentials(value: string): boolean {
   // Unicode whitespace can be literal URL data, including at the start of a secret.
+  let continuingPassword = false;
   for (const word of value.split(/[ \t\r\n]+/)) {
+    if (continuingPassword) {
+      const end = word.search(AUTHORITY_END);
+      if (USERINFO_SEPARATOR.test(end === -1 ? word : word.slice(0, end))) return true;
+      continuingPassword = end === -1;
+    }
     // The full word may contain a credential whose value starts with a scheme.
     if (carriesUrlCredentials(word)) return true;
     const adjacent = word.split(/(?=(?:https?|wss?|ftp):)|[^a-z\d+./\\-](?=(?:[a-z][a-z\d+.-]*:)?[\\/]{2})/i);
+    continuingPassword ||= adjacent.some(startsSpacedPassword);
     if (adjacent.length === 1) continue;
     if (adjacent.some((candidate) => carriesUrlCredentials(candidate))) return true;
     // Keep named values intact even when another URL begins inside a parameter.

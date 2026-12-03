@@ -149,8 +149,10 @@ an executable from an embedding host's argv. The JSON receipt includes
 On Windows, copy the command into Windows PowerShell 5.1 or PowerShell 7.
 The command uses the absolute path of the runtime that produced the diagnostic
 and preserves embedded quotes across the Windows argument parser. The pm
-extension includes the command in its default diagnostic and provides
-`regeneration_argv` and `regeneration_shell` facts in the error context.
+extension includes the command in its default diagnostic. A rendering upgrade
+includes the `regeneration_argv` and `regeneration_shell` facts when the replay
+fits the diagnostic budget. An order-only manual reorder stays
+`tracker_changed` and receives the copied command alone.
 Large PowerShell replay payloads travel through standard input to the launcher.
 If the native process still cannot accept the complete arguments, the diagnostic
 asks you to rerun the original command without the check flags.

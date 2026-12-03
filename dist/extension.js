@@ -446,13 +446,16 @@ export default defineExtension({
                         ? " Use the supplied regeneration command."
                         : guidance ? ` ${guidance.message}` : "";
                     const detail = `${title}\n${driftExplanation}${remedy}`;
-                    const fits = hostedDriftPayloadFits({ title, detail, required: guidance?.command, verification_errors: verificationErrors }, ctx.global.json);
+                    // The budget that fits the payload must be the one the host emits with:
+                    // `--output-format json` is a JSON encoding even without `--json`.
+                    const json = ctx.global.json || ctx.global.outputFormat === "json";
+                    const fits = hostedDriftPayloadFits({ title, detail, required: guidance?.command, verification_errors: verificationErrors }, json);
                     const rerunOriginal = !fits && guidance !== undefined && !privateReplay;
                     const action = {
                         required: rerunOriginal ? RERUN_ORIGINAL_REGENERATION : guidance?.command,
                         verification_errors: rerunOriginal ? [...facts, "regeneration_replay=rerun_original"] : verificationErrors,
                     };
-                    const message = fits ? detail : compactHostedDriftDetail(title, `${driftExplanation}${rerunOriginal ? "" : remedy}`, action, ctx.global.json);
+                    const message = fits ? detail : compactHostedDriftDetail(title, `${driftExplanation}${rerunOriginal ? "" : remedy}`, action, json);
                     // A withheld replay stays atomic: the structured receipt drops every
                     // regeneration field with it instead of leaking the oversized argv.
                     const receiptDetails = rerunOriginal
@@ -461,7 +464,6 @@ export default defineExtension({
                         : details;
                     // The default text diagnostic stays compact; the structured details
                     // travel only with an encoding the host renders within its own budget.
-                    const json = ctx.global.json || ctx.global.outputFormat === "json";
                     throw new PmCliError(message, EXIT_CODE.GENERIC_FAILURE, {
                         code: classification, ...action, recovery,
                         ...(json || ctx.global.outputFormat ? { details: receiptDetails } : {}),
