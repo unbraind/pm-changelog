@@ -281,10 +281,40 @@ test("prepared notes preserve top-level appendices and definitions used by retai
   writeFileSync(output, pending);
   assert.match(writeChangelog({ ...options, check: true }).message!, /untagged version 2026\.11\.30\./);
   writeFileSync(output, pending + "\n# Appendix\n\nAdditional content\n");
-  assert.equal(writeChangelog({ ...options, check: true }).changed, true);
+  assert.equal(writeChangelog({ ...options, check: true }).classification, "pending_only");
   writeFileSync(output, pending + "\n[site]: https://example.invalid\n");
   assert.equal(writeChangelog({ ...options, check: true }).changed, true, "the pending definition changes retained link resolution");
 });
+
+for (const operation of ["refresh", "remove"] as const) {
+  test(`draft ${operation} preserves the final appendix byte for byte`, (t) => {
+    const dir = mkdtempSync(join(tmpdir(), "pm-draft-appendix-"));
+    t.after(() => removeGitFixture(dir));
+    const output = join(dir, "CHANGELOG.md");
+    const heading = "2.0.0";
+    const items = operation === "refresh" ? [{ id: "draft", title: "Current draft notes", type: "Feature", status: "closed" }] : [];
+    const options = { items, output, dependencyUpdates: false,
+      releaseWindows: [{ heading, releaseTag: "v2.0.0", pending: true as const }] };
+    const draft = "## 2.0.0\n\n### Added\n\n- Stale note\n\n### Fixed\n\n- Another stale note\n\n```md\n# Example only\n```\n\n";
+    const expectedDraft = operation === "refresh" ? "## 2.0.0\n\n### Added\n\n- Current draft notes (draft)\n\n" : "";
+    const header = "# Changelog\n\n";
+    for (const ending of ["\n", "\r\n"]) {
+      const file = (text: string): string => text.replaceAll("\n", ending);
+      const appendix = file("# Appendix\n\n| data |  \n\n### Examples\n\n- Keep this  ");
+      const before = file(header + draft) + appendix;
+      const expected = file(header + expectedDraft) + appendix;
+      writeFileSync(output, before);
+      const checked = writeChangelog({ ...options, checkPending: true });
+      assert.equal(checked.changed, true);
+      assert.equal(checked.markdown, expected);
+      assert.equal(readFileSync(output, "utf8"), before);
+      if (items.length) assert.equal(writeChangelog({ ...options, check: true }).classification, "pending_only");
+      assert.deepEqual(Buffer.from(writeChangelog(options).markdown), Buffer.from(expected));
+      assert.deepEqual(readFileSync(output), Buffer.from(expected));
+      assert.equal(writeChangelog({ ...options, checkPending: true }).changed, false);
+    }
+  });
+}
 
 test("the repair preview keeps the file check scope when the newest tag has no section", async (t) => {
   const f = await releaseFixture(t);
@@ -499,7 +529,8 @@ test("referenced definitions inside Unreleased still protect released headings",
     const committed = addPending("[1.0.0]: /published\n\n[1.0.0]\n");
     writeFileSync(output, committed);
     const replaced = writeChangelog({ ...options, check: true });
-    assert.equal(replaced.markdown, placement === "before" ? released : released + "\n");
+    const withDefinition = released.replace("# Changelog\n\n", "# Changelog\n\n[1.0.0]: /published\n\n");
+    assert.equal(replaced.markdown, placement === "before" ? withDefinition : withDefinition + "\n");
     assert.equal(replaced.changed, true, placement);
     assert.equal(replaced.classification, undefined);
     assert.equal(readFileSync(output, "utf8"), committed);

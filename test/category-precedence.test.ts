@@ -184,6 +184,19 @@ test("document link query strings and fragments are excluded from title classifi
   }
 });
 
+test("escaped Markdown link title delimiters leave only title prose for classification", () => {
+  for (const [linkTitle, category] of [
+    [String.raw`"Guide \"notes\""`, "Other"],
+    [String.raw`'Guide\'s notes'`, "Other"],
+    [String.raw`(Guide \(notes\))`, "Other"],
+    [String.raw`"Guide \"Security\""`, "Security"],
+  ] as const) {
+    const title = `Inspect [guide](docs/security.md#install ${linkTitle})`;
+    const items = [{ id: "entry", type: "Task", status: "closed", title }];
+    assert.equal(createChangelogSummary({ items })[0]?.category, category, title);
+  }
+});
+
 test("malformed document link openers scale linearly and preserve the category", () => {
   const scale = 100;
   const baseline = "](,".repeat(667);

@@ -45,7 +45,15 @@ function referenceDefinitionsInUse(markdown, skipped) {
     if (marker === undefined)
         return undefined;
     const source = marker ? markdown.replaceAll("ı", marker) : markdown;
-    const children = fromMarkdown(source).children;
+    const sourceLabels = new WeakMap();
+    const children = fromMarkdown(source, { mdastExtensions: [{ exit: {
+                    /** Capture the source spelling without blockquote or list prefixes. */
+                    definitionLabel(token) {
+                        const node = this.stack.at(-1);
+                        if (node?.type === "definition")
+                            sourceLabels.set(node, this.sliceSerialize(token));
+                    },
+                } }] }).children;
     const topLevel = new Set(children);
     const nodes = children.reverse();
     const firstDefinitions = new Map();
@@ -69,7 +77,7 @@ function referenceDefinitionsInUse(markdown, skipped) {
     }
     /** Undo the case-folding protection in parsed values. */
     const restore = (value) => marker ? value.replaceAll(marker, "ı") : value;
-    return { definitions: [...retainedLabels].map(label => firstDefinitions.get(label)), restore, topLevel };
+    return { definitions: [...retainedLabels].map(label => firstDefinitions.get(label)), restore, topLevel, sourceLabels, firstDefinitions };
 }
 /** Compare the effective definitions independently of layout or shadowed definitions. */
 export function retainedReferenceDefinitions(markdown, pending) {
@@ -82,22 +90,32 @@ export function retainedReferenceDefinitions(markdown, pending) {
 function escapeDefinitionValue(value) {
     return value.replace(/[&<>"\\\t\r\n]/gu, character => `&#${character.charCodeAt(0)};`);
 }
-/** Copy the preamble definitions whose first occurrence resolves a retained reference. */
-export function copyPreambleReferenceDefinitions(markdown, preambleEnd, skipped) {
-    if (!markdown.slice(0, preambleEnd).includes("]:"))
+/** Copy original winners when a replace would remove or shadow a definition
+ * used by retained Markdown. Install these ahead of new definitions. */
+export function copyDisplacedReferenceDefinitions(markdown, skipped, candidate) {
+    if (markdown === candidate || !markdown.includes("]:"))
         return [];
     const references = referenceDefinitionsInUse(markdown, skipped);
-    if (!references)
+    if (!references || !references.definitions.length)
+        return references && [];
+    const next = referenceDefinitionsInUse(candidate, []);
+    if (!next)
         return undefined;
-    const { definitions, restore, topLevel } = references;
+    const { definitions, restore, topLevel, sourceLabels } = references;
+    const candidates = new Map([...next.firstDefinitions].map(([label, node]) => [next.restore(label), node]));
     return definitions
-        .filter(node => node.position.end.offset <= preambleEnd)
+        .filter(node => {
+        const other = candidates.get(restore(node.identifier));
+        return other === undefined || next.restore(other.url) !== restore(node.url)
+            || (other.title == null ? null : next.restore(other.title)) !== (node.title == null ? null : restore(node.title));
+    })
         .sort((left, right) => left.position.start.offset - right.position.start.offset)
         .map(node => {
         if (topLevel.has(node))
             return markdown.slice(node.position.start.offset, node.position.end.offset);
+        const label = restore(sourceLabels.get(node)).replace(/[ \t]*[\r\n]+[ \t\r\n]*/gu, " ");
         const title = node.title == null ? "" : ` "${escapeDefinitionValue(restore(node.title))}"`;
-        return `[${restore(node.identifier)}]: <${escapeDefinitionValue(restore(node.url))}>${title}`;
+        return `${label}: <${escapeDefinitionValue(restore(node.url))}>${title}`;
     });
 }
 /** Canonicalize complete entry blocks within each heading-delimited section.

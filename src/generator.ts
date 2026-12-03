@@ -1,5 +1,5 @@
 import { linkedMirror, linkedIssueFields, projectLinkedDeliveries, type DeliveryEntry } from "./linked-deliveries.ts";
-import { comparePendingDrift, copyPreambleReferenceDefinitions, preparedReleaseHeading, retainedReferenceDefinitions, type PendingDriftProjection } from "./check-drift.ts";
+import { comparePendingDrift, copyDisplacedReferenceDefinitions, preparedReleaseHeading, retainedReferenceDefinitions, type PendingDriftProjection } from "./check-drift.ts";
 import { isLineTerminator, sameChangelogText, trimMarkdownBlankLinesAtEnd } from "./line-endings.ts";
 import { normalizeUnicodeText } from "./output-unicode.ts";
 import { readContractChange } from "./contract-changes.ts";
@@ -831,7 +831,7 @@ export function mergeChangelog(
   }
 
   const releaseSections = extractReleaseSections(generated, renderingVersion);
-  let next = !RENDERING_PROFILES[renderingVersion].modernMarkdown ? existing : omitEmptyUnreleasedSections(existing);
+  let next = !RENDERING_PROFILES[renderingVersion].modernMarkdown ? existing : omitEmptyUnreleasedSections(existing, renderingVersion);
   let action: MergeChangelogResult["action"] = next === existing ? "unchanged" : "replaced";
   if (releaseSections.length === 0) {
     return {
@@ -851,7 +851,7 @@ export function mergeChangelog(
   // `## <version>` heading. Only the newest generated section may consume it,
   // and never when the generator itself emits an Unreleased section.
   const generatedHasUnreleased = releaseSections.some(
-    (section) => normalizeReleaseHeadingKey(section.heading) === UNRELEASED_HEADING_KEY
+    (section) => section.key === UNRELEASED_HEADING_KEY
   );
   const canPromoteUnreleased = !generatedHasUnreleased;
 
@@ -1026,7 +1026,7 @@ function planChangelogMerge(
   renderingVersion: RenderingVersion, checking: boolean,
 ): MergeChangelogResult {
   const mode = options.mode ?? "replace";
-  if (existing !== undefined && preservesPublishedBlocks(options, renderingVersion) && (mode === "replace" || !checking)) {
+  if (existing !== undefined && preservesPublishedBlocks(options, renderingVersion)) {
     const namedDraft = options.pendingRelease && options.version?.trim() && !isInReleaseWindowMode(options);
     const heading = namedDraft ? buildVersionHeading(options.version, options.date) : preparedReleaseHeading(options.releaseWindows);
     const prepared = generated.sections.find(section => section.heading === heading);
@@ -1036,7 +1036,7 @@ function planChangelogMerge(
         && limitSections(selectCandidateSections(generated.sections, options, renderingVersion, prepared.heading), options).includes(prepared),
     };
     return updateChangelogBlocks(existing, generated.markdown, mode, options.title, renderingVersion, preparedBlock,
-      mode === "replace" ? options.releaseWindows : undefined);
+      mode === "replace" ? options.releaseWindows : undefined, checking && mode === "prepend");
   }
   return mode === "prepend"
     ? mergeChangelog(existing, generated.markdown, { title: options.title }, renderingVersion)
@@ -1061,8 +1061,8 @@ export function regenerationClearsCheck(existing: string, expected: string, opti
 }
 
 /** Update Unreleased and insert new releases while preserving published blocks.
- * Replace checks compare the bytes planned by the same writer without writing
- * them. Prepend checks still report drift against the generated release notes. */
+ * File checks use the writer plan. Prepend checks also compare the published
+ * note bodies selected by that plan against fresh renders. */
 export function writeChangelog(options: WriteChangelogOptions, renderingVersion: RenderingVersion = RENDERING_VERSION): WriteChangelogResult {
   const output = resolve(options.output ?? "CHANGELOG.md");
   const generated = createChangelog(options, undefined, renderingVersion);
@@ -1686,6 +1686,7 @@ interface MarkdownHeadingMatch {
   index: number;
   end: number;
   heading: string;
+  marker: "#" | "##";
 }
 
 /** A quote marker or list item's continuation indentation, in nesting order. */
@@ -1814,7 +1815,7 @@ function markdownContainerLine(line: string, containers: MarkdownContainer[], fe
  * the rest of its block container. List and quote prefixes are tracked before
  * fences, so a contained closer cannot become a document-wide opener. All
  * callers share this structural boundary. */
-function scanMarkdownHeadings(markdown: string, marker: "#" | "##", renderingVersion: RenderingVersion) {
+function scanMarkdownHeadings(markdown: string, marker: "#" | "##" | "both", renderingVersion: RenderingVersion) {
   const matches: MarkdownHeadingMatch[] = [];
   let lineStart = 0;
   let containers: MarkdownContainer[] = [];
@@ -1847,8 +1848,10 @@ function scanMarkdownHeadings(markdown: string, marker: "#" | "##", renderingVer
       fence = { character: character!, length: fenceLength };
     }
 
-    if (!wasFenced && !fence && containers.length === 0 && markdown.startsWith(marker, lineStart)) {
-      const prefixEnd = lineStart + marker.length;
+    const lineMarker = markdown.startsWith("##", lineStart) ? "##" : "#";
+    if (!wasFenced && !fence && containers.length === 0 && (marker === "both" || marker === lineMarker)
+      && markdown.startsWith(lineMarker, lineStart)) {
+      const prefixEnd = lineStart + lineMarker.length;
       if (contentEnd - prefixEnd >= 2 && isWhitespaceCharacter(markdown[prefixEnd]!)) {
         let headingStart = prefixEnd;
         while (headingStart + 1 < contentEnd && isWhitespaceCharacter(markdown[headingStart]!)) headingStart++;
@@ -1857,6 +1860,7 @@ function scanMarkdownHeadings(markdown: string, marker: "#" | "##", renderingVer
             index: lineStart,
             end: contentEnd,
             heading: markdown.slice(headingStart, contentEnd),
+            marker: lineMarker,
           });
         }
       }
@@ -1874,30 +1878,37 @@ function findMarkdownHeadings(markdown: string, marker: "#" | "##", renderingVer
   return scanMarkdownHeadings(markdown, marker, renderingVersion).matches;
 }
 
-/** Split existing changelog markdown into its `##` release sections, each
- * spanning from its own heading to the next one. */
-function extractReleaseSections(markdown: string, renderingVersion: RenderingVersion = RENDERING_VERSION): Array<{ heading: string; markdown: string }> {
-  return rawReleaseSections(markdown, renderingVersion).map(section => ({
-    heading: section.heading,
-    markdown: trimMarkdownEnd(section.markdown, renderingVersion),
+/** Find changelog blocks ending at the next heading of the same or higher level.
+ * Keep the historical profiles' release-only splitting rules. */
+function changelogBlocks(markdown: string, version: RenderingVersion) {
+  const marker = RENDERING_PROFILES[version].metadataFirst ? "both" : "##";
+  const { matches } = scanMarkdownHeadings(markdown, marker, version);
+  const firstBlock = matches[0]?.marker === "#" ? 1 : 0;
+  return matches.slice(firstBlock).map((match, index) => {
+    const end = matches[firstBlock + index + 1]?.index ?? markdown.length;
+    return {
+      heading: match.heading.trim(),
+      key: match.marker === "##" ? releaseBlockKey(match.heading, version) : undefined,
+      index: match.index,
+      headingEnd: match.end,
+      end,
+      markdown: markdown.slice(match.index, end),
+    };
+  });
+}
+
+/** Extract generated release blocks for the legacy prepend planner. */
+function extractReleaseSections(markdown: string, version: RenderingVersion) {
+  return changelogBlocks(markdown, version).filter(section => section.key !== undefined).map(section => ({
+    ...section,
+    markdown: trimMarkdownEnd(section.markdown, version),
   }));
 }
 
-/** Slice at actual Markdown headings without normalizing the bytes between them. */
-function rawReleaseSections(markdown: string, version: RenderingVersion) {
-  const headings = findMarkdownHeadings(markdown, "##", version);
-  return headings.map((match, i) => ({
-    heading: match.heading.trim(),
-    key: releaseBlockKey(match.heading),
-    index: match.index,
-    headingLength: match.end - match.index,
-    markdown: markdown.slice(match.index, headings[i + 1]?.index ?? markdown.length),
-  }));
-}
-
-/** Ignore optional closing ATX markers when comparing block identities. */
-function releaseBlockKey(heading: string): string {
-  return normalizeReleaseHeadingKey(heading.replace(/(?<=[ \t])#+[ \t]*$/u, ""));
+/** Ignore whitespace-delimited closing ATX markers in current block identities. */
+function releaseBlockKey(heading: string, version: RenderingVersion): string {
+  return normalizeReleaseHeadingKey(RENDERING_PROFILES[version].metadataFirst
+    ? heading.replace(/(?<=[ \t])#+[ \t]*$/u, "") : heading);
 }
 
 /** Supply the missing line breaks before a new heading without editing its predecessor. */
@@ -1927,34 +1938,35 @@ function updateChangelogBlocks(
   version: RenderingVersion,
   preparedBlock: { heading: string; selectedEmpty: boolean } | undefined,
   orderedWindows: readonly ChangelogReleaseWindow[] | undefined,
+  verifyPublished: boolean,
 ): MergeChangelogResult {
   const ending = existing.match(/\r\n|[\n\r\u2028\u2029]/u)?.[0] ?? "\n";
   const withFileEnding = (markdown: string): string => markdown.replace(/\r\n|[\n\r\u2028\u2029]/gu, ending);
-  const previous = rawReleaseSections(existing, version);
+  const previous = changelogBlocks(existing, version);
   if (!previous.length) {
     const merged = mode === "prepend" ? mergeChangelog(existing, generated, { title }, version) : replaceChangelog(existing, generated);
     return { ...merged, markdown: withFileEnding(merged.markdown) };
   }
 
-  const incoming = rawReleaseSections(generated, version);
+  const incoming = changelogBlocks(generated, version).filter(section => section.key !== undefined);
   const prepared = incoming.find(section => section.heading === preparedBlock?.heading);
-  const draftKey = prepared?.key ?? (preparedBlock?.selectedEmpty ? releaseBlockKey(preparedBlock.heading) : undefined);
+  const draftKey = prepared?.key ?? (preparedBlock?.selectedEmpty ? releaseBlockKey(preparedBlock.heading, version) : undefined);
   const existingKeys = new Set(previous.map(section => section.key));
   const additions = incoming.filter(section => section === prepared || section.key === UNRELEASED_HEADING_KEY || !existingKeys.has(section.key));
   const hasPending = incoming.some(section => section.key === UNRELEASED_HEADING_KEY);
   const promote = incoming[0] && !hasPending && !existingKeys.has(incoming[0].key);
   const retained = previous.filter(section => {
     // Match the prepared version even when its existing heading has a stale date.
-    if (section.key === draftKey) return false;
+    if (draftKey !== undefined && section.key === draftKey) return false;
     if (section.key !== UNRELEASED_HEADING_KEY) return true;
     if (mode === "replace" || hasPending || promote) return false;
-    const body = section.markdown.slice(section.headingLength).trim();
+    const body = existing.slice(section.headingEnd, section.end).trim();
     return body !== "" && body !== "No changes.";
   });
-  const windowOrder = new Map(orderedWindows?.map((window, index) => [releaseBlockKey(window.heading), index]));
+  const windowOrder = new Map(orderedWindows?.map((window, index) => [releaseBlockKey(window.heading, version), index]));
   if (windowOrder.size === 0) {
     additions.sort((left, right) => Number(right.key === UNRELEASED_HEADING_KEY)
-      - Number(left.key === UNRELEASED_HEADING_KEY) || compareVersionStrings(right.key, left.key));
+      - Number(left.key === UNRELEASED_HEADING_KEY) || compareVersionStrings(right.key!, left.key!));
   }
   /** Use the caller's order where both releases are known, with version order for unlisted history. */
   const precedes = (left: string, right: string): boolean => {
@@ -1975,31 +1987,19 @@ function updateChangelogBlocks(
     const samePreamble = (candidate: string): boolean => sameChangelogText(
       trimMarkdownBlankLinesAtEnd(priorPreamble), trimMarkdownBlankLinesAtEnd(candidate));
     if (!samePreamble(generatedPreamble)) {
-      const retainedSet = new Set(retained);
-      const skipped = previous.filter(section => !retainedSet.has(section))
-        .map(section => [section.index, section.index + section.markdown.length] as const);
-      const definitions = copyPreambleReferenceDefinitions(existing, priorPreamble.length, [[0, priorPreamble.length], ...skipped]);
-      // These definitions won in the original file. Keep them ahead of any
-      // definitions supplied by a multiline replacement title.
-      const titleEnd = generatedPreamble.indexOf("\n") + 1;
-      let replacement = generatedPreamble;
-      if (definitions === undefined) {
-        // Ambiguous labels prevent safe pruning. Change the title in place.
-        const priorTitle = findMarkdownHeadings(priorPreamble, "#", version)[0];
-        const titleLine = generatedPreamble.slice(0, titleEnd - 1);
-        replacement = priorTitle
-          ? priorPreamble.slice(0, priorTitle.index) + titleLine + priorPreamble.slice(priorTitle.end)
-          : titleLine + ending.repeat(2) + priorPreamble;
-      } else if (definitions.length > 0) {
-        replacement = generatedPreamble.slice(0, titleEnd) + "\n" + definitions.join("\n") + "\n\n" + generatedPreamble.slice(titleEnd);
-      }
-      if (!samePreamble(replacement)) preamble = withFileEnding(trimMarkdownBlankLinesAtEnd(replacement)) + ending.repeat(2);
+      preamble = withFileEnding(trimMarkdownBlankLinesAtEnd(generatedPreamble)) + ending.repeat(2);
     }
   } else if (additions.length && !findMarkdownHeadings(priorPreamble, "#", version).length) {
     preamble = withFileEnding(`# ${title ?? DEFAULT_TITLE}\n\n`) + priorPreamble;
   }
 
   const parts = [preamble];
+  const skipped: [number, number][] = [];
+  if (preamble !== priorPreamble) skipped.push([0, priorPreamble.length]);
+  const retainedSet = new Set(retained);
+  const incomingByKey = new Map(incoming.map(section => [section.key, section]));
+  let trailingAppendix = previous.length;
+  while (trailingAppendix > 0 && previous[trailingAppendix - 1]!.key === undefined) trailingAppendix--;
   let index = 0;
   /** Attach one new block and its separator while keeping preceding parts intact. */
   const insert = (hasNext: boolean): void => {
@@ -2007,9 +2007,30 @@ function updateChangelogBlocks(
       + withFileEnding(trimMarkdownBlankLinesAtEnd(additions[index++]!.markdown))
       + ending.repeat(hasNext ? 2 : 1));
   };
-  for (const section of retained) {
-    while (index < additions.length && precedes(additions[index]!.key, section.key)) insert(true);
-    parts.push(section.markdown);
+  for (const [position, section] of previous.entries()) {
+    if (position === trailingAppendix) {
+      while (index < additions.length) insert(true);
+    }
+    if (!retainedSet.has(section)) {
+      skipped.push([section.index, section.end]);
+      continue;
+    }
+    if (section.key !== undefined) {
+      while (index < additions.length && precedes(additions[index]!.key!, section.key)) insert(true);
+    }
+    // Prepend checks also diagnose changes to published note bodies. Reuse
+    // the writer's matched block and preserve the original heading syntax.
+    const expected = verifyPublished ? incomingByKey.get(section.key) : undefined;
+    const body = existing.slice(section.headingEnd, section.end);
+    const expectedBody = expected?.markdown.slice(expected.headingEnd - expected.index);
+    if (expectedBody !== undefined && !sameChangelogText(
+      trimMarkdownBlankLinesAtEnd(body), trimMarkdownBlankLinesAtEnd(expectedBody))) {
+      parts.push(existing.slice(section.index, section.headingEnd)
+        + withFileEnding(trimMarkdownBlankLinesAtEnd(expectedBody))
+        + ending.repeat(section.end === existing.length && index === additions.length ? 1 : 2));
+    } else {
+      parts.push(section.markdown);
+    }
   }
   if (index < additions.length && retained.at(-1) === previous.at(-1)) {
     const tail = retained.at(-1)!.markdown;
@@ -2020,6 +2041,23 @@ function updateChangelogBlocks(
     }
   }
   while (index < additions.length) insert(index + 1 < additions.length);
+  if (mode === "replace") {
+    const definitions = copyDisplacedReferenceDefinitions(existing, skipped, parts.join(""));
+    if (definitions === undefined && preamble !== priorPreamble) {
+      // Preserve definitions in place when case-folding protection is unavailable.
+      const priorTitle = findMarkdownHeadings(priorPreamble, "#", version)[0];
+      const titleLine = generatedPreamble.split("\n", 1)[0]!;
+      parts[0] = priorTitle
+        ? priorPreamble.slice(0, priorTitle.index) + titleLine + priorPreamble.slice(priorTitle.end)
+        : titleLine + ending.repeat(2) + priorPreamble;
+    } else if (definitions?.length) {
+      const titleHeading = findMarkdownHeadings(preamble, "#", version)[0];
+      const titleEnd = titleHeading?.end ?? 0;
+      parts[0] = preamble.slice(0, titleEnd) + (titleEnd ? ending.repeat(2) : "")
+        + definitions.join(ending) + ending.repeat(2)
+        + trimMarkdownStart(preamble.slice(titleEnd), version);
+    }
+  }
   const markdown = parts.join("");
   const changed = markdown !== existing;
   return { markdown, changed, action: !changed ? "unchanged"
@@ -2033,21 +2071,18 @@ function withoutPendingNotes(original: string, mode: NonNullable<WriteChangelogO
   const content = retainsBlocks ? trimMarkdownBlankLinesAtEnd(original)
     : mode === "prepend" ? trimMarkdownEnd(original, renderingVersion) : original.trimEnd();
   const markdown = content + "\n";
-  const releases = findMarkdownHeadings(markdown, "##", renderingVersion);
-  // Keep an appendix with a top-level heading outside the prepared body.
-  const headings = preparedHeading === undefined ? releases : [
-    ...releases, ...findMarkdownHeadings(markdown, "#", renderingVersion).map((heading) => ({ ...heading, heading: "" })),
-  ].sort((left, right) => left.index - right.index);
+  const blocks = changelogBlocks(markdown, renderingVersion);
   const parts: string[] = [];
   const pending: [number, number][] = [];
   const preparedBodies: string[] = [];
   let cursor = 0;
-  for (const [index, heading] of headings.entries()) {
-    const prepared = heading.heading === preparedHeading;
-    if (!prepared && normalizeReleaseHeadingKey(heading.heading) !== UNRELEASED_HEADING_KEY) continue;
-    const start = prepared ? heading.end : heading.index;
+  for (const block of blocks) {
+    if (block.key === undefined) continue;
+    const prepared = block.heading === preparedHeading;
+    if (!prepared && block.key !== UNRELEASED_HEADING_KEY) continue;
+    const start = prepared ? block.headingEnd : block.index;
     parts.push(markdown.slice(cursor, start));
-    cursor = headings[index + 1]?.index ?? markdown.length;
+    cursor = block.end;
     pending.push([start, cursor]);
     if (prepared) {
       parts.push("\n\n");
@@ -2068,18 +2103,15 @@ function withoutPendingNotes(original: string, mode: NonNullable<WriteChangelogO
 
 /** Drop legacy empty pending placeholders during prepend regeneration, including
  * when there are no generated releases. Preserve every meaningful pending body. */
-function omitEmptyUnreleasedSections(markdown: string): string {
-  const headings = findMarkdownHeadings(markdown, "##");
+function omitEmptyUnreleasedSections(markdown: string, version: RenderingVersion): string {
   const parts: string[] = [];
   let cursor = 0;
-  for (let index = 0; index < headings.length; index++) {
-    const heading = headings[index]!;
-    if (normalizeReleaseHeadingKey(heading.heading) !== UNRELEASED_HEADING_KEY) continue;
-    const end = headings[index + 1]?.index ?? markdown.length;
-    const body = markdown.slice(heading.end, end).trim();
+  for (const block of changelogBlocks(markdown, version)) {
+    if (block.key !== UNRELEASED_HEADING_KEY) continue;
+    const body = markdown.slice(block.headingEnd, block.end).trim();
     if (body !== "" && body !== "No changes.") continue;
-    parts.push(markdown.slice(cursor, heading.index));
-    cursor = end;
+    parts.push(markdown.slice(cursor, block.index));
+    cursor = block.end;
   }
   if (parts.length === 0) return markdown;
   parts.push(markdown.slice(cursor));
@@ -2114,17 +2146,12 @@ function replaceReleaseSection(
   replacement: string,
   renderingVersion: RenderingVersion = RENDERING_VERSION,
 ): { markdown: string; replaced: boolean } {
-  const matches = findMarkdownHeadings(markdown, "##", renderingVersion);
-  const targetHeadingKey = normalizeReleaseHeadingKey(heading);
-  const matchIndex = matches.findIndex(
-    (match) => normalizeReleaseHeadingKey(match.heading.trim()) === targetHeadingKey
-  );
-  if (matchIndex === -1) return { markdown, replaced: false };
+  const targetHeadingKey = releaseBlockKey(heading, renderingVersion);
+  const match = changelogBlocks(markdown, renderingVersion).find(block => block.key === targetHeadingKey);
+  if (!match) return { markdown, replaced: false };
 
-  const match = matches[matchIndex];
   const start = match.index;
-  const nextMatch = matches[matchIndex + 1];
-  const end = nextMatch?.index ?? markdown.length;
+  const end = match.end;
   const before = trimMarkdownEnd(markdown.slice(0, start), renderingVersion);
   const after = trimMarkdownStart(markdown.slice(end), renderingVersion);
   const merged = after ? `${before}\n\n${replacement}\n\n${after}` : `${before}\n\n${replacement}`;
@@ -2194,9 +2221,9 @@ function insertReleaseSection(markdown: string, heading: string, replacement: st
   const matches = findMarkdownHeadings(markdown, "##", renderingVersion);
   if (matches.length === 0) return insertAfterTitle(markdown, replacement, renderingVersion);
 
-  const newKey = normalizeReleaseHeadingKey(heading);
+  const newKey = releaseBlockKey(heading, renderingVersion);
   const insertBefore = matches.find((match) => {
-    const key = normalizeReleaseHeadingKey(match.heading.trim());
+    const key = releaseBlockKey(match.heading, renderingVersion);
     if (key === UNRELEASED_HEADING_KEY) return false; // never displace the pending section
     if (newKey === UNRELEASED_HEADING_KEY) return true; // a new Unreleased sorts ahead of any version
     return compareVersionStrings(newKey, key) > 0; // place before the first strictly-older release
@@ -2481,8 +2508,7 @@ const DOCUMENT_PATH_CHARS = "\\p{L}\\p{M}\\p{N}\\w./\\\\" + DOCUMENT_PUNCTUATION
 // author prose, like link text. A `#` outside a link destination still
 // extends a filename token, so security.md#draft and security.md[backup] stay
 // rejected longer filenames.
-const LINKED_DOCUMENT_TAIL =
-  "(?=(?:[ \\t]+(?:\"[^\"\\r\\n]*\"|'[^'\\r\\n]*'|\\([^()\\r\\n]*\\)))?[ \\t]*\\))";
+const LINKED_DOCUMENT_TAIL = String.raw`(?=(?:[ \t]+(?:"(?:\\[^\r\n]|[^"\\\r\n])*"|'(?:\\[^\r\n]|[^'\\\r\n])*'|\((?:\\[^\r\n]|[^()\\\r\n])*\)))?[ \t]*\))`;
 const BARE_DOCUMENT_PATH = new RegExp(
   "(?<![\\p{L}\\p{M}\\p{N}\\w./\\\\" + LEADING_PATH_BOUNDARY + "-])(?:(?<=\\]\\()(?:" +
     "<[" + DOCUMENT_PATH_CHARS + "]+" + DOCUMENT_EXTENSION + "#[^\\s>]*>" +

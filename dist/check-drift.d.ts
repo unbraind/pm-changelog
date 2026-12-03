@@ -20,8 +20,9 @@ export declare function comparePendingDrift(committed: string | undefined, gener
 } | undefined;
 /** Compare the effective definitions independently of layout or shadowed definitions. */
 export declare function retainedReferenceDefinitions(markdown: string, pending: readonly (readonly [number, number])[]): string | undefined;
-/** Copy the preamble definitions whose first occurrence resolves a retained reference. */
-export declare function copyPreambleReferenceDefinitions(markdown: string, preambleEnd: number, skipped: readonly (readonly [number, number])[]): string[] | undefined;
+/** Copy original winners when a replace would remove or shadow a definition
+ * used by retained Markdown. Install these ahead of new definitions. */
+export declare function copyDisplacedReferenceDefinitions(markdown: string, skipped: readonly (readonly [number, number])[], candidate: string): string[] | undefined;
 /** Rendering revisions belonging to the two renderings being compared. */
 export interface RenderingRevisions {
     current: string;
