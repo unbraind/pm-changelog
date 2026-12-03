@@ -1470,16 +1470,44 @@ test("prepend backfills stay above an appendix with or without subsections", (t)
     assert.equal(readFileSync(output, "utf8"), expected);
     assert.equal(writeChangelog({ ...options, check: true }).changed, false);
 
-    // Cleanup can leave an appendix as the only surviving block. A numeric
-    // heading on its own can also be the first release after an introduction.
-    if (!tail.includes("## 1.0.0")) {
-      writeFileSync(output, header + "## Unreleased\n\nNo changes.\n\n" + appendix);
-      const empty = { ...options, version: undefined, includeEmpty: false };
-      assert.equal(writeChangelog(empty).markdown, header + appendix);
-      assert.equal(writeChangelog(empty).markdown, header + appendix);
-      assert.equal(writeChangelog(options).markdown, header + backfill + appendix);
-    }
+    // Cleanup can leave an appendix as the only surviving block.
+    writeFileSync(output, header + "## Unreleased\n\nNo changes.\n\n" + appendix);
+    const empty = { ...options, version: undefined, includeEmpty: false };
+    assert.equal(writeChangelog(empty).markdown, header + appendix);
+    assert.equal(writeChangelog(empty).markdown, header + appendix);
+    assert.equal(writeChangelog(options).markdown, header + backfill + appendix);
   }
+});
+
+test("version examples stay inside an appendix after the last release is removed", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-appendix-example-version-"));
+  t.after(() => removeGitFixture(dir));
+  const output = join(dir, "CHANGELOG.md");
+  const header = "# Changelog\n\n";
+  const appendix = "# Appendix ##\n\nIntroduction to examples.  \n\n## 1.0.0\n\n- Example notes  \n";
+  const backfill = "## 1.0.0\n\nNo changes.\n\n";
+  for (const mode of ["replace", "prepend"] as const) {
+    const empty = { output, items: [], mode };
+    writeFileSync(output, header + "## Unreleased\n\nNo changes.\n\n" + appendix);
+    assert.equal(writeChangelog(empty).markdown, header + appendix);
+    assert.equal(writeChangelog(empty).markdown, header + appendix);
+
+    const options = { ...empty, version: "1.0.0", includeEmpty: true };
+    const expected = header + backfill + appendix;
+    assert.equal(writeChangelog({ ...options, checkPending: true }).markdown, expected);
+    assert.equal(writeChangelog(options).markdown, expected);
+    assert.equal(readFileSync(output, "utf8"), expected);
+    assert.equal(writeChangelog({ ...options, check: true }).changed, false);
+  }
+
+  writeFileSync(output, header + appendix);
+  const retitled = writeChangelog({ output, title: "Release notes", items: [] });
+  assert.equal(retitled.markdown, "# Release notes\n\n" + appendix);
+
+  // The document title can itself be “Appendix”.
+  writeFileSync(output, "# Appendix\n\n## 2.0.0\n\n- Published notes  \n");
+  const options = { output, title: "Appendix", version: "1.0.0", includeEmpty: true, items: [] };
+  assert.equal(writeChangelog(options).markdown, "# Appendix\n\n## 2.0.0\n\n- Published notes  \n\n## 1.0.0\n\nNo changes.\n");
 });
 
 test("introductory headings before a published release do not duplicate it", (t) => {

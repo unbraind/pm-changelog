@@ -1875,23 +1875,26 @@ export function findMarkdownHeadings(markdown: string, marker: "#" | "##" | "bot
   return scanMarkdownHeadings(markdown, marker, renderingVersion).matches;
 }
 
-/** Find releases and trailing appendices. After a known title, a level-one
- * heading can introduce a preamble section or the tail of a release-free
- * changelog. Known release names and version numbers identify real releases
- * after that heading, independently of any prose subsection headings. */
+/** Find releases and trailing appendices. An explicit appendix heading
+ * keeps its subsections after the last release is removed. Known release
+ * names and version numbers identify releases after introductory headings. */
 function changelogBlocks(markdown: string, version: RenderingVersion, preamblePrefix = 0, knownKeys: ReadonlySet<string | undefined> = new Set()) {
   const marker = RENDERING_PROFILES[version].metadataFirst ? "both" : "##";
   const matches = findMarkdownHeadings(markdown, marker, version)
     .filter(match => match.index >= preamblePrefix && (match.marker === "#" || match.heading !== ""));
   const firstHeading = matches.findIndex(match => match.marker === "#");
-  const firstRelease = matches.findIndex((match, index) => {
+  const contentStart = preamblePrefix > 0 ? 0 : firstHeading + 1;
+  const explicitAppendix = matches.findIndex((match, index) =>
+    index >= contentStart && match.marker === "#" && /^appendix(?:[ \t:]|$)/iu.test(match.heading));
+  const candidates = explicitAppendix < 0 ? matches : matches.slice(0, explicitAppendix);
+  const firstRelease = candidates.findIndex((match, index) => {
     if (match.marker !== "##") return false;
     if (preamblePrefix === 0 || firstHeading < 0 || index < firstHeading) return true;
     const key = normalizeReleaseHeadingKey(match.heading);
     return key === UNRELEASED_HEADING_KEY || knownKeys.has(key)
       || /^\d+(?:\.\d+)*(?:[-+][\w.+-]+)?$/u.test(key);
   });
-  const firstBlock = firstRelease >= 0 ? firstRelease : Number(preamblePrefix === 0);
+  const firstBlock = firstRelease >= 0 ? firstRelease : explicitAppendix >= 0 ? explicitAppendix : Number(preamblePrefix === 0);
   const boundaries = matches.slice(firstBlock);
   const appendix = boundaries.findIndex(match => match.marker === "#");
   const blocks = appendix < 0 ? boundaries : boundaries.slice(0, appendix + 1);
