@@ -2,15 +2,13 @@ id: pmc-changelog-writer-413
 title: Preserve changelog writer bytes and validate release previews
 description: "Fix the five writer and preview regressions reported in GitHub issue 413, with independent revert proofs."
 type: Issue
-status: in_progress
+status: open
 priority: 1
 tags[2]: changelog,"gh:unbraind/pm-changelog#413"
 created_at: "2026-12-03T23:27:55.028Z"
-updated_at: "2026-12-03T23:43:37.772Z"
-assignee: codex-sol
-claim_principal: codex-sol
+updated_at: "2026-12-03T23:45:51.534Z"
 author: codex-sol
-comments[7]{created_at,author,text}:
+comments[8]{created_at,author,text}:
   "2026-12-03T23:27:57.426Z",codex-sol,"Start from origin/main after the CommonMark heading parser migration. Verify the BOM round trip first, then escaped destinations, Unicode separators, requested-release validation and CRLF milestone replacement. Run only the named test files that exercise these changes."
   "2026-12-03T23:30:40.583Z",codex-sol,"BOM fix: split the BOM before planning writes, checks and regeneration, then restore it on output. The CommonMark writer fixture table now runs with and without a BOM for LF, CRLF and CR, including a configured title with a release-shaped heading and interleaved pending notes. Restoring the baseline generator made the configured-title property fail: the BOM was removed and the title heading duplicated. The fixed regression passes."
   "2026-12-03T23:34:22.210Z",codex-sol,"Escaped destinations: keep the bounded title scanner because mdast omits link-shaped code spans already covered by the title policy. Honor escaped angles and backslash parity without hiding labels or optional titles. Restoring the previous generator classified the reported escaped destination under Security instead of Other. The category table passed with the fix. Keep the 2026.11.29-1 renderer available and declare the 2026.12.4 operator action. Apply the rendering-change tag at verified closure for release attribution."
@@ -18,12 +16,14 @@ comments[7]{created_at,author,text}:
   "2026-12-03T23:37:34.744Z",codex-sol,"Requested-release validation: keep the full-file exception for Markdown previews and validate every non-Markdown projection in both the standalone CLI and registered generate command. Reverting both entry points returned exit 0 for the missing-release summary and left the registered promise fulfilled. The fixed entry points refuse with MISSING_REQUESTED_RELEASE and the Markdown preview still succeeds."
   "2026-12-03T23:38:37.910Z",codex-sol,"Mutable milestone replace preserves the existing checkout convention. Restoring the previous generator removed seven carriage returns from a CRLF milestone file. The fixed preview, write and subsequent checks agree byte-for-byte for CRLF, CR and LF."
   "2026-12-03T23:43:37.772Z",codex-sol,"BOM diagnostic follow-through: strip the checkout BOM before projecting heading, row and retained-definition offsets. Reverting the projection alone reported zero changed TOON rows for a BOM checkout whose equivalent plain file had one addition and one removal. The CLI regression passes and leaves the input bytes intact."
-files[17]{path,scope}:
+  "2026-12-03T23:45:49.334Z",codex-sol,"Verification: the seven named suites passed 223 tests with zero failures or skips through pm test. The additional BOM diagnostics regression passed through pm test. The independent itemless proof now exercises both preview guards and passed all 14 fixed, reverted and restored mutation cases. Build, source and test typechecks, docstrings, package allowlist and content scan, production audit, and release date and attestation checks passed. Exact-head CI is tracked on the PR."
+files[18]{path,scope}:
   dist/check-diagnostics.js,project
   dist/cli.js,project
   dist/extension.js,project
   dist/generator.js,project
   dist/line-endings.js,project
+  scripts/prove-itemless-pending-revert.ts,project
   src/check-diagnostics.ts,project
   src/cli.ts,project
   src/extension.ts,project
@@ -36,8 +36,9 @@ files[17]{path,scope}:
   test/extension.test.ts,project
   test/itemless-pending.test.ts,project
   test/markdown-retention.test.ts,project
-tests[1]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
+tests[2]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
   PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=2 test/category-precedence.test.ts test/check-generator-drift.test.ts test/check-line-endings.test.ts test/cli-coverage.test.ts test/extension.test.ts test/itemless-pending.test.ts test/markdown-retention.test.ts,project,600,codex-sol,"2026-12-03T23:38:38.757Z",local_mutation,fix/changelog-writer-413
+  PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-name-pattern='BOM-free offsets' test/check-generator-drift.test.ts,project,60,codex-sol,"2026-12-03T23:45:19.306Z",local_mutation,fix/changelog-writer-413
 docs[3]{path,scope}:
   CHANGELOG.md,project
   docs/consumer-upgrades.md,project

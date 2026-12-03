@@ -903,7 +903,8 @@ test("generate and export retain itemless Dependabot notes at the output path af
   for (const projection of [{ summary: true }, { "changelog-json": true }, { format: "json" },
     { "suggest-semver": true }, { "audit-evidence": true }]) {
     await assert.rejects(runRegisteredCommandForTest(commands, { command: "changelog generate", options: { ...previewOptions, ...projection }, pmRoot: root }),
-      (error: unknown) => (error as { context?: { code?: string } }).context?.code === "MISSING_REQUESTED_RELEASE");
+      (error: unknown) => (error as { context?: { code?: string } }).context?.code === "MISSING_REQUESTED_RELEASE",
+      "MISSING_REQUESTED_RELEASE for " + Object.keys(projection).join(", "));
   }
 
 });
