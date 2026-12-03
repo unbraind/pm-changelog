@@ -237,11 +237,13 @@ async function main(args = process.argv.slice(2)) {
     if (options.allReleaseTags && !options.input && !options.stdin) {
         Object.assign(generationOptions, await resolveGitReleaseHistory(generationOptions, trackerRoot));
     }
-    // Full-file history preserves sectionless releases. Extraction and limited
-    // history still require the requested version so an older release cannot
-    // stand in for it. The pending opt-out retains its existing narrow meaning.
-    if (!requestedReleaseSuppressed(generationOptions) &&
-        (!options.allReleaseTags || (options.stdout && !options.checkPreview) || options.limit !== undefined || options.sinceVersion !== undefined))
+    // The full-file history exception also applies to a Markdown check preview.
+    // Read-only projections and limited history still require the requested version.
+    const projectedOutput = options.auditEvidence || options.summary || options.changelogJson
+        || options.suggestSemver || options.format === "json";
+    const fullFileHistory = options.allReleaseTags && (!options.stdout || options.checkPreview)
+        && !projectedOutput && options.limit === undefined && options.sinceVersion === undefined;
+    if (!fullFileHistory && !requestedReleaseSuppressed(generationOptions))
         assertRequestedRelease(generationOptions);
     if (options.auditEvidence) {
         const receipts = options.auditReceipts === undefined ? [] : parseClaimTestReceipts(readFileSync(options.auditReceipts, "utf-8"));

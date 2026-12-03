@@ -1244,6 +1244,29 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
   await assert.rejects(() => run({ check: true }), (error: unknown) => error instanceof PmCliError && error.code === "tracker_changed" && error.exitCode === 1);
 });
 
+test("file-check diagnostics count TOON rows at BOM-free offsets", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "pm-check-bom-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const output = join(cwd, "CHANGELOG.md");
+  const itemUrlBase = "https://example.invalid/items";
+  const old = { id: "pm-old", title: "Previous delivery", type: "Task", status: "closed" };
+  const next = { ...old, id: "pm-next", title: "Current delivery" };
+  const options = { items: [old], version: "1.0.0", itemUrlBase, itemRefStyle: "toon" as const };
+  const args = [CLI, "--stdin", "--version", "1.0.0", "--item-url-base", itemUrlBase, "--item-ref-style", "toon",
+    "--mode=prepend", "--check-pending", "--json"];
+  const receipts = ["", "\uFEFF"].map(bom => {
+    const before = bom + createChangelog(options).markdown;
+    writeFileSync(output, before);
+    const check = spawnSync(process.execPath, args, { cwd, input: JSON.stringify([next]), encoding: "utf8" });
+    assert.equal(check.status, 1, check.stderr);
+    assert.equal(readFileSync(output, "utf8"), before);
+    return JSON.parse(check.stdout).drift;
+  });
+  assert.equal(receipts[0].items_added, 1);
+  assert.equal(receipts[0].items_removed, 1);
+  assert.deepEqual(receipts[1], receipts[0]);
+});
+
 test("file-check preview uses the custom output for itemless tagged dependency notes", async (t) => {
   const cwd = mkdtempSync(join(tmpdir(), "pm-check-preview-output-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
