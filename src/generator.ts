@@ -1,3 +1,4 @@
+import { fromMarkdown } from "mdast-util-from-markdown";
 import { linkedMirror, linkedIssueFields, projectLinkedDeliveries, type DeliveryEntry } from "./linked-deliveries.ts";
 import { comparePendingDrift, copyDisplacedReferenceDefinitions, preparedReleaseHeading, retainedReferenceDefinitions, type PendingDriftProjection } from "./check-drift.ts";
 import { isLineTerminator, sameChangelogText, trimMarkdownBlankLinesAtEnd } from "./line-endings.ts";
@@ -835,8 +836,9 @@ export function mergeChangelog(
   }
 
   const releaseSections = extractReleaseSections(generated, renderingVersion, configuredTitleEnd(generated, options.title, renderingVersion));
+  const knownKeys = new Set(releaseSections.map(section => section.key));
   let next = !RENDERING_PROFILES[renderingVersion].modernMarkdown ? existing
-    : omitEmptyUnreleasedSections(existing, renderingVersion, configuredTitleEnd(existing, options.title, renderingVersion));
+    : omitEmptyUnreleasedSections(existing, renderingVersion, configuredTitleEnd(existing, options.title, renderingVersion), knownKeys);
   let action: MergeChangelogResult["action"] = next === existing ? "unchanged" : "replaced";
   if (releaseSections.length === 0) {
     return {
@@ -863,7 +865,7 @@ export function mergeChangelog(
 
   for (const [index, releaseSection] of releaseSections.entries()) {
     const replacement = trimMarkdownEnd(releaseSection.markdown, renderingVersion);
-    const replaced = replaceReleaseSection(next, releaseSection.heading, replacement, renderingVersion, preamblePrefix);
+    const replaced = replaceReleaseSection(next, releaseSection.heading, replacement, renderingVersion, preamblePrefix, knownKeys);
 
     if (replaced.replaced) {
       next = replaced.markdown;
@@ -876,7 +878,7 @@ export function mergeChangelog(
     // that is missing could steal the pending `## Unreleased` and overwrite it,
     // losing the pending changes (GH #48 review).
     if (canPromoteUnreleased && index === 0) {
-      const promoted = replaceReleaseSection(next, "Unreleased", replacement, renderingVersion, preamblePrefix);
+      const promoted = replaceReleaseSection(next, "Unreleased", replacement, renderingVersion, preamblePrefix, knownKeys);
       if (promoted.replaced) {
         next = promoted.markdown;
         action = "replaced";
@@ -884,7 +886,7 @@ export function mergeChangelog(
       }
     }
 
-    next = insertReleaseSection(next, releaseSection.heading, replacement, renderingVersion, preamblePrefix);
+    next = insertReleaseSection(next, releaseSection.heading, replacement, renderingVersion, preamblePrefix, knownKeys);
     if (action !== "replaced") action = "inserted";
   }
 
@@ -1884,9 +1886,24 @@ function configuredTitleEnd(markdown: string, title: string | undefined, version
   const configured = `# ${title ?? DEFAULT_TITLE}`;
   const lineEnding = /\r\n|[\n\r\u2028\u2029]/gu;
   const checkout = configured.replace(lineEnding, markdown.match(/\r\n|[\n\r\u2028\u2029]/u)?.[0] ?? "\n");
-  const prefix = [configured, checkout].find(candidate => markdown.startsWith(candidate)
-    && (markdown.length === candidate.length || isLineTerminator(markdown[candidate.length]!)));
-  return prefix?.length ?? 0;
+  for (const candidate of [configured, checkout]) {
+    const end = markdown.startsWith(candidate) ? candidate.length : titleEndAfterDefinitions(markdown, candidate, version);
+    if (end > 0 && (markdown.length === end || isLineTerminator(markdown[end]!))) return end;
+  }
+  return 0;
+}
+
+/** Recognize a title split only by reference definitions copied after its first line. */
+function titleEndAfterDefinitions(markdown: string, title: string, version: RenderingVersion): number {
+  const firstLineEnd = title.search(/[\r\n\u2028\u2029]/u);
+  if (firstLineEnd < 0 || !markdown.startsWith(title.slice(0, firstLineEnd))
+    || !isLineTerminator(markdown.charAt(firstLineEnd))) return 0;
+  const continuation = trimMarkdownStart(title.slice(firstLineEnd), version);
+  const continuationStart = markdown.indexOf(continuation, firstLineEnd);
+  if (continuationStart < 0) return 0;
+  const gap = markdown.slice(firstLineEnd, continuationStart);
+  return gap.includes("]:") && fromMarkdown(gap).children.every(node => node.type === "definition")
+    ? continuationStart + continuation.length : 0;
 }
 
 /** Find releases and trailing appendices. An explicit appendix heading
@@ -1895,7 +1912,7 @@ function configuredTitleEnd(markdown: string, title: string | undefined, version
 function changelogBlocks(markdown: string, version: RenderingVersion, preamblePrefix = 0, knownKeys: ReadonlySet<string | undefined> = new Set()) {
   const marker = RENDERING_PROFILES[version].metadataFirst ? "both" : "##";
   const matches = findMarkdownHeadings(markdown, marker, version)
-    .filter(match => match.index >= preamblePrefix && (match.marker === "#" || match.heading !== ""));
+    .filter(match => match.marker === "#" ? match.index >= preamblePrefix : match.heading !== "");
   const firstHeading = matches.findIndex(match => match.marker === "#");
   const contentStart = preamblePrefix > 0 ? 0 : firstHeading + 1;
   const explicitAppendix = matches.findIndex((match, index) =>
@@ -1980,7 +1997,7 @@ function updateChangelogBlocks(
   const preambleText = withFileEnding(trimMarkdownBlankLinesAtEnd(generatedPreamble));
   // Once the last release is removed, an unchanged multiline title can still
   // have level-one headings of its own before any surviving appendices.
-  const preamblePrefix = existing.startsWith(preambleText) ? preambleText.length : 0;
+  const preamblePrefix = existing.startsWith(preambleText) ? preambleText.length : configuredTitleEnd(existing, title, version);
   const preparedHeading = preparedBlock && atxHeadingText(preparedBlock.heading);
   const prepared = incoming.find(section => section.heading === preparedHeading);
   const draftKey = prepared?.key ?? (preparedBlock?.selectedEmpty ? normalizeReleaseHeadingKey(preparedHeading!) : undefined);
@@ -2140,10 +2157,11 @@ function withoutPendingNotes(original: string, mode: NonNullable<WriteChangelogO
 
 /** Drop legacy empty pending placeholders during prepend regeneration, including
  * when there are no generated releases. Preserve every meaningful pending body. */
-function omitEmptyUnreleasedSections(markdown: string, version: RenderingVersion, preamblePrefix: number): string {
+function omitEmptyUnreleasedSections(markdown: string, version: RenderingVersion, preamblePrefix: number,
+  knownKeys: ReadonlySet<string | undefined>): string {
   const parts: string[] = [];
   let cursor = 0;
-  for (const block of changelogBlocks(markdown, version, preamblePrefix)) {
+  for (const block of changelogBlocks(markdown, version, preamblePrefix, knownKeys)) {
     if (block.key !== UNRELEASED_HEADING_KEY) continue;
     if (!isEmptyUnreleasedBody(markdown.slice(block.headingEnd, block.end))) continue;
     parts.push(markdown.slice(cursor, block.index));
@@ -2182,9 +2200,10 @@ function replaceReleaseSection(
   replacement: string,
   renderingVersion: RenderingVersion,
   preamblePrefix: number,
+  knownKeys: ReadonlySet<string | undefined>,
 ): { markdown: string; replaced: boolean } {
   const targetHeadingKey = normalizeReleaseHeadingKey(heading);
-  const match = changelogBlocks(markdown, renderingVersion, preamblePrefix).find(block => block.key === targetHeadingKey);
+  const match = changelogBlocks(markdown, renderingVersion, preamblePrefix, knownKeys).find(block => block.key === targetHeadingKey);
   if (!match) return { markdown, replaced: false };
 
   const start = match.index;
@@ -2254,8 +2273,9 @@ function ensureTitle(markdown: string, title: string | undefined, renderingVersi
  * so a backfilled older release cannot land above newer ones or the pending
  * `## Unreleased` section (GH #48 review).
  */
-function insertReleaseSection(markdown: string, heading: string, replacement: string, renderingVersion: RenderingVersion, preamblePrefix: number): string {
-  const blocks = changelogBlocks(markdown, renderingVersion, preamblePrefix);
+function insertReleaseSection(markdown: string, heading: string, replacement: string, renderingVersion: RenderingVersion,
+  preamblePrefix: number, knownKeys: ReadonlySet<string | undefined>): string {
+  const blocks = changelogBlocks(markdown, renderingVersion, preamblePrefix, knownKeys);
   if (blocks.length === 0) return insertAfterTitle(markdown, replacement, renderingVersion, preamblePrefix);
 
   const newKey = normalizeReleaseHeadingKey(heading);

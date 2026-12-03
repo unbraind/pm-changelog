@@ -1540,6 +1540,23 @@ test("introductory headings before a published release do not duplicate it", (t)
   assert.equal(writeChangelog({ ...backfill, checkPending: true }).changed, false);
 });
 
+test("prepend refreshes a named milestone below an introductory heading", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-intro-milestone-boundary-"));
+  t.after(() => removeGitFixture(dir));
+  const output = join(dir, "CHANGELOG.md");
+  const title = "# Changelog\n\n";
+  const introduction = "# Introduction\n\nProject context.\n\n";
+  const stale = "## Sprint 1\n\n### Added\n\n- Stale delivery\n";
+  writeFileSync(output, title + introduction + stale);
+  const items = [{ id: "fresh", title: "Current delivery", type: "Feature", status: "closed", milestone: "Sprint 1" }];
+  const options = { output, items, groupBy: "milestone" as const, mode: "prepend" as const };
+  const expected = title + introduction + createChangelog(options).markdown.slice(title.length);
+  assert.equal(writeChangelog({ ...options, checkPending: true }).markdown, expected);
+  assert.equal(writeChangelog(options).markdown, expected);
+  assert.equal(readFileSync(output, "utf8"), expected);
+  assert.equal(writeChangelog({ ...options, check: true }).changed, false);
+});
+
 test("configured multiline titles containing Appendix headings keep releases distinct", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "pm-title-appendix-heading-"));
   t.after(() => removeGitFixture(dir));
@@ -1570,6 +1587,36 @@ test("configured multiline titles containing Appendix headings keep releases dis
   const appendix = "# Appendix\n\n## 1.0.0\n\n- Example notes  \n";
   assert.equal(mergeChangelog(otherTitle + appendix, "# Changelog\n\n" + lower).markdown,
     otherTitle + lower + "\n" + appendix);
+});
+
+test("copied reference definitions preserve a multiline Appendix title on subsequent writes", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-appendix-reference-title-"));
+  t.after(() => removeGitFixture(dir));
+  const output = join(dir, "CHANGELOG.md");
+  const released = "## 2.0.0\n\n- [Guide][guide]  \n";
+  const title = "Release notes\n\n# Appendix notes\n\n[guide]: /new";
+  const options = { output, title, version: "2.0.0", includeEmpty: true, items: [] };
+  writeFileSync(output, "# Changelog\n\n[guide]: /published\n\n" + released);
+  const expected = "# Release notes\n\n[guide]: /published\n\n# Appendix notes\n\n[guide]: /new\n\n" + released;
+  assert.equal(writeChangelog(options).markdown, expected);
+  assert.equal(writeChangelog({ ...options, checkPending: true }).changed, false);
+  assert.equal(writeChangelog(options).markdown, expected);
+
+  const pending = { ...options, version: undefined, items: [{ id: "pending", title: "Pending change", status: "closed" }] };
+  assert.equal(writeChangelog({ ...pending, check: true }).classification, "pending_only");
+
+  // Prose, a different heading, or a longer first line do not prove the configured title.
+  for (const [prefix, appendixTitle] of [
+    ["# Release notes\n\nA prose paragraph.\n\n", "# Appendix notes"],
+    ["# Release notes\n\nSee [guide]: /prose\n\n", "# Appendix notes"],
+    ["# Release notes\n\n[guide]: /published\n\n", "# Appendix examples"],
+    ["# Release notes archive\n\n[guide]: /published\n\n", "# Appendix notes"],
+  ]) {
+    const appendix = appendixTitle + "\n\n[guide]: /new\n\n" + released;
+    writeFileSync(output, prefix + appendix);
+    const added = writeChangelog({ ...options, version: "3.0.0", mode: "prepend" });
+    assert.equal(added.markdown, prefix + "## 3.0.0\n\nNo changes.\n\n" + appendix);
+  }
 });
 
 test("prepend checks and writes share ATX release identity", (t) => {
