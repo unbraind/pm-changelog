@@ -1,7 +1,7 @@
 import { fromMarkdown, type Options as MarkdownOptions } from "mdast-util-from-markdown";
 import { linkedMirror, linkedIssueFields, projectLinkedDeliveries, type DeliveryEntry } from "./linked-deliveries.ts";
 import { comparePendingDrift, copyDisplacedReferenceDefinitions, preparedReleaseHeading, retainedReferenceDefinitions, type PendingDriftProjection } from "./check-drift.ts";
-import { isLineTerminator, sameChangelogText, trimMarkdownBlankLinesAtEnd } from "./line-endings.ts";
+import { isLineTerminator, isMarkdownWhitespace, sameChangelogText, trimMarkdownBlankLinesAtEnd } from "./line-endings.ts";
 import { normalizeUnicodeText } from "./output-unicode.ts";
 import { readContractChange } from "./contract-changes.ts";
 import type { ChangelogClaimSource } from "./types.ts";
@@ -1860,8 +1860,7 @@ function configuredTitleEnd(markdown: string, title: string | undefined, version
 function configuredTitleBounds(markdown: string, title: string | undefined, version: RenderingVersion): ConfiguredTitleBounds | undefined {
   if (!RENDERING_PROFILES[version].metadataFirst) return undefined;
   const configured = trimMarkdownBlankLinesAtEnd(`# ${title ?? DEFAULT_TITLE}`);
-  const lineEnding = /\r\n|[\n\r\u2028\u2029]/gu;
-  const checkout = configured.replace(lineEnding, markdown.match(/\r\n|[\n\r\u2028\u2029]/u)?.[0] ?? "\n");
+  const checkout = configured.replace(/\r\n|[\n\r]/gu, markdown.match(/\r\n|[\n\r]/u)?.[0] ?? "\n");
   for (const candidate of new Set([configured, checkout])) {
     const bounds = markdown.startsWith(candidate) ? { end: candidate.length } : titleAcrossPendingNotes(markdown, candidate, version);
     if (bounds && (markdown.length === bounds.end || isLineTerminator(markdown[bounds.end]!))) return bounds;
@@ -1871,7 +1870,7 @@ function configuredTitleBounds(markdown: string, title: string | undefined, vers
 
 /** Match a title split by copied definitions or by an older Unreleased block. */
 function titleAcrossPendingNotes(markdown: string, title: string, version: RenderingVersion): ConfiguredTitleBounds | undefined {
-  const firstLineEnd = title.search(/[\r\n\u2028\u2029]/u);
+  const firstLineEnd = title.search(/[\r\n]/u);
   if (firstLineEnd < 0 || !markdown.startsWith(title.slice(0, firstLineEnd))
     || !isLineTerminator(markdown.charAt(firstLineEnd))) return undefined;
   const continuation = trimMarkdownStart(title.slice(firstLineEnd), version);
@@ -1952,8 +1951,8 @@ function separatorBeforeRelease(markdown: string, ending: string): string {
   let breaks = 0;
   while (index > 0 && breaks < 2) {
     const character = markdown[--index]!;
-    if (!isWhitespaceCharacter(character)) break;
-    if (character === "\n" || character === "\r") {
+    if (!isMarkdownWhitespace(character)) break;
+    if (isLineTerminator(character)) {
       breaks++;
       if (character === "\n" && markdown[index - 1] === "\r") index--;
     }
@@ -2214,7 +2213,7 @@ function trimMarkdownStart(markdown: string, renderingVersion: RenderingVersion 
   let start = 0;
   for (let index = 0; index < markdown.length; index++) {
     const character = markdown[index]!;
-    if (!isWhitespaceCharacter(character)) return markdown.slice(start);
+    if (!isMarkdownWhitespace(character)) return markdown.slice(start);
     if (isLineTerminator(character)) start = index + 1;
   }
   return "";

@@ -262,6 +262,22 @@ test("property: retained indentation and hard-break spaces survive every Markdow
   }
 });
 
+test("Unicode separators and hard-break spaces survive before and after a release splice", () => {
+  for (const separator of ["\u2028", "\u2029"]) {
+    for (const eol of commonMarkLineEndings) {
+      const first = `# Changelog${eol}${eol}Title context${separator}  `;
+      const last = `${separator}  `;
+      assertMergeFixture(first + eol.repeat(2) + history, generated,
+        first + "\n\n" + generated.slice(13) + "\n" + history, "separator and spaces before insertion");
+      const appendix = "# Appendix\n\n" + last;
+      const headed = first + eol.repeat(2) + "## 2.0.0" + eol.repeat(2) + "Old delivery." + eol.repeat(2) + appendix + eol;
+      assertMergeFixture(headed, generated, first + "\n\n" + generated.slice(13) + "\n" + appendix + "\n");
+      const onlyContent = "# Changelog\n\n" + last;
+      assertMergeFixture(onlyContent + "\n\n", "# Changelog\n", onlyContent + "\n", "separator-only final line");
+    }
+  }
+});
+
 test("committed fenced examples cannot authorize dependency-only releases in any projection", (t) => {
   const env = { ...fixtureEnvironment(), GIT_AUTHOR_DATE: "2026-11-10T10:00:00Z", GIT_COMMITTER_DATE: "2026-11-10T10:00:00Z" };
   for (const [index, [open, continuation, marker]] of [
