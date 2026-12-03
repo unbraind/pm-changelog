@@ -79,7 +79,7 @@ test("a late-closed item appears in the render and leaves the published file int
     id: "sweep-1", title: "Delivered in 2026.11.11, closed by the sweep", type: "Task",
     status: "closed", release: "2026.11.11", completed_at: "2026-11-14T12:00:00Z", updated_at: "2026-11-14T12:00:00Z",
   }]);
-  const stale = f.cli("--mode", "replace", "--output", "CHANGELOG.md", "--check");
+  const stale = f.cli("--mode", "prepend", "--output", "CHANGELOG.md", "--check");
   assert.equal(stale.status, 1, stale.stderr);
   assert.match(stale.stderr, /Changelog is out of date/);
   // The check's diff must only add the item's own rendering, never a removal.
@@ -92,8 +92,9 @@ test("a late-closed item appears in the render and leaves the published file int
   assert.equal(written.status, 0, written.stderr);
   assert.equal(f.read(), committed);
   const checked = f.cli("--mode", "replace", "--output", "CHANGELOG.md", "--check");
-  assert.equal(checked.status, 1, checked.stderr);
-  assert.match(checked.stderr, /Changelog is out of date/);
+  assert.equal(checked.status, 0, checked.stderr);
+  assert.match(checked.stderr, /Changelog is up to date/);
+  assert.equal(f.read(), committed);
 });
 
 test("a tagged-release item without any timestamp keeps the published dependency bullets", (t) => {

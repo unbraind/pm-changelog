@@ -271,7 +271,7 @@ test("standalone refusal prints counts before capped samples and leaves JSON det
   }));
   writeFileSync(input, JSON.stringify(items));
   const run = (extra: string[] = []) => spawnSync(process.execPath, [
-    resolve("src/cli.ts"), "--input", input, "--output", output, "--version", "1.2.0", "--date", "2026-11-01", ...extra,
+    resolve("src/cli.ts"), "--input", input, "--output", output, "--version", "1.2.0", "--date", "2026-11-01", "--mode=prepend", ...extra,
   ], { cwd, encoding: "utf8" });
   assert.equal(run().status, 0);
   const generated = readFileSync(output, "utf8");
@@ -352,7 +352,7 @@ test("the standalone check scopes pending rows and reports real stdin parentheti
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const output = join(cwd, "CHANGELOG.md");
   const run = (title: string, extra: string[] = []) => spawnSync(process.execPath, [
-    resolve("src/cli.ts"), "--stdin", "--output", output, "--version", "1.0.0", "--date", "2026-11-01", ...extra,
+    resolve("src/cli.ts"), "--stdin", "--output", output, "--version", "1.0.0", "--date", "2026-11-01", "--mode=prepend", ...extra,
   ], { cwd, encoding: "utf8", input: JSON.stringify([{ title, type: "Task", status: "closed" }]) });
   assert.equal(run("Support HTTPS (stable)").status, 0);
   const check = run("Support HTTPS (beta)", ["--check", "--json", "--no-check-diff"]);
@@ -366,7 +366,7 @@ test("the standalone check scopes pending rows and reports real stdin parentheti
   writeFileSync(output, generated.replace("# Changelog\n\n", "# Old title\n\n" +
     release("Unreleased", "Stale ([pm-stale](https://example.com/items/pm-stale.toon))")));
   for (const flag of ["--check", "--check-pending"]) {
-    const result = run("Support HTTPS (stable)", [flag, "--json", "--no-check-diff"]);
+    const result = run("Support HTTPS (stable)", [flag, "--json", "--no-check-diff", "--mode=replace"]);
     assert.equal(result.status, 1, result.stderr);
     const { drift } = JSON.parse(result.stdout);
     assert.deepEqual(drift.affected_sections, flag === "--check" ? [] : ["Unreleased"]);

@@ -392,7 +392,7 @@ export function describeCheckDrift(
       render: () => writeChangelog({ ...options, check: true }, version).markdown,
     })), options.mode ?? "replace");
   const upgrade = classification === "rendering_changed";
-  const guidance = regenerationClearsCheck(committed, options) ? regenerationCommand(parsed, invocation) : undefined;
+  const guidance = regenerationClearsCheck(committed, generated, options) ? regenerationCommand(parsed, invocation) : undefined;
   const remedy = guidance ? `Remedy: ${guidance.message} Then rerun the original check.`
     : manualCheckRemedy(parsed, invocation, hostPreview);
   const cause = upgrade

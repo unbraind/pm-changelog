@@ -148,9 +148,11 @@ Versioned sections use the previous category rules. When updating a changelog
 file, both modes preserve published release blocks byte for byte, including
 trailing blank lines. Named prepared releases can refresh before their tag exists.
 Mutable milestone groups can refresh when neither an explicit version nor
-release-window mode is active. New versions are inserted in version order using
-the file's first line ending. Read-only checks still compare against a fresh
-render to report drift in released sections.
+release-window mode is active. Replace mode inserts new release windows in the
+supplied order and removes selected prepared blocks when they become empty,
+unless `--include-empty` is set. New blocks use the file's first line ending.
+Replace checks compare against the same writer's planned output. Prepend checks
+compare the selected release notes with a fresh render.
 
 ### Requested release notes
 
@@ -184,10 +186,10 @@ is appropriate as a workaround for omitted delivered work.
 File checks accept missing or stale Unreleased notes. With `--all-release-tags`,
 `--check` also accepts stale notes under the prepared release heading while its
 version is untagged. The generator's tag selection and `--release-tag-pattern`
-determine when that release becomes strict. The preamble, prepared heading and
-tagged history must match. The `pending_only` advisory names the untagged version
-when its notes differ. Use `--check-pending` to require the complete generated
-file. Both checks accept CRLF and LF line endings, including files checked out
+determine when a version becomes published. The preamble, prepared heading and
+new release blocks must match the planned output. The `pending_only` advisory
+names the untagged version when its notes differ. Use `--check-pending` to
+include pending notes in the comparison. Both checks accept CRLF and LF line endings, including files checked out
 with `core.autocrlf=true`.
 Failed checks name affected releases and show a bounded sample of moved rows.
 Explicit TOON links support confirmed membership counts. Use `--item-ref-style toon`

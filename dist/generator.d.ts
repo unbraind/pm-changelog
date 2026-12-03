@@ -209,11 +209,11 @@ export declare function resolveInstalledPmCommand(dependencies?: InstalledPmComm
 export declare function readPmItems(options?: ReadPmItemsOptions): PmItem[];
 /** Use opaque release blocks except in historical renderers and mutable milestone views. */
 export declare function preservesPublishedBlocks(options: GenerateChangelogOptions, renderingVersion?: RenderingVersion): boolean;
-/** Test the normal writer's result against the same check without touching disk. */
-export declare function regenerationClearsCheck(existing: string, options: WriteChangelogOptions): boolean;
+/** Test whether normal regeneration can produce the expected check output. */
+export declare function regenerationClearsCheck(existing: string, expected: string, options: WriteChangelogOptions): boolean;
 /** Update Unreleased and insert new releases while preserving published blocks.
- * Read-only checks compare against a fresh render so existing release drift
- * remains visible in CI diagnostics. */
+ * Replace checks compare the bytes planned by the same writer without writing
+ * them. Prepend checks still report drift against the generated release notes. */
 export declare function writeChangelog(options: WriteChangelogOptions, renderingVersion?: RenderingVersion): WriteChangelogResult;
 /** Parse caller-supplied pm JSON, preserving receipt-free intentional subsets.
  * Envelopes with explicit read metadata are inspected by the public SDK before

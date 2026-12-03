@@ -85,6 +85,8 @@ test("document filtering preserves every category keyword in descriptive compoun
 
 test("document filtering matches complete filenames and a confirmed shorthand", () => {
   for (const [title, category] of [
+    ['Inspect `security "internal" guide.md`', "Other"],
+    ['Inspect ``security "internal" guide.md``', "Other"],
     ["Inspect docs/tenant-security.MDX.", "Other"],
     ["Inspect docs/tenant-deprecated.rst", "Other"],
     ["Inspect docs/tenant-fix.adoc", "Other"],
@@ -283,6 +285,7 @@ test("quoted prose retains category keywords around nested document references",
         'Review “' + word + ' guidance in "setup guide.md" and README.md”',
         'Review "' + word + ' guidance in setup.md and README.md"',
         'Review `' + word + ' guidance in "setup guide.md" and README.md`',
+        'Review `' + word + ' guidance in "see setup.md" and README.md`',
         'Review "' + word + ' guidance in setup.md"',
         'Review ‘' + word + ' guidance in setup.md’',
         'Review "' + word + ' checklist of the release notes.md"',

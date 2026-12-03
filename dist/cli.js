@@ -375,39 +375,39 @@ async function main(args = process.argv.slice(2)) {
         }
         return;
     }
-    const generated = createChangelog(generationOptions);
-    const existing = options.mode === "prepend" && existsSync(outputPath)
+    const preview = options.checkPreview
+        ? writeChangelog({ ...generationOptions, output: outputPath, mode: options.mode, check: true, checkPending: options.checkPending })
+        : undefined;
+    const generated = preview ?? createChangelog(generationOptions);
+    const existing = !preview && options.mode === "prepend" && existsSync(outputPath)
         ? readFileSync(outputPath, "utf-8")
         : undefined;
-    const merged = options.mode === "prepend"
+    const merged = preview ?? (options.mode === "prepend"
         ? mergeChangelog(existing, generated.markdown, { title: options.title })
-        : { markdown: generated.markdown, action: "replaced", changed: true };
-    if (options.stdout) {
-        if (options.json) {
-            const summary = buildSummary(options, {
-                output: outputPath,
-                markdown: merged.markdown,
-                action: merged.action,
-                changed: merged.changed,
-                itemCount: generated.itemCount,
-                excludedNonChangeCount: generated.excludedNonChangeCount,
-                bytes: Buffer.byteLength(merged.markdown, "utf-8"),
-            }, outputPath, selectionReport);
-            if (options.githubOutput)
-                writeGitHubOutput(summary);
-            if (options.githubStepSummary)
-                writeGitHubStepSummary(merged.markdown);
-            process.stdout.write(stringifyUnicodeOutput(summary) + "\n");
-            return;
-        }
-        if (selectionReport) {
-            writeSelectionReport(selectionReport);
-        }
+        : { markdown: generated.markdown, action: "replaced", changed: true });
+    if (options.json) {
+        const summary = buildSummary(options, {
+            output: outputPath,
+            markdown: merged.markdown,
+            action: merged.action,
+            changed: merged.changed,
+            itemCount: generated.itemCount,
+            excludedNonChangeCount: generated.excludedNonChangeCount,
+            bytes: Buffer.byteLength(merged.markdown, "utf-8"),
+        }, outputPath, selectionReport);
+        if (options.githubOutput)
+            writeGitHubOutput(summary);
         if (options.githubStepSummary)
             writeGitHubStepSummary(merged.markdown);
-        process.stdout.write(merged.markdown);
+        process.stdout.write(stringifyUnicodeOutput(summary) + "\n");
         return;
     }
+    if (selectionReport) {
+        writeSelectionReport(selectionReport);
+    }
+    if (options.githubStepSummary)
+        writeGitHubStepSummary(merged.markdown);
+    process.stdout.write(merged.markdown);
 }
 /** Turn argv into validated options, rejecting an unknown flag with a
  * near-miss suggestion rather than ignoring it - a silently dropped flag would

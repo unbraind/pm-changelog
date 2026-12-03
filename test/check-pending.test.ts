@@ -106,19 +106,116 @@ test("prepared release notes are advisory until a matching tag publishes the ver
   assert.equal(check().status, 1, "an unknown heading cannot hide drift");
   writeFileSync(f.output, prepared.replace("- pending-shipped", "- Edited tagged entry"));
   const mixed = check();
-  assert.equal(mixed.status, 1, mixed.stderr);
-  assert.deepEqual(JSON.parse(mixed.stdout).drift.affected_sections, ["2026.11.11 - 2026-11-11"]);
+  acceptsPending(mixed);
+  const prepend = f.cli("--check", "--mode=prepend", "--json");
+  assert.equal(prepend.status, 1, prepend.stderr);
+  assert.deepEqual(JSON.parse(prepend.stdout).drift.affected_sections, ["2026.11.11 - 2026-11-11"]);
   writeFileSync(f.output, prepared);
 
   f.git("tag", "2026.11.30");
   const tagged = check();
-  assert.equal(tagged.status, 1, tagged.stderr);
-  assert.equal(JSON.parse(tagged.stdout).classification, "tracker_changed");
-  assert.deepEqual(JSON.parse(tagged.stdout).drift.affected_sections, [heading.slice(3)]);
+  assert.equal(tagged.status, 0, tagged.stderr);
+  assert.equal(JSON.parse(tagged.stdout).classification, undefined);
+  const taggedPrepend = f.cli("--check", "--mode=prepend", "--json");
+  assert.equal(taggedPrepend.status, 1, taggedPrepend.stderr);
+  assert.deepEqual(JSON.parse(taggedPrepend.stdout).drift.affected_sections, [heading.slice(3)]);
   const filtered = f.cli("--check", "--json", "--release-tag-pattern", "v*");
   acceptsPending(filtered);
   assert.match(filtered.stderr, /untagged version 2026\.11\.30\./);
   assert.equal(f.read(), prepared);
+});
+
+test("replace writes and both file checks converge on the same bytes across release histories", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-replace-parity-"));
+  t.after(() => removeGitFixture(dir));
+  initGitFixture(dir, ["-b", "main"]);
+  const git = (args: string[], date?: string) => execFileSync("git", args, {
+    cwd: dir, stdio: "pipe", env: { ...fixtureEnvironment(), GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date,
+      GIT_AUTHOR_NAME: "Fixture", GIT_COMMITTER_NAME: "Fixture", GIT_AUTHOR_EMAIL: "fixture@example.invalid",
+      GIT_COMMITTER_EMAIL: "fixture@example.invalid" },
+  });
+  const publishedWindows = ["1.7.0", "1.8.0", "2.0.0", "1.9.1"].map((version, index) => {
+    const date = `2026-11-${20 + index}`;
+    git(["commit", "--allow-empty", "-m", `Release ${version}`], `${date}T12:00:00Z`);
+    git(["tag", `v${version}`]);
+    return { release: version, heading: `${version} - ${date}` };
+  });
+  const [older, old, major, backport] = publishedWindows;
+  assert.ok(older && old && major && backport);
+  const items = publishedWindows.map(({ release }) => ({ id: `work-${release}`, title: `Deliver ${release}`, type: "Feature", status: "closed", release }));
+  const header = "# Changelog\n\n";
+  const oldBlock = `## ${old.heading}\n\n- Retained notes  \n`;
+  const olderBlock = `## ${older.heading}\n\n- Older notes\n\n`;
+  const fencedTail = "~~~md\n## 0.1.0\n- Retain this example";
+  const staleDraft = "## 3.0.0 - 2026-11-29\n\n- Stale draft notes\n\n";
+  const draftFlags = ["--version=3.0.0", "--date=2026-11-30"];
+
+  for (const fixture of [
+    { name: "empty prepared release removes stale notes", before: header + staleDraft + oldBlock, flags: draftFlags,
+      expected: [/^## 3\.0\.0/m, /Stale draft notes/u], headings: [backport.heading, major.heading, old.heading, older.heading] },
+    { name: "includeEmpty keeps the prepared release", before: header + staleDraft + oldBlock, flags: [...draftFlags, "--include-empty"],
+      expected: [/Stale draft notes/u], headings: ["3.0.0 - 2026-11-30", backport.heading, major.heading, old.heading, older.heading] },
+    { name: "backport windows follow supplied order around retained published bytes", before: header + olderBlock + oldBlock, flags: [],
+      expected: [], headings: [backport.heading, major.heading, older.heading, old.heading] },
+    { name: "existing major release anchors a newer backport", before: header + `## ${major.heading}\n\n- Manual release note\n\n` + oldBlock, flags: [],
+      expected: [], headings: [backport.heading, major.heading, old.heading, older.heading] },
+    { name: "backfill after an open published fence", before: header + oldBlock + "\n" + fencedTail, flags: [],
+      expected: [], headings: [backport.heading, major.heading, old.heading, "0.1.0", older.heading] },
+    { name: "stale prepared date and notes with a CRLF published hard break", before: (header + staleDraft + oldBlock).replaceAll("\n", "\r\n"),
+      flags: draftFlags, draftItem: true, expected: [/3\.0\.0 - 2026-11-29/u, /Stale draft notes/u],
+      headings: ["3.0.0 - 2026-11-30", backport.heading, major.heading, old.heading, older.heading] },
+  ]) {
+    await t.test(fixture.name, () => {
+      const output = join(dir, "RELEASE_NOTES.md");
+      const input = JSON.stringify(fixture.draftItem
+        ? [...items, { id: "draft", title: "Current draft notes", type: "Feature", status: "closed", release: "3.0.0" }]
+        : items);
+      const run = (...flags: string[]) => spawnSync(process.execPath, [resolve("src/cli.ts"),
+        "--stdin", "--all-release-tags", "--no-dependency-updates", "--output=RELEASE_NOTES.md", ...fixture.flags, ...flags], { cwd: dir, input, encoding: "utf8" });
+      writeFileSync(output, fixture.before);
+      const preview = run("--check-preview");
+      assert.equal(preview.status, 0, preview.stderr);
+      assert.equal(readFileSync(output, "utf8"), fixture.before);
+      const write = run();
+      assert.equal(write.status, 0, write.stderr);
+      const first = readFileSync(output);
+      const markdown = first.toString();
+      assert.deepEqual([...markdown.matchAll(/^## (.+)$/gm)].map(([, heading]) => heading), fixture.headings);
+      for (const removed of fixture.expected) assert.doesNotMatch(markdown, removed);
+      assert.ok(markdown.includes(fixture.before.includes("\r\n") ? oldBlock.replaceAll("\n", "\r\n") : oldBlock));
+      if (fixture.before.includes(olderBlock)) assert.ok(markdown.includes(olderBlock));
+      if (fixture.before.includes(fencedTail)) assert.ok(markdown.includes(fencedTail + "\n~~~\n\n"));
+      for (const flag of ["--check", "--check-pending"]) {
+        const check = run(flag, "--json");
+        assert.equal(check.status, 0, check.stderr);
+        assert.equal(JSON.parse(check.stdout).action, "unchanged");
+        assert.deepEqual(readFileSync(output), first);
+      }
+      assert.equal(preview.stdout, markdown);
+      const repeat = run("--json");
+      assert.equal(repeat.status, 0, repeat.stderr);
+      assert.equal(JSON.parse(repeat.stdout).action, "unchanged");
+      assert.deepEqual(readFileSync(output), first);
+    });
+  }
+});
+
+test("replace removes a prepared block when its only item moves to Unreleased", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-empty-prepared-"));
+  t.after(() => removeGitFixture(dir));
+  const output = join(dir, "CHANGELOG.md");
+  const delivery = { id: "moved", title: "Move this delivery", type: "Feature", status: "closed", release: "2.0.0" };
+  const options = { output, items: [delivery], dependencyUpdates: false,
+    releaseWindows: [{ heading: "Unreleased" }, { heading: "2.0.0", releaseTag: "v2.0.0", pending: true as const }] };
+  assert.match(writeChangelog(options).markdown, /^## 2\.0\.0$/m);
+  const moved = { ...options, items: [{ ...delivery, release: undefined }], releaseMembership: new Map([["moved", "Unreleased"]]) };
+  const written = writeChangelog(moved).markdown;
+  assert.match(written, /^## Unreleased$/m);
+  assert.doesNotMatch(written, /^## 2\.0\.0$/m);
+  assert.equal(written.match(/Move this delivery/g)?.length, 1);
+  assert.equal(writeChangelog({ ...moved, check: true }).changed, false);
+  assert.equal(writeChangelog({ ...moved, checkPending: true }).changed, false);
+  assert.equal(writeChangelog(moved).markdown, written);
 });
 
 test("prepared notes preserve top-level appendices and definitions used by retained text", (t) => {
@@ -148,7 +245,7 @@ test("the repair preview keeps the file check scope when the newest tag has no s
   writeFileSync(f.output, f.published.replace("- pending-shipped", "- Stale shipped entry"));
   const run = (...flags: string[]) => spawnSync(process.execPath, [resolve("src/cli.ts"),
     "--pm-root", f.root, "--all-release-tags", "--no-dependency-updates", "--release-version-from-package",
-    "--respect-item-release", "--date-from-version", "--item-url-base", itemBase, ...flags],
+    "--respect-item-release", "--date-from-version", "--item-url-base", itemBase, "--mode=prepend", ...flags],
   { cwd: dirname(f.output), encoding: "utf8" });
   const result = run("--check", "--json");
   assert.equal(result.status, 1, result.stderr);
@@ -195,7 +292,7 @@ test("two concurrent PRs keep their committed versioned file through merge and i
   assert.equal(f.read(), f.published);
 });
 
-test("stale pending notes are advisory while both versioned sections and the preamble remain exact", async (t) => {
+test("replace checks protect the preamble and accept pending edits beside retained releases", async (t) => {
   const f = await releaseFixture(t);
   const stale = f.published.replace("## 2026.11.11", "## Unreleased\n\n- Stale\n\n## 2026.11.11");
   writeFileSync(f.output, stale);
@@ -203,7 +300,7 @@ test("stale pending notes are advisory while both versioned sections and the pre
   writeFileSync(f.output, f.published + "\n## Unreleased\n\n- Stale\n");
   acceptsPending(f.cli("--check", "--json"));
   writeFileSync(f.output, f.published + "\n\n## Unreleased\n\n- Stale\n");
-  assert.equal(f.cli("--check").status, 1, "extra blank line in the preceding release remains visible");
+  acceptsPending(f.cli("--check", "--json"));
   writeFileSync(f.output, stale);
   const strict = f.cli("--check-pending", "--json");
   assert.equal(strict.status, 1, strict.stderr);
@@ -216,8 +313,12 @@ test("stale pending notes are advisory while both versioned sections and the pre
     assert.notEqual(changed, stale);
     writeFileSync(f.output, changed);
     const result = f.cli("--check", "--json");
-    assert.equal(result.status, 1, result.stderr);
-    assert.equal(JSON.parse(result.stdout).classification, "tracker_changed");
+    if (from === "# Changelog" || from === "2026.11.10 -") {
+      assert.equal(result.status, 1, result.stderr);
+      assert.equal(JSON.parse(result.stdout).classification, "tracker_changed");
+    } else {
+      acceptsPending(result);
+    }
     assert.equal(f.read(), changed);
   }
 });
@@ -256,7 +357,8 @@ for (const [before, after] of [
     f.git("tag", "v2026.11.15");
     assert.equal(f.cli("--check").status, 0, "the release is stable after tagging");
     writeFileSync(f.output, released.replace(entry, "- Stale release entry"));
-    assert.equal(f.cli("--check").status, 1, "the finalized entry is exact");
+    assert.equal(f.cli("--check").status, 0, "replace checks retain published text");
+    assert.equal(f.cli("--check", "--mode=prepend").status, 1, "prepend compares the finalized entry");
   });
 }
 
@@ -304,7 +406,7 @@ test("the project release note documents the new default and strict opt-in", () 
   assert.match(notice ?? "", /Unreleased.*pending_only.*--check-pending/);
 });
 
-test("checks report independent pending and released edits while writes preserve released bytes", (t) => {
+test("replace checks and writes preserve published bytes across tracker edits", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "pm-check-projections-"));
   t.after(() => removeGitFixture(dir));
   let seed = 384;
@@ -322,11 +424,12 @@ test("checks report independent pending and released edits while writes preserve
     const strict = writeChangelog({ ...options, items, checkPending: true });
     assert.equal(readFileSync(output, "utf8"), written);
     const regenerated = writeChangelog({ ...options, items }).markdown;
-    assert.equal(current.markdown, createChangelog({ ...options, items }).markdown);
+    assert.equal(current.markdown, regenerated);
+    assert.equal(strict.markdown, regenerated);
     assert.equal(regenerated, createChangelog({ ...options, items: [old, items[1]!] }).markdown);
-    assert.equal(strict.changed, pendingChanged || versionChanged);
-    assert.equal(current.changed, versionChanged);
-    assert.equal(current.classification, pendingChanged && !versionChanged ? "pending_only" : undefined);
+    assert.equal(strict.changed, pendingChanged);
+    assert.equal(current.changed, false);
+    assert.equal(current.classification, pendingChanged ? "pending_only" : undefined);
   }
 });
 
@@ -346,7 +449,7 @@ test("referenced definitions inside Unreleased still protect released headings",
     const committed = addPending("[1.0.0]: /published\n\n[1.0.0]\n");
     writeFileSync(output, committed);
     const replaced = writeChangelog({ ...options, check: true });
-    assert.equal(replaced.markdown, released);
+    assert.equal(replaced.markdown, placement === "before" ? released : released + "\n");
     assert.equal(replaced.changed, true, placement);
     assert.equal(replaced.classification, undefined);
     assert.equal(readFileSync(output, "utf8"), committed);
@@ -548,7 +651,7 @@ test("escaped release labels share one identity across checks, cleanup, promotio
       assert.equal(readFileSync(output, "utf8"), committed);
       const withHistory = title + "\n" + release + "\n" + pending + "- Pending work\n";
       writeFileSync(output, withHistory);
-      assert.equal(writeChangelog({ ...options, check: true }).changed, true, "a released section must still match");
+      assert.equal(writeChangelog({ ...options, check: true }).classification, "pending_only", "the published block is retained");
       assert.equal(mergeChangelog(title + "\n" + pending + "No changes.\n\n" + history, title).markdown, title + "\n" + history);
       assert.equal(mergeChangelog(committed + "\n" + history, title + "\n" + release).markdown, title + "\n" + release + "\n" + history);
       const decoratedRelease = "## " + open + "v02.0.0" + close + suffix + "\n\n- Stale release\n";
@@ -563,7 +666,7 @@ test("escaped release labels share one identity across checks, cleanup, promotio
   ]) {
     const committed = title + "\n## " + malformed + "\n\nNo changes.\n";
     writeFileSync(output, committed);
-    assert.equal(writeChangelog({ ...options, check: true }).changed, true, malformed);
+    assert.equal(writeChangelog({ ...options, check: true }).changed, false, malformed);
     assert.equal(mergeChangelog(committed, title).markdown, committed, malformed);
   }
 });

@@ -82,8 +82,8 @@ test("applying each printed check remedy clears the next file check", async (t) 
   const otherHistory = "\n## 0.1.0\n\nHistorical notes outside generation scope.\n";
 
   for (const scenario of [
-    { name: "late item in a published release", items: [...base.items, late], before: current, classification: "tracker_changed", remedy: "manual" },
-    { name: "historical published contract formatting", items: contractual.items, before: legacy, classification: "rendering_changed", remedy: "manual" },
+    { name: "late item in a published release", items: [...base.items, late], before: current, classification: "tracker_changed", remedy: "manual", flags: ["--mode=prepend"] },
+    { name: "historical published contract formatting", items: contractual.items, before: legacy, classification: "rendering_changed", remedy: "manual", flags: ["--mode=prepend"] },
     { name: "published entry reorder in prepend mode", items: [...base.items, late],
       before: createChangelog({ ...base, items: [...base.items, late] }).markdown.replace(
         /(- [^\n]+\([^)]+\)\n)(- [^\n]+\([^)]+\)\n)$/u, "$2$1") + otherHistory,
@@ -99,7 +99,7 @@ test("applying each printed check remedy clears the next file check", async (t) 
     { name: "pending advisory", items: base.items, before: current.replace("Pending delivery", "Stale pending delivery"),
       classification: "pending_only", remedy: "none" },
     { name: "published content from stdin", items: [...base.items, late], before: current, classification: "tracker_changed",
-      remedy: "pipe", flags: ["--stdin"] },
+      remedy: "pipe", flags: ["--stdin", "--mode=prepend"] },
   ]) {
     await t.test(scenario.name, (subtest) => {
       const cwd = mkdtempSync(join(tmpdir(), "pm-check-remedy-"));
@@ -160,13 +160,13 @@ test("real non-git tracker: a current-rendering reorder is tracker_changed and s
   assert.equal(entries.length, 2);
   const committed = current.replace(entries.join("\n"), [...entries].reverse().join("\n"));
   writeFileSync(f.output, committed);
-  const result = f.run(["--check"]);
+  const result = f.run(["--check", "--mode=prepend"]);
   assert.equal(result.status, 1);
   assert.match(result.stderr, /Drift classification: tracker_changed/);
   assert.match(result.stderr, /completed_at edit or manual reorder/);
   assert.doesNotMatch(result.stderr, /one-time regeneration/);
   assert.doesNotMatch(result.stderr, /^Run /mu);
-  const json = f.run(["--check", "--json"]);
+  const json = f.run(["--check", "--json", "--mode=prepend"]);
   assert.equal(json.status, 1);
   const receipt = JSON.parse(json.stdout);
   assert.equal(receipt.classification, "tracker_changed");
@@ -191,7 +191,8 @@ test("real non-git tracker: a current-rendering reorder is tracker_changed and s
   const preserved = f.run();
   assert.equal(preserved.status, 0, preserved.stderr);
   assert.equal(readFileSync(f.output, "utf8"), committed);
-  assert.equal(f.run(["--check"]).status, 1);
+  assert.equal(f.run(["--check"]).status, 0);
+  assert.equal(f.run(["--check", "--mode=prepend"]).status, 1);
   writeFileSync(f.output, current.replace("# Changelog\n", "# Changelog\n\n## Unreleased\n\nNo changes.\n"));
   const upgrade = f.run(["--check-pending", "--mode", "prepend", "--json"]);
   assert.equal(upgrade.status, 1);
@@ -211,11 +212,11 @@ test("real non-git tracker: a current-rendering reorder is tracker_changed and s
 test("real non-git tracker: a new item is tracker_changed and still exits 1", async (t) => {
   const f = await fixture(t);
   await f.add("check-new");
-  const text = f.run(["--check"]);
+  const text = f.run(["--check", "--mode=prepend"]);
   assert.equal(text.status, 1);
   assert.match(text.stderr, /Drift classification: tracker_changed/);
   assert.doesNotMatch(text.stderr, /one-time regeneration/);
-  const json = f.run(["--check", "--json"]);
+  const json = f.run(["--check", "--json", "--mode=prepend"]);
   assert.equal(json.status, 1);
   assert.equal(JSON.parse(json.stdout).classification, "tracker_changed");
   assert.equal(JSON.parse(json.stdout).regeneration_command, undefined);
@@ -281,7 +282,7 @@ test("in-process checks expose all three diagnoses on the same real tracker", as
   try {
     const check = async (extra: string[] = []) => {
       captured = "";
-      await cliTestSurface.main([...f.args, "--output", f.output, "--check", "--json", "--no-check-diff", ...extra]);
+      await cliTestSurface.main([...f.args, "--output", f.output, "--check", "--json", "--no-check-diff", "--mode=prepend", ...extra]);
       assert.equal(process.exitCode, 1);
       return JSON.parse(captured);
     };
@@ -412,7 +413,7 @@ test("same-version reorder never becomes an upgrade even when a supplied rendere
   assert.equal(classify(reordered, current, () => reordered, { current: RENDERING_VERSION, previous: PREVIOUS_RENDERING_VERSION }), "reorder_only");
   assert.equal(classify(reordered, current, () => current, { current: RENDERING_VERSION, previous: PREVIOUS_RENDERING_VERSION }), "tracker_changed");
   await runUpdate("check-beta", { completedAt: "2026-11-02T00:00:00Z" }, { path: f.pmRoot });
-  const checked = f.run(["--check", "--json"]);
+  const checked = f.run(["--check", "--json", "--mode=prepend"]);
   assert.equal(checked.status, 1);
   const receipt = JSON.parse(checked.stdout);
   assert.equal(receipt.classification, "tracker_changed");
@@ -510,7 +511,9 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
   const activation = await activateExtensionForTest(extension, { name: "pm-changelog", capabilities: ["commands", "schema", "importers", "renderers"] });
   assert.deepEqual(activation.failed, []);
   const options = { output: f.output, releaseVersion: "1.2.0", date: "2026-11-01", contributors: false, "emoji-prefix": undefined };
-  const run = (extra = {}) => runRegisteredCommandForTest(activation.commands, { command: "changelog generate", options: { ...options, ...extra }, pmRoot: f.pmRoot });
+  const run = (extra = {}) => runRegisteredCommandForTest(activation.commands, {
+    command: "changelog generate", options: { ...options, mode: "prepend", ...extra }, pmRoot: f.pmRoot,
+  });
   await run();
   const current = readFileSync(f.output, "utf8");
   const entries = current.split("\n").filter((line) => line.startsWith("- "));
@@ -524,7 +527,7 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
     assert.deepEqual(error.context.details?.drift, observeCheckDrift(readFileSync(f.output, "utf8"), current));
     return true;
   });
-  const hostArgs = ["--path", f.pmRoot, "changelog", "generate", "--release-version=1.2.0", "--date=2026-11-01", "--output=CHANGELOG.md", "--check"];
+  const hostArgs = ["--path", f.pmRoot, "changelog", "generate", "--release-version=1.2.0", "--date=2026-11-01", "--output=CHANGELOG.md", "--check", "--mode=prepend"];
   const host = (args: string[]) => spawnSync(process.execPath, [PM, ...args], { cwd: f.cwd, encoding: "utf8" });
   const hostText = host(hostArgs);
   assert.equal(hostText.status, 1, hostText.stderr);
@@ -554,7 +557,7 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
   const { result: directPreview } = await run({ checkPreview: true, mode: "prepend" });
   assert.ok(directPreview && typeof directPreview === "object" && "changelog" in directPreview);
   assert.equal(directPreview.changelog, current + extraHistory);
-  const strictArgs = [...hostArgs, "--mode=prepend", "--check-pending"];
+  const strictArgs = [...hostArgs, "--check-pending"];
   const manual = host(["--json", ...strictArgs]);
   assert.equal(manual.status, 1, manual.stderr);
   const remedy = JSON.parse(manual.stdout || manual.stderr).details.remedy;
@@ -572,10 +575,10 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
   writeFileSync(f.output, reordered);
   const hostToon = host(["--output-format", "toon", ...hostArgs]);
   assert.equal(hostToon.status, 1, hostToon.stderr);
-  assert.match(hostToon.stdout + hostToon.stderr, /"order_only": true/);
+  assert.match(hostToon.stdout + hostToon.stderr, /Order-only: true\./);
   assert.doesNotMatch(hostToon.stdout + hostToon.stderr, /^\s*order_only: true$/mu);
   writeFileSync(f.output, current.replace("# Changelog\n", "# Changelog\n\n## Unreleased\n\nNo changes.\n"));
-  const upgradeJson = host(["--json", ...hostArgs, "--check-pending", "--mode=prepend"]);
+  const upgradeJson = host(["--json", ...strictArgs]);
   assert.equal(upgradeJson.status, 1, upgradeJson.stderr);
   const upgrade = JSON.parse(upgradeJson.stdout || upgradeJson.stderr);
   assert.equal(upgrade.error_code ?? upgrade.code, "rendering_changed");
@@ -612,7 +615,7 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
   });
   writeFileSync(f.output, current.replace("# Changelog\n", "# Former title\n\n## Unreleased\n\n### Fixed\n\n- Stale (pending)\n"));
   for (const flags of [[], ["--check-pending"]]) {
-    const result = host(["--json", ...hostArgs, ...flags]);
+    const result = host(["--json", ...hostArgs, "--mode=replace", ...flags]);
     assert.equal(result.status, 1, result.stderr);
     const drift = JSON.parse(result.stdout || result.stderr).details.drift;
     assert.deepEqual(drift.affected_sections, flags.length ? ["Unreleased"] : []);
@@ -665,7 +668,7 @@ test("previous dependency selection uses previous heading rules on the same real
     execFileSync("git", args, { cwd, env, stdio: "pipe" });
   }
   const options = { items: (await listAllComplete({}, { pmRoot })).items, gitCwd: cwd, output, check: true,
-    releaseWindows: [{ heading: "1.0.0 - 2026-11-01", releaseTag: "v1.0.0", until: "2026-11-01T23:59:59Z" }] };
+    releaseWindows: [{ heading: "1.0.0 - 2026-11-01", releaseTag: "v1.0.0", pending: true as const, until: "2026-11-01T23:59:59Z" }] };
   const current = writeChangelog(options).markdown;
   const previous = writeChangelog(options, "2026.11.10").markdown;
   assert.equal(current, "# Changelog\n");
@@ -712,7 +715,7 @@ test("retained pre-2026.11.7 ordering is rendering_changed with its original upg
   t.mock.timers.tick(1000);
   await client.comments("check-active-alpha", { add: "Updated progress evidence" });
   const items = (await listAllComplete({}, { pmRoot: f.pmRoot })).items;
-  const options = { items, includeStatuses: ["closed", "in_progress"], version: "1.2.0", date: "2026-11-01", output: f.output, check: true };
+  const options = { items, includeStatuses: ["closed", "in_progress"], version: "1.2.0", date: "2026-11-01", output: f.output, mode: "prepend" as const, check: true };
   assert.ok(HISTORICAL_RENDERING_VERSIONS.includes("2026.11.6"));
   assert.equal(RENDERING_PROFILES["2026.11.6"].changedIn, "2026.11.7");
   const old = writeChangelog(options, "2026.11.6").markdown;
@@ -725,7 +728,7 @@ test("retained pre-2026.11.7 ordering is rendering_changed with its original upg
     assert.notEqual(writeChangelog({ ...options, ...extra }, "2026.11.6").markdown, writeChangelog({ ...options, ...extra }).markdown);
   }
   writeFileSync(f.output, old);
-  const result = f.run(["--check", "--json", "--status", "closed,in_progress"]);
+  const result = f.run(["--check", "--json", "--status", "closed,in_progress", "--mode=prepend"]);
   assert.equal(result.status, 1, result.stderr);
   const receipt = JSON.parse(result.stdout);
   assert.equal(receipt.classification, "rendering_changed");
@@ -739,7 +742,7 @@ test("retained pre-2026.11.7 ordering is rendering_changed with its original upg
   const activation = await activateExtensionForTest(extension, { name: "pm-changelog", capabilities: ["commands", "schema", "importers", "renderers"] });
   assert.deepEqual(activation.failed, []);
   await assert.rejects(() => runRegisteredCommandForTest(activation.commands, { command: "changelog generate", pmRoot: f.pmRoot,
-    options: { output: f.output, "release-version": "1.2.0", date: "2026-11-01", status: "closed,in_progress", check: true } }), (error: unknown) => {
+    options: { output: f.output, "release-version": "1.2.0", date: "2026-11-01", status: "closed,in_progress", mode: "prepend", check: true } }), (error: unknown) => {
     assert.ok(error instanceof PmCliError);
     assert.equal(error.code, "rendering_changed");
     assert.equal(error.exitCode, 1);
@@ -759,7 +762,7 @@ test("retained pre-2026.11.7 ordering is rendering_changed with its original upg
   });
   // Older profiles must not hide genuinely new tracker data.
   await f.add("check-new");
-  assert.equal(JSON.parse(f.run(["--check", "--json", "--status", "closed,in_progress"]).stdout).classification, "tracker_changed");
+  assert.equal(JSON.parse(f.run(["--check", "--json", "--status", "closed,in_progress", "--mode=prepend"]).stdout).classification, "tracker_changed");
 });
 
 
@@ -949,7 +952,7 @@ test("published legacy contract formatting reproduces its own grouping and entry
   }
   assert.match(writeChangelog(options).markdown, /Changed \(SDK contract\)[\s\S]*Migrate:/);
   writeFileSync(output, readFileSync(resolve("test/fixtures/changelog-2026.11.6-contract-title.md"), "utf8"));
-  const result = spawnSync(process.execPath, [CLI, "--pm-root", pmRoot, "--version", "1.2.0", "--date", "2026-11-01", "--output", output, "--check", "--json"], { cwd, encoding: "utf8" });
+  const result = spawnSync(process.execPath, [CLI, "--pm-root", pmRoot, "--version", "1.2.0", "--date", "2026-11-01", "--output", output, "--check", "--json", "--mode=prepend"], { cwd, encoding: "utf8" });
   assert.equal(result.status, 1, result.stderr);
   const receipt = JSON.parse(result.stdout);
   assert.equal(receipt.classification, "rendering_changed");

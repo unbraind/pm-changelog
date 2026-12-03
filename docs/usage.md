@@ -133,9 +133,11 @@ can have zero affected release sections. Ordinary failure receipts omit
 Unreleased and prepared untagged rows. `--check-pending` includes them.
 
 File-output checks (`--check` with `--output`, including its default
-`CHANGELOG.md`) exit **1** for drift in tagged sections, the prepared heading or
-the preamble, and for a missing file. Use `--check-pending` (SDK `checkPending: true`)
-to include pending notes in the same read-only check. `--stdout` takes precedence:
+`CHANGELOG.md`) exit **1** for a missing file or required changes to the file.
+Replace mode uses the writer's planned output, including its preservation of
+existing published blocks. Prepend mode compares the selected release notes
+with a fresh render. Use `--check-pending` (SDK `checkPending: true`) to include
+pending notes in the same read-only check. `--stdout` takes precedence:
 even with `--check`, it prints the generated output without comparing or writing
 the file and exits **0** when generation succeeds.
 

@@ -2940,6 +2940,8 @@ test("pm package install activates changelog command", (t) => {
     USERPROFILE: home,
     PM_GLOBAL_PATH: globalPmPath,
     PM_PATH: projectPmPath,
+    PM_TELEMETRY_DISABLED: "1",
+    PM_SENTRY_DISABLED: "1",
     TEMP: dir,
     TMP: dir,
     TMPDIR: dir,
@@ -3124,6 +3126,7 @@ function nodeEntrypointEnvironment(dir: string, inherited: NodeJS.ProcessEnv): N
     // waits only for the foreground CLI, so even a successful rmSync can be
     // followed by that worker recreating the fixture's global PM root.
     PM_TELEMETRY_DISABLED: "1",
+    PM_SENTRY_DISABLED: "1",
   };
 }
 

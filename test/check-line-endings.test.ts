@@ -49,13 +49,13 @@ test("standalone file checks accept a real autocrlf checkout in replace and prep
 test("a real edit in a CRLF file fails and the CLI diff contains only that edit", (t) => {
   const { cwd, output } = fixture(t);
   const current = writeChangelog({ ...release, output }).markdown;
-  const edited = current.replace("No changes.", "Old note.").replaceAll("\n", "\r\n");
+  const edited = current.replace("# Changelog", "# Former title").replaceAll("\n", "\r\n");
   writeFileSync(output, edited);
   const result = spawnSync(process.execPath, [resolve("dist/cli.js"), "--stdin", "--version", release.version,
     "--include-empty", "--no-dependency-updates", "--check", "--json"], { cwd, env: childEnv, input: "[]", encoding: "utf8" });
   assert.equal(result.status, 1);
   assert.equal(JSON.parse(result.stdout).classification, "tracker_changed");
-  assert.deepEqual(result.stderr.split("\n").filter(line => /^[+-](?![+-])/.test(line)), ["-Old note.", "+No changes."]);
+  assert.deepEqual(result.stderr.split("\n").filter(line => /^[+-](?![+-])/.test(line)), ["-# Former title", "+# Changelog"]);
   assert.doesNotMatch(result.stderr, /\r/);
   assert.equal(readFileSync(output, "utf8"), edited);
   assert.equal(createUnifiedDiff(current, edited).text, createUnifiedDiff(current, edited.replaceAll("\r\n", "\n")).text);
