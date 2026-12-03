@@ -1500,6 +1500,8 @@ test("version examples stay inside an appendix after the last release is removed
     assert.equal(writeChangelog({ ...options, check: true }).changed, false);
   }
 
+  assert.equal(mergeChangelog(header + appendix, header + backfill).markdown, header + backfill + appendix);
+
   writeFileSync(output, header + appendix);
   const retitled = writeChangelog({ output, title: "Release notes", items: [] });
   assert.equal(retitled.markdown, "# Release notes\n\n" + appendix);
@@ -1536,6 +1538,38 @@ test("introductory headings before a published release do not duplicate it", (t)
   const expected = header + intro + "## 2.0.0\n\n- Retain these published bytes  \n\n## 1.0.0\n\nNo changes.\n";
   assert.equal(writeChangelog(backfill).markdown, expected);
   assert.equal(writeChangelog({ ...backfill, checkPending: true }).changed, false);
+});
+
+test("configured multiline titles containing Appendix headings keep releases distinct", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-title-appendix-heading-"));
+  t.after(() => removeGitFixture(dir));
+  const output = join(dir, "CHANGELOG.md");
+  const title = "Release notes\n\n# Appendix notes\n\nAbout this changelog.";
+  const header = `# ${title}\n\n`;
+  const published = "## 2.0.0\n\n- Retain these published bytes  \n";
+  const options = { output, title, version: "2.0.0", includeEmpty: true, items: [] };
+  writeFileSync(output, "# Changelog\n\n" + published);
+  assert.equal(writeChangelog(options).markdown, header + published);
+  assert.equal(writeChangelog({ ...options, checkPending: true }).changed, false);
+
+  const prepend = { ...options, version: "1.0.0", mode: "prepend" as const };
+  const lower = "## 1.0.0\n\nNo changes.\n";
+  for (const ending of ["\n", "\r\n"]) {
+    const file = (text: string): string => text.replaceAll("\n", ending);
+    writeFileSync(output, file(header.trimEnd()));
+    assert.equal(writeChangelog(prepend).markdown, file(header + lower));
+    assert.equal(writeChangelog({ ...prepend, checkPending: true }).changed, false);
+
+    const pending = { output, title: file(title), items: [{ id: "pending", title: "Pending change", status: "closed" }] };
+    const checked = writeChangelog({ ...pending, check: true });
+    assert.equal(checked.classification, "pending_only");
+    assert.equal(readFileSync(output, "utf8"), file(header + lower));
+  }
+
+  const otherTitle = "# Changelog archive\n\n";
+  const appendix = "# Appendix\n\n## 1.0.0\n\n- Example notes  \n";
+  assert.equal(mergeChangelog(otherTitle + appendix, "# Changelog\n\n" + lower).markdown,
+    otherTitle + lower + "\n" + appendix);
 });
 
 test("prepend checks and writes share ATX release identity", (t) => {

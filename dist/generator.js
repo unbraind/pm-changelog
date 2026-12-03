@@ -704,8 +704,9 @@ export function mergeChangelog(existingMarkdown, generatedMarkdown, options = {}
             changed: true,
         };
     }
-    const releaseSections = extractReleaseSections(generated, renderingVersion);
-    let next = !RENDERING_PROFILES[renderingVersion].modernMarkdown ? existing : omitEmptyUnreleasedSections(existing, renderingVersion);
+    const releaseSections = extractReleaseSections(generated, renderingVersion, configuredTitleEnd(generated, options.title, renderingVersion));
+    let next = !RENDERING_PROFILES[renderingVersion].modernMarkdown ? existing
+        : omitEmptyUnreleasedSections(existing, renderingVersion, configuredTitleEnd(existing, options.title, renderingVersion));
     let action = next === existing ? "unchanged" : "replaced";
     if (releaseSections.length === 0) {
         return {
@@ -715,6 +716,7 @@ export function mergeChangelog(existingMarkdown, generatedMarkdown, options = {}
         };
     }
     next = ensureTitle(next, options.title, renderingVersion);
+    const preamblePrefix = configuredTitleEnd(next, options.title, renderingVersion);
     // Keep a Changelog semantics (issue #47): when a release is generated — i.e.
     // the generated output carries a concrete version section and no `Unreleased`
     // section of its own — any leading `## Unreleased` section already in the
@@ -726,7 +728,7 @@ export function mergeChangelog(existingMarkdown, generatedMarkdown, options = {}
     const canPromoteUnreleased = !generatedHasUnreleased;
     for (const [index, releaseSection] of releaseSections.entries()) {
         const replacement = trimMarkdownEnd(releaseSection.markdown, renderingVersion);
-        const replaced = replaceReleaseSection(next, releaseSection.heading, replacement, renderingVersion);
+        const replaced = replaceReleaseSection(next, releaseSection.heading, replacement, renderingVersion, preamblePrefix);
         if (replaced.replaced) {
             next = replaced.markdown;
             action = "replaced";
@@ -737,14 +739,14 @@ export function mergeChangelog(existingMarkdown, generatedMarkdown, options = {}
         // that is missing could steal the pending `## Unreleased` and overwrite it,
         // losing the pending changes (GH #48 review).
         if (canPromoteUnreleased && index === 0) {
-            const promoted = replaceReleaseSection(next, "Unreleased", replacement, renderingVersion);
+            const promoted = replaceReleaseSection(next, "Unreleased", replacement, renderingVersion, preamblePrefix);
             if (promoted.replaced) {
                 next = promoted.markdown;
                 action = "replaced";
                 continue;
             }
         }
-        next = insertReleaseSection(next, releaseSection.heading, replacement, renderingVersion);
+        next = insertReleaseSection(next, releaseSection.heading, replacement, renderingVersion, preamblePrefix);
         if (action !== "replaced")
             action = "inserted";
     }
@@ -896,7 +898,7 @@ function planChangelogMerge(existing, generated, options, renderingVersion, chec
 function acceptedPendingDrift(existing, merged, options, renderingVersion) {
     const mode = options.mode ?? "replace";
     const heading = preparedReleaseHeading(options.releaseWindows);
-    return comparePendingDrift(existing, merged.markdown, (markdown) => withoutPendingNotes(markdown, mode, renderingVersion, heading));
+    return comparePendingDrift(existing, merged.markdown, (markdown) => withoutPendingNotes(markdown, mode, renderingVersion, heading, configuredTitleEnd(markdown, options.title, renderingVersion)));
 }
 /** Test whether normal regeneration can produce the expected check output. */
 export function regenerationClearsCheck(existing, expected, options) {
@@ -1667,6 +1669,17 @@ function scanMarkdownHeadings(markdown, marker, renderingVersion) {
 export function findMarkdownHeadings(markdown, marker, renderingVersion = RENDERING_VERSION) {
     return scanMarkdownHeadings(markdown, marker, renderingVersion).matches;
 }
+/** Exclude the caller's complete configured title from current release matching. */
+function configuredTitleEnd(markdown, title, version) {
+    if (!RENDERING_PROFILES[version].metadataFirst)
+        return 0;
+    const configured = `# ${title ?? DEFAULT_TITLE}`;
+    const lineEnding = /\r\n|[\n\r\u2028\u2029]/gu;
+    const checkout = configured.replace(lineEnding, markdown.match(/\r\n|[\n\r\u2028\u2029]/u)?.[0] ?? "\n");
+    const prefix = [configured, checkout].find(candidate => markdown.startsWith(candidate)
+        && (markdown.length === candidate.length || isLineTerminator(markdown[candidate.length])));
+    return prefix?.length ?? 0;
+}
 /** Find releases and trailing appendices. An explicit appendix heading
  * keeps its subsections after the last release is removed. Known release
  * names and version numbers identify releases after introductory headings. */
@@ -1704,8 +1717,8 @@ function changelogBlocks(markdown, version, preamblePrefix = 0, knownKeys = new 
     });
 }
 /** Extract generated release blocks for the legacy prepend planner. */
-function extractReleaseSections(markdown, version) {
-    return changelogBlocks(markdown, version).filter(section => section.key !== undefined).map(section => ({
+function extractReleaseSections(markdown, version, preamblePrefix) {
+    return changelogBlocks(markdown, version, preamblePrefix).filter(section => section.key !== undefined).map(section => ({
         ...section,
         markdown: trimMarkdownEnd(section.markdown, version),
     }));
@@ -1743,7 +1756,7 @@ function isEmptyUnreleasedBody(markdown) {
 function updateChangelogBlocks(existing, generated, mode, title, version, preparedBlock, orderedWindows, verifyPublished) {
     const ending = existing.match(/\r\n|[\n\r\u2028\u2029]/u)?.[0] ?? "\n";
     const withFileEnding = (markdown) => markdown.replace(/\r\n|[\n\r\u2028\u2029]/gu, ending);
-    const incoming = changelogBlocks(generated, version).filter(section => section.key !== undefined);
+    const incoming = changelogBlocks(generated, version, configuredTitleEnd(generated, title, version)).filter(section => section.key !== undefined);
     const generatedPreamble = generated.slice(0, incoming[0]?.index ?? generated.length);
     const preambleText = withFileEnding(trimMarkdownBlankLinesAtEnd(generatedPreamble));
     // Once the last release is removed, an unchanged multiline title can still
@@ -1877,12 +1890,12 @@ function updateChangelogBlocks(existing, generated, mode, title, version, prepar
 }
 /** Omit pending notes using the selected writer's heading boundaries.
  * Keep the prepared heading itself and the references used by retained text. */
-function withoutPendingNotes(original, mode, renderingVersion, preparedHeading) {
+function withoutPendingNotes(original, mode, renderingVersion, preparedHeading, preamblePrefix) {
     const retainsBlocks = mode === "replace" && RENDERING_PROFILES[renderingVersion].metadataFirst;
     const content = retainsBlocks ? trimMarkdownBlankLinesAtEnd(original)
         : mode === "prepend" ? trimMarkdownEnd(original, renderingVersion) : original.trimEnd();
     const markdown = content + "\n";
-    const blocks = changelogBlocks(markdown, renderingVersion);
+    const blocks = changelogBlocks(markdown, renderingVersion, preamblePrefix);
     const parts = [];
     const pending = [];
     const preparedBodies = [];
@@ -1915,10 +1928,10 @@ function withoutPendingNotes(original, mode, renderingVersion, preparedHeading) 
 }
 /** Drop legacy empty pending placeholders during prepend regeneration, including
  * when there are no generated releases. Preserve every meaningful pending body. */
-function omitEmptyUnreleasedSections(markdown, version) {
+function omitEmptyUnreleasedSections(markdown, version, preamblePrefix) {
     const parts = [];
     let cursor = 0;
-    for (const block of changelogBlocks(markdown, version)) {
+    for (const block of changelogBlocks(markdown, version, preamblePrefix)) {
         if (block.key !== UNRELEASED_HEADING_KEY)
             continue;
         if (!isEmptyUnreleasedBody(markdown.slice(block.headingEnd, block.end)))
@@ -1954,9 +1967,9 @@ function trimMarkdownEnd(markdown, renderingVersion = RENDERING_VERSION) {
  * normalized heading so a date or padding difference still finds it. Reports
  * `replaced: false` when the release is not present, leaving the input
  * untouched for the caller to insert instead. */
-function replaceReleaseSection(markdown, heading, replacement, renderingVersion = RENDERING_VERSION) {
+function replaceReleaseSection(markdown, heading, replacement, renderingVersion, preamblePrefix) {
     const targetHeadingKey = normalizeReleaseHeadingKey(heading);
-    const match = changelogBlocks(markdown, renderingVersion).find(block => block.key === targetHeadingKey);
+    const match = changelogBlocks(markdown, renderingVersion, preamblePrefix).find(block => block.key === targetHeadingKey);
     if (!match)
         return { markdown, replaced: false };
     const start = match.index;
@@ -2030,10 +2043,10 @@ function ensureTitle(markdown, title, renderingVersion = RENDERING_VERSION) {
  * so a backfilled older release cannot land above newer ones or the pending
  * `## Unreleased` section (GH #48 review).
  */
-function insertReleaseSection(markdown, heading, replacement, renderingVersion = RENDERING_VERSION) {
-    const blocks = changelogBlocks(markdown, renderingVersion);
+function insertReleaseSection(markdown, heading, replacement, renderingVersion, preamblePrefix) {
+    const blocks = changelogBlocks(markdown, renderingVersion, preamblePrefix);
     if (blocks.length === 0)
-        return insertAfterTitle(markdown, replacement, renderingVersion);
+        return insertAfterTitle(markdown, replacement, renderingVersion, preamblePrefix);
     const newKey = normalizeReleaseHeadingKey(heading);
     const insertBefore = blocks.find(({ key }) => {
         if (key === undefined)
@@ -2061,9 +2074,9 @@ function insertReleaseSection(markdown, heading, replacement, renderingVersion =
  * {@link mergeChangelog}, which runs {@link ensureTitle} first, so the heading
  * is guaranteed present rather than merely likely. Calling it on untitled
  * markdown is a programming error and throws instead of silently prepending. */
-function insertAfterTitle(markdown, releaseSection, renderingVersion = RENDERING_VERSION) {
+function insertAfterTitle(markdown, releaseSection, renderingVersion, preamblePrefix) {
     const titleMatch = findMarkdownHeadings(markdown, "#", renderingVersion)[0];
-    const titleEnd = titleMatch.end;
+    const titleEnd = Math.max(titleMatch.end, preamblePrefix);
     const before = trimMarkdownEnd(markdown.slice(0, titleEnd), renderingVersion);
     const after = (!RENDERING_PROFILES[renderingVersion].modernMarkdown ? markdown.slice(titleEnd).trim() : trimMarkdownStart(trimMarkdownEnd(markdown.slice(titleEnd)), renderingVersion));
     if (!after)
