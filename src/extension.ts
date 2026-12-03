@@ -29,7 +29,7 @@ import { auditChangelogClaims, assertChangelogClaims, formatClaimAudit, parseCla
 import { countNonChangeClosures } from "./closure-policy.ts";
 
 import { PENDING_ONLY_MESSAGE, canonicalRegenerationOptions, regenerationCommand, regenerationOptionsCarryCredentials } from "./check-drift.ts";
-import type { RegenerationOptions } from "./check-drift.ts";
+import type { RegenerationGuidance, RegenerationOptions } from "./check-drift.ts";
 import { describeCheckDrift } from "./check-diagnostics.ts";
 import { RENDERING_VERSION, PREVIOUS_RENDERING_VERSION, assertRequestedRelease, requestedReleaseSuppressed, MissingRequestedReleaseError, buildChangelogDocument, createChangelog, createChangelogSummary, explainChangelogSelection, formatSummaryLine, lintChangelogEntries, parseChangelogEntryFrom, mergeChangelog, resolveInstalledPmCommand, suggestSemver, writeChangelog } from "./generator.ts";
 import {
@@ -62,15 +62,32 @@ interface HostedDriftPayload {
   detail: string;
   required?: string;
   verification_errors: readonly string[];
+  details?: Readonly<Record<string, unknown>>;
+}
+
+/** Use the protected argv encoding when raw words would expose redaction markers. */
+function hostedDriftReceiptDetails(
+  details: ReturnType<typeof describeCheckDrift>["details"], guidance: RegenerationGuidance | undefined,
+) {
+  const { regeneration_argv: _argv, ...rest } = details;
+  if (!guidance) return rest;
+  const { argv, argv_json } = guidance;
+  return argv_json === JSON.stringify(argv)
+    ? { ...rest, regeneration_argv: argv }
+    : { ...rest, regeneration_argv_json: argv_json };
 }
 
 /** Reserve bytes for PM's formatting, refusal metadata and compact recovery fields. */
 const HOSTED_ERROR_ENVELOPE_BYTES = { text: 512, json: 1024 };
 
+/** The PM host admits up to 4 KiB of compact JSON in its structured details slot. */
+const HOSTED_ERROR_DETAILS_BYTES = 4096;
+
 /** Check the whole replay bundle before any part enters the host's bounded diagnostic. */
 function hostedDriftPayloadFits(payload: HostedDriftPayload, json: boolean | undefined,
   ceilings = resolvePmDiagnosticOutputBudget("error").default_max_estimated_tokens_by_format): boolean {
   const format = json ? "json" : "text";
+  if (json && payload.details && Buffer.byteLength(JSON.stringify(payload.details), "utf8") > HOSTED_ERROR_DETAILS_BYTES) return false;
   const rendered = json ? JSON.stringify(payload, null, 2)
     : [payload.title, payload.detail, payload.required, ...payload.verification_errors].join("\n");
   return estimatePmOutputTokens(Buffer.byteLength(rendered, "utf8") + HOSTED_ERROR_ENVELOPE_BYTES[format]) <= ceilings[format];
@@ -78,7 +95,7 @@ function hostedDriftPayloadFits(payload: HostedDriftPayload, json: boolean | und
 
 /** Keep the output path whenever the compact error can carry it in full. */
 function compactHostedDriftDetail(title: string, explanation: string,
-  action: Pick<HostedDriftPayload, "required" | "verification_errors">, json?: boolean): string {
+  action: Pick<HostedDriftPayload, "required" | "verification_errors" | "details">, json?: boolean): string {
   const detail = `${title}\n${explanation}`;
   return hostedDriftPayloadFits({ ...action, title, detail }, json) ? detail : `Changelog is out of date.\n${explanation}`;
 }
@@ -525,24 +542,28 @@ export default defineExtension({
           // The budget that fits the payload must be the one the host emits with:
           // `--output-format json` is a JSON encoding even without `--json`.
           const json = ctx.global.json || ctx.global.outputFormat === "json";
-          const fits = hostedDriftPayloadFits({ title, detail, required: guidance?.command, verification_errors: verificationErrors }, json);
+          const structured = json || ctx.global.outputFormat;
+          const fullDetails = structured ? hostedDriftReceiptDetails(details, guidance) : undefined;
+          const fits = hostedDriftPayloadFits({ title, detail, required: guidance?.command, verification_errors: verificationErrors,
+            details: fullDetails }, json);
           const rerunOriginal = !fits && guidance !== undefined && !privateReplay;
           const action = {
             required: rerunOriginal ? RERUN_ORIGINAL_REGENERATION : guidance?.command,
             verification_errors: rerunOriginal ? [...facts, "regeneration_replay=rerun_original"] : verificationErrors,
           };
-          const message = fits ? detail : compactHostedDriftDetail(title, `${driftExplanation}${rerunOriginal ? "" : remedy}`, action, json);
           // A withheld replay stays atomic: the structured receipt drops every
           // regeneration field with it instead of leaking the oversized argv.
           const receiptDetails = rerunOriginal
             ? { drift: details.drift, rendering_version: details.rendering_version, previous_rendering_version: details.previous_rendering_version,
               ...(details.rendering_changed_in ? { rendering_changed_in: details.rendering_changed_in, compared_rendering_version: details.compared_rendering_version } : {}) }
-            : details;
+            : fullDetails;
+          const message = fits ? detail : compactHostedDriftDetail(title, `${driftExplanation}${rerunOriginal ? "" : remedy}`,
+            { ...action, details: receiptDetails }, json);
           // The default text diagnostic stays compact; the structured details
           // travel only with an encoding the host renders within its own budget.
           throw new PmCliError(message, EXIT_CODE.GENERIC_FAILURE, {
             code: classification, ...action, recovery,
-            ...(json || ctx.global.outputFormat ? { details: receiptDetails } : {}),
+            ...(structured ? { details: receiptDetails } : {}),
           });
         }
         const pendingMessage = result.message ?? PENDING_ONLY_MESSAGE;

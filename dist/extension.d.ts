@@ -1,15 +1,16 @@
 import { locateItem, readLocatedItem, readSettings, resolveItemTypeRegistry } from "@unbrained/pm-cli/sdk";
-import type { RegenerationOptions } from "./check-drift.ts";
+import type { RegenerationGuidance, RegenerationOptions } from "./check-drift.ts";
 import type { ChangelogItemRefStyle, PmItem } from "./types.ts";
 /** Render Windows guidance with the installed PM JavaScript entry, bypassing npm
  * and Bun shims. The structured argv describes the same launch as the copied text. */
-declare function extensionRegenerationCommand(options: RegenerationOptions, pmRoot: string, json: boolean | undefined, platform?: NodeJS.Platform): import("./check-drift.ts").RegenerationGuidance;
+declare function extensionRegenerationCommand(options: RegenerationOptions, pmRoot: string, json: boolean | undefined, platform?: NodeJS.Platform): RegenerationGuidance;
 /** Payload owned by the extension before the host adds diagnostic metadata. */
 interface HostedDriftPayload {
     title: string;
     detail: string;
     required?: string;
     verification_errors: readonly string[];
+    details?: Readonly<Record<string, unknown>>;
 }
 /** Check the whole replay bundle before any part enters the host's bounded diagnostic. */
 declare function hostedDriftPayloadFits(payload: HostedDriftPayload, json: boolean | undefined, ceilings?: Readonly<{
@@ -17,7 +18,7 @@ declare function hostedDriftPayloadFits(payload: HostedDriftPayload, json: boole
     json: number;
 }>): boolean;
 /** Keep the output path whenever the compact error can carry it in full. */
-declare function compactHostedDriftDetail(title: string, explanation: string, action: Pick<HostedDriftPayload, "required" | "verification_errors">, json?: boolean): string;
+declare function compactHostedDriftDetail(title: string, explanation: string, action: Pick<HostedDriftPayload, "required" | "verification_errors" | "details">, json?: boolean): string;
 /**
  * Marks a command result as JSON text that pm-changelog has already rendered.
  *

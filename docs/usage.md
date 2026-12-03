@@ -165,12 +165,16 @@ codes and PKCE verifiers, require a private rerun with the original options.
 Their argument vector and copied command are
 omitted. In the hosted diagnostic, parse the JSON array following
 `regeneration_argv=`. JSON escapes preserve literal characters in paths and
-titles, including `@`, when the diagnostic passes through PM.
+titles, including `@`, when the diagnostic passes through PM. Structured
+hosted receipts carry the argv in `details.regeneration_argv` or, for words
+that need those escapes, in `details.regeneration_argv_json`. Parse the latter
+as JSON to recover the original array.
 On POSIX, copy the command into a POSIX shell. For stdin, rerun the
 original input pipe without `--check` or `--check-pending`, supplying the
 same input to the emitted argv. The default stderr diff displays the changed
-Markdown. Use `--no-check-diff` when titles or link URLs in that Markdown
-contain private values. The check still reports drift and its status.
+Markdown. Use `--no-check-diff` to suppress the diff and withhold link-bearing
+row text from drift samples. The check still reports drift, including release
+headings, row positions and samples of other text.
 
 The structured receipt includes `rendering_version` and `previous_rendering_version`.
 Review item additions, removals, and reassignments as tracker changes before regenerating.

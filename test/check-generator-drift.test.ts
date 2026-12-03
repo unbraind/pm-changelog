@@ -26,6 +26,15 @@ const { extensionRegenerationCommand } = extensionTestSurface;
 const powerShellPrefix = "& ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(";
 const quotedTitle = String.raw`Notes "quoted" 'literal' $variable & %PATH% \"tail\" ™`;
 
+/** Recover the host's structured replay regardless of which JSON representation it carries. */
+function hostedReceiptArgv(details: Record<string, unknown> | undefined): string[] {
+  const argv: unknown = typeof details?.regeneration_argv_json === "string"
+    ? JSON.parse(details.regeneration_argv_json) : details?.regeneration_argv;
+  assert.ok(Array.isArray(argv));
+  assert.ok(argv.every((word): word is string => typeof word === "string"));
+  return argv;
+}
+
 /** Validate copied guidance using its reported shell, including quoted host words. */
 function assertCopiedCommand(command: string, argv: string[], shell: RegenerationGuidance["shell"]): void {
   assert.equal(command, regenerationCommand({}, argv, shell === "powershell" ? "win32" : "linux").command);
@@ -489,6 +498,25 @@ test("regeneration screens credentials after spaces in URL parameter values", ()
   }
 });
 
+test("regeneration screens credentials within Markdown autolinks", () => {
+  for (const suffix of [">", ">.", "> and more"]) {
+    const title = "Notes <https://example.invalid/?access_token=" + suffix;
+    const guide = regenerationCommand({ title }, [process.execPath, "cli.js"]);
+    assert.ok(guide.command, "an empty parameter ends at the closing angle bracket");
+    assert.ok(guide.argv.includes(`--title=${title}`));
+  }
+  assert.ok(regenerationCommand({ title: "Notes <https://example.invalid>ops@example.invalid" },
+    [process.execPath, "cli.js"]).command);
+  for (const title of [
+    "Notes <https://example.invalid/?access_token=%3E>",
+    "Notes <https://example.invalid/?access_token=synthetic-marker>",
+    "Notes https://example.invalid/?access_token=>",
+  ]) {
+    const guide = regenerationCommand({ title }, [process.execPath, "cli.js"]);
+    assert.equal(guide.omission_reason, "credentials", title);
+  }
+});
+
 test("regeneration screens credentials after Unicode URL whitespace", () => {
   const marker = "synthetic-credential-marker";
   const whitespace = ["\v", "\f", "\u00a0", "\u1680", "\u2028", "\u2029", "\u202f", "\u205f", "\u3000", "\ufeff",
@@ -638,6 +666,26 @@ test("regeneration screens credentials in bounded time on long separator runs", 
     }`;
   const result = spawnSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8", timeout: 30_000 });
   assert.equal(result.status, 0, result.error?.message ?? result.stderr);
+});
+
+test("standalone diagnostics withhold links in unidentified samples when the diff is suppressed", async (t) => {
+  const f = await fixture(t);
+  const current = readFileSync(f.output, "utf8");
+  const privateLink = "https://private.invalid/a";
+  const bareUrl = "https://private.invalid/b";
+  const committed = current.replace(/^- /m, `- See [notes](${privateLink})\n- See ${bareUrl}\n- `);
+  assert.notEqual(committed, current);
+  writeFileSync(f.output, committed);
+  const text = f.run(["--check", "--no-check-diff"]);
+  assert.equal(text.status, 1, text.stderr);
+  assert.match(text.stderr, /Unidentified: committed .* #1 \[text withheld\]/u);
+  assert.ok(!(text.stdout + text.stderr).includes(privateLink));
+  const json = f.run(["--check", "--no-check-diff", "--json"]);
+  assert.equal(json.status, 1, json.stderr);
+  const { drift } = JSON.parse(json.stdout);
+  assert.deepEqual(drift.unidentified_rows.slice(0, 2).map(({ row, text }: { row: number; text: string }) => [row, text]),
+    [[1, "[text withheld]"], [2, "[text withheld]"]]);
+  assert.ok(![privateLink, bareUrl].some((url) => (json.stdout + json.stderr).includes(url)));
 });
 
 test("standalone diagnostics withhold a credential-bearing regeneration", async (t) => {
@@ -851,8 +899,7 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
     assert.ok(error.context.required);
     // Windows carries the replay argv inside the base64 PowerShell payload, so
     // the flag is asserted through the structured argv there.
-    const reorderArgv = error.context.details?.regeneration_argv;
-    assert.ok(Array.isArray(reorderArgv) && reorderArgv.includes("--release-version=1.2.0"), "order-only replay retains the release version");
+    assert.ok(hostedReceiptArgv(error.context.details).includes("--release-version=1.2.0"), "order-only replay retains the release version");
     if (process.platform !== "win32") assert.match(error.context.required!, /--release-version=1.2.0/);
     assert.deepEqual(error.context.details?.drift, observeCheckDrift(readFileSync(f.output, "utf8"), current));
     return true;
@@ -879,18 +926,11 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
   const payload = JSON.parse(hostJson.stdout || hostJson.stderr);
   assert.deepEqual(payload.details.drift, observeCheckDrift(readFileSync(plainOutput, "utf8"), plainCurrent));
   assert.equal(payload.details.rendering_version, RENDERING_VERSION);
-  assert.ok(payload.details.regeneration_argv.includes("--release-version=1.2.0"));
-  const argv = payload.details.regeneration_argv as string[];
+  const argv = hostedReceiptArgv(payload.details);
+  assert.ok(argv.includes("--release-version=1.2.0"));
   assert.ok(!argv.some((arg) => /^--check(?:-pending)?(?:=|$)/u.test(arg)));
   const textArgv = argv.filter((arg) => arg !== "--json");
-  // The Windows host projection can redact the raw argv inside its structured
-  // details, while the copied command stays protected; compare there only on
-  // hosts whose projection leaves the plain paths intact.
-  if (process.platform !== "win32") {
-    assertCopiedCommand(requiredCommand(failureText), textArgv, payload.details.regeneration_shell);
-  } else {
-    assert.match(requiredCommand(failureText), /^& \(\[Text.Encoding\]::UTF8\.GetString\(\[Convert\]::FromBase64String\('/);
-  }
+  assertCopiedCommand(requiredCommand(failureText), textArgv, payload.details.regeneration_shell);
   const legacyVersions = [
     `rendering_version=${RENDERING_VERSION}`,
     `previous_rendering_version=${PREVIOUS_RENDERING_VERSION}`,
@@ -913,14 +953,8 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
   assert.equal(upgradeJson.status, 1, upgradeJson.stderr);
   const upgrade = JSON.parse(upgradeJson.stdout || upgradeJson.stderr);
   assert.equal(upgrade.error_code ?? upgrade.code, "rendering_changed");
-  // The installed-entry argv can carry scoped package paths, so the fact is
-  // compared after parsing rather than against a plain JSON encoding; the
-  // Windows projection can redact the raw details copy of the same argv,
-  // while the protected fact keeps the exact replay words.
   const upgradeArgvFact = (upgrade.verification_errors as string[]).find((line) => line.startsWith("regeneration_argv="))!;
-  if (process.platform !== "win32") {
-    assert.deepEqual(JSON.parse(upgradeArgvFact.slice("regeneration_argv=".length)), upgrade.details.regeneration_argv);
-  }
+  assert.deepEqual(JSON.parse(upgradeArgvFact.slice("regeneration_argv=".length)), hostedReceiptArgv(upgrade.details));
   assert.deepEqual(upgrade.verification_errors, [
     ...legacyVersions,
     `rendering_changed_in=${upgrade.details.rendering_changed_in}`,
@@ -952,7 +986,7 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
     assert.ok(!error.context.required!.includes("custom-extension-host.js"));
     const argvFact = error.context.verification_errors!.find((line) => line.startsWith("regeneration_argv="))!;
     const argv = JSON.parse(argvFact.slice("regeneration_argv=".length)) as string[];
-    assert.deepEqual(argv, error.context.details?.regeneration_argv);
+    assert.deepEqual(argv, hostedReceiptArgv(error.context.details));
     const shell = regenerationCommand({}, argv).shell;
     assert.ok(error.context.verification_errors?.includes(`regeneration_shell=${shell}`));
     assert.deepEqual(error.context.verification_errors, [
@@ -1097,7 +1131,9 @@ test("registered generate checks keep long replay argv inside the pinned host di
   const prefix = ["--path", f.pmRoot, "--json", "changelog", "generate", "--release-version=1.2.0", "--date=2026-11-01", "--mode=prepend"];
   const env = { ...process.env, PATH: dirname(PM) + delimiter + process.env.PATH, PM_TELEMETRY_DISABLED: "1", PM_SENTRY_DISABLED: "1" };
   const shell = regenerationCommand({}, []).shell;
-  const cases = [{ scope: "@team", title: "Release notes Café & ".padEnd(800, "x") }];
+  // The host carries the longer PowerShell command in both the action and details.
+  const titleLength = process.platform === "win32" ? 400 : 800;
+  const cases = [{ scope: "@team", title: "Release notes Café & ".padEnd(titleLength, "x") }];
   // On POSIX a colon also exercises the host's invocation-scoped redaction,
   // including when the title and tracker path share a potential fragment.
   if (process.platform !== "win32") cases.push({ scope: "literal:pm-rendering-scope-@team", title: "Public pm-rendering-scope title" });
@@ -1112,22 +1148,67 @@ test("registered generate checks keep long replay argv inside the pinned host di
     writeFileSync(output, current.replace(heading, heading + "\n## Unreleased\n\nNo changes.\n"));
     const check = run(["--check-pending"]);
     assert.equal(check.status, 1, check.error?.message ?? check.stderr);
-    const receipt = JSON.parse(check.stdout.trim() || check.stderr.trim()) as { code: string; required: string; verification_errors: string[] };
+    const receipt = JSON.parse(check.stdout.trim() || check.stderr.trim()) as {
+      code: string; required: string; verification_errors: string[]; details?: Record<string, unknown>;
+    };
     assert.equal(receipt.code, "rendering_changed");
     assert.ok(receipt.verification_errors.includes(`regeneration_shell=${shell}`));
     const argvFact = receipt.verification_errors.find((line) => line.startsWith("regeneration_argv="));
     assert.ok(argvFact);
     const argv = JSON.parse(argvFact.slice("regeneration_argv=".length)) as string[];
     assert.ok(argv.includes(`--title=${title}`));
-    // The Windows host projection can redact the scoped output path the same way
-    // it omits the recovery hint; title and tracker path stay asserted everywhere.
-    if (process.platform !== "win32") assert.ok(argv.includes(`--output=${output}`));
+    assert.ok(argv.includes(`--output=${output}`));
     assert.ok(argv.includes(f.pmRoot));
+    assert.deepEqual(hostedReceiptArgv(receipt.details), argv);
     assertCopiedCommand(receipt.required, argv, shell);
   }
 });
 
-test("registered generate checks use the JSON replay budget for explicit JSON output", async (t) => {
+test("registered generate checks preserve scoped Windows words through host redaction", async (t) => {
+  const f = await fixture(t);
+  installFixtureExtension(f.pmRoot);
+  const host = resolveInstalledPmCommand();
+  const entry = String.raw`C:\work\node_modules\@unbrained\pm-cli\dist\cli.js`;
+  assert.notEqual(redactUrlCredentialsInText(entry), entry, "the synthetic path exercises the pinned redactor");
+  const options = { output: f.output, title: entry, "release-version": "1.2.0", date: "2026-11-01", mode: "prepend" };
+  const flags = ["--path", f.pmRoot, "--json", "changelog", "generate", "--release-version=1.2.0", "--date=2026-11-01",
+    "--mode=prepend", `--output=${f.output}`, `--title=${entry}`];
+  const run = (check: string[] = []) => spawnSync(host.bin, [...host.argsPrefix, ...flags, ...check],
+    { cwd: f.cwd, encoding: "utf8", env: { ...process.env, PM_TELEMETRY_DISABLED: "1", PM_SENTRY_DISABLED: "1" } });
+  rmSync(f.output);
+  assert.equal(run().status, 0);
+  const current = readFileSync(f.output, "utf8");
+  const heading = `# ${entry}\n`;
+  assert.ok(current.startsWith(heading));
+  writeFileSync(f.output, current.replace(heading, heading + "\n## Unreleased\n\nNo changes.\n"));
+  const activation = await activateExtensionForTest(extension, { name: "pm-changelog", capabilities: ["commands", "schema", "importers", "renderers"] });
+  const prefix = process.platform === "win32" ? [host.bin, ...host.argsPrefix] : ["pm"];
+  const expected = [...prefix, "--path", f.pmRoot, "--json", "changelog", "generate"];
+  // The SDK harness runs the real handler before the separate CLI subprocess
+  // applies the pinned host's invocation-scoped redaction and serialization.
+  await assert.rejects(() => runRegisteredCommandForTest(activation.commands, { command: "changelog generate", pmRoot: f.pmRoot,
+    options: { ...options, checkPending: true } }), (error: unknown) => {
+    assert.ok(error instanceof PmCliError);
+    assert.equal(error.code, "rendering_changed");
+    const argv = hostedReceiptArgv(error.context.details);
+    assert.deepEqual(argv.slice(0, expected.length), expected);
+    assert.ok(argv.includes(`--title=${entry}`));
+    return true;
+  });
+  const result = run(["--check-pending"]);
+  assert.equal(result.status, 1, result.stderr);
+  const receipt = JSON.parse(result.stdout || result.stderr);
+  assert.equal(receipt.code, "rendering_changed");
+  const argv = hostedReceiptArgv(receipt.details);
+  const fact = (receipt.verification_errors as string[]).find((line) => line.startsWith("regeneration_argv="));
+  assert.ok(fact);
+  assert.deepEqual(argv, JSON.parse(fact.slice("regeneration_argv=".length)));
+  assert.deepEqual(argv.slice(0, expected.length), expected);
+  assert.ok(argv.includes(`--title=${entry}`));
+  assertCopiedCommand(receipt.required, argv, receipt.details.regeneration_shell);
+});
+
+test("registered generate checks budget the structured receipt for both JSON flags", async (t) => {
   const f = await fixture(t);
   installFixtureExtension(f.pmRoot);
   const host = resolveInstalledPmCommand();
@@ -1149,13 +1230,14 @@ test("registered generate checks use the JSON replay budget for explicit JSON ou
   for (const format of [["--json"], ["--output-format", "json"]]) {
     const result = run(format, ["--check-pending"]);
     assert.equal(result.status, 1, result.stderr);
-    const receipt = JSON.parse(result.stdout || result.stderr) as { code: string; required: string; verification_errors: string[] };
+    const receipt = JSON.parse(result.stdout || result.stderr);
     assert.equal(receipt.code, "rendering_changed");
-    const fact = receipt.verification_errors.find((line) => line.startsWith("regeneration_argv="));
-    assert.ok(fact, `${format.join(" ")} preserves the replay when it fits the JSON budget`);
-    const argv = JSON.parse(fact.slice("regeneration_argv=".length)) as string[];
-    assert.ok(argv.includes(`--title=${title}`));
-    assertCopiedCommand(receipt.required, argv, regenerationCommand({}, []).shell);
+    assert.ok(receipt.verification_errors.includes("regeneration_replay=rerun_original"), format.join(" "));
+    assert.match(receipt.required, /^Rerun the original command/);
+    assert.equal(receipt.details_omitted, undefined);
+    assert.ok(receipt.details.drift);
+    assert.equal(receipt.details.regeneration_argv, undefined);
+    assert.equal(receipt.details.regeneration_argv_json, undefined);
   }
 });
 
@@ -1176,6 +1258,11 @@ test("hosted replay budgets count UTF-8 bytes and JSON escaping across the whole
   const quoteHeavy = { ...payload, required: '"'.repeat(600) };
   assert.ok(hostedDriftPayloadFits(quoteHeavy, false, ceilings));
   assert.equal(hostedDriftPayloadFits(quoteHeavy, true, ceilings), false);
+  const detailHeavy = { ...payload, details: { sample: "x".repeat(900) } };
+  assert.ok(hostedDriftPayloadFits(detailHeavy, false, ceilings));
+  assert.equal(hostedDriftPayloadFits(detailHeavy, true, ceilings), false);
+  const inadmissible = { ...payload, details: { sample: "x".repeat(4096) } };
+  assert.equal(hostedDriftPayloadFits(inadmissible, true, { ...ceilings, json: 4000 }), false);
 });
 
 test("registered generate checks withhold oversized replay atomically in text and JSON", async (t) => {
@@ -1324,7 +1411,7 @@ test("retained pre-2026.11.7 ordering is rendering_changed with its original upg
       `previous_rendering_version=${PREVIOUS_RENDERING_VERSION}`,
       "rendering_changed_in=2026.11.7",
       "compared_rendering_version=2026.11.6",
-      `regeneration_argv=${JSON.stringify(error.context.details?.regeneration_argv)}`,
+      `regeneration_argv=${error.context.details?.regeneration_argv_json ?? JSON.stringify(hostedReceiptArgv(error.context.details))}`,
       `regeneration_shell=${error.context.details?.regeneration_shell}`,
     ]);
     assert.match(error.message, /matches rendering profile 2026\.11\.6/);

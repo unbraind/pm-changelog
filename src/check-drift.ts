@@ -335,7 +335,10 @@ function wordsCarryUrlCredentials(value: string): boolean {
     // A word after a trailing equals sign can continue a URL parameter value.
     // Use a placeholder only for screening so the URL parser sees a nonempty
     // value. An assignment at the end of the input stays genuinely empty.
-    const word = token.endsWith("=") && words[index + 1] ? token + "x" : token;
+    const continued = token.endsWith("=") && words[index + 1] ? token + "x" : token;
+    // Close the parameter at a Markdown autolink boundary. A separator keeps
+    // any following prose punctuation from becoming part of an empty value.
+    const word = continued.replace(/(<[a-z][a-z\d+.-]*:[^<>]*)>/gi, "$1#");
     if (continuingPassword) {
       const end = word.search(AUTHORITY_END);
       if (USERINFO_SEPARATOR.test(end === -1 ? word : word.slice(0, end))) return true;
