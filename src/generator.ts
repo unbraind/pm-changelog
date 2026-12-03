@@ -1981,8 +1981,11 @@ function fenceHidingNextRelease(markdown: string, headingOffset: number): string
 
 /** Recognize the empty placeholder used by both prepend planners. */
 function isEmptyUnreleasedBody(markdown: string): boolean {
-  const trimmed = markdown.trim();
-  return trimmed === "" || trimmed === "No changes.";
+  let start = 0;
+  let end = markdown.length;
+  while (start < end && isMarkdownWhitespace(markdown[start]!)) start++;
+  while (end > start && isMarkdownWhitespace(markdown[end - 1]!)) end--;
+  return start === end || markdown.slice(start, end) === "No changes.";
 }
 
 /** Split once at release headings and merge new headings around the published

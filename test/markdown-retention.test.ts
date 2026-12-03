@@ -278,6 +278,23 @@ test("Unicode separators and hard-break spaces survive before and after a releas
   }
 });
 
+test("title-only prepend keeps Unicode pending content", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-unicode-pending-"));
+  t.after(() => removeGitFixture(dir));
+  const output = join(dir, "CHANGELOG.md");
+  for (const separator of ["\u2028", "\u2029"]) {
+    for (const content of [separator, "No changes." + separator]) {
+      const existing = "# Changelog\n\n## Unreleased\n\n" + content + "  \n";
+      assertMergeFixture(existing, "# Changelog\n", existing);
+      writeFileSync(output, existing);
+      const options = { output, mode: "prepend" as const, items: [] };
+      assert.equal(writeChangelog(options).markdown, existing);
+      assert.equal(writeChangelog({ ...options, checkPending: true }).changed, false);
+      assert.deepEqual(readFileSync(output), Buffer.from(existing));
+    }
+  }
+});
+
 test("committed fenced examples cannot authorize dependency-only releases in any projection", (t) => {
   const env = { ...fixtureEnvironment(), GIT_AUTHOR_DATE: "2026-11-10T10:00:00Z", GIT_COMMITTER_DATE: "2026-11-10T10:00:00Z" };
   for (const [index, [open, continuation, marker]] of [
