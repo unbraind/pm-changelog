@@ -384,3 +384,25 @@ for (const state of ["pending", "tagged"]) {
     }
   });
 }
+
+test("check-preview still validates the requested release in non-Markdown projections", (t) => {
+  const { dir, commit, env, input } = fixture(t);
+  commit("docs: no dependency delivery");
+  const output = join(dir, "CHANGELOG.md");
+  const before = "# Changelog\n";
+  writeFileSync(output, before);
+  const args = [resolve("src/cli.ts"), "--input", input, "--all-release-tags", "--stdout",
+    "--version", "2026.11.1", "--check-preview", "--no-dependency-updates", "--output", output];
+  const run = (...extra: string[]) => spawnSync(process.execPath, [...args, ...extra], { cwd: dir, env, encoding: "utf8" });
+  const preview = run();
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.match(preview.stdout, /Historical delivery/);
+  for (const flags of [["--summary"], ["--changelog-json"], ["--format", "json"], ["--suggest-semver"], ["--audit-evidence"]]) {
+    const refused = run(...flags);
+    assert.equal(refused.status, 1, refused.stderr || flags.join(" "));
+    assert.equal(JSON.parse(refused.stderr).error.code, "MISSING_REQUESTED_RELEASE");
+    assert.equal(refused.stdout, "");
+  }
+  assert.equal(run("--summary", "--include-empty").status, 0);
+  assert.equal(readFileSync(output, "utf8"), before);
+});

@@ -416,10 +416,17 @@ export default defineExtension({
             throw new PmCliError(`Cannot verify release membership: ${String(error)}`, EXIT_CODE.GENERIC_FAILURE);
           }
         }
-        // Full-file history preserves sectionless releases; extraction and
-        // limited history still require the requested version, as in the CLI.
-        if (!requestedReleaseSuppressed(generationOptions) &&
-            (!allReleaseTags || (stdout && !checkPreview) || limitValue !== undefined || generationOptions.sinceVersion !== undefined)) withRequestedReleaseDiagnostics(() => assertRequestedRelease(generationOptions));
+        const auditEvidence = booleanOption(ctx.options, "audit-evidence", "auditEvidence");
+        const summaryOption = booleanOption(ctx.options, "summary", "summary");
+        const suggestSemverOption = booleanOption(ctx.options, "suggest-semver", "suggestSemver");
+        const changelogJson = booleanOption(ctx.options, "changelog-json", "changelogJson") || (wantsJsonFormat && !suggestSemverOption);
+        // Keep the full-file history exception for Markdown previews, as in the CLI.
+        const projectedOutput = auditEvidence || summaryOption || changelogJson || suggestSemverOption;
+        const fullFileHistory = allReleaseTags && (!stdout || checkPreview) && !projectedOutput
+          && limitValue === undefined && generationOptions.sinceVersion === undefined;
+        if (!fullFileHistory && !requestedReleaseSuppressed(generationOptions)) {
+          withRequestedReleaseDiagnostics(() => assertRequestedRelease(generationOptions));
+        }
         if (check) {
           for (const warning of lintChangelogEntries(generationOptions)) console.error(`Warning: ${warning}`);
         }
@@ -427,7 +434,7 @@ export default defineExtension({
         // extension cannot declare that spelling. Selection diagnostics stay
         // available under `--explain-selection`; the standalone CLI keeps
         // `--explain` because it is not a pm subcommand.
-        if (booleanOption(ctx.options, "audit-evidence", "auditEvidence")) {
+        if (auditEvidence) {
           const receiptFile = stringOption(ctx.options, "audit-receipts", "auditReceipts");
           const receipts = receiptFile === undefined ? [] : parseClaimTestReceipts(readFileSync(receiptFile, "utf-8"));
           const report = auditChangelogClaims(generationOptions, receipts);
@@ -441,10 +448,6 @@ export default defineExtension({
         const selectionReport = booleanOption(ctx.options, "explain-selection", "explainSelection")
           ? explainChangelogSelection(generationOptions)
           : undefined;
-
-        // OPT-IN (`--format json` without `--summary`): alias for the structured
-        // --changelog-json document so agents have a single --format flag.
-        const summaryOption = booleanOption(ctx.options, "summary", "summary");
 
         // OPT-IN (`--summary`): compact one-line-per-change output for quick
         // agent scanning. Never writes a file.
@@ -471,8 +474,7 @@ export default defineExtension({
         // OPT-IN (`--changelog-json` or `--format json`): structured document;
         // never writes a file. `--suggest-semver` keeps its dedicated JSON shape
         // below instead of being aliased to the full document.
-        const suggestSemverOption = booleanOption(ctx.options, "suggest-semver", "suggestSemver");
-        if (booleanOption(ctx.options, "changelog-json", "changelogJson") || (wantsJsonFormat && !suggestSemverOption)) {
+        if (changelogJson) {
           const document = buildChangelogDocument(generationOptions);
           return renderedCommandResult({
             document,
