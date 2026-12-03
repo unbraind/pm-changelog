@@ -606,10 +606,13 @@ function buildEnrichedSections(items: PmItem[], options: GenerateChangelogOption
   return sections;
 }
 
-/** Keep empty releases on request, but never fabricate empty pending notes.
- * Apply before limits so an empty Unreleased window cannot consume a release slot. */
-function selectCandidateSections(sections: ChangelogSection[], options: GenerateChangelogOptions, renderingVersion: RenderingVersion = RENDERING_VERSION): ChangelogSection[] {
-  return sections.filter((section) => section.items.length > 0
+/** Filter empty sections before applying the release range. A writer can
+ * reserve an empty prepared heading's slot to decide whether it owns that block. */
+function selectCandidateSections(
+  sections: ChangelogSection[], options: GenerateChangelogOptions,
+  renderingVersion: RenderingVersion = RENDERING_VERSION, keepEmptyHeading?: string,
+): ChangelogSection[] {
+  return sections.filter((section) => section.heading === keepEmptyHeading || section.items.length > 0
     || (section.dependencyCommits?.length ?? 0) > 0
     || (options.includeEmpty && (RENDERING_PROFILES[renderingVersion].emptyUnreleased || sectionVersionKey(section.heading) !== undefined)));
 }
@@ -1029,7 +1032,8 @@ function planChangelogMerge(
     const heading = namedDraft ? buildVersionHeading(options.version, options.date) : preparedHeading;
     const window = preparedHeading === undefined ? undefined : generated.sections.find(section => section.heading === preparedHeading);
     const emptyPrepared = mode === "replace" && !options.includeEmpty && window !== undefined
-      && limitSections([window], options).length > 0 && selectCandidateSections([window], options, renderingVersion).length === 0;
+      && selectCandidateSections([window], options, renderingVersion).length === 0
+      && limitSections(selectCandidateSections(generated.sections, options, renderingVersion, window.heading), options).includes(window);
     return updateChangelogBlocks(existing, generated.markdown, mode, options.title, renderingVersion, heading,
       emptyPrepared, mode === "replace" ? options.releaseWindows : undefined);
   }

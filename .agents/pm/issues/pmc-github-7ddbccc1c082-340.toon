@@ -7,7 +7,7 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#340","github_author:unbraind"
 created_at: "2026-11-11T08:05:31Z"
-updated_at: "2026-12-03T03:57:41.745Z"
+updated_at: "2026-12-03T04:13:30.141Z"
 author: pm-github
 acceptance_criteria: "Regeneration keeps every released section byte for byte across the classifier upgrade and applies the new precedence to Unreleased.; Repaired Issue, Bug, Bugfix and Defect items default to Fixed before title-only CVE or deprecation signals.; Markdown, structured sections, summaries and claim categories agree on release-specific grouping.; Document the five supported filename extensions and the category for the PDF control in Unreleased.; Warn once per item with a qualifying Fixed occurrence across visible release windows even when an earlier occurrence is Added."
 deferred_fields[2]{field,reason}:
@@ -15,7 +15,7 @@ deferred_fields[2]{field,reason}:
   estimated_minutes,Imported from GitHub issue #340. Required fields can be filled after triage.
 expected_result: "Unreleased entries use explicit type and tags, then the repaired bug-type default, then title prose. A changelog update preserves every released section byte for byte, including trailing blank lines, and writes newly inserted versions in the file line-ending style."
 actual_result: "Full regeneration matched all 55,802 bytes and 133 released sections in the 2026.11.30 tag (SHA-256 cadfc2e6df6b3f6447044eb57afbe8dd97e17b610bb1dfb72a51f47e9535d134). The 2026.10.23 entry pmc-txk1 is Fixed. In the mixed-release fixture the pending Feature changed from Fixed to Added while both release bodies retained their published bytes in replace and prepend. Markdown, JSON, summaries, claim categories, lint and semver agree. All four repaired bug types retained Fixed for title-only CVE and deprecation, with explicit security tag and Task controls. Five named files passed 116/116 locally. After extending the byte checks to missing and extra terminal newlines, the five linked regressions passed through pm, four writer compatibility cases passed, and all six isolated regressions passed after undoing their respective reverts. The writer now retains the original CRLF bytes on a no-op and preserves an equivalent preamble during a pending change. The linked two-regression run passed and independent preamble, no-op, first-newline and whole-section fixture reverts each failed. The README lists .md, .mdx, .rst, .adoc and .txt as the filename exclusions and gives PDF as a title-keyword control. The linked regression passed for bare and quoted paths, and the category-precedence file passed 51/51. Defect-title lint emits one warning when an item appears as Added in Unreleased and Fixed in two named releases at a shared inclusive boundary. The linked regression passed and the category-precedence file passed 52/52."
-comments[115]{created_at,author,text}:
+comments[118]{created_at,author,text}:
   "2026-11-29T19:55:04.956Z",codex-agent,"Confirmed with the shipped SDK at 9776e9f. A release-tagged Task naming the dependency-security doc renders as Security while its neutral sibling renders as Other. A feature tag loses to deprecated prose, a refactor tag loses to fix prose, and a repaired Issue loses to security prose. The explicit security tag control renders as Security. Plan: order all category signals by source, keep genuine title fallbacks and exact historical rendering, and verify consumer projections."
   "2026-11-29T19:59:19.981Z",codex-agent,"Behavioral revert in a disposable source copy: restoring only classifyItem from 9776e9f failed 13 of 24 category-precedence tests (11 controls passed). Failures covered both reported doc titles, the security/deprecation/fix precedence collisions, the bug-like type default, public projections and semver/lint. Restoring the fixed function passed 24/24."
   "2026-11-29T20:05:23.215Z",codex-agent,Declared the operator regeneration action for this rendering revision. Apply the rendering-change tag at verified closure so release preparation can attribute the action to its actual delivery.
@@ -131,6 +131,9 @@ comments[115]{created_at,author,text}:
   "2026-12-03T03:44:59.076Z",codex-sol,"PRRT_kwDOSfkApc6-89xc revert proof: restoring the quote-rejecting backtick candidate failed the complete-filename table in test/category-precedence.test.ts (exit 1). The backtick-delimited filename with double quotes was classified as Security instead of Other."
   "2026-12-03T03:51:38.257Z",codex-sol,The focused run passed 352 of 353 tests. The pinned host compacted the TOON refusal under its diagnostic ceiling after adding prepend mode to the published-drift fixture. The fixture now checks the projected order-only text and retains its exact structured JSON assertions. That test and the expanded quoted-prose control passed a focused rerun (2/2). The installed-package fixture explicitly passes both telemetry disables through its child environment.
   "2026-12-03T03:57:38.712Z",codex-sol,"The pinned pm runner passed all nine linked named files (353/353, zero skips). The expanded custom-output parity table and moved-item regression passed 8/8. Repeating the four isolated reverts against the final fixtures reproduced the expected failures. All six CLI cases rejected write-then-check when the shared planner was reverted. Build, test typecheck, docstrings (354 declarations), production audit (zero findings), and allowlist and content scans (127 files) passed. Exact-head Actions evidence is at https://github.com/unbraind/pm-changelog/pull/398/checks."
+  "2026-12-03T04:09:20.640Z",codex-sol,Exact-head Greptile review of 5091310 found a valid scope bug in empty draft removal. A positive limit must count preceding visible windows before deciding that a prepared window is selected. The deletion check will reserve the empty draft slot when applying the canonical range filter to the whole ordered selection.
+  "2026-12-03T04:13:23.519Z",codex-sol,"PRRT_kwDOSfkApc6--ASN revert proof: reverting only full-range selection to the single-window limit failed the out-of-range prepared fixture (exit 1 for limit 1). The fixed fixture proves byte retention for limit and since-version, deletion in the full range, and parity with both checks. All five isolated reverts failed their intended assertions."
+  "2026-12-03T04:13:25.469Z",codex-sol,"The pinned pm runner passed test/check-pending.test.ts (31/31, zero skips) with both telemetry disables. Build, test typecheck, docstrings, and both package scans passed. This follow-up protects prepared notes outside the selected range. Exact-head status is available at https://github.com/unbraind/pm-changelog/pull/398/checks."
 files[22]:
   - path: CHANGELOG.md
     scope: project
@@ -182,7 +185,7 @@ files[22]:
   - path: test/shipped-docs.test.ts
     scope: project
     note: Checks that the published-byte guarantee states both refresh exceptions.
-tests[26]:
+tests[27]:
   - command: node --test --test-concurrency=2 test/category-precedence.test.ts
     scope: project
     provenance:
@@ -365,6 +368,13 @@ tests[26]:
     provenance:
       author: codex-sol
       created_at: "2026-12-03T03:56:48.851Z"
+      source_kind: local_mutation
+      source_ref: fix/classify-by-type-and-tags-before-title
+  - command: PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 NPM_CONFIG_USERCONFIG=/dev/null node --test --test-concurrency=1 test/check-pending.test.ts
+    scope: project
+    provenance:
+      author: codex-sol
+      created_at: "2026-12-03T04:10:22.723Z"
       source_kind: local_mutation
       source_ref: fix/classify-by-type-and-tags-before-title
 docs[3]{path,scope,note}:

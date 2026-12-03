@@ -218,6 +218,29 @@ test("replace removes a prepared block when its only item moves to Unreleased", 
   assert.equal(writeChangelog(moved).markdown, written);
 });
 
+test("replace preserves an empty prepared block outside the selected range", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-limited-prepared-"));
+  t.after(() => removeGitFixture(dir));
+  const output = join(dir, "CHANGELOG.md");
+  const prepared = "## 2.0.0 - 2026-11-29\n\n- Retain the out-of-range draft  \n";
+  const before = "# Changelog\n\n" + prepared;
+  const options = { output, dependencyUpdates: false,
+    items: [{ id: "fresh", title: "Current pending notes", type: "Feature", status: "closed" }],
+    releaseWindows: [{ heading: "Unreleased" }, { heading: "2.0.0 - 2026-11-30", releaseTag: "v2.0.0", pending: true as const }],
+    releaseMembership: new Map([["fresh", "Unreleased"]]) };
+  for (const range of [{ limit: 1 }, { sinceVersion: "3.0.0" }]) {
+    const limited = { ...options, ...range };
+    writeFileSync(output, before);
+    const written = writeChangelog(limited).markdown;
+    assert.ok(written.endsWith(prepared), JSON.stringify(range));
+    assert.match(written, /Current pending notes/u);
+    assert.equal(writeChangelog({ ...limited, check: true }).changed, false);
+    assert.equal(writeChangelog({ ...limited, checkPending: true }).changed, false);
+    assert.equal(writeChangelog(limited).markdown, written);
+  }
+  assert.doesNotMatch(writeChangelog(options).markdown, /out-of-range draft/u);
+});
+
 test("prepared notes preserve top-level appendices and definitions used by retained text", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "pm-prepared-check-"));
   t.after(() => removeGitFixture(dir));
