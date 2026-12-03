@@ -153,7 +153,8 @@ trailing blank lines. Named prepared releases can refresh before their tag exist
 Mutable milestone groups can refresh when neither an explicit version nor
 release-window mode is active. Replace mode inserts new release windows in the
 supplied order and removes selected prepared blocks when they become empty,
-unless `--include-empty` is set. New blocks use the file's first line ending.
+unless `--include-empty` is set. New blocks beside retained releases and full
+milestone replacements use the file's first line ending.
 Replace checks compare against the same writer's planned output. Prepend checks
 compare the selected release notes with a fresh render.
 

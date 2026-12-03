@@ -89,6 +89,29 @@ test("SDK checks compare both sides of mixed endings and retain pending-only dri
   assert.equal(writeChangelog({ ...options, check: true }).changed, true);
 });
 
+test("mutable milestone replacement keeps the checkout line ending through preview, write and check", (t) => {
+  const { output } = fixture(t);
+  const options = { output, mode: "replace" as const, groupBy: "milestone" as const,
+    items: [{ id: "delivery", title: "Current delivery", milestone: "Sprint 1", status: "closed" }] };
+  const clean = writeChangelog(options).markdown;
+  assert.match(clean, /^## Sprint 1$/m);
+  for (const ending of ["\r\n", "\r", "\n"]) {
+    const expected = clean.replaceAll("\n", ending);
+    const before = expected.replace("Current delivery", "Stale delivery");
+    writeFileSync(output, before);
+    const preview = writeChangelog({ ...options, checkPending: true });
+    assert.equal(preview.changed, true);
+    assert.deepEqual(readFileSync(output), Buffer.from(before));
+    assert.deepEqual(writeChangelog(options), preview);
+    assert.deepEqual(readFileSync(output), Buffer.from(expected));
+    for (const check of [{ check: true }, { checkPending: true }]) {
+      const result = writeChangelog({ ...options, ...check });
+      assert.equal(result.changed, false);
+      assert.equal(result.markdown, expected);
+    }
+  }
+});
+
 test("CRLF preserves historical rendering matches and reorder explanations", () => {
   const before = "## 1.2.0\n\n- Alpha\n- Beta\n";
   const after = before.replace("- Alpha\n- Beta", "- Beta\n- Alpha");

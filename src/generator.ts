@@ -1290,7 +1290,9 @@ function replaceChangelog(
   existingMarkdown: string | undefined,
   generatedMarkdown: string
 ): MergeChangelogResult {
-  const generated = generatedMarkdown.trimEnd() + "\n";
+  const ending = existingMarkdown?.match(/\r\n|[\n\r]/u)?.[0];
+  const fresh = generatedMarkdown.trimEnd() + "\n";
+  const generated = ending === undefined ? fresh : fresh.replace(/\r\n|[\n\r]/gu, ending);
   const existing = existingMarkdown?.trimEnd();
   if (!existing) {
     return {
@@ -1300,7 +1302,7 @@ function replaceChangelog(
     };
   }
 
-  const changed = !sameChangelogText(generated, existing + "\n");
+  const changed = !sameChangelogText(generated, existing + (ending ?? "\n"));
   return {
     markdown: generated,
     action: changed ? "replaced" : "unchanged",
@@ -2012,7 +2014,8 @@ function updateChangelogBlocks(
   const knownKeys = new Set([...incoming.map(section => section.key), draftKey, ...windowOrder.keys()]);
   const previous = changelogBlocks(existing, version, preamblePrefix, knownKeys);
   if (!previous.length && !titlePending) {
-    const merged = mode === "prepend" ? mergeChangelogContent(existing, generated, { title }, version) : replaceChangelog(existing, generated);
+    if (mode === "replace") return replaceChangelog(existing, generated);
+    const merged = mergeChangelogContent(existing, generated, { title }, version);
     return { ...merged, markdown: withFileEnding(merged.markdown) };
   }
 
