@@ -1875,14 +1875,24 @@ export function findMarkdownHeadings(markdown: string, marker: "#" | "##" | "bot
   return scanMarkdownHeadings(markdown, marker, renderingVersion).matches;
 }
 
-/** Find releases and trailing appendices. A known title prefix also locates
- * appendices after the last release has been removed. */
-function changelogBlocks(markdown: string, version: RenderingVersion, preamblePrefix = 0) {
+/** Find releases and trailing appendices. After a known title, a level-one
+ * heading can introduce a preamble section or the tail of a release-free
+ * changelog. Known release names and version numbers identify real releases
+ * after that heading, independently of any prose subsection headings. */
+function changelogBlocks(markdown: string, version: RenderingVersion, preamblePrefix = 0, knownKeys: ReadonlySet<string | undefined> = new Set()) {
   const marker = RENDERING_PROFILES[version].metadataFirst ? "both" : "##";
   const matches = findMarkdownHeadings(markdown, marker, version)
     .filter(match => match.index >= preamblePrefix && (match.marker === "#" || match.heading !== ""));
-  const firstRelease = preamblePrefix > 0 ? 0 : matches.findIndex(match => match.marker === "##");
-  const boundaries = matches.slice(firstRelease >= 0 ? firstRelease : 1);
+  const firstHeading = matches.findIndex(match => match.marker === "#");
+  const firstRelease = matches.findIndex((match, index) => {
+    if (match.marker !== "##") return false;
+    if (preamblePrefix === 0 || firstHeading < 0 || index < firstHeading) return true;
+    const key = normalizeReleaseHeadingKey(match.heading);
+    return key === UNRELEASED_HEADING_KEY || knownKeys.has(key)
+      || /^\d+(?:\.\d+)*(?:[-+][\w.+-]+)?$/u.test(key);
+  });
+  const firstBlock = firstRelease >= 0 ? firstRelease : Number(preamblePrefix === 0);
+  const boundaries = matches.slice(firstBlock);
   const appendix = boundaries.findIndex(match => match.marker === "#");
   const blocks = appendix < 0 ? boundaries : boundaries.slice(0, appendix + 1);
   return blocks.map((match, index) => {
@@ -1954,15 +1964,17 @@ function updateChangelogBlocks(
   // Once the last release is removed, an unchanged multiline title can still
   // have level-one headings of its own before any surviving appendices.
   const preamblePrefix = existing.startsWith(preambleText) ? preambleText.length : 0;
-  const previous = changelogBlocks(existing, version, preamblePrefix);
+  const preparedHeading = preparedBlock && atxHeadingText(preparedBlock.heading);
+  const prepared = incoming.find(section => section.heading === preparedHeading);
+  const draftKey = prepared?.key ?? (preparedBlock?.selectedEmpty ? normalizeReleaseHeadingKey(preparedHeading!) : undefined);
+  const windowOrder = new Map(orderedWindows?.map((window, index) => [normalizeReleaseHeadingKey(atxHeadingText(window.heading)), index]));
+  const knownKeys = new Set([...incoming.map(section => section.key), draftKey, ...windowOrder.keys()]);
+  const previous = changelogBlocks(existing, version, preamblePrefix, knownKeys);
   if (!previous.length) {
     const merged = mode === "prepend" ? mergeChangelog(existing, generated, { title }, version) : replaceChangelog(existing, generated);
     return { ...merged, markdown: withFileEnding(merged.markdown) };
   }
 
-  const preparedHeading = preparedBlock && atxHeadingText(preparedBlock.heading);
-  const prepared = incoming.find(section => section.heading === preparedHeading);
-  const draftKey = prepared?.key ?? (preparedBlock?.selectedEmpty ? normalizeReleaseHeadingKey(preparedHeading!) : undefined);
   const existingKeys = new Set(previous.map(section => section.key));
   const additions = incoming.filter(section => section === prepared || section.key === UNRELEASED_HEADING_KEY || !existingKeys.has(section.key));
   const hasPending = incoming.some(section => section.key === UNRELEASED_HEADING_KEY);
@@ -1974,7 +1986,6 @@ function updateChangelogBlocks(
     if (mode === "replace" || hasPending || promote) return false;
     return !isEmptyUnreleasedBody(existing.slice(section.headingEnd, section.end));
   });
-  const windowOrder = new Map(orderedWindows?.map((window, index) => [normalizeReleaseHeadingKey(atxHeadingText(window.heading)), index]));
   if (windowOrder.size === 0) {
     additions.sort((left, right) => Number(right.key === UNRELEASED_HEADING_KEY)
       - Number(left.key === UNRELEASED_HEADING_KEY) || compareVersionStrings(right.key!, left.key!));

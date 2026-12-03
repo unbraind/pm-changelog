@@ -1445,6 +1445,13 @@ test("replace preserves published bytes across the ATX heading shape table", (t)
   }
 });
 
+test("historical rendering preserves a whitespace-only ATX title boundary", () => {
+  const prior = "#  \n\nOld preamble.\n";
+  const generated = "# Changelog\n\n## 1.0.0\n\nNotes.\n";
+  const merged = mergeChangelog(prior, generated, {}, "2026.11.29");
+  assert.equal(merged.markdown, "#  \n\n## 1.0.0\n\nNotes.\n\nOld preamble.\n");
+});
+
 test("prepend backfills stay above an appendix with or without subsections", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "pm-backfill-appendix-"));
   t.after(() => removeGitFixture(dir));
@@ -1463,13 +1470,44 @@ test("prepend backfills stay above an appendix with or without subsections", (t)
     assert.equal(readFileSync(output, "utf8"), expected);
     assert.equal(writeChangelog({ ...options, check: true }).changed, false);
 
-    // Cleanup can leave an appendix as the only surviving block.
-    writeFileSync(output, header + "## Unreleased\n\nNo changes.\n\n" + appendix);
-    const empty = { ...options, version: undefined, includeEmpty: false };
-    assert.equal(writeChangelog(empty).markdown, header + appendix);
-    assert.equal(writeChangelog(empty).markdown, header + appendix);
-    assert.equal(writeChangelog(options).markdown, header + backfill + appendix);
+    // Cleanup can leave an appendix as the only surviving block. A numeric
+    // heading on its own can also be the first release after an introduction.
+    if (!tail.includes("## 1.0.0")) {
+      writeFileSync(output, header + "## Unreleased\n\nNo changes.\n\n" + appendix);
+      const empty = { ...options, version: undefined, includeEmpty: false };
+      assert.equal(writeChangelog(empty).markdown, header + appendix);
+      assert.equal(writeChangelog(empty).markdown, header + appendix);
+      assert.equal(writeChangelog(options).markdown, header + backfill + appendix);
+    }
   }
+});
+
+test("introductory headings before a published release do not duplicate it", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-intro-release-boundary-"));
+  t.after(() => removeGitFixture(dir));
+  const output = join(dir, "CHANGELOG.md");
+  const header = "# Changelog\n\n";
+  const intro = "# Introduction\n\n## Further reading\n\nOverview.\n\n";
+  for (const version of ["2.0.0", "Named release"]) {
+    const published = `## ${version}\n\nNo changes.\n`;
+    const before = header + intro + published;
+    const options = { output, version, includeEmpty: true, items: [] };
+    writeFileSync(output, before);
+    const prepend = { ...options, mode: "prepend" as const };
+    assert.equal(writeChangelog(prepend).markdown, before);
+    assert.equal(writeChangelog({ ...prepend, checkPending: true }).changed, false);
+    assert.equal(writeChangelog(options).markdown, header + published);
+  }
+
+  const pending = header + intro + "## Unreleased\n\n- Retain these pending notes\n";
+  writeFileSync(output, pending);
+  assert.equal(writeChangelog({ output, items: [], mode: "prepend" }).markdown, pending);
+
+  writeFileSync(output, header + intro + "## 2.0.0\n\n- Retain these published bytes  \n");
+  const backfill = { output, version: "1.0.0", includeEmpty: true, items: [], mode: "prepend" as const };
+  const expected = header + intro + "## 2.0.0\n\n- Retain these published bytes  \n\n## 1.0.0\n\nNo changes.\n";
+  assert.equal(writeChangelog(backfill).markdown, expected);
+  assert.equal(writeChangelog({ ...backfill, checkPending: true }).changed, false);
 });
 
 test("prepend checks and writes share ATX release identity", (t) => {
