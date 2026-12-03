@@ -21,6 +21,7 @@ jobs:
     timeout-minutes: ${{ matrix.node-version == 22 && 15 || 25 }}
     env:
       PM_TEST_DEPTH: quick
+      PM_TEST_REQUIRE_BUN: "1"
     strategy:
       fail-fast: false
       matrix:
@@ -144,3 +145,74 @@ jobs:
       - name: Direct Bun CLI and SDK runtime smoke
         if: steps.changes.outputs.code == 'true' && matrix.node-version == 26
         run: bun test/bun-milestones-smoke.ts
+
+  windows-portability:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      PM_TELEMETRY_DISABLED: "1"
+      PM_SENTRY_DISABLED: "1"
+      PM_TEST_REQUIRE_BUN: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          fetch-tags: true
+
+      # Same tier rules as the Linux gate: docs- and tracker-only changes do not
+      # spend a hosted Windows runner. The check stays green when skipped.
+      - name: Detect code changes
+        id: changes
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          code=true
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            code=false
+            git diff --name-only --no-renames -z "$BASE_SHA...$HEAD_SHA" > "$RUNNER_TEMP/ci-changed-paths"
+            while IFS= read -r -d '' path; do
+              case "$path" in
+                # Executable tracker files use the same code tier in every package.
+                .agents/pm/*.mjs|.agents/pm/*.cjs|.agents/pm/*.js|.agents/pm/*.ts) code=true ;;
+                .agents/pm/*.toon|.agents/pm/*.json|.agents/pm/*.jsonl|*.md|docs/*|CHANGELOG.md|LICENSE) ;;
+                *) code=true ;;
+              esac
+            done < "$RUNNER_TEMP/ci-changed-paths"
+          fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Node.js
+        if: steps.changes.outputs.code == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Setup Bun
+        if: steps.changes.outputs.code == 'true'
+        uses: oven-sh/setup-bun@v2.2.0
+
+      - name: Install dependencies
+        if: steps.changes.outputs.code == 'true'
+        run: npm ci
+
+      - name: Build current code
+        if: steps.changes.outputs.code == 'true'
+        run: npm run build
+
+      - name: Run copied commands in Windows PowerShell
+        if: steps.changes.outputs.code == 'true'
+        run: node --test --test-concurrency=2 "--test-name-pattern=regeneration model|registered generate checks|real non-git tracker. a current-rendering reorder|standalone diagnostics withhold|win32 regeneration|Windows regeneration streams|regeneration screens credentials|copied-command fixtures|documented drift proof|regeneration preserves ordinary titles|scoped Windows replay paths|quoted regeneration runs" test/check-generator-drift.test.ts
+
+      - name: Run independent proofs from CRLF copies
+        if: steps.changes.outputs.code == 'true'
+        run: node --test --test-concurrency=2 test/independent-proof-portability.test.ts
+
+      - name: Run packed contract consumers
+        if: steps.changes.outputs.code == 'true'
+        run: node --test --test-concurrency=2 "--test-name-pattern=^packed contract projections" test/contract-projections.test.ts

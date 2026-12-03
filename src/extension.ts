@@ -4,12 +4,14 @@ import { resolve } from "node:path";
 
 import {
   defineExtension,
+  estimatePmOutputTokens,
   getActiveExtensionRegistrations,
   listAllItemMetadata,
   locateItem,
   readLocatedItem,
   readSettings,
   resolveItemTypeRegistry,
+  resolvePmDiagnosticOutputBudget,
   resolveRuntimeStatusRegistry,
   EXIT_CODE,
   PmCliError,
@@ -26,9 +28,10 @@ import { auditChangelogClaims, assertChangelogClaims, formatClaimAudit, parseCla
 
 import { countNonChangeClosures } from "./closure-policy.ts";
 
-import { PENDING_ONLY_MESSAGE, PENDING_ONLY_REMEDY, canonicalRegenerationOptions } from "./check-drift.ts";
+import { PENDING_ONLY_MESSAGE, PENDING_ONLY_REMEDY, canonicalRegenerationOptions, regenerationCommand, regenerationOptionsCarryCredentials } from "./check-drift.ts";
+import type { RegenerationGuidance, RegenerationOptions } from "./check-drift.ts";
 import { describeCheckDrift } from "./check-diagnostics.ts";
-import { RENDERING_VERSION, PREVIOUS_RENDERING_VERSION, assertRequestedRelease, requestedReleaseSuppressed, MissingRequestedReleaseError, buildChangelogDocument, createChangelog, createChangelogSummary, explainChangelogSelection, formatSummaryLine, lintChangelogEntries, parseChangelogEntryFrom, mergeChangelog, suggestSemver, writeChangelog } from "./generator.ts";
+import { RENDERING_VERSION, PREVIOUS_RENDERING_VERSION, assertRequestedRelease, requestedReleaseSuppressed, MissingRequestedReleaseError, buildChangelogDocument, createChangelog, createChangelogSummary, explainChangelogSelection, formatSummaryLine, lintChangelogEntries, parseChangelogEntryFrom, mergeChangelog, resolveInstalledPmCommand, suggestSemver, writeChangelog } from "./generator.ts";
 import {
   MissingTagHistoryError,
   resolveGenerationReleaseWindows,
@@ -37,6 +40,69 @@ import {
 } from "./release-context.ts";
 import { resolveGitReleaseHistory } from "./release-membership.ts";
 import type { ChangelogEntryFrom, ChangelogGroupBy, ChangelogItemRefStyle, ChangelogSectionBy, GenerateChangelogOptions, PmItem } from "./types.ts";
+
+/** Resolve the argv prefix that launches the installed PM JavaScript entry,
+ * bypassing npm and Bun shims on Windows. */
+function extensionRegenerationInvocation(pmRoot: string, json: boolean | undefined, platform: NodeJS.Platform = process.platform): string[] {
+  const args = ["--path", pmRoot, ...(json ? ["--json"] : []), "changelog", "generate"];
+  if (platform !== "win32") return ["pm", ...args];
+  const host = resolveInstalledPmCommand();
+  return [host.bin, ...host.argsPrefix, ...args];
+}
+
+/** Render Windows guidance with the installed PM JavaScript entry, bypassing npm
+ * and Bun shims. The structured argv describes the same launch as the copied text. */
+function extensionRegenerationCommand(options: RegenerationOptions, pmRoot: string, json: boolean | undefined, platform: NodeJS.Platform = process.platform) {
+  return regenerationCommand(options, extensionRegenerationInvocation(pmRoot, json, platform), platform);
+}
+
+/** Payload owned by the extension before the host adds diagnostic metadata. */
+interface HostedDriftPayload {
+  title: string;
+  detail: string;
+  required?: string;
+  verification_errors: readonly string[];
+  details?: Readonly<Record<string, unknown>>;
+}
+
+/** Use the protected argv encoding when raw words would expose redaction markers. */
+function hostedDriftReceiptDetails(
+  details: ReturnType<typeof describeCheckDrift>["details"], guidance: RegenerationGuidance | undefined,
+) {
+  const { regeneration_argv: _argv, ...rest } = details;
+  if (!guidance) return rest;
+  const { remedy: _remedy, ...replayDetails } = rest;
+  const { argv, argv_json } = guidance;
+  return argv_json === JSON.stringify(argv)
+    ? { ...replayDetails, regeneration_argv: argv }
+    : { ...replayDetails, regeneration_argv_json: argv_json };
+}
+
+/** Reserve bytes for PM's formatting, refusal metadata and compact recovery fields. */
+const HOSTED_ERROR_ENVELOPE_BYTES = { text: 512, json: 1024 };
+
+/** The PM host admits up to 4 KiB of compact JSON in its structured details slot. */
+const HOSTED_ERROR_DETAILS_BYTES = 4096;
+
+/** Check the whole replay bundle before any part enters the host's bounded diagnostic. */
+function hostedDriftPayloadFits(payload: HostedDriftPayload, json: boolean | undefined,
+  ceilings = resolvePmDiagnosticOutputBudget("error").default_max_estimated_tokens_by_format): boolean {
+  const format = json ? "json" : "text";
+  if (json && payload.details && Buffer.byteLength(JSON.stringify(payload.details), "utf8") > HOSTED_ERROR_DETAILS_BYTES) return false;
+  const rendered = json ? JSON.stringify(payload, null, 2)
+    : [payload.title, payload.detail, payload.required, ...payload.verification_errors].join("\n");
+  return estimatePmOutputTokens(Buffer.byteLength(rendered, "utf8") + HOSTED_ERROR_ENVELOPE_BYTES[format]) <= ceilings[format];
+}
+
+/** Keep the output path whenever the compact error can carry it in full. */
+function compactHostedDriftDetail(title: string, explanation: string,
+  action: Pick<HostedDriftPayload, "required" | "verification_errors" | "details">, json?: boolean): string {
+  const detail = `${title}\n${explanation}`;
+  return hostedDriftPayloadFits({ ...action, title, detail }, json) ? detail : `Changelog is out of date.\n${explanation}`;
+}
+
+/** A bounded action for invocations that do not fit as an exact replay. */
+const RERUN_ORIGINAL_REGENERATION = "Rerun the original command without --check or --check-pending using the same options.";
 
 /**
  * Marks a command result as JSON text that pm-changelog has already rendered.
@@ -455,26 +521,56 @@ export default defineExtension({
         if (result.changed && check) {
           const committed = existsSync(result.output) ? readFileSync(result.output, "utf-8") : "";
           const parsed = canonicalRegenerationOptions(ctx.options, generateCommand.flags ?? []);
-          const { classification, message, details, guidance } = describeCheckDrift(committed, result.markdown, { ...generationOptions, output, mode, checkPending },
-            parsed,
-            ["pm", "--path", ctx.pm_root, ...(ctx.global.json ? ["--json"] : []), "changelog", "generate"],
-            ["pm", "--path", ctx.pm_root, "--json", "changelog", "generate"]);
-          // The host prints details in ordinary text too. Keep the default refusal
-          // short and include the full receipt when the caller requests an encoding.
+          const { classification, explanation: driftExplanation, details, guidance } = describeCheckDrift(committed, result.markdown,
+            { ...generationOptions, output, mode, checkPending }, parsed, extensionRegenerationInvocation(ctx.pm_root, ctx.global.json), extensionRegenerationInvocation(ctx.pm_root, true));
+          // Keep the host from echoing a second, unbounded copy of the input.
+          const privateReplay = guidance
+            ? guidance.omission_reason === "credentials"
+            : regenerationOptionsCarryCredentials(parsed);
+          const recovery = {
+            recovery_mode: "compact" as const,
+            attempted_command: privateReplay ? "pm changelog generate [arguments withheld]" : "pm changelog generate [original arguments]",
+            normalized_args: ["changelog", "generate"],
+            suggested_retry: privateReplay ? "pm changelog generate --help" : undefined,
+          };
+          const facts = [`rendering_version=${details.rendering_version}`, `previous_rendering_version=${details.previous_rendering_version}`,
+            ...(details.rendering_changed_in ? [`rendering_changed_in=${details.rendering_changed_in}`, `compared_rendering_version=${details.compared_rendering_version}`] : [])];
+          const verificationErrors = guidance && classification !== "tracker_changed"
+            ? [...facts, `regeneration_argv=${guidance.argv_json}`, `regeneration_shell=${guidance.shell}`]
+            : facts;
+          const title = `Changelog is out of date: ${result.output}`;
+          const remedy = guidance?.command
+            ? " Use the supplied regeneration command."
+            : guidance ? ` ${guidance.message}` : `\n${details.remedy}`;
+          const detail = `${title}\n${driftExplanation}${remedy}`;
+          // The budget that fits the payload must be the one the host emits with:
+          // `--output-format json` is a JSON encoding even without `--json`.
           const json = ctx.global.json || ctx.global.outputFormat === "json";
-          const verificationErrors = [
-            `rendering_version=${details.rendering_version}`,
-            `previous_rendering_version=${details.previous_rendering_version}`,
-            ...(details.rendering_changed_in ? [
-              `rendering_changed_in=${details.rendering_changed_in}`,
-              `compared_rendering_version=${details.compared_rendering_version}`,
-            ] : []),
-            ...(guidance ? [`regeneration_argv=${JSON.stringify(guidance.argv)}`] : []),
-          ];
-          throw new PmCliError(`Changelog is out of date: ${result.output}\n${message}`, EXIT_CODE.GENERIC_FAILURE, {
-            code: classification, required: guidance?.command,
-            ...(json ? { verification_errors: verificationErrors } : {}),
-            ...(json || ctx.global.outputFormat ? { details } : {}),
+          const structured = json || ctx.global.outputFormat;
+          const fullDetails = structured ? hostedDriftReceiptDetails(details, guidance) : undefined;
+          const fits = hostedDriftPayloadFits({ title, detail, required: guidance?.command, verification_errors: verificationErrors,
+            details: fullDetails }, json);
+          const rerunOriginal = !fits && guidance !== undefined && !privateReplay;
+          const action = {
+            required: rerunOriginal ? RERUN_ORIGINAL_REGENERATION : guidance?.command,
+            verification_errors: rerunOriginal ? [...facts, "regeneration_replay=rerun_original"] : verificationErrors,
+          };
+          // A withheld replay stays atomic: the structured receipt drops every
+          // regeneration field with it instead of leaking the oversized argv.
+          const compactManual = !fits && guidance === undefined;
+          const receiptDetails = rerunOriginal || compactManual
+            ? { drift: details.drift, rendering_version: details.rendering_version, previous_rendering_version: details.previous_rendering_version,
+              ...(details.rendering_changed_in ? { rendering_changed_in: details.rendering_changed_in, compared_rendering_version: details.compared_rendering_version } : {}) }
+            : fullDetails;
+          const compactRemedy = compactManual ? "\nRemedy: Manual repair required. Review a read-only check preview."
+            : rerunOriginal ? "" : remedy;
+          const message = fits ? detail : compactHostedDriftDetail(title, `${driftExplanation}${compactRemedy}`,
+            { ...action, details: receiptDetails }, json);
+          // The default text diagnostic stays compact; the structured details
+          // travel only with an encoding the host renders within its own budget.
+          throw new PmCliError(message, EXIT_CODE.GENERIC_FAILURE, {
+            code: classification, ...action, recovery,
+            ...(structured ? { details: receiptDetails } : {}),
           });
         }
         const pendingMessage = (result.message ?? PENDING_ONLY_MESSAGE) + "\n" + PENDING_ONLY_REMEDY;
@@ -855,6 +951,9 @@ function parseBodyPreviewOption(options: Record<string, unknown>): number | unde
 
 /** Internal behavior surface used by package-local extension coverage tests. */
 export const extensionTestSurface = {
+  extensionRegenerationCommand,
+  hostedDriftPayloadFits,
+  compactHostedDriftDetail,
   bodyEnrichmentDependencies: BODY_ENRICHMENT_DEPENDENCIES,
   booleanOption,
   enrichItemBodies,

@@ -134,9 +134,8 @@ Unreleased and prepared untagged rows. `--check-pending` includes them.
 
 File-output checks (`--check` with `--output`, including its default
 `CHANGELOG.md`) exit **1** for a missing file or required changes to the file.
-Replace mode uses the writer's planned output, including its preservation of
-existing published blocks. Prepend mode compares the selected release notes
-with a fresh render. Use `--check-pending` (SDK `checkPending: true`) to include
+Both modes use the writer's release matching and planned output. Prepend checks
+also compare the selected published note bodies with a fresh render. Use `--check-pending` (SDK `checkPending: true`) to include
 pending notes in the same read-only check. `--stdout` takes precedence:
 even with `--check`, it prints the generated output without comparing or writing
 the file and exits **0** when generation succeeds.
@@ -151,10 +150,35 @@ reviewed changes by hand. In the pm extension the preview is the JSON
 `--pm-arg=value` spelling so leading dashes remain values. The tool never infers
 an executable from an embedding host's argv. The JSON receipt includes
 `regeneration_argv`, `regeneration_shell` and `regeneration_input_required`.
-POSIX is the default shell; win32 guidance supplies a PowerShell form and its
-lossless JSON argv. For stdin, no standalone command is advertised: rerun the
-original input pipe without `--check` or `--check-pending`, supplying the same input to the emitted
-argv. `--no-check-diff` hides only the diff.
+On Windows, copy the command into Windows PowerShell 5.1 or PowerShell 7.
+The command uses the absolute path of the runtime that produced the diagnostic
+and preserves embedded quotes across the Windows argument parser. The pm
+extension includes the command in its default diagnostic. A rendering upgrade
+includes the `regeneration_argv` and `regeneration_shell` facts when the replay
+fits the diagnostic budget. An order-only drift stays `tracker_changed`.
+The remedy follows the same writer check for reordered entries.
+Large PowerShell replay payloads travel through standard input to the launcher.
+If the native process still cannot accept the complete arguments, the diagnostic
+asks you to rerun the original command without the check flags.
+If the exact replay exceeds PM's diagnostic budget, the extension asks you
+to rerun the original command with the same options and without `--check`
+or `--check-pending`. The receipt includes `regeneration_replay=rerun_original`
+in place of the replay command and argv facts.
+URL userinfo and nonempty authentication or signing parameters, including OAuth
+codes and PKCE verifiers, require a private rerun with the original options.
+Their argument vector and copied command are
+omitted. In the hosted diagnostic, parse the JSON array following
+`regeneration_argv=`. JSON escapes preserve literal characters in paths and
+titles, including `@`, when the diagnostic passes through PM. Structured
+hosted receipts carry the argv in `details.regeneration_argv` or, for words
+that need those escapes, in `details.regeneration_argv_json`. Parse the latter
+as JSON to recover the original array.
+On POSIX, copy the command into a POSIX shell. For stdin, rerun the
+original input pipe without `--check` or `--check-pending`, supplying the
+same input to the emitted argv. The default stderr diff displays the changed
+Markdown. Use `--no-check-diff` to suppress the diff and withhold link-bearing
+row text from drift samples. The check still reports drift, including release
+headings, row positions and samples of other text.
 
 The structured receipt includes `rendering_version` and `previous_rendering_version`.
 Review item additions, removals, and reassignments as tracker changes before regenerating.

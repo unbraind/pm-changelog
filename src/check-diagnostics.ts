@@ -238,7 +238,7 @@ function releaseLabels(sections: Section[]) {
 }
 
 /** Compare confirmed identities and independently report anonymous physical differences. */
-export function observeCheckDrift(committed: string, generated: string, sameDefinitions = true) {
+export function observeCheckDrift(committed: string, generated: string, sameDefinitions = true, hideRowLinks = false) {
   const { sections: before, outside: beforeOutside } = readSections(normalizeLineEndings(committed));
   const { sections: after, outside: afterOutside } = readSections(normalizeLineEndings(generated));
   const oldRows = [...before.values()].flatMap(({ rows }) => rows);
@@ -258,6 +258,13 @@ export function observeCheckDrift(committed: string, generated: string, sameDefi
   const position = (row: Row): RowPosition => ({
     ...row.position, section: labels.get(sampleLabel(row.position.section))!.get(row.releaseKey)!,
   });
+  /** Withhold a link-bearing excerpt before truncation can expose a partial target. */
+  const sampleRow = (row: Row): string => {
+    const text = row.text.slice(2);
+    // Include reference links, raw HTML and bare URLs alongside inline links.
+    return hideRowLinks && /(?:[\[<]|(?:\b[a-z][a-z\d+.-]*:|\/\/|\bwww\.)\S)/iu.test(text)
+      ? "[text withheld]" : sampleLabel(text);
+  };
   const affectedSections: string[] = [];
   const movedRows: RowMove[] = [];
   const unidentifiedRows: UnidentifiedRow[] = [];
@@ -276,7 +283,7 @@ export function observeCheckDrift(committed: string, generated: string, sameDefi
       const items = ids.map((id) => sampleLabel(id));
       movedRows.push({
         item: items[0] ?? null, ...(items.length > 1 ? { items } : {}),
-        ...(items.length === 0 ? { text: sampleLabel(next.text.slice(2)) } : {}),
+        ...(items.length === 0 ? { text: sampleRow(next) } : {}),
         before: position(old), after: position(next),
       });
     }
@@ -309,7 +316,7 @@ export function observeCheckDrift(committed: string, generated: string, sameDefi
         if (row.ids.length) continue;
         unidentifiedCount++;
         if (unidentifiedRows.length < SAMPLE_LIMIT) {
-          unidentifiedRows.push({ side, ...position(row), text: sampleLabel(row.text.slice(2)) });
+          unidentifiedRows.push({ side, ...position(row), text: sampleRow(row) });
         }
       }
     }
@@ -371,6 +378,7 @@ function manualCheckRemedy(parsed: RegenerationOptions, invocation: readonly str
   const preview = regenerationCommand({ ...parsed, json: false, "check-preview": true }, hostPreview ?? invocation);
   const source = hostPreview ? "the preview’s JSON `changelog` field" : "the preview";
   const instructions = `Remedy: Manual repair required. Review and apply the changes from ${source}. Rerun the check.`;
+  if (preview.omission_reason) return instructions + "\n" + preview.message;
   return instructions + "\n" + (preview.command === undefined
     ? "For the preview, replay the original pipe with the same input, use --check-preview in place of the check flag and omit --json."
     : `Preview: ${preview.command}`);
@@ -385,7 +393,7 @@ export function describeCheckDrift(
   const before = checkProjection(committed, options.checkPending === true, preparedHeading);
   const after = checkProjection(generated, options.checkPending === true, preparedHeading);
   const sameDefinitions = before.definitions !== undefined && before.definitions === after.definitions;
-  const drift = observeCheckDrift(before.markdown, after.markdown, sameDefinitions);
+  const drift = observeCheckDrift(before.markdown, after.markdown, sameDefinitions, parsed["no-check-diff"] === true);
   const { classification, changedIn, comparedVersion } = diagnoseCheckDrift(committed, generated, RENDERING_VERSION,
     HISTORICAL_RENDERING_VERSIONS.map((version) => ({
       version, changedIn: RENDERING_PROFILES[version].changedIn,
@@ -399,7 +407,8 @@ export function describeCheckDrift(
     ? ` The generator's rendering changed in ${changedIn} (matches rendering profile ${comparedVersion})`
       + (guidance ? ", so this is a one-time regeneration after a pm-changelog upgrade." : ".")
     : drift.order_only ? " Entry order differs without proof of a rendering-version upgrade; a completed_at edit or manual reorder can cause this." : "";
-  const message = `${formatObservation(drift)}\nDrift classification: ${classification}.${cause}\n${remedy}`;
+  const explanation = `${formatObservation(drift)}\nDrift classification: ${classification}.${cause}`;
+  const message = `${explanation}\n${remedy}`;
   const details = {
     drift,
     remedy,
@@ -413,5 +422,5 @@ export function describeCheckDrift(
       ...(guidance.command ? { regeneration_command: guidance.command } : {}),
     } : {}),
   };
-  return { classification, message, details, guidance };
+  return { classification, explanation, message, details, guidance };
 }
