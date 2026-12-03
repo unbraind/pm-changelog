@@ -671,21 +671,22 @@ test("regeneration screens credentials in bounded time on long separator runs", 
 test("standalone diagnostics withhold links in unidentified samples when the diff is suppressed", async (t) => {
   const f = await fixture(t);
   const current = readFileSync(f.output, "utf8");
-  const privateLink = "https://private.invalid/a";
-  const bareUrl = "https://private.invalid/b";
+  const privateLink = "https://private.invalid/private-sample-a";
+  const bareUrl = "https://private.invalid/private-sample-b";
+  const privateMarker = /private-sample-[ab]/u;
   const committed = current.replace(/^- /m, `- See [notes](${privateLink})\n- See ${bareUrl}\n- `);
   assert.notEqual(committed, current);
   writeFileSync(f.output, committed);
   const text = f.run(["--check", "--no-check-diff"]);
   assert.equal(text.status, 1, text.stderr);
   assert.match(text.stderr, /Unidentified: committed .* #1 \[text withheld\]/u);
-  assert.ok(!(text.stdout + text.stderr).includes(privateLink));
+  assert.doesNotMatch(text.stdout + text.stderr, privateMarker);
   const json = f.run(["--check", "--no-check-diff", "--json"]);
   assert.equal(json.status, 1, json.stderr);
   const { drift } = JSON.parse(json.stdout);
   assert.deepEqual(drift.unidentified_rows.slice(0, 2).map(({ row, text }: { row: number; text: string }) => [row, text]),
     [[1, "[text withheld]"], [2, "[text withheld]"]]);
-  assert.ok(![privateLink, bareUrl].some((url) => (json.stdout + json.stderr).includes(url)));
+  assert.doesNotMatch(json.stdout + json.stderr, privateMarker);
 });
 
 test("standalone diagnostics withhold a credential-bearing regeneration", async (t) => {
@@ -1124,16 +1125,14 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
   await assert.rejects(() => run({ check: true }), (error: unknown) => error instanceof PmCliError && error.code === "tracker_changed" && error.exitCode === 1);
 });
 
-test("registered generate checks keep long replay argv inside the pinned host diagnostic budget", async (t) => {
+test("registered generate checks keep long replay receipts inside the pinned host diagnostic budget", async (t) => {
   const f = await fixture(t, "pm-rendering-scope-");
   installFixtureExtension(f.pmRoot);
   const host = resolveInstalledPmCommand();
   const prefix = ["--path", f.pmRoot, "--json", "changelog", "generate", "--release-version=1.2.0", "--date=2026-11-01", "--mode=prepend"];
   const env = { ...process.env, PATH: dirname(PM) + delimiter + process.env.PATH, PM_TELEMETRY_DISABLED: "1", PM_SENTRY_DISABLED: "1" };
   const shell = regenerationCommand({}, []).shell;
-  // The host carries the longer PowerShell command in both the action and details.
-  const titleLength = process.platform === "win32" ? 400 : 800;
-  const cases = [{ scope: "@team", title: "Release notes Café & ".padEnd(titleLength, "x") }];
+  const cases = [{ scope: "@team", title: "Release notes Café & ".padEnd(800, "x") }];
   // On POSIX a colon also exercises the host's invocation-scoped redaction,
   // including when the title and tracker path share a potential fragment.
   if (process.platform !== "win32") cases.push({ scope: "literal:pm-rendering-scope-@team", title: "Public pm-rendering-scope title" });
@@ -1152,6 +1151,15 @@ test("registered generate checks keep long replay argv inside the pinned host di
       code: string; required: string; verification_errors: string[]; details?: Record<string, unknown>;
     };
     assert.equal(receipt.code, "rendering_changed");
+    // Installation paths and the duplicated PowerShell action can push the
+    // longer Windows envelope over budget. Require a complete fallback there.
+    if (process.platform === "win32" && receipt.verification_errors.includes("regeneration_replay=rerun_original")) {
+      assert.match(receipt.required, /^Rerun the original command/);
+      assert.ok(receipt.details?.drift);
+      assert.equal(receipt.details.regeneration_argv, undefined);
+      assert.equal(receipt.details.regeneration_argv_json, undefined);
+      continue;
+    }
     assert.ok(receipt.verification_errors.includes(`regeneration_shell=${shell}`));
     const argvFact = receipt.verification_errors.find((line) => line.startsWith("regeneration_argv="));
     assert.ok(argvFact);
