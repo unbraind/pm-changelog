@@ -1721,6 +1721,11 @@ function separatorBeforeRelease(markdown, ending) {
     // An LF appended to a final bare CR completes that break before adding a blank line.
     return ending.repeat(2 - breaks + Number(ending === "\n" && markdown.endsWith("\r")));
 }
+/** Recognize the empty placeholder used by both prepend planners. */
+function isEmptyUnreleasedBody(markdown) {
+    const trimmed = markdown.trim();
+    return trimmed === "" || trimmed === "No changes.";
+}
 /** Split once at release headings and merge new headings around the published
  * blocks. Refresh prepared notes while published blocks keep their order and bytes. */
 function updateChangelogBlocks(existing, generated, mode, title, version, preparedBlock, orderedWindows, verifyPublished) {
@@ -1751,8 +1756,7 @@ function updateChangelogBlocks(existing, generated, mode, title, version, prepar
             return true;
         if (mode === "replace" || hasPending || promote)
             return false;
-        const body = existing.slice(section.headingEnd, section.end).trim();
-        return body !== "" && body !== "No changes.";
+        return !isEmptyUnreleasedBody(existing.slice(section.headingEnd, section.end));
     });
     const windowOrder = new Map(orderedWindows?.map((window, index) => [releaseBlockKey(window.heading, version), index]));
     if (windowOrder.size === 0) {
@@ -1903,8 +1907,7 @@ function omitEmptyUnreleasedSections(markdown, version) {
     for (const block of changelogBlocks(markdown, version)) {
         if (block.key !== UNRELEASED_HEADING_KEY)
             continue;
-        const body = markdown.slice(block.headingEnd, block.end).trim();
-        if (body !== "" && body !== "No changes.")
+        if (!isEmptyUnreleasedBody(markdown.slice(block.headingEnd, block.end)))
             continue;
         parts.push(markdown.slice(cursor, block.index));
         cursor = block.end;

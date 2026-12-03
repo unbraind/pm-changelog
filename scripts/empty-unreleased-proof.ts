@@ -8,7 +8,7 @@ export interface EmptyUnreleasedMutation { name: string; from: string; to: strin
 export function emptyUnreleasedMutation(source: string, name: string): EmptyUnreleasedMutation {
   const definitions: Record<string, { seam: RegExp; to: string; failures: number }> = {
     "restore-empty-Unreleased-visibility": { seam: /^ *\|\| \(options\.includeEmpty[^\r\n]+$/gm, to: "    || options.includeEmpty);", failures: 8 },
-    "revert-prepend-cleanup": { seam: /^ *let next = [^\r\n]*omitEmptyUnreleasedSections\(existing\);$/gm, to: "  let next = existing;", failures: 2 },
+    "revert-prepend-cleanup": { seam: /^  return trimmed === "" \|\| trimmed === "No changes\.";$/gm, to: "  return false;", failures: 2 },
     "drop-nonempty-Unreleased": { seam: /^ *const candidateSections = selectCandidateSections\(sections, options, renderingVersion\);$/gm, to: '  const candidateSections = selectCandidateSections(sections, options, renderingVersion).filter((section) => normalizeReleaseHeadingKey(section.heading) !== "unreleased");', failures: 2 },
     "drop-dependency-only-sections": { seam: /^ *\|\| \(section\.dependencyCommits\?\.length \?\? 0\) > 0$/gm, to: "    || false", failures: 2 },
   };

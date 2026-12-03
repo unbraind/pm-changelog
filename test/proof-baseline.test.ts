@@ -100,7 +100,7 @@ test("proof controls complete in a fresh clone and a source archive without orig
     });
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.match(result.stdout, /"baseline":"working-tree"/);
-    assert.match(result.stdout, /"restored_pass":/);
+    assert.match(result.stdout, /"fixed_pass":2,"restored_pass":2/);
     assert.doesNotMatch(result.stdout, /"mutation":/);
     assert.match(result.stdout, /"attempted":2,"passed":2,"failed":0/);
     t.diagnostic(`${cwd === clone ? "fresh clone" : "source archive"}: proof controls passed`);

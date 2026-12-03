@@ -12,14 +12,14 @@ import { readProofBaseline } from "./proof-baseline.ts";
 import { listAllComplete } from "@unbrained/pm-cli/sdk";
 
 /** Run selected cases in an owned package and remove it even when a control fails. */
-export async function proveGeneratorDrift(only?: RegExp): Promise<void> {
+export async function proveGeneratorDrift(only?: RegExp, controlPattern?: string): Promise<void> {
   const scratch = mkdtempSync(join(tmpdir(), "pm-check-drift-revert-"));
-  try { await runCases(scratch, only); }
+  try { await runCases(scratch, only, controlPattern); }
   finally { rmSync(scratch, { recursive: true, force: true }); }
 }
 
 /** Stage the checked-out sources and run each requested behavioral mutation. */
-async function runCases(scratch: string, only?: RegExp): Promise<void> {
+async function runCases(scratch: string, only?: RegExp, controlPattern?: string): Promise<void> {
   for (const directory of ["src", "dist", "test", "docs", "scripts", ".github"]) cpSync(resolve(directory), join(scratch, directory), { recursive: true });
   for (const file of ["package.json", "manifest.json"]) cpSync(resolve(file), join(scratch, file));
   normalizeDriftProofInputs(scratch);
@@ -58,7 +58,7 @@ async function runCases(scratch: string, only?: RegExp): Promise<void> {
   }
   let passCount = 0;
   proof.run("fixed-controls", () => {
-    const baseline = run();
+    const baseline = run(controlPattern);
     assert.equal(baseline.status, 0, baseline.stdout + baseline.stderr);
     passCount = Number(/# pass (\d+)/.exec(baseline.stdout)?.[1] ?? 0);
     assert.ok(passCount > 0);
@@ -96,9 +96,9 @@ async function runCases(scratch: string, only?: RegExp): Promise<void> {
   const generator = join(scratch, "src/generator.ts"), fixedGenerator = readFileSync(generator, "utf8");
   mutationCase("remove-previous-rendering-profile", "^same real tracker:", 1, (check) => {
     try {
-      const from = "let next = !RENDERING_PROFILES[renderingVersion].modernMarkdown ? existing : omitEmptyUnreleasedSections(existing);";
+      const from = "let next = !RENDERING_PROFILES[renderingVersion].modernMarkdown ? existing : omitEmptyUnreleasedSections(existing, renderingVersion);";
       assert.ok(fixedGenerator.includes(from));
-      writeFileSync(generator, fixedGenerator.replace(from, "let next = omitEmptyUnreleasedSections(existing);"));
+      writeFileSync(generator, fixedGenerator.replace(from, "let next = omitEmptyUnreleasedSections(existing, renderingVersion);"));
       check();
     } finally { writeFileSync(generator, fixedGenerator); }
   });
@@ -299,7 +299,7 @@ async function runCases(scratch: string, only?: RegExp): Promise<void> {
     });
   }
   proof.run("restored-controls", () => {
-    const restored = run();
+    const restored = run(controlPattern);
     assert.equal(restored.status, 0, restored.stdout + restored.stderr);
     assert.match(restored.stdout, new RegExp(`# pass ${passCount}\\b`));
     console.log(JSON.stringify({ fixed_pass: passCount, restored_pass: passCount }));
@@ -309,5 +309,11 @@ async function runCases(scratch: string, only?: RegExp): Promise<void> {
 }
 
 if (isMainInvocation(process.argv, import.meta.url)) {
-  await proveGeneratorDrift(process.argv.includes("--baseline-only") ? /^(fixed|restored)-controls$/ : undefined);
+  if (process.argv.includes("--baseline-only")) {
+    // The full file already runs in CI. Exercise both real-tracker check
+    // controls in each portable package without repeating unrelated fixtures.
+    await proveGeneratorDrift(/^(fixed|restored)-controls$/, "^real non-git tracker:");
+  } else {
+    await proveGeneratorDrift();
+  }
 }
