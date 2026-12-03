@@ -7,7 +7,7 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#340","github_author:unbraind"
 created_at: "2026-11-11T08:05:31Z"
-updated_at: "2026-12-03T04:17:31.526Z"
+updated_at: "2026-12-03T07:24:05.479Z"
 author: pm-github
 acceptance_criteria: "Regeneration keeps every released section byte for byte across the classifier upgrade and applies the new precedence to Unreleased.; Repaired Issue, Bug, Bugfix and Defect items default to Fixed before title-only CVE or deprecation signals.; Markdown, structured sections, summaries and claim categories agree on release-specific grouping.; Document the five supported filename extensions and the category for the PDF control in Unreleased.; Warn once per item with a qualifying Fixed occurrence across visible release windows even when an earlier occurrence is Added."
 deferred_fields[2]{field,reason}:
@@ -15,7 +15,7 @@ deferred_fields[2]{field,reason}:
   estimated_minutes,Imported from GitHub issue #340. Required fields can be filled after triage.
 expected_result: "Unreleased entries use explicit type and tags, then the repaired bug-type default, then title prose. A changelog update preserves every released section byte for byte, including trailing blank lines, and writes newly inserted versions in the file line-ending style."
 actual_result: "Full regeneration matched all 55,802 bytes and 133 released sections in the 2026.11.30 tag (SHA-256 cadfc2e6df6b3f6447044eb57afbe8dd97e17b610bb1dfb72a51f47e9535d134). The 2026.10.23 entry pmc-txk1 is Fixed. In the mixed-release fixture the pending Feature changed from Fixed to Added while both release bodies retained their published bytes in replace and prepend. Markdown, JSON, summaries, claim categories, lint and semver agree. All four repaired bug types retained Fixed for title-only CVE and deprecation, with explicit security tag and Task controls. Five named files passed 116/116 locally. After extending the byte checks to missing and extra terminal newlines, the five linked regressions passed through pm, four writer compatibility cases passed, and all six isolated regressions passed after undoing their respective reverts. The writer now retains the original CRLF bytes on a no-op and preserves an equivalent preamble during a pending change. The linked two-regression run passed and independent preamble, no-op, first-newline and whole-section fixture reverts each failed. The README lists .md, .mdx, .rst, .adoc and .txt as the filename exclusions and gives PDF as a title-keyword control. The linked regression passed for bare and quoted paths, and the category-precedence file passed 51/51. Defect-title lint emits one warning when an item appears as Added in Unreleased and Fixed in two named releases at a shared inclusive boundary. The linked regression passed and the category-precedence file passed 52/52."
-comments[120]{created_at,author,text}:
+comments[126]{created_at,author,text}:
   "2026-11-29T19:55:04.956Z",codex-agent,"Confirmed with the shipped SDK at 9776e9f. A release-tagged Task naming the dependency-security doc renders as Security while its neutral sibling renders as Other. A feature tag loses to deprecated prose, a refactor tag loses to fix prose, and a repaired Issue loses to security prose. The explicit security tag control renders as Security. Plan: order all category signals by source, keep genuine title fallbacks and exact historical rendering, and verify consumer projections."
   "2026-11-29T19:59:19.981Z",codex-agent,"Behavioral revert in a disposable source copy: restoring only classifyItem from 9776e9f failed 13 of 24 category-precedence tests (11 controls passed). Failures covered both reported doc titles, the security/deprecation/fix precedence collisions, the bug-like type default, public projections and semver/lint. Restoring the fixed function passed 24/24."
   "2026-11-29T20:05:23.215Z",codex-agent,Declared the operator regeneration action for this rendering revision. Apply the rendering-change tag at verified closure so release preparation can attribute the action to its actual delivery.
@@ -136,6 +136,12 @@ comments[120]{created_at,author,text}:
   "2026-12-03T04:13:25.469Z",codex-sol,"The pinned pm runner passed test/check-pending.test.ts (31/31, zero skips) with both telemetry disables. Build, test typecheck, docstrings, and both package scans passed. This follow-up protects prepared notes outside the selected range. Exact-head status is available at https://github.com/unbraind/pm-changelog/pull/398/checks."
   "2026-12-03T04:16:16.917Z",codex-sol,"GitHub could not schedule Actions for 8d56b12 after the December 3 release advanced main to e5345b9. Integrated that release into the feature branch and rebuilt the only conflicting artifact, the extension source map, from the merged TypeScript. The release changed package version metadata and the extension version constant."
   "2026-12-03T04:17:27.478Z",codex-sol,"On the integrated December 3 base, the pinned pm runner passed 10/10 selected tests across the registered host diagnostics, both replace checks and write parity, limited draft retention, and the installed host. Build, test typecheck, docstrings, package scans, and the conflict check passed. Actions for the replacement head are linked from https://github.com/unbraind/pm-changelog/pull/398/checks."
+  "2026-12-03T07:12:58.417Z",codex-sol,"Round 7 on c156992: extend replace write/check parity to single-version drafts and address the three Markdown findings with isolated behavioral reverts."
+  "2026-12-03T07:21:51.176Z",codex-sol,"PRRT_kwDOSfkApc6-_2jy isolated behavioral revert: disabled selected-empty removal only for a named draft. The replace write/check parity table in test/check-pending.test.ts exited 1 when check-pending accepted stale single-version notes. The six release-window rows and the single-version non-empty and includeEmpty controls still passed."
+  "2026-12-03T07:21:56.402Z",codex-sol,"PRRT_kwDOSfkApc6-_2j5 isolated behavioral revert: restored the unnormalized writer block key. The published ATX heading regression in test/generator.test.ts exited 1 because the writer planned a duplicate release."
+  "2026-12-03T07:22:06.081Z",codex-sol,"PRRT_kwDOSfkApc6-_2kA isolated behavioral revert: disabled carrying reference definitions into the replacement preamble. The published references regression in test/generator.test.ts exited 1 with the retained guide and diagram definitions missing."
+  "2026-12-03T07:22:16.688Z",codex-sol,"PRRT_kwDOSfkApc6-_2kJ isolated behavioral revert: restored the prior backtick matching pattern. The code-span regression in test/category-precedence.test.ts exited 1 with Security instead of Other for the double-backtick filename."
+  "2026-12-03T07:23:59.287Z",codex-sol,"Round 7 verification: 261 passed with zero skips across the four named generator test files. The focused PM-linked run passed all 5 tests with zero skips. Each isolated behavioral revert failed at its own assertion. TypeScript build and test typecheck, Bun typecheck, docstrings, and production audit passed. The full suite is reserved for exact-head CI under the local test budget."
 files[22]:
   - path: CHANGELOG.md
     scope: project
@@ -187,7 +193,7 @@ files[22]:
   - path: test/shipped-docs.test.ts
     scope: project
     note: Checks that the published-byte guarantee states both refresh exceptions.
-tests[28]:
+tests[30]:
   - command: node --test --test-concurrency=2 test/category-precedence.test.ts
     scope: project
     provenance:
@@ -384,6 +390,20 @@ tests[28]:
     provenance:
       author: codex-sol
       created_at: "2026-12-03T04:16:18.822Z"
+      source_kind: local_mutation
+      source_ref: fix/classify-by-type-and-tags-before-title
+  - command: PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 NPM_CONFIG_USERCONFIG=/dev/null node --test --test-concurrency=2 test/category-precedence.test.ts test/check-pending.test.ts test/generator.test.ts test/generator-redos.test.ts
+    scope: project
+    provenance:
+      author: codex-sol
+      created_at: "2026-12-03T07:19:37.917Z"
+      source_kind: local_mutation
+      source_ref: fix/classify-by-type-and-tags-before-title
+  - command: PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 NPM_CONFIG_USERCONFIG=/dev/null node --test --test-concurrency=1 --test-name-pattern='^replace preserves published ATX|^replace preserves preamble definitions|^document code spans|^replace removes a prepared|^replace preserves an empty prepared block' test/generator.test.ts test/category-precedence.test.ts test/check-pending.test.ts
+    scope: project
+    provenance:
+      author: codex-sol
+      created_at: "2026-12-03T07:23:15.918Z"
       source_kind: local_mutation
       source_ref: fix/classify-by-type-and-tags-before-title
 docs[3]{path,scope,note}:

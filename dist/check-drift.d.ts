@@ -18,11 +18,10 @@ export interface PendingDriftProjection {
 export declare function comparePendingDrift(committed: string | undefined, generated: string, withoutPending: (markdown: string) => PendingDriftProjection): {
     preparedChanged: boolean;
 } | undefined;
-/** Compare the first definition of each retained link or image reference.
- * Parse the whole input so definitions in pending, nested, or later blocks can
- * still resolve retained text. Walk in source order so the pending cursor only
- * advances. Definition layout and shadowed definitions have no link effect. */
+/** Compare the effective definitions independently of layout or shadowed definitions. */
 export declare function retainedReferenceDefinitions(markdown: string, pending: readonly (readonly [number, number])[]): string | undefined;
+/** Copy the preamble definitions whose first occurrence resolves a retained reference. */
+export declare function copyPreambleReferenceDefinitions(markdown: string, preambleEnd: number, skipped: readonly (readonly [number, number])[]): string[] | undefined;
 /** Rendering revisions belonging to the two renderings being compared. */
 export interface RenderingRevisions {
     current: string;

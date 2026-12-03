@@ -1388,6 +1388,67 @@ test("a pending single-version write refreshes its draft and clears the next che
   assert.match(written.markdown, /Second delivery/);
 });
 
+test("replace preserves published ATX release headings and their original bytes", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-atx-release-"));
+  t.after(() => removeGitFixture(dir));
+  const output = join(dir, "CHANGELOG.md");
+  const header = "# Changelog\r\n\r\n";
+  const literalOnly = "## 2.0.0###\r\n\r\n- Literal hashes belong to this heading\r\n";
+  const options = { output, version: "2.0.0", includeEmpty: true, items: [] };
+  for (const heading of ["## 2.0.0 ##", "## [2.0.0]\t## \t"]) {
+    const published = heading + "\r\n\r\n- Published with a hard break  \r\n\r\n" + literalOnly;
+    writeFileSync(output, header + published);
+    assert.equal(writeChangelog(options).changed, false);
+    assert.equal(readFileSync(output, "utf8"), header + published);
+  }
+  writeFileSync(output, header + literalOnly);
+  const written = writeChangelog(options).markdown;
+  assert.match(written, /^## 2\.0\.0\r$/m);
+  assert.ok(written.includes(literalOnly));
+});
+
+test("replace preserves preamble definitions used by published notes", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-published-references-"));
+  t.after(() => removeGitFixture(dir));
+  const output = join(dir, "CHANGELOG.md");
+  const guide = '[guide]: <docs/guide.md> "Published guide"';
+  const published = "## 2.0.0\n\n- [Guide][GUIDE], ![Diagram][image], [details] and [local]  \n\n"
+    + "[guide]: /shadow\n[local]: /release-local\n\n`[unused]`\n";
+  const before = "# Changelog\n\nOld introductory text.\n\n" + guide + "\n"
+    + "[unused]: /unused\n\n> [image]:\n>   <docs/diagram.svg> 'Published diagram'\n> [details]: </details?a=1&b=2>\n\n" + published;
+  const expected = "# Release notes\n\n" + guide
+    + "\n[image]: <docs/diagram.svg> \"Published diagram\"\n[details]: </details?a=1&#38;b=2>\n\n" + published;
+  const options = { output, title: "Release notes", items: [] };
+  for (const ending of ["\n", "\r\n"]) {
+    const checkout = before.replaceAll("\n", ending);
+    const after = expected.replaceAll("\n", ending);
+    writeFileSync(output, checkout);
+    assert.equal(writeChangelog({ ...options, checkPending: true }).markdown, after);
+    assert.equal(readFileSync(output, "utf8"), checkout);
+    assert.equal(writeChangelog(options).markdown, after);
+    assert.equal(readFileSync(output, "utf8"), after);
+    assert.equal(writeChangelog({ ...options, checkPending: true }).changed, false);
+    assert.equal(writeChangelog(options).changed, false);
+  }
+
+  writeFileSync(output, before);
+  const multiline = { ...options, title: options.title + "\n\n[guide]: /new-title-shadow" };
+  const replaced = writeChangelog(multiline).markdown;
+  assert.ok(replaced.indexOf(guide) < replaced.indexOf("[guide]: /new-title-shadow"));
+  assert.ok(replaced.endsWith(published));
+  assert.equal(writeChangelog({ ...multiline, checkPending: true }).changed, false);
+
+  // With every case-folding marker occupied, keep the full preamble content.
+  const occupied = Array.from({ length: 0x1900 }, (_, index) => String.fromCharCode(0xE000 + index)).join("");
+  const originalPreambleBody = "Old introductory text.\n\n[guide]: /published\n\n";
+  const occupiedRelease = `## 2.0.0\n\n- [guide] \`ı${occupied}\`\n`;
+  for (const originalTitle of ["# Changelog\n\n", ""]) {
+    writeFileSync(output, originalTitle + originalPreambleBody + occupiedRelease);
+    assert.equal(writeChangelog(options).markdown, "# Release notes\n\n" + originalPreambleBody + occupiedRelease);
+    assert.equal(writeChangelog({ ...options, checkPending: true }).changed, false);
+  }
+});
+
 test("backfill inserts CRLF blocks in version order around published bytes", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "pm-crlf-backfill-"));
   t.after(() => removeGitFixture(dir));

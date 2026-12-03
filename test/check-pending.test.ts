@@ -198,6 +198,33 @@ test("replace writes and both file checks converge on the same bytes across rele
       assert.deepEqual(readFileSync(output), first);
     });
   }
+
+  for (const fixture of [
+    { name: "single-version empty draft", items: [], includeEmpty: false, draft: "" },
+    { name: "single-version non-empty draft", items: [{ id: "draft", title: "Current draft notes", type: "Feature", status: "closed" }],
+      includeEmpty: false, draft: "## 2.0.0 - 2026-11-30\n\n### Added\n\n- Current draft notes (draft)\n\n" },
+    { name: "single-version includeEmpty", items: [], includeEmpty: true, draft: "## 2.0.0 - 2026-11-30\n\nNo changes.\n\n" },
+  ]) {
+    await t.test(fixture.name, () => {
+      const output = join(dir, "CHANGELOG.md");
+      const before = header + staleDraft.replace("3.0.0", "2.0.0") + oldBlock;
+      const expected = header + fixture.draft + oldBlock;
+      const options = { output, version: "2.0.0", date: "2026-11-30", pendingRelease: true,
+        dependencyUpdates: false, items: fixture.items, includeEmpty: fixture.includeEmpty };
+      writeFileSync(output, before);
+      const stale = writeChangelog({ ...options, checkPending: true });
+      assert.equal(stale.changed, true, "check-pending must reject stale draft notes before the write");
+      assert.equal(stale.markdown, expected);
+      assert.equal(readFileSync(output, "utf8"), before);
+      assert.equal(writeChangelog(options).markdown, expected);
+      assert.equal(readFileSync(output, "utf8"), expected);
+      for (const flag of ["check", "checkPending"] as const) {
+        assert.equal(writeChangelog({ ...options, [flag]: true }).changed, false, flag);
+        assert.equal(readFileSync(output, "utf8"), expected);
+      }
+      assert.equal(writeChangelog(options).changed, false);
+    });
+  }
 });
 
 test("replace removes a prepared block when its only item moves to Unreleased", (t) => {

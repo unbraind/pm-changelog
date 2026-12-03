@@ -208,6 +208,20 @@ test("malformed document link openers scale linearly and preserve the category",
   assert.ok(used <= budget, `Malformed link scan used ${used} µs CPU; scaled baseline budget ${budget} µs`);
 });
 
+test("document code spans match complete equal-length backtick runs", () => {
+  for (const [title, expected] of [
+    ['Inspect ``security `internal` guide.md``', "Other"],
+    ['Inspect `security ``internal`` guide.md`', "Other"],
+    ['Inspect ``security `internal` guide.md```', "Security"],
+    ['Inspect ``setup `internal` guide.md`` and harden security', "Security"],
+    ['Inspect ``notes `security guide.md` example``', "Security"],
+    ['Inspect ``security\n guide.md``', "Security"],
+  ]) {
+    const options = { items: [{ id: "entry", type: "Task", status: "closed", title }] };
+    assert.equal(createChangelogSummary(options)[0]?.category, expected, title);
+  }
+});
+
 test("quoted document paths remove every category keyword from the full filename", () => {
   const delimiters = [["`", "`"], ["``", "``"], ['"', '"'], ["'", "'"], ["“", "”"], ["‘", "’"]];
   const filenameBodies = [

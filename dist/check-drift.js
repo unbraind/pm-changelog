@@ -36,30 +36,30 @@ function dotlessIMarker(markdown) {
     }
     return undefined;
 }
-/** Compare the first definition of each retained link or image reference.
+/** Find the first definition of each retained link or image reference.
  * Parse the whole input so definitions in pending, nested, or later blocks can
- * still resolve retained text. Walk in source order so the pending cursor only
- * advances. Definition layout and shadowed definitions have no link effect. */
-export function retainedReferenceDefinitions(markdown, pending) {
-    if (!markdown.includes("]:"))
-        return "[]";
+ * still resolve retained text. Walk in source order so the skip cursor only
+ * advances. */
+function referenceDefinitionsInUse(markdown, skipped) {
     const marker = markdown.includes("ı") ? dotlessIMarker(markdown) : "";
     if (marker === undefined)
         return undefined;
     const source = marker ? markdown.replaceAll("ı", marker) : markdown;
-    const nodes = fromMarkdown(source).children.reverse();
+    const children = fromMarkdown(source).children;
+    const topLevel = new Set(children);
+    const nodes = children.reverse();
     const firstDefinitions = new Map();
     const retainedLabels = new Set();
-    let pendingIndex = 0;
+    let skipIndex = 0;
     for (let node = nodes.pop(); node; node = nodes.pop()) {
         if (node.type === "definition" && !firstDefinitions.has(node.identifier)) {
-            firstDefinitions.set(node.identifier, [node.url, node.title ?? null]);
+            firstDefinitions.set(node.identifier, node);
         }
         if (node.type === "linkReference" || node.type === "imageReference") {
             const offset = node.position.start.offset;
-            while (pending[pendingIndex] && pending[pendingIndex][1] <= offset)
-                pendingIndex++;
-            if (!pending[pendingIndex] || offset < pending[pendingIndex][0])
+            while (skipped[skipIndex] && skipped[skipIndex][1] <= offset)
+                skipIndex++;
+            if (!skipped[skipIndex] || offset < skipped[skipIndex][0])
                 retainedLabels.add(node.identifier);
         }
         if ("children" in node) {
@@ -67,11 +67,38 @@ export function retainedReferenceDefinitions(markdown, pending) {
                 nodes.push(node.children[index]);
         }
     }
+    /** Undo the case-folding protection in parsed values. */
     const restore = (value) => marker ? value.replaceAll(marker, "ı") : value;
-    return JSON.stringify([...retainedLabels].map((label) => {
-        const [url, title] = firstDefinitions.get(label);
-        return [restore(label), restore(url), title === null ? null : restore(title)];
-    }));
+    return { definitions: [...retainedLabels].map(label => firstDefinitions.get(label)), restore, topLevel };
+}
+/** Compare the effective definitions independently of layout or shadowed definitions. */
+export function retainedReferenceDefinitions(markdown, pending) {
+    if (!markdown.includes("]:"))
+        return "[]";
+    const references = referenceDefinitionsInUse(markdown, pending);
+    return references && JSON.stringify(references.definitions.map(({ identifier, url, title }) => [references.restore(identifier), references.restore(url), title == null ? null : references.restore(title)]));
+}
+/** Keep the parsed value of a definition when moving it out of a Markdown container. */
+function escapeDefinitionValue(value) {
+    return value.replace(/[&<>"\\\t\r\n]/gu, character => `&#${character.charCodeAt(0)};`);
+}
+/** Copy the preamble definitions whose first occurrence resolves a retained reference. */
+export function copyPreambleReferenceDefinitions(markdown, preambleEnd, skipped) {
+    if (!markdown.slice(0, preambleEnd).includes("]:"))
+        return [];
+    const references = referenceDefinitionsInUse(markdown, skipped);
+    if (!references)
+        return undefined;
+    const { definitions, restore, topLevel } = references;
+    return definitions
+        .filter(node => node.position.end.offset <= preambleEnd)
+        .sort((left, right) => left.position.start.offset - right.position.start.offset)
+        .map(node => {
+        if (topLevel.has(node))
+            return markdown.slice(node.position.start.offset, node.position.end.offset);
+        const title = node.title == null ? "" : ` "${escapeDefinitionValue(restore(node.title))}"`;
+        return `[${restore(node.identifier)}]: <${escapeDefinitionValue(restore(node.url))}>${title}`;
+    });
 }
 /** Canonicalize complete entry blocks within each heading-delimited section.
  * Keep section order, prose, spacing, duplicate entries and fenced code exact. */

@@ -1,5 +1,5 @@
 import { linkedMirror, linkedIssueFields, projectLinkedDeliveries, type DeliveryEntry } from "./linked-deliveries.ts";
-import { comparePendingDrift, preparedReleaseHeading, retainedReferenceDefinitions, type PendingDriftProjection } from "./check-drift.ts";
+import { comparePendingDrift, copyPreambleReferenceDefinitions, preparedReleaseHeading, retainedReferenceDefinitions, type PendingDriftProjection } from "./check-drift.ts";
 import { isLineTerminator, sameChangelogText, trimMarkdownBlankLinesAtEnd } from "./line-endings.ts";
 import { normalizeUnicodeText } from "./output-unicode.ts";
 import { readContractChange } from "./contract-changes.ts";
@@ -1028,14 +1028,15 @@ function planChangelogMerge(
   const mode = options.mode ?? "replace";
   if (existing !== undefined && preservesPublishedBlocks(options, renderingVersion) && (mode === "replace" || !checking)) {
     const namedDraft = options.pendingRelease && options.version?.trim() && !isInReleaseWindowMode(options);
-    const preparedHeading = preparedReleaseHeading(options.releaseWindows);
-    const heading = namedDraft ? buildVersionHeading(options.version, options.date) : preparedHeading;
-    const window = preparedHeading === undefined ? undefined : generated.sections.find(section => section.heading === preparedHeading);
-    const emptyPrepared = mode === "replace" && !options.includeEmpty && window !== undefined
-      && selectCandidateSections([window], options, renderingVersion).length === 0
-      && limitSections(selectCandidateSections(generated.sections, options, renderingVersion, window.heading), options).includes(window);
-    return updateChangelogBlocks(existing, generated.markdown, mode, options.title, renderingVersion, heading,
-      emptyPrepared, mode === "replace" ? options.releaseWindows : undefined);
+    const heading = namedDraft ? buildVersionHeading(options.version, options.date) : preparedReleaseHeading(options.releaseWindows);
+    const prepared = generated.sections.find(section => section.heading === heading);
+    const preparedBlock = prepared && {
+      heading: prepared.heading,
+      selectedEmpty: mode === "replace" && selectCandidateSections([prepared], options, renderingVersion).length === 0
+        && limitSections(selectCandidateSections(generated.sections, options, renderingVersion, prepared.heading), options).includes(prepared),
+    };
+    return updateChangelogBlocks(existing, generated.markdown, mode, options.title, renderingVersion, preparedBlock,
+      mode === "replace" ? options.releaseWindows : undefined);
   }
   return mode === "prepend"
     ? mergeChangelog(existing, generated.markdown, { title: options.title }, renderingVersion)
@@ -1887,10 +1888,16 @@ function rawReleaseSections(markdown: string, version: RenderingVersion) {
   const headings = findMarkdownHeadings(markdown, "##", version);
   return headings.map((match, i) => ({
     heading: match.heading.trim(),
+    key: releaseBlockKey(match.heading),
     index: match.index,
     headingLength: match.end - match.index,
     markdown: markdown.slice(match.index, headings[i + 1]?.index ?? markdown.length),
   }));
+}
+
+/** Ignore optional closing ATX markers when comparing block identities. */
+function releaseBlockKey(heading: string): string {
+  return normalizeReleaseHeadingKey(heading.replace(/(?<=[ \t])#+[ \t]*$/u, ""));
 }
 
 /** Supply the missing line breaks before a new heading without editing its predecessor. */
@@ -1918,21 +1925,20 @@ function updateChangelogBlocks(
   mode: NonNullable<WriteChangelogOptions["mode"]>,
   title: string | undefined,
   version: RenderingVersion,
-  preparedHeading: string | undefined,
-  emptyPrepared: boolean,
+  preparedBlock: { heading: string; selectedEmpty: boolean } | undefined,
   orderedWindows: readonly ChangelogReleaseWindow[] | undefined,
 ): MergeChangelogResult {
   const ending = existing.match(/\r\n|[\n\r\u2028\u2029]/u)?.[0] ?? "\n";
   const withFileEnding = (markdown: string): string => markdown.replace(/\r\n|[\n\r\u2028\u2029]/gu, ending);
-  const previous = rawReleaseSections(existing, version).map(section => ({ ...section, key: normalizeReleaseHeadingKey(section.heading) }));
+  const previous = rawReleaseSections(existing, version);
   if (!previous.length) {
     const merged = mode === "prepend" ? mergeChangelog(existing, generated, { title }, version) : replaceChangelog(existing, generated);
     return { ...merged, markdown: withFileEnding(merged.markdown) };
   }
 
-  const incoming = rawReleaseSections(generated, version).map(section => ({ ...section, key: normalizeReleaseHeadingKey(section.heading) }));
-  const prepared = incoming.find(section => section.heading === preparedHeading);
-  const draftKey = emptyPrepared && preparedHeading !== undefined ? normalizeReleaseHeadingKey(preparedHeading) : prepared?.key;
+  const incoming = rawReleaseSections(generated, version);
+  const prepared = incoming.find(section => section.heading === preparedBlock?.heading);
+  const draftKey = prepared?.key ?? (preparedBlock?.selectedEmpty ? releaseBlockKey(preparedBlock.heading) : undefined);
   const existingKeys = new Set(previous.map(section => section.key));
   const additions = incoming.filter(section => section === prepared || section.key === UNRELEASED_HEADING_KEY || !existingKeys.has(section.key));
   const hasPending = incoming.some(section => section.key === UNRELEASED_HEADING_KEY);
@@ -1945,7 +1951,7 @@ function updateChangelogBlocks(
     const body = section.markdown.slice(section.headingLength).trim();
     return body !== "" && body !== "No changes.";
   });
-  const windowOrder = new Map(orderedWindows?.map((window, index) => [normalizeReleaseHeadingKey(window.heading), index]));
+  const windowOrder = new Map(orderedWindows?.map((window, index) => [releaseBlockKey(window.heading), index]));
   if (windowOrder.size === 0) {
     additions.sort((left, right) => Number(right.key === UNRELEASED_HEADING_KEY)
       - Number(left.key === UNRELEASED_HEADING_KEY) || compareVersionStrings(right.key, left.key));
@@ -1965,8 +1971,29 @@ function updateChangelogBlocks(
     preamble = mode === "replace"
       ? withFileEnding(generatedPreamble) : trimMarkdownBlankLinesAtEnd(priorPreamble) + ending;
   } else if (mode === "replace") {
-    if (!sameChangelogText(trimMarkdownBlankLinesAtEnd(priorPreamble), trimMarkdownBlankLinesAtEnd(generatedPreamble))) {
-      preamble = withFileEnding(trimMarkdownBlankLinesAtEnd(generatedPreamble)) + ending.repeat(2);
+    /** Compare preambles without treating their separator as prose. */
+    const samePreamble = (candidate: string): boolean => sameChangelogText(
+      trimMarkdownBlankLinesAtEnd(priorPreamble), trimMarkdownBlankLinesAtEnd(candidate));
+    if (!samePreamble(generatedPreamble)) {
+      const retainedSet = new Set(retained);
+      const skipped = previous.filter(section => !retainedSet.has(section))
+        .map(section => [section.index, section.index + section.markdown.length] as const);
+      const definitions = copyPreambleReferenceDefinitions(existing, priorPreamble.length, [[0, priorPreamble.length], ...skipped]);
+      // These definitions won in the original file. Keep them ahead of any
+      // definitions supplied by a multiline replacement title.
+      const titleEnd = generatedPreamble.indexOf("\n") + 1;
+      let replacement = generatedPreamble;
+      if (definitions === undefined) {
+        // Ambiguous labels prevent safe pruning. Change the title in place.
+        const priorTitle = findMarkdownHeadings(priorPreamble, "#", version)[0];
+        const titleLine = generatedPreamble.slice(0, titleEnd - 1);
+        replacement = priorTitle
+          ? priorPreamble.slice(0, priorTitle.index) + titleLine + priorPreamble.slice(priorTitle.end)
+          : titleLine + ending.repeat(2) + priorPreamble;
+      } else if (definitions.length > 0) {
+        replacement = generatedPreamble.slice(0, titleEnd) + "\n" + definitions.join("\n") + "\n\n" + generatedPreamble.slice(titleEnd);
+      }
+      if (!samePreamble(replacement)) preamble = withFileEnding(trimMarkdownBlankLinesAtEnd(replacement)) + ending.repeat(2);
     }
   } else if (additions.length && !findMarkdownHeadings(priorPreamble, "#", version).length) {
     preamble = withFileEnding(`# ${title ?? DEFAULT_TITLE}\n\n`) + priorPreamble;
@@ -2555,11 +2582,7 @@ const PROSE_QUOTED_DOCUMENT_PATH = new RegExp(
     "(?<!\\w)" + open + QUOTED_PATH_CONTENT + DOCUMENT_EXTENSION + "[ \\t]*" + close + "(?!\\w)").join("|"),
   "giu",
 );
-const QUOTED_DOCUMENT_PATH = new RegExp(
-  // A Markdown code span closes with the same number of backticks as it opens.
-  "(?<!`)(`+)(?!`)[^`\\r\\n]+" + DOCUMENT_EXTENSION + "[ \\t]*\\1(?!`)|" + PROSE_QUOTED_DOCUMENT_PATH.source,
-  "giu",
-);
+const DOCUMENT_CODE_SPAN_END = new RegExp("[^\\r\\n]" + DOCUMENT_EXTENSION + "[ \\t]*$", "iu");
 // A standalone function word inside a quotation marks prose around document
 // references, not a filename part. A connective counts only outside a
 // filename token: words glued into hyphenated compounds such as how-to or
@@ -2616,16 +2639,44 @@ function isQuotedProse(reference: string): boolean {
   return false;
 }
 
-/** Mask full quoted paths while leaving prose with multiple filenames for bare-path filtering. */
+/** Mask a quoted filename while keeping prose around document references. */
+function maskQuotedFilename(reference: string): string {
+  return isQuotedProse(reference) ? reference : '""';
+}
+
+/** Match complete backtick runs once so mismatched delimiters never rescan the title. */
 function withoutQuotedDocumentPaths(title: string): string {
-  return title.replace(QUOTED_DOCUMENT_PATH, (reference, backticks: string | undefined) => {
-    if (backticks) {
-      // Filter nested quoted document names individually and keep the surrounding prose.
-      const nested = reference.replace(PROSE_QUOTED_DOCUMENT_PATH, quoted => isQuotedProse(quoted) ? quoted : '""');
-      if (nested !== reference) return nested;
+  const runs = [...title.matchAll(/`+|[\r\n]/gu)];
+  const nextRunByLength = new Map<number, number>();
+  const closingRuns: Array<number | undefined> = [];
+  for (let index = runs.length - 1; index >= 0; index--) {
+    const [run] = runs[index]!;
+    if (run[0] !== "`") {
+      nextRunByLength.clear();
+      continue;
     }
-    return isQuotedProse(reference) ? reference : '""';
-  });
+    closingRuns[index] = nextRunByLength.get(run.length);
+    nextRunByLength.set(run.length, index);
+  }
+
+  const parts: string[] = [];
+  let copied = 0;
+  for (let index = 0; index < runs.length; index++) {
+    const closing = closingRuns[index];
+    if (closing === undefined) continue;
+    const open = runs[index]!;
+    const close = runs[closing]!;
+    index = closing;
+    if (!DOCUMENT_CODE_SPAN_END.test(title.slice(open.index + open[0].length, close.index))) continue;
+    const end = close.index + close[0].length;
+    const reference = title.slice(open.index, end);
+    // Keep prose surrounding any nested quoted filenames.
+    const nested = reference.replace(PROSE_QUOTED_DOCUMENT_PATH, maskQuotedFilename);
+    parts.push(title.slice(copied, open.index), nested === reference ? maskQuotedFilename(reference) : nested);
+    copied = end;
+  }
+  parts.push(title.slice(copied));
+  return parts.join("").replace(PROSE_QUOTED_DOCUMENT_PATH, maskQuotedFilename);
 }
 
 /** Remove bare document paths and the confirmed filename shorthand from title prose. */
