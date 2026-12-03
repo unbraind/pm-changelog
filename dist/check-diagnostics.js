@@ -9,9 +9,11 @@ const SAMPLE_LIMIT = 5;
 const TEXT_LIMIT = 3;
 /** Display labels and sample text have a UTF-8 ceiling even with wide characters. */
 const LABEL_BYTES = 80;
-/** Index the writer's ATX headings by the parser's source line. */
-function atxHeadingsByOffset(markdown) {
-    return new Map(findMarkdownHeadings(markdown, "both").map(heading => [heading.index, heading]));
+/** Treat a setext Appendix label as outside the release context. */
+function diagnosticReleaseHeading(heading) {
+    if (heading.marker !== "##" || (!heading.atx && /^appendix(?:[ \t:]|$)/iu.test(heading.heading)))
+        return undefined;
+    return heading.heading;
 }
 /** Accept only actual TOON ID links with the displayed label and target basename in agreement. */
 function explicitIds(item, markdown) {
@@ -41,7 +43,8 @@ function explicitIds(item, markdown) {
 }
 /** Parse physical bullets with their explicit references and release context. */
 function readSections(markdown) {
-    const atxHeadings = atxHeadingsByOffset(markdown);
+    const headings = findMarkdownHeadings(markdown, "both");
+    let headingIndex = 0;
     const sections = new Map();
     const occurrences = new Map();
     const groups = new Map();
@@ -52,8 +55,8 @@ function readSections(markdown) {
     for (const node of fromMarkdown(markdown).children) {
         const offset = node.position.start.offset;
         if (node.type === "heading" && node.depth <= 2) {
-            const atx = atxHeadings.get(offset - node.position.start.column + 1);
-            const boundary = atx?.index ?? offset;
+            const heading = headings[headingIndex++];
+            const boundary = heading.index;
             if (active)
                 active.text = markdown.slice(start, boundary).replace(/\n\n$/u, "\n");
             else
@@ -62,7 +65,7 @@ function readSections(markdown) {
             group = "";
             groups.clear();
             start = boundary;
-            const name = node.depth === 2 ? atx?.heading : undefined;
+            const name = diagnosticReleaseHeading(heading);
             if (name) {
                 const label = normalizeReleaseHeadingKey(name);
                 const occurrence = (occurrences.get(label) ?? 0) + 1;
@@ -98,15 +101,9 @@ function readSections(markdown) {
 /** Project the check scope while retaining definitions used by released Markdown. */
 function checkProjection(input, checkPending, preparedHeading) {
     const markdown = normalizeLineEndings(input);
-    const atxHeadings = atxHeadingsByOffset(markdown);
-    const boundaries = checkPending ? [] : fromMarkdown(markdown).children.flatMap((node) => {
-        if (node.type !== "heading" || node.depth > 2)
-            return [];
-        const offset = node.position.start.offset;
-        const atx = atxHeadings.get(offset - node.position.start.column + 1);
-        return [{ offset: atx?.index ?? offset, end: atx?.end ?? node.position.end.offset,
-                heading: node.depth === 2 ? atx?.heading : undefined }];
-    });
+    const boundaries = checkPending ? [] : findMarkdownHeadings(markdown, "both").map(match => ({
+        offset: match.index, end: match.end, heading: diagnosticReleaseHeading(match),
+    }));
     const retained = [];
     const omitted = [];
     let cursor = 0;

@@ -26,9 +26,10 @@ type UnidentifiedRow = RowPosition & { side: "committed" | "generated"; text: st
 /** Distinct section occurrences preserve duplicate headings in existing Markdown. */
 type Section = { name: string; key: string; text: string; rows: Row[] };
 
-/** Index the writer's ATX headings by the parser's source line. */
-function atxHeadingsByOffset(markdown: string) {
-  return new Map(findMarkdownHeadings(markdown, "both").map(heading => [heading.index, heading]));
+/** Treat a setext Appendix label as outside the release context. */
+function diagnosticReleaseHeading(heading: ReturnType<typeof findMarkdownHeadings>[number]): string | undefined {
+  if (heading.marker !== "##" || (!heading.atx && /^appendix(?:[ \t:]|$)/iu.test(heading.heading))) return undefined;
+  return heading.heading;
 }
 
 /** Accept only actual TOON ID links with the displayed label and target basename in agreement. */
@@ -54,7 +55,8 @@ function explicitIds(item: ListItem, markdown: string): string[] {
 
 /** Parse physical bullets with their explicit references and release context. */
 function readSections(markdown: string) {
-  const atxHeadings = atxHeadingsByOffset(markdown);
+  const headings = findMarkdownHeadings(markdown, "both");
+  let headingIndex = 0;
   const sections = new Map<string, Section>();
   const occurrences = new Map<string, number>();
   const groups = new Map<string, number>();
@@ -65,15 +67,15 @@ function readSections(markdown: string) {
   for (const node of fromMarkdown(markdown).children) {
     const offset = node.position!.start.offset!;
     if (node.type === "heading" && node.depth <= 2) {
-      const atx = atxHeadings.get(offset - node.position!.start.column + 1);
-      const boundary = atx?.index ?? offset;
+      const heading = headings[headingIndex++]!;
+      const boundary = heading.index;
       if (active) active.text = markdown.slice(start, boundary).replace(/\n\n$/u, "\n");
       else outside.push(markdown.slice(start, boundary));
       active = undefined;
       group = "";
       groups.clear();
       start = boundary;
-      const name = node.depth === 2 ? atx?.heading : undefined;
+      const name = diagnosticReleaseHeading(heading);
       if (name) {
         const label = normalizeReleaseHeadingKey(name);
         const occurrence = (occurrences.get(label) ?? 0) + 1;
@@ -106,14 +108,9 @@ function readSections(markdown: string) {
 /** Project the check scope while retaining definitions used by released Markdown. */
 function checkProjection(input: string, checkPending: boolean, preparedHeading: string | undefined) {
   const markdown = normalizeLineEndings(input);
-  const atxHeadings = atxHeadingsByOffset(markdown);
-  const boundaries = checkPending ? [] : fromMarkdown(markdown).children.flatMap((node) => {
-    if (node.type !== "heading" || node.depth > 2) return [];
-    const offset = node.position!.start.offset!;
-    const atx = atxHeadings.get(offset - node.position!.start.column + 1);
-    return [{ offset: atx?.index ?? offset, end: atx?.end ?? node.position!.end.offset!,
-      heading: node.depth === 2 ? atx?.heading : undefined }];
-  });
+  const boundaries = checkPending ? [] : findMarkdownHeadings(markdown, "both").map(match => ({
+    offset: match.index, end: match.end, heading: diagnosticReleaseHeading(match),
+  }));
   const retained: string[] = [];
   const omitted: [number, number][] = [];
   let cursor = 0;

@@ -1,4 +1,4 @@
-import { fromMarkdown } from "mdast-util-from-markdown";
+import { fromMarkdown, type Options as MarkdownOptions } from "mdast-util-from-markdown";
 import { linkedMirror, linkedIssueFields, projectLinkedDeliveries, type DeliveryEntry } from "./linked-deliveries.ts";
 import { comparePendingDrift, copyDisplacedReferenceDefinitions, preparedReleaseHeading, retainedReferenceDefinitions, type PendingDriftProjection } from "./check-drift.ts";
 import { isLineTerminator, sameChangelogText, trimMarkdownBlankLinesAtEnd } from "./line-endings.ts";
@@ -891,6 +891,10 @@ export function mergeChangelog(
   }
 
   next = trimMarkdownEnd(next, renderingVersion) + "\n";
+  if (RENDERING_PROFILES[renderingVersion].metadataFirst) {
+    verifyReleaseHeadingKeys(next, new Map(releaseSections.map(section => [section.key!, section.heading])),
+      options.title, renderingVersion);
+  }
   return {
     markdown: next,
     action,
@@ -1034,6 +1038,7 @@ function planChangelogMerge(
   renderingVersion: RenderingVersion, checking: boolean,
 ): MergeChangelogResult {
   const mode = options.mode ?? "replace";
+  let result: MergeChangelogResult;
   if (existing !== undefined && preservesPublishedBlocks(options, renderingVersion)) {
     const namedDraft = options.pendingRelease && options.version?.trim() && !isInReleaseWindowMode(options);
     const heading = namedDraft ? buildVersionHeading(options.version, options.date) : preparedReleaseHeading(options.releaseWindows);
@@ -1043,12 +1048,42 @@ function planChangelogMerge(
       selectedEmpty: mode === "replace" && selectCandidateSections([prepared], options, renderingVersion).length === 0
         && limitSections(selectCandidateSections(generated.sections, options, renderingVersion, prepared.heading), options).includes(prepared),
     };
-    return updateChangelogBlocks(existing, generated.markdown, mode, options.title, renderingVersion, preparedBlock,
+    result = updateChangelogBlocks(existing, generated.markdown, mode, options.title, renderingVersion, preparedBlock,
       mode === "replace" ? options.releaseWindows : undefined, checking && mode === "prepend");
+  } else {
+    result = mode === "prepend"
+      ? mergeChangelog(existing, generated.markdown, { title: options.title }, renderingVersion)
+      : replaceChangelog(existing, generated.markdown);
   }
-  return mode === "prepend"
-    ? mergeChangelog(existing, generated.markdown, { title: options.title }, renderingVersion)
-    : replaceChangelog(existing, generated.markdown);
+  if (RENDERING_PROFILES[renderingVersion].metadataFirst) {
+    verifyGeneratedReleaseHeadings(result.markdown, generated.sections, options, renderingVersion);
+  }
+  return result;
+}
+
+/** Confirm the intended rendered releases survived the plan, including when
+ * the configured title or release Markdown hid a heading in the fresh render. */
+function verifyGeneratedReleaseHeadings(markdown: string, sections: ChangelogSection[],
+  options: WriteChangelogOptions, version: RenderingVersion): void {
+  const visible = limitSections(selectCandidateSections(sections, options, version), options);
+  if (!visible.length) return;
+  const planned = new Map(visible.map(section => [normalizeReleaseHeadingKey(atxHeadingText(section.heading)), section.heading]));
+  verifyReleaseHeadingKeys(markdown, planned, options.title, version);
+}
+
+/** Match planned releases only against real release boundaries outside the title. */
+function verifyReleaseHeadingKeys(markdown: string, planned: ReadonlyMap<string, string>,
+  title: string | undefined, version: RenderingVersion): void {
+  const blocks = changelogBlocks(markdown, version, configuredTitleEnd(markdown, title, version), new Set(planned.keys()));
+  const emitted = new Set(blocks.map(block => block.key));
+  for (const [key, heading] of planned) {
+    if (!emitted.has(key)) throw hiddenReleaseHeading(heading);
+  }
+}
+
+/** Refuse a plan that would hide a generated or retained release heading. */
+function hiddenReleaseHeading(heading: string): Error {
+  return new Error(`Cannot update changelog: planned release ${JSON.stringify(heading)} is not a top-level Markdown heading in the output.`);
 }
 
 /** Apply the ordinary file check's pending-only allowance to a proposed merge. */
@@ -1696,188 +1731,90 @@ interface MarkdownHeadingMatch {
   end: number;
   heading: string;
   marker: "#" | "##";
+  atx: boolean;
 }
 
-/** A quote marker or list item's continuation indentation, in nesting order. */
-type MarkdownContainer = "quote" | number;
-
-/** Bound per-line continuation work, including blank lines that consume no
- * indentation. Markers beyond this depth remain ordinary block content. */
-const MAX_MARKDOWN_CONTAINER_DEPTH = 32;
-
-/** Find the earliest possible thematic-break suffix once per line. Nested
- * openers must not rescan overlapping suffixes that contain ordinary text. */
-function findMarkdownThematicSuffixStart(line: string): number | undefined {
-  let cursor = line.length - 1;
-  while (cursor >= 0 && line[cursor] === " ") cursor--;
-  const marker = line[cursor];
-  if (marker !== "-" && marker !== "*" && marker !== "_") return undefined;
-  let count = 0;
-  for (; cursor >= 0; cursor--) {
-    const character = line[cursor];
-    if (character === marker) count++;
-    else if (character !== " ") break;
-  }
-  return count >= 3 ? cursor + 1 : undefined;
+/** Bound work on a potential container opener before Micromark checks
+ * each nested list marker against the remaining line for thematic breaks. */
+function markdownParserOptions(source: string): MarkdownOptions {
+  return {
+    extensions: [{
+      document: Object.fromEntries([...">*+-0123456789"].map(character => [character.charCodeAt(0), {
+        /** Refuse pathological container input before testing the construct. */
+        tokenize(_effects, _ok, nok) {
+          const { column, offset } = this.now();
+          const longLine = source.length - offset > 65_536 && !/[\r\n]/u.test(source.slice(offset, offset + 65_536));
+          if (column > 256 || longLine) {
+            throw new Error("Cannot update changelog: Markdown container exceeds the parser work limit.");
+          }
+          return nok;
+        },
+      }])),
+    }],
+  };
 }
 
-/** Thematic breaks take precedence over list markers at every container level.
- * Tabs are already expanded by the container parser. Scan once without
- * backtracking, including long almost-matching separators. */
-function isMarkdownThematicBreak(line: string, start = 0): boolean {
-  let cursor = start;
-  while (cursor < start + 3 && line[cursor] === " ") cursor++;
-  const marker = line[cursor];
-  if (marker !== "-" && marker !== "*" && marker !== "_") return false;
-  let count = 0;
-  for (; cursor < line.length; cursor++) {
-    const character = line[cursor];
-    if (character === marker) count++;
-    else if (character !== " ") return false;
-  }
-  return count >= 3;
-}
-
-/** Recognize paragraph text eligible for Markdown's lazy list/quote
- * continuation. Blank lines and interrupting block markers end that permission;
- * a later indented fence can still belong to the preceding list item. */
-function isMarkdownParagraphLine(line: string): boolean {
-  const text = line.trimStart();
-  return text !== "" && !/^ {4}/.test(line) &&
-    !/^(?:#{1,6}(?:\s|$)|>|(?:[-+*]|[0-9]{1,9}[.)])(?:\s|$))/.test(text) &&
-    !/^`{3,}[^`]*$/.test(text) && !/^~{3}/.test(text) &&
-    !isMarkdownThematicBreak(line) && !/^=+ *$/.test(text);
-}
-
-/** Strip block containers before scanning fences. Continuation indentation is
- * required except for lazy paragraph continuation: leaving a list or quote
- * also ends its code fence.
- * Tabs use Markdown's four-column stops. Bounded nesting and marker expressions
- * keep continuation, copying and forward scans linear even for hostile input. */
-function markdownContainerLine(line: string, containers: MarkdownContainer[], fenced: boolean, paragraph: boolean): {
-  content: string; containers: MarkdownContainer[]; exited: boolean;
-} {
-  let padding = 0;
-  line = line.replace(/\t/g, (_tab, offset: number) => {
-    const width = 4 - (offset + padding) % 4;
-    padding += width - 1;
-    return " ".repeat(width);
-  });
-  // Blank continuations preserve numeric containers without rechecking or
-  // copying their indentation at every depth. A missing quote ends that quote
-  // and everything nested within it, exactly as on a nonblank container exit.
-  if (/^ *$/.test(line)) {
-    const firstQuote = containers.indexOf("quote");
-    return { content: "", containers: firstQuote < 0 ? containers : containers.slice(0, firstQuote), exited: firstQuote >= 0 };
-  }
-  const thematicBreakStart = findMarkdownThematicSuffixStart(line);
-  let cursor = 0;
-  let depth = 0;
-  for (const container of containers) {
-    if (container === "quote") {
-      const quote = /^ {0,3}> ?/.exec(line.slice(cursor));
-      if (!quote) break;
-      cursor += quote[0].length;
-    } else {
-      let spaces = 0;
-      while (spaces < container && line[cursor + spaces] === " ") spaces++;
-      if (spaces < container && line.slice(cursor + spaces) !== "") break;
-      cursor += spaces;
-    }
-    depth++;
-  }
-  // A dedented paragraph line can continue the current item, but a heading
-  // or fence cannot. Code blocks never permit lazy continuation.
-  if (depth < containers.length && !fenced && paragraph && isMarkdownParagraphLine(line.slice(cursor))) {
-    return { content: line.slice(cursor), containers, exited: false };
-  }
-  const exited = depth < containers.length;
-  const next = containers.slice(0, depth);
-  if (!fenced || exited) {
-    while (cursor < line.length && next.length < MAX_MARKDOWN_CONTAINER_DEPTH) {
-      const quote = /^ {0,3}> ?/.exec(line.slice(cursor));
-      if (quote) {
-        cursor += quote[0].length;
-        next.push("quote");
-        continue;
-      }
-      if (thematicBreakStart !== undefined && cursor >= thematicBreakStart && isMarkdownThematicBreak(line, cursor)) break;
-      const list = /^( {0,3})(?:[-+*]|[0-9]{1,9}[.)])( +|$)/.exec(line.slice(cursor));
-      if (!list) break;
-      // Five or more spaces after a marker start indented code, not a fence.
-      const width = list[2]!.length > 4 ? list[0].length - list[2]!.length + 1 : list[0].length + (list[2] === "" ? 1 : 0);
-      cursor += width;
-      next.push(width);
+/** Parse CommonMark blocks, retaining UTF-16 offsets into the original source. */
+function parseMarkdownBlocks(markdown: string) {
+  // Micromark materializes events for each blank line even when no blocks
+  // separate them. Bound pathological runs before allocating those events.
+  for (const breaks of markdown.matchAll(/[\r\n]+/gu)) {
+    if (breaks[0].length > 8192) {
+      throw new Error("Cannot update changelog: too many consecutive Markdown line breaks.");
     }
   }
-  return { content: line.slice(cursor), containers: next, exited };
+  // Micromark discards a leading BOM before calculating positions.
+  const shift = Number(markdown.startsWith("\uFEFF"));
+  const source = markdown.slice(shift);
+  return { blocks: fromMarkdown(source, markdownParserOptions(source)).children, shift };
 }
 
-/** Scan top-level ATX boundaries and keep their original line offsets.
- * Current releases use CommonMark spacing and closing markers. Historical
- * profiles retain their original unindented heading syntax. Backtick and tilde
- * fences hide headings until a matching closer or the end of their container. */
-function scanMarkdownHeadings(markdown: string, marker: "#" | "##" | "both", renderingVersion: RenderingVersion) {
-  const matches: MarkdownHeadingMatch[] = [];
-  const { metadataFirst, modernMarkdown } = RENDERING_PROFILES[renderingVersion];
-  let lineStart = 0;
-  let containers: MarkdownContainer[] = [];
-  let paragraph = false;
-  let fence: { character: string; length: number } | undefined;
-  while (lineStart <= markdown.length) {
-    let lineEnd = lineStart;
-    while (lineEnd < markdown.length && !isLineTerminator(markdown[lineEnd]!)) lineEnd++;
-    const contentEnd = lineEnd;
-
-    const raw = markdown.slice(lineStart, contentEnd);
-    const block: ReturnType<typeof markdownContainerLine> = modernMarkdown
-      ? markdownContainerLine(raw, containers, fence !== undefined, paragraph)
-      : { content: raw, containers: [], exited: false };
-    containers = block.containers;
-    if (block.exited) fence = undefined;
-    const line = block.content;
-    paragraph = fence === undefined && isMarkdownParagraphLine(line);
-    let fenceStart = 0;
-    while (fenceStart < line.length && fenceStart < 3 && line[fenceStart] === " ") fenceStart++;
-    const character = line[fenceStart];
-    let fenceEnd = fenceStart;
-    if (character === "`" || character === "~") {
-      while (fenceEnd < line.length && line[fenceEnd] === character) fenceEnd++;
-    }
-    const fenceLength = fenceEnd - fenceStart;
-    const wasFenced = fence !== undefined;
-    if (fence) {
-      if (character === fence.character && fenceLength >= fence.length && /^[ \t]*$/.test(line.slice(fenceEnd))) fence = undefined;
-    } else if (modernMarkdown && fenceLength >= 3 && (character !== "`" || !line.slice(fenceEnd).includes("`"))) {
-      fence = { character: character!, length: fenceLength };
-    }
-
-    if (!wasFenced && !fence && containers.length === 0) {
-      const start = metadataFirst ? /^ {0,3}/u.exec(raw)![0].length : 0;
-      const lineMarker = raw.startsWith("##", start) ? "##" : "#";
-      const text = raw.slice(start + lineMarker.length);
-      const separated = metadataFirst ? /^(?:[ \t]|$)/u.test(text)
-        : text.length >= 2 && isWhitespaceCharacter(text[0]!);
-      if ((marker === "both" || marker === lineMarker) && raw.startsWith(lineMarker, start) && separated) {
-        matches.push({
-          index: lineStart,
-          end: contentEnd,
-          heading: metadataFirst ? atxHeadingText(text) : text.trimStart() || text.at(-1)!,
-          marker: lineMarker,
-        });
-      }
-    }
-
-    if (lineEnd === markdown.length) break;
-    lineStart = lineEnd + 1;
-    if (markdown[lineEnd] === "\r" && lineStart < markdown.length && markdown[lineStart] === "\n") lineStart++;
+/** Read the legacy rendering format whose boundaries were literal ATX lines,
+ * even inside code. Its historical output remains reproducible for diagnostics. */
+function legacyMarkdownHeadings(markdown: string, marker: "#" | "##" | "both"): MarkdownHeadingMatch[] {
+  const headings: MarkdownHeadingMatch[] = [];
+  for (const match of markdown.matchAll(/^(##?)([^\r\n\u2028\u2029]+)/gmu)) {
+    const [line, hashes, text] = match;
+    const lineMarker = hashes === "#" ? "#" : "##";
+    if ((marker !== "both" && marker !== lineMarker) || text!.length < 2 || !isWhitespaceCharacter(text![0]!)) continue;
+    headings.push({ index: match.index, end: match.index + line!.length,
+      heading: text!.trimStart() || text!.at(-1)!, marker: lineMarker, atx: true });
   }
-  return { matches, openFence: containers.length === 0 ? fence : undefined };
+  return headings;
 }
 
-/** Read top-level ATX headings with their original line bounds. */
+/** Read top-level ATX and setext headings with their original source bounds.
+ * Historical profiles retain their original unindented ATX spelling. */
 export function findMarkdownHeadings(markdown: string, marker: "#" | "##" | "both", renderingVersion: RenderingVersion = RENDERING_VERSION): MarkdownHeadingMatch[] {
-  return scanMarkdownHeadings(markdown, marker, renderingVersion).matches;
+  const { metadataFirst, modernMarkdown } = RENDERING_PROFILES[renderingVersion];
+  if (!modernMarkdown) return legacyMarkdownHeadings(markdown, marker);
+  const { blocks, shift } = parseMarkdownBlocks(markdown);
+  const matches: MarkdownHeadingMatch[] = [];
+  for (const node of blocks) {
+    if (node.type !== "heading" || node.depth > 2) continue;
+    const lineMarker = node.depth === 1 ? "#" : "##";
+    if (marker !== "both" && marker !== lineMarker) continue;
+    const { start, end } = node.position!;
+    const first = node.children[0]?.position?.start;
+    const last = node.children.at(-1)?.position?.end;
+    const atx = start.line === end.line;
+    // A setext node can start at a preceding link definition. Its first
+    // phrasing node is on the heading's actual first line.
+    const line = atx ? start : first!;
+    const index = line.offset! + shift - line.column + 1;
+    const sourceEnd = end.offset! + shift;
+    let heading: string;
+    if (metadataFirst) {
+      heading = first && last ? markdown.slice(first.offset! + shift, last.offset! + shift).trim() : "";
+    } else {
+      if (!atx || start.column !== 1) continue;
+      const text = markdown.slice(index + lineMarker.length, sourceEnd);
+      if (text.length < 2 || !isWhitespaceCharacter(text[0]!)) continue;
+      heading = text.trimStart() || text.at(-1)!;
+    }
+    matches.push({ index, end: sourceEnd, heading, marker: lineMarker, atx });
+  }
+  return matches;
 }
 
 interface ConfiguredTitleBounds {
@@ -1893,7 +1830,7 @@ function configuredTitleEnd(markdown: string, title: string | undefined, version
 /** Locate a configured title and any pending notes interleaved before its continuation. */
 function configuredTitleBounds(markdown: string, title: string | undefined, version: RenderingVersion): ConfiguredTitleBounds | undefined {
   if (!RENDERING_PROFILES[version].metadataFirst) return undefined;
-  const configured = `# ${title ?? DEFAULT_TITLE}`;
+  const configured = trimMarkdownBlankLinesAtEnd(`# ${title ?? DEFAULT_TITLE}`);
   const lineEnding = /\r\n|[\n\r\u2028\u2029]/gu;
   const checkout = configured.replace(lineEnding, markdown.match(/\r\n|[\n\r\u2028\u2029]/u)?.[0] ?? "\n");
   for (const candidate of new Set([configured, checkout])) {
@@ -1909,19 +1846,26 @@ function titleAcrossPendingNotes(markdown: string, title: string, version: Rende
   if (firstLineEnd < 0 || !markdown.startsWith(title.slice(0, firstLineEnd))
     || !isLineTerminator(markdown.charAt(firstLineEnd))) return undefined;
   const continuation = trimMarkdownStart(title.slice(firstLineEnd), version);
-  const continuationStart = markdown.indexOf(continuation, firstLineEnd);
-  if (continuationStart <= firstLineEnd) return undefined;
-  const gap = markdown.slice(firstLineEnd, continuationStart);
-  const headings = findMarkdownHeadings(gap, "both", version);
-  const pending = headings[0];
-  if (pending && (headings.length !== 1 || pending.marker !== "##"
-    || normalizeReleaseHeadingKey(pending.heading) !== UNRELEASED_HEADING_KEY)) return undefined;
-  const before = pending ? gap.slice(0, pending.index) : gap;
-  if (fromMarkdown(before).children.some(node => node.type !== "definition")) return undefined;
-  const end = continuationStart + continuation.length;
-  return pending ? {
-    end, pending: { start: firstLineEnd + pending.index, headingEnd: firstLineEnd + pending.end, end: continuationStart },
-  } : { end };
+  const { blocks, shift } = parseMarkdownBlocks(markdown);
+  const blockEnds = new Set(blocks.map(node => node.position!.end.offset! + shift));
+  const headings = findMarkdownHeadings(markdown, "both", version).filter(heading => heading.index >= firstLineEnd);
+  const firstContent = blocks.slice(1).find(block => block.type !== "definition")?.position?.start.offset;
+  for (const node of blocks) {
+    const start = node.position!.start;
+    const continuationStart = start.offset! + shift - start.column + 1;
+    if (continuationStart <= firstLineEnd) continue;
+    const pending = headings[0];
+    const isPending = pending && pending.index < continuationStart;
+    if (isPending && (pending.marker !== "##"
+      || normalizeReleaseHeadingKey(pending.heading) !== UNRELEASED_HEADING_KEY
+      || (headings[1] && headings[1].index < continuationStart))) continue;
+    const earlier = isPending ? pending.index : continuationStart;
+    if (firstContent !== undefined && firstContent + shift < earlier) continue;
+    const end = continuationStart + continuation.length;
+    if (!blockEnds.has(end) || !markdown.startsWith(continuation, continuationStart)) continue;
+    return isPending ? { end, pending: { start: pending.index, headingEnd: pending.end, end: continuationStart } } : { end };
+  }
+  return undefined;
 }
 
 /** Find releases and trailing appendices. An explicit appendix heading
@@ -1980,14 +1924,29 @@ function separatorBeforeRelease(markdown: string, ending: string): string {
   while (index > 0 && breaks < 2) {
     const character = markdown[--index]!;
     if (!isWhitespaceCharacter(character)) break;
-    if (isLineTerminator(character)) {
+    if (character === "\n" || character === "\r") {
       breaks++;
       if (character === "\n" && markdown[index - 1] === "\r") index--;
     }
   }
-  if (breaks === 2) return isLineTerminator(markdown.at(-1)!) ? "" : ending;
+  if (breaks === 2) return /[\r\n]$/u.test(markdown) ? "" : ending;
   // An LF appended to a final bare CR completes that break before adding a blank line.
   return ending.repeat(2 - breaks + Number(ending === "\n" && markdown.endsWith("\r")));
+}
+
+/** Recover the opening delimiter only when CommonMark parses the appended
+ * release as part of a top-level fenced code block. */
+function fenceHidingNextRelease(markdown: string, headingOffset: number): string | undefined {
+  const { blocks, shift } = parseMarkdownBlocks(markdown);
+  for (const block of blocks) {
+    if (block.type !== "code") continue;
+    const { start, end } = block.position!;
+    const offset = start.offset! + shift;
+    if (offset >= headingOffset || end.offset! + shift <= headingOffset) continue;
+    // An indented code block cannot contain the unindented heading line.
+    return /^(?:`{3,}|~{3,})/u.exec(markdown.slice(offset))![0];
+  }
+  return undefined;
 }
 
 /** Recognize the empty placeholder used by both prepend planners. */
@@ -2008,8 +1967,8 @@ function updateChangelogBlocks(
   orderedWindows: readonly ChangelogReleaseWindow[] | undefined,
   verifyPublished: boolean,
 ): MergeChangelogResult {
-  const ending = existing.match(/\r\n|[\n\r\u2028\u2029]/u)?.[0] ?? "\n";
-  const withFileEnding = (markdown: string): string => markdown.replace(/\r\n|[\n\r\u2028\u2029]/gu, ending);
+  const ending = existing.match(/\r\n|[\n\r]/u)?.[0] ?? "\n";
+  const withFileEnding = (markdown: string): string => markdown.replace(/\r\n|[\n\r]/gu, ending);
   const incoming = changelogBlocks(generated, version, configuredTitleEnd(generated, title, version)).filter(section => section.key !== undefined);
   const generatedPreamble = generated.slice(0, incoming[0]?.index ?? generated.length);
   const preambleText = withFileEnding(trimMarkdownBlankLinesAtEnd(generatedPreamble));
@@ -2071,6 +2030,7 @@ function updateChangelogBlocks(
   }
 
   const parts = [preamble];
+  const planned = new Map<number, { heading: string; offset: number }>();
   const skipped: [number, number][] = [];
   if (mode === "replace" && !samePreamble) skipped.push([0, priorPreamble.length]);
   else if (omittedPending) skipped.push([omittedPending.start, omittedPending.end]);
@@ -2082,8 +2042,10 @@ function updateChangelogBlocks(
   let index = 0;
   /** Attach one new block and its separator while keeping preceding parts intact. */
   const insert = (hasNext: boolean): void => {
-    parts.push(separatorBeforeRelease(parts.at(-1)!, ending)
-      + withFileEnding(trimMarkdownBlankLinesAtEnd(additions[index++]!.markdown))
+    const section = additions[index++]!;
+    const separator = separatorBeforeRelease(parts.at(-1)!, ending);
+    planned.set(parts.length, { heading: section.heading, offset: separator.length });
+    parts.push(separator + withFileEnding(trimMarkdownBlankLinesAtEnd(section.markdown))
       + ending.repeat(hasNext ? 2 : 1));
   };
   for (const [position, section] of previous.entries()) {
@@ -2097,6 +2059,7 @@ function updateChangelogBlocks(
     if (section.key !== undefined) {
       while (index < additions.length && precedes(additions[index]!.key!, section.key)) insert(true);
     }
+    if (section.key !== undefined) planned.set(parts.length, { heading: section.heading, offset: 0 });
     // Prepend checks also diagnose changes to published note bodies. Reuse
     // the writer's matched block and preserve the original heading syntax.
     const expected = verifyPublished ? incomingByKey.get(section.key) : undefined;
@@ -2112,13 +2075,14 @@ function updateChangelogBlocks(
       parts.push(section.markdown);
     }
   }
-  const lastRetained = retained.at(-1);
-  if (index < additions.length && lastRetained && lastRetained === previous.at(-1)) {
-    const tail = lastRetained.markdown;
-    const { openFence } = scanMarkdownHeadings(tail, "##", version);
-    if (openFence) {
-      const lineBreak = isLineTerminator(tail.at(-1)!) ? "" : ending;
-      parts.push(lineBreak + openFence.character.repeat(openFence.length) + ending.repeat(2));
+  if (index < additions.length) {
+    const tail = parts.join("");
+    const next = withFileEnding(additions[index]!.markdown);
+    const separator = separatorBeforeRelease(parts.at(-1)!, ending);
+    const fence = fenceHidingNextRelease(tail + separator + next, tail.length + separator.length);
+    if (fence) {
+      const lineBreak = /[\r\n]$/u.test(tail) ? "" : ending;
+      parts.push(lineBreak + fence + ending.repeat(2));
     }
   }
   while (index < additions.length) insert(index + 1 < additions.length);
@@ -2141,6 +2105,15 @@ function updateChangelogBlocks(
     }
   }
   const markdown = parts.join("");
+  const emitted = new Map(findMarkdownHeadings(markdown, "##", version).map(match => [match.index, match.heading]));
+  let offset = 0;
+  for (const [part, text] of parts.entries()) {
+    const release = planned.get(part);
+    if (release && emitted.get(offset + release.offset) !== release.heading) {
+      throw hiddenReleaseHeading(release.heading);
+    }
+    offset += text.length;
+  }
   const changed = markdown !== existing;
   return { markdown, changed, action: changed ? action : "unchanged" };
 }
@@ -2320,7 +2293,11 @@ function insertReleaseSection(markdown: string, heading: string, replacement: st
   });
 
   if (!insertBefore) {
-    return `${trimMarkdownEnd(markdown, renderingVersion)}\n\n${replacement}`;
+    const tail = trimMarkdownEnd(markdown, renderingVersion);
+    const proposed = `${tail}\n\n${replacement}`;
+    const fence = RENDERING_PROFILES[renderingVersion].metadataFirst
+      ? fenceHidingNextRelease(proposed, tail.length + 2) : undefined;
+    return fence ? `${tail}\n${fence}\n\n${replacement}` : proposed;
   }
   const start = insertBefore.index!;
   const before = trimMarkdownEnd(markdown.slice(0, start), renderingVersion);

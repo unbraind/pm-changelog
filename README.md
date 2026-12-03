@@ -139,8 +139,11 @@ under Other, while a `security` tag puts it under Security. Title matching skips
 filenames ending in `.md`, `.mdx`, `.rst`, `.adoc` or `.txt`, including quoted
 paths with spaces. This also covers Markdown document link destinations, including
 query strings and fragments. A Task titled `Inspect [the guide](docs/security.md#installation)`
-stays under Other. Filenames with other extensions can still supply category
-keywords. For example, a Task titled `Inspect security.pdf` falls under Security.
+stays under Other. Quoted text that reads like prose can still supply a category.
+For example, a Task titled `` Inspect `security and privacy guide.md` `` falls
+under Security, while `` Inspect `security guide.md` `` stays under Other. Filenames
+with other extensions can still supply category keywords. For example, a Task
+titled `Inspect security.pdf` falls under Security.
 A phrase such as “security-sensitive files” also counts as Security when the
 item has no category metadata.
 

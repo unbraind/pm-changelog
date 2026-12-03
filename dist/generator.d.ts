@@ -268,8 +268,10 @@ interface MarkdownHeadingMatch {
     end: number;
     heading: string;
     marker: "#" | "##";
+    atx: boolean;
 }
-/** Read top-level ATX headings with their original line bounds. */
+/** Read top-level ATX and setext headings with their original source bounds.
+ * Historical profiles retain their original unindented ATX spelling. */
 export declare function findMarkdownHeadings(markdown: string, marker: "#" | "##" | "both", renderingVersion?: RenderingVersion): MarkdownHeadingMatch[];
 /** Extract heading identity and reuse release placement's zero-padding normalization,
  * while keeping malformed caller input on a bounded linear path. */

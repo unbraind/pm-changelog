@@ -96,17 +96,20 @@ async function runCases(scratch: string, only?: RegExp, controlPattern?: string)
   const generator = join(scratch, "src/generator.ts"), fixedGenerator = readFileSync(generator, "utf8");
   mutationCase("remove-previous-rendering-profile", "^same real tracker:", 1, (check) => {
     try {
-      const from = "let next = !RENDERING_PROFILES[renderingVersion].modernMarkdown ? existing : omitEmptyUnreleasedSections(existing, renderingVersion);";
+      const call = "omitEmptyUnreleasedSections(existing, renderingVersion, configuredTitleEnd(existing, options.title, renderingVersion), knownKeys);";
+      const from = `let next = !RENDERING_PROFILES[renderingVersion].modernMarkdown ? existing
+    : ${call}`;
       assert.ok(fixedGenerator.includes(from));
-      writeFileSync(generator, fixedGenerator.replace(from, "let next = omitEmptyUnreleasedSections(existing, renderingVersion);"));
+      writeFileSync(generator, fixedGenerator.replace(from, `let next = ${call}`));
       check();
     } finally { writeFileSync(generator, fixedGenerator); }
   });
   mutationCase("remove-previous-dependency-selection", "^previous dependency selection", 1, (check) => {
     try {
-      const from = "if (!RENDERING_PROFILES[renderingVersion].modernMarkdown) {";
+      const from = 'findMarkdownHeadings(result.stdout, "##", renderingVersion)';
+      const to = 'findMarkdownHeadings(result.stdout, "##", RENDERING_VERSION)';
       assert.ok(fixedGenerator.includes(from));
-      writeFileSync(generator, fixedGenerator.replace(from, "if (false) {"));
+      writeFileSync(generator, fixedGenerator.replace(from, to));
       check();
     } finally { writeFileSync(generator, fixedGenerator); }
   });

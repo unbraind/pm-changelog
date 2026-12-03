@@ -270,6 +270,7 @@ test("quoted document paths remove every category keyword from the full filename
 test("quoted document filtering keeps adjacent prose and incomplete names", () => {
   for (const [title, expected] of [
     ["Inspect `security guide.md`", "Other"],
+    ["Inspect `security and privacy guide.md`", "Security"],
     ["Inspect \"security guide.md\"", "Other"],
     ["Review \"security guidance in setup.md\"", "Security"],
     ["Inspect docs/security-日本語.md", "Other"],
@@ -499,6 +500,8 @@ test("README filename exclusions match the supported extensions in Unreleased", 
   const readme = readFileSync("README.md", "utf8").replace(/\s+/g, " ");
   assert.match(readme, /Title matching skips filenames ending in `\.md`, `\.mdx`, `\.rst`, `\.adoc` or `\.txt`, including quoted paths with spaces\./);
   assert.match(readme, /a Task titled `Inspect security\.pdf` falls under Security\./);
+  assert.ok(readme.includes("`` Inspect `security and privacy guide.md` `` falls under Security"));
+  assert.ok(readme.includes("`` Inspect `security guide.md` `` stays under Other"));
 
   for (const [extension, category] of [
     ["md", "Other"], ["mdx", "Other"], ["rst", "Other"], ["adoc", "Other"],

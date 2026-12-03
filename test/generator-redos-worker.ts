@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { createChangelogSummary, formatSummaryLine, mergeChangelog, parseDependencyCommit, resolveGithubOwnerRepo } from "../src/index.ts";
 
 const serverMode = process.argv[2] === "--server";
@@ -19,22 +20,23 @@ function runOperation(selectedOperation: string): void {
     case "container-mixed":
     case "container-separator":
     case "container-near-separator": {
-      const opener = selectedOperation === "container-quotes" ? "> ".repeat(size) + "text"
+      const opener = selectedOperation === "container-quotes" ? "> ".repeat(Math.floor(size / 2)) + "text"
         : selectedOperation === "container-mixed" ? "> - ".repeat(size) + "text"
         : selectedOperation === "container-separator" ? "- ".repeat(size)
         : selectedOperation === "container-near-separator" ? "_  ".repeat(size) + "x"
         : "- ".repeat(size) + "text";
-      const example = opener + "\n".repeat(size) + "\n \n\t\nOutside.\n\n";
+      const excessiveBreaks = selectedOperation === "container-separator" || selectedOperation === "container-near-separator";
+      const example = opener + "\n".repeat(excessiveBreaks ? size : 2) + "Outside.\n\n";
       const history = "## 1.0.0\n\nRetained.\n";
       const prefix = "# Changelog\n\n" + example;
       const generated = "# Changelog\n\n## 2.0.0\n\nNew.\n";
       const existing = prefix + history;
-      if (mergeChangelog(existing, "# Changelog\n").markdown !== existing) throw new Error("no-op changed hostile content");
-      const expected = prefix + generated.slice(13) + "\n" + history;
-      if (mergeChangelog(existing, generated).markdown !== expected) throw new Error("insertion lost hostile content");
+      const message = excessiveBreaks ? /too many consecutive Markdown line breaks/ : /Markdown container exceeds the parser work limit/;
+      assert.throws(() => mergeChangelog(existing, "# Changelog\n"), message);
+      assert.throws(() => mergeChangelog(existing, generated), message);
       const containing = "# Changelog\n\n## 2.0.0\n\n" + example + history;
-      if (mergeChangelog(containing, generated).markdown !== generated + "\n" + history) throw new Error("replacement lost history");
-      if (mergeChangelog("# Changelog\n", containing).markdown !== containing) throw new Error("extraction lost hostile content");
+      assert.throws(() => mergeChangelog(containing, generated), message);
+      assert.throws(() => mergeChangelog("# Changelog\n", containing), message);
       break;
     }
     case "section-version": {
