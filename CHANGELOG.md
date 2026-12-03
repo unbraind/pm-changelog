@@ -6,10 +6,11 @@
 
 > Release note (issue 384): file checks now accept changes confined to Unreleased and report pending_only. Versioned sections are compared after normalizing CRLF to LF. Use --check-pending for a strict check including Unreleased.
 
-## Unreleased
+## 2026.12.3 - 2026-12-03
 
 ### Dependencies
 
+- Bump @unbrained/pm-cli ([#408](https://github.com/unbraind/pm-changelog/pull/408))
 - Bump pm-ops ([#407](https://github.com/unbraind/pm-changelog/pull/407))
 
 ## 2026.11.30 - 2026-11-30

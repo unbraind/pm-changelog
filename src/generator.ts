@@ -1,5 +1,5 @@
 import { linkedMirror, linkedIssueFields, projectLinkedDeliveries, type DeliveryEntry } from "./linked-deliveries.ts";
-import { isPendingOnlyDrift, retainedReferenceDefinitions, type PendingDriftProjection } from "./check-drift.ts";
+import { comparePendingDrift, preparedReleaseHeading, retainedReferenceDefinitions, type PendingDriftProjection } from "./check-drift.ts";
 import { sameChangelogText } from "./line-endings.ts";
 import { normalizeUnicodeText } from "./output-unicode.ts";
 import { readContractChange } from "./contract-changes.ts";
@@ -1015,8 +1015,9 @@ export function writeChangelog(options: WriteChangelogOptions, renderingVersion:
     ? mergeChangelog(existing, generated.markdown, { title: options.title }, renderingVersion)
     : replaceChangelog(existing, generated.markdown);
 
+  const preparedHeading = preparedReleaseHeading(options.releaseWindows);
   const pendingOnly = options.check && !options.checkPending && merged.changed
-    && isPendingOnlyDrift(existing, merged.markdown, (markdown) => withoutUnreleasedSections(markdown, mode, renderingVersion));
+    && comparePendingDrift(existing, merged.markdown, (markdown) => withoutPendingNotes(markdown, mode, renderingVersion, preparedHeading));
   if (!options.check && !options.checkPending) {
     writeFileSync(output, merged.markdown, "utf-8");
   }
@@ -1027,6 +1028,9 @@ export function writeChangelog(options: WriteChangelogOptions, renderingVersion:
     action: merged.action,
     changed: merged.changed && !pendingOnly,
     ...(pendingOnly ? { classification: "pending_only" } as const : {}),
+    ...(pendingOnly && pendingOnly.preparedChanged ? {
+      message: `Drift classification: pending_only. Ignored pending notes for untagged version ${releaseHeadingLabel(preparedHeading!)}.`,
+    } : {}),
     itemCount: generated.itemCount,
     excludedNonChangeCount: generated.excludedNonChangeCount,
     bytes: Buffer.byteLength(merged.markdown, "utf-8"),
@@ -1824,20 +1828,31 @@ function extractReleaseSections(markdown: string, renderingVersion: RenderingVer
   });
 }
 
-/** Remove pending spans using the selected writer's heading boundaries.
- * Retain the preamble, versioned bytes and their document-wide references. */
-function withoutUnreleasedSections(original: string, mode: NonNullable<WriteChangelogOptions["mode"]>, renderingVersion: RenderingVersion): PendingDriftProjection {
+/** Omit pending notes using the selected writer's heading boundaries.
+ * Keep the prepared heading itself and the references used by retained text. */
+function withoutPendingNotes(original: string, mode: NonNullable<WriteChangelogOptions["mode"]>, renderingVersion: RenderingVersion, preparedHeading: string | undefined): PendingDriftProjection {
   const content = mode === "prepend" ? trimMarkdownEnd(original, renderingVersion) : original.trimEnd();
   const markdown = content + "\n";
-  const headings = findMarkdownHeadings(markdown, "##", renderingVersion);
+  const releases = findMarkdownHeadings(markdown, "##", renderingVersion);
+  // Keep an appendix with a top-level heading outside the prepared body.
+  const headings = preparedHeading === undefined ? releases : [
+    ...releases, ...findMarkdownHeadings(markdown, "#", renderingVersion).map((heading) => ({ ...heading, heading: "" })),
+  ].sort((left, right) => left.index - right.index);
   const parts: string[] = [];
   const pending: [number, number][] = [];
+  const preparedBodies: string[] = [];
   let cursor = 0;
   for (const [index, heading] of headings.entries()) {
-    if (normalizeReleaseHeadingKey(heading.heading) !== UNRELEASED_HEADING_KEY) continue;
-    parts.push(markdown.slice(cursor, heading.index));
+    const prepared = heading.heading === preparedHeading;
+    if (!prepared && normalizeReleaseHeadingKey(heading.heading) !== UNRELEASED_HEADING_KEY) continue;
+    const start = prepared ? heading.end : heading.index;
+    parts.push(markdown.slice(cursor, start));
     cursor = headings[index + 1]?.index ?? markdown.length;
-    pending.push([heading.index, cursor]);
+    pending.push([start, cursor]);
+    if (prepared) {
+      parts.push("\n\n");
+      preparedBodies.push(markdown.slice(start, cursor));
+    }
   }
   parts.push(markdown.slice(cursor));
   const retained = parts.join("");
@@ -1846,6 +1861,7 @@ function withoutUnreleasedSections(original: string, mode: NonNullable<WriteChan
   return {
     markdown: cursor === markdown.length ? retained.replace(/(\r?\n)\r?\n$/, "$1") : retained,
     linkedDefinitions: () => retainedReferenceDefinitions(original, pending),
+    preparedBodies,
   };
 }
 

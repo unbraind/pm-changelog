@@ -339,8 +339,8 @@ async function main(args = process.argv.slice(2)) {
         }
         if (result.classification) {
             summary.classification = result.classification;
-            summary.message = PENDING_ONLY_MESSAGE;
-            console.error(PENDING_ONLY_MESSAGE);
+            summary.message = result.message ?? PENDING_ONLY_MESSAGE;
+            console.error(summary.message);
         }
         if (options.githubOutput)
             writeGitHubOutput(summary);
@@ -1080,10 +1080,10 @@ Options:
       --audit-receipts file  JSON array of item, command, outcome and reference test receipts
       --summary             Print a compact one-line-per-change summary (bracketed text or JSON with --format json)
       --check-links         Fail on missing item files or links outside the pm root
-      --check               Compare versioned output; Unreleased drift is advisory.
+      --check               Compare released history; pending notes are advisory.
                             On drift, also print a unified diff
                             (--- committed vs +++ generated) to stderr
-      --check-pending       Strict file check including Unreleased; implies --check
+      --check-pending       Strict file check including pending notes; implies --check
       --no-check-diff       With --check, suppress the drift diff; exit code unchanged
       --github-output       Write summary fields to $GITHUB_OUTPUT
       --set-output          Alias for --github-output

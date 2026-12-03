@@ -1,15 +1,21 @@
+import type { ChangelogReleaseWindow } from "./types.ts";
 /** Failure categories describe observable output, never a successful check. */
 export type CheckDriftClassification = "reorder_only" | "rendering_changed" | "tracker_changed";
-/** An advisory for file checks whose versioned Markdown still matches. */
+/** The original advisory for file checks with only Unreleased drift. */
 export declare const PENDING_ONLY_MESSAGE = "Drift classification: pending_only. Only Unreleased differs.";
+/** Read the prepared heading from the tag resolver's synthetic window. */
+export declare function preparedReleaseHeading(windows?: readonly ChangelogReleaseWindow[]): string | undefined;
 /** Retained Markdown bytes and the link definitions that affect those bytes. */
 export interface PendingDriftProjection {
     markdown: string;
     linkedDefinitions: () => string | undefined;
+    preparedBodies: string[];
 }
 /** Compare retained bytes first, then the effective document-scoped definitions.
  * A missing file must still be created, even for an empty release history. */
-export declare function isPendingOnlyDrift(committed: string | undefined, generated: string, withoutPending: (markdown: string) => PendingDriftProjection): boolean;
+export declare function comparePendingDrift(committed: string | undefined, generated: string, withoutPending: (markdown: string) => PendingDriftProjection): {
+    preparedChanged: boolean;
+} | undefined;
 /** Compare the first definition of each retained link or image reference.
  * Parse the whole input so definitions in pending, nested, or later blocks can
  * still resolve retained text. Walk in source order so the pending cursor only

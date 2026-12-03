@@ -1,0 +1,47 @@
+id: pmc-github-7ddbccc1c082-409
+title: "Treat untagged prepared release sections as pending in changelog:check"
+description: "GH issue #409: https://github.com/unbraind/pm-changelog/issues/409 · author @unbraind · created 2026-12-02T07:00:20Z · updated 2026-12-02T07:00:20Z"
+type: Issue
+pm_format_version: 4
+status: open
+priority: 2
+tags[2]: "gh:unbraind/pm-changelog#409","github_author:unbraind"
+created_at: "2026-12-02T07:00:20Z"
+updated_at: "2026-12-02T08:03:32.202Z"
+author: pm-github
+deferred_fields[3]{field,reason}:
+  acceptance_criteria,Imported from GitHub issue #409. Required fields can be filled after triage.
+  deadline,Imported from GitHub issue #409. Required fields can be filled after triage.
+  estimated_minutes,Imported from GitHub issue #409. Required fields can be filled after triage.
+comments[5]{created_at,author,text}:
+  "2026-12-02T07:07:31.443Z",codex-agent,"Reproduced on main in a real scratch repository: tag v2026.11.28, package 2026.11.30, and a committed prepared section with No changes. A single dependency commit caused exit 1 and tracker_changed. The diff changed only the prepared section. Plan: reuse the existing tag-window resolution in the file check and keep prepared heading identity and tagged history strict."
+  "2026-12-02T07:12:30.752Z",codex-agent,"The synthetic window carries a pending marker from the existing tag resolver, so milestone and tagged histories stay strict. The check omits only the prepared section body, retains its heading and effective references, and reports the version through both frontends. The tagged control uses an accepted bare tag and a pattern that excludes it."
+  "2026-12-02T07:17:41.224Z",codex-agent,"The linked test command passed 21/21 with no skips. Nine disposable behavioral reverts each failed their intended assertion: restoring Unreleased-only scope, bypassing strict mode, treating a published tag as pending, ignoring the configured tag pattern, dropping the version from the CLI advisory, absorbing a top-level appendix, dropping retained link verification, restoring the old README, and restoring the old drift classification documentation."
+  "2026-12-02T07:18:22.702Z",codex-agent,"After restoring the source and documentation, all 3 selected regression cases passed. The two existing squash regressions still check finalized entry drift and now publish a real fixture tag before asserting strictness. The direct edited source lines are distinct from the current diffs for PRs #398 and #404."
+  "2026-12-02T08:03:27.031Z",codex-agent,"Local gates passed: 1,062 tests in 57 named files with zero failures, skips or cancellations, plus the 21/21 tracker-linked tests. Typecheck and docstring lint passed at 338 declarations. The package privacy scan checked 127 files with zero failures. Changelog regeneration added only the existing dependency entry from #408 and changelog:check passed. Full release and coverage gates run in Actions. This branch is monitored for up to 30 minutes from the last push at https://github.com/unbraind/pm-changelog/actions?query=branch%3Afix%2Fcheck-untagged-sections-pending."
+files[8]{path,scope}:
+  src/check-diagnostics.ts,project
+  src/check-drift.ts,project
+  src/cli.ts,project
+  src/extension.ts,project
+  src/generator.ts,project
+  src/release-context.ts,project
+  src/types.ts,project
+  test/check-pending.test.ts,project
+tests[1]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-concurrency=2 test/check-pending.test.ts,project,420,codex-agent,"2026-12-02T07:12:26.695Z",local_mutation,fix/check-untagged-sections-pending
+docs[3]{path,scope}:
+  CHANGELOG.md,project
+  docs/usage.md,project
+  README.md,project
+github_close_reason: ""
+github_closed_at: ""
+github_created_at: "2026-12-02T07:00:20Z"
+github_link_only: false
+github_number: 409
+github_release: ""
+github_state: open
+github_state_reason: unspecified
+github_updated_at: "2026-12-02T07:00:20Z"
+github_url: "https://github.com/unbraind/pm-changelog/issues/409"
+body: "## What happens\n\n`changelog:check` treats only a `## Unreleased` section as pending (since #384/#386). Callers that generate with `--release-version-from-package` get a dated heading for the prepared version instead: after a release PR bumps `package.json` but before the tag `v<version>` exists, the not-yet-released work renders as `## 2026.11.30 - 2026-11-30`. That section is compared byte for byte, so every later PR that adds a pending entry (a Dependabot update, a closed item) fails the check with `tracker_changed`.\n\n## Evidence (2026-12-02)\n\n- pm-rl: `package.json` is `2026.11.30`, the newest tag is `v2026.11.28`, and the committed section reads `## 2026.11.30 - 2026-11-30` / `No changes.`. The pm-toolchain Dependabot PR unbraind/pm-rl#222 (which already carries pm-changelog 2026.11.27) fails `release-checks (26)` on exactly this diff: the generator adds `### Dependencies` / `- Bump the pm-toolchain group across 1 directory with 3 updates` under the untagged `2026.11.30` heading.\n- pm-ado#153 fails its own regression `changelog:check keeps a prepared empty dated release stable after tagging and detects a real pending item` on the same class.\n- 18 fleet repositories currently have a `package.json` version without a matching tag (stranded releases, tracked in unbraind/pm-ops#334), so the class is fleet-wide right now; it also appears briefly after every normal release merge.\n\n## Expected\n\nA release section whose version has no release tag in the repository is not released history yet. `--check` treats it like `Unreleased`: differences confined to untagged sections classify as `pending_only` and pass; `--check-pending` keeps the strict comparison. Tagged sections stay byte-compared exactly as today, and regeneration output is unchanged.\n\n## Acceptance\n\n- A regression test with a prepared untagged dated section: adding a pending item or dependency entry under it passes `--check`, and fails under `--check-pending`.\n- Once the tag exists, the same difference fails `--check` (tagged history stays strict).\n- Determine \"tagged\" from the same tag source the generator already uses (`--all-release-tags` and its prefix rules), never from heading text alone, so a mistyped heading cannot hide drift.\n- Docs: README check semantics and the drift classification table name the rule."

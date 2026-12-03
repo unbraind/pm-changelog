@@ -1,6 +1,6 @@
 import type { ListItem } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
-import { diagnoseCheckDrift, isEntryReorder, regenerationCommand, retainedReferenceDefinitions, type RegenerationOptions } from "./check-drift.ts";
+import { diagnoseCheckDrift, isEntryReorder, preparedReleaseHeading, regenerationCommand, retainedReferenceDefinitions, type RegenerationOptions } from "./check-drift.ts";
 import { HISTORICAL_RENDERING_VERSIONS, normalizeReleaseHeadingKey, PREVIOUS_RENDERING_VERSION, RENDERING_PROFILES, RENDERING_VERSION, writeChangelog } from "./generator.ts";
 import { normalizeLineEndings } from "./line-endings.ts";
 import { normalizeUnicodeText } from "./output-unicode.ts";
@@ -101,22 +101,26 @@ function readSections(markdown: string) {
 }
 
 /** Project the check scope while retaining definitions used by released Markdown. */
-function checkProjection(input: string, checkPending: boolean) {
+function checkProjection(input: string, checkPending: boolean, preparedHeading: string | undefined) {
   const markdown = normalizeLineEndings(input);
   const boundaries = checkPending ? [] : fromMarkdown(markdown).children.flatMap((node) => {
     if (node.type !== "heading" || node.depth > 2) return [];
     const offset = node.position!.start.offset!;
-    const heading = node.depth === 2 ? releaseHeading(markdown, offset, node.position!.end.offset!) : undefined;
-    return [{ offset, heading }];
+    const end = node.position!.end.offset!;
+    const heading = node.depth === 2 ? releaseHeading(markdown, offset, end) : undefined;
+    return [{ offset, end, heading }];
   });
   const retained: string[] = [];
   const omitted: [number, number][] = [];
   let cursor = 0;
   for (const [index, boundary] of boundaries.entries()) {
-    if (normalizeReleaseHeadingKey(boundary.heading ?? "") !== "unreleased") continue;
-    retained.push(markdown.slice(cursor, boundary.offset));
+    const prepared = preparedHeading !== undefined && boundary.heading === preparedHeading;
+    if (!prepared && normalizeReleaseHeadingKey(boundary.heading ?? "") !== "unreleased") continue;
+    const start = prepared ? boundary.end : boundary.offset;
+    retained.push(markdown.slice(cursor, start));
+    if (prepared) retained.push("\n\n");
     cursor = boundaries[index + 1]?.offset ?? markdown.length;
-    omitted.push([boundary.offset, cursor]);
+    omitted.push([start, cursor]);
   }
   retained.push(markdown.slice(cursor));
   const retainedMarkdown = retained.join("");
@@ -367,8 +371,9 @@ export function describeCheckDrift(
   committed: string, generated: string, options: WriteChangelogOptions,
   parsed: RegenerationOptions, invocation: readonly string[],
 ) {
-  const before = checkProjection(committed, options.checkPending === true);
-  const after = checkProjection(generated, options.checkPending === true);
+  const preparedHeading = preparedReleaseHeading(options.releaseWindows);
+  const before = checkProjection(committed, options.checkPending === true, preparedHeading);
+  const after = checkProjection(generated, options.checkPending === true, preparedHeading);
   const sameDefinitions = before.definitions !== undefined && before.definitions === after.definitions;
   const drift = observeCheckDrift(before.markdown, after.markdown, sameDefinitions);
   const { classification, changedIn, comparedVersion } = diagnoseCheckDrift(committed, generated, RENDERING_VERSION,
