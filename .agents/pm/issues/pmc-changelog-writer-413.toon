@@ -6,14 +6,29 @@ status: in_progress
 priority: 1
 tags[2]: changelog,"gh:unbraind/pm-changelog#413"
 created_at: "2026-12-03T23:27:55.028Z"
-updated_at: "2026-12-03T23:30:40.584Z"
+updated_at: "2026-12-03T23:34:22.211Z"
 assignee: codex-sol
 claim_principal: codex-sol
 author: codex-sol
-comments[2]{created_at,author,text}:
+comments[3]{created_at,author,text}:
   "2026-12-03T23:27:57.426Z",codex-sol,"Start from origin/main after the CommonMark heading parser migration. Verify the BOM round trip first, then escaped destinations, Unicode separators, requested-release validation and CRLF milestone replacement. Run only the named test files that exercise these changes."
   "2026-12-03T23:30:40.583Z",codex-sol,"BOM fix: split the BOM before planning writes, checks and regeneration, then restore it on output. The CommonMark writer fixture table now runs with and without a BOM for LF, CRLF and CR, including a configured title with a release-shaped heading and interleaved pending notes. Restoring the baseline generator made the configured-title property fail: the BOM was removed and the title heading duplicated. The fixed regression passes."
-files[2]{path,scope}:
+  "2026-12-03T23:34:22.210Z",codex-sol,"Escaped destinations: keep the bounded title scanner because mdast omits link-shaped code spans already covered by the title policy. Honor escaped angles and backslash parity without hiding labels or optional titles. Restoring the previous generator classified the reported escaped destination under Security instead of Other. The category table passed with the fix. Keep the 2026.11.29-1 renderer available and declare the 2026.12.4 operator action. Apply the rendering-change tag at verified closure for release attribution."
+files[5]{path,scope}:
   src/generator.ts,project
+  test/category-precedence.test.ts,project
+  test/check-generator-drift.test.ts,project
+  test/cli-coverage.test.ts,project
   test/markdown-retention.test.ts,project
+docs[1]{path,scope}:
+  docs/consumer-upgrades.md,project
+change_facets[1]:
+  - audience: operator
+    text: Unreleased grouping ignores category keywords inside link destinations with escaped angle brackets.
+    breaking: true
+    upgrade_actions[1]:
+      - id: regenerate-escaped-angle-category-413
+        title: Regenerate Unreleased entries affected by escaped link destinations
+        body: Regenerate once if a category keyword inside an escaped angle-bracket link destination supplied an Unreleased entry’s grouping.
+        requires: []
 body: ""

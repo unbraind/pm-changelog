@@ -32,6 +32,12 @@ of these flags needs no regeneration for this change. Released sections keep the
 published grouping. The package tracks this
 one-time action on [issue 340's tracker item](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-340.toon).
 
+Rendering revision `2026.12.4` keeps escaped angle-bracket destinations out
+of Unreleased category matching. Regenerate once if a category keyword inside
+a destination such as `[guide](<security\>>)` supplied the entry's grouping.
+The package tracks this action on
+[issue 413's tracker item](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-changelog-writer-413.toon).
+
 Every output-affecting generator change must declare an operator upgrade action
 in this catalog, bump `RENDERING_VERSION`, and retain the preceding rendering
 rules in the shared pipeline. Record the item delivery release when it ships.

@@ -47,9 +47,9 @@ import type {
 
 /** Rendering contract revision. Bump on every output-affecting change and retain
  * the preceding rules in this shared pipeline for exact check diagnostics. */
-export const RENDERING_VERSION = "2026.11.29-1";
-/** Previous output contract matched some title keywords alongside type and tags. */
-export const PREVIOUS_RENDERING_VERSION = "2026.11.29";
+export const RENDERING_VERSION = "2026.12.4";
+/** Previous output contract did not recognize escaped angles in destinations. */
+export const PREVIOUS_RENDERING_VERSION = "2026.11.29-1";
 /** Dependabot's squash-merged subjects: a conventional-commit type, a `deps` or
  * `deps-dev` scope, and the `bump` verb (`build(deps-dev): bump jscpd from …`,
  * `chore(deps): bump the codeql-action group with 2 updates`). The type, scope
@@ -63,7 +63,8 @@ const LEGACY_DEPENDABOT_SUBJECT = /^[\w-]+\((?:deps|deps-dev)\): bump /;
 /** Retained output contracts in the same generator. Never remove older ordering
  * comparisons when advancing the current/previous Markdown rendering revisions. */
 export const RENDERING_PROFILES = {
-  "2026.11.29-1": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, changedIn: "2026.11.29-1" },
+  "2026.12.4": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, changedIn: "2026.12.4" },
+  "2026.11.29-1": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, changedIn: "2026.12.4" },
   "2026.11.29": { metadataFirst: false, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, changedIn: "2026.11.29-1" },
   "2026.11.12": { metadataFirst: false, linkedDeliveries: false, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, changedIn: "2026.11.29" },
   "2026.11.11": { metadataFirst: false, linkedDeliveries: false, dependencySubject: LEGACY_DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, changedIn: "2026.11.12" },
@@ -2514,7 +2515,7 @@ function classifyItem(item: PmItem, context: ChangelogStatusContext, renderingVe
   // Keep the destination's whitespace boundaries so a flag value stays intact.
   // Quoted document paths also stay attached to their flag for this pass.
   const title = metadataFirst
-    ? withoutQuotedDocumentPaths(maskLinkedDocumentDestinations(item.title))
+    ? withoutQuotedDocumentPaths(maskLinkedDocumentDestinations(item.title, renderingVersion === "2026.11.29-1"))
     : item.title;
   const sanitizedTitle = title.replace(/(?<![\w-])-{1,2}[a-z0-9][\w-]*(?:=\S*)?/gi, " ");
   // Two signal tiers:
@@ -2650,24 +2651,47 @@ function scanPlainLinkDestinationEnds(title: string, start: number, ends: Map<nu
   return title.length;
 }
 
+/** Find the closing angle bracket in one pass, skipping CommonMark escapes.
+ * An unescaped opening angle bracket ends the scan and may start another
+ * candidate, so malformed nested openers cannot repeatedly scan the tail. */
+function scanAngleLinkDestinationEnd(title: string, start: number): { end: number; escapedAngle: boolean } | undefined {
+  const tokens = /\\[<>\\]|[<>\r\n]/gu;
+  tokens.lastIndex = start + 1;
+  let escapedAngle = false;
+  for (let match = tokens.exec(title); match; match = tokens.exec(title)) {
+    const token = match[0];
+    if (token === ">") return { end: tokens.lastIndex, escapedAngle };
+    if (token.length === 1) return undefined;
+    if (token !== "\\\\") escapedAngle = true;
+  }
+  return undefined;
+}
+
 /** Mask each destination up to its own closing delimiter, leaving labels and titles visible. */
-function maskLinkedDocumentDestinations(title: string): string {
+function maskLinkedDocumentDestinations(title: string, legacyAngles: boolean): string {
   const parts: string[] = [];
   const openers = /\]\([ \t]*/gu;
   const plainEnds = new Map<number, number>();
   let plainScannedTo = -1;
-  let nextAngleCloser = -1;
+  let nextLegacyAngleCloser = -1;
   let copied = 0;
   for (let opener = openers.exec(title); opener; opener = openers.exec(title)) {
     const start = openers.lastIndex;
     let end: number;
+    let escapedAngle = false;
     if (title[start] === "<") {
-      if (nextAngleCloser <= start) {
-        const closer = title.indexOf(">", start + 1);
-        nextAngleCloser = closer === -1 ? title.length : closer;
+      if (legacyAngles) {
+        if (nextLegacyAngleCloser <= start) {
+          const closer = title.indexOf(">", start + 1);
+          nextLegacyAngleCloser = closer === -1 ? title.length : closer;
+        }
+        if (nextLegacyAngleCloser === title.length) continue;
+        end = nextLegacyAngleCloser + 1;
+      } else {
+        const destination = scanAngleLinkDestinationEnd(title, start);
+        if (!destination) continue;
+        ({ end, escapedAngle } = destination);
       }
-      if (nextAngleCloser === title.length) continue;
-      end = nextAngleCloser + 1;
     } else {
       // A later start inside the scan follows a nested "(" whose end was
       // recorded, or whose end is absent. Padding moves a start past the
@@ -2682,7 +2706,9 @@ function maskLinkedDocumentDestinations(title: string): string {
     LINKED_DOCUMENT_CLOSER.lastIndex = end;
     if (!LINKED_DOCUMENT_CLOSER.test(title)) continue;
     const destination = title.slice(start, end);
-    if (!LINKED_DOCUMENT_DESTINATION.test(destination)) continue;
+    // A valid escape marks the angle-bracketed content as a literal
+    // destination, including when it has no recognizable file extension.
+    if (!escapedAngle && !LINKED_DOCUMENT_DESTINATION.test(destination)) continue;
     parts.push(title.slice(copied, start), destination.replace(/\S+/gu, "|"));
     copied = end;
     openers.lastIndex = end;
