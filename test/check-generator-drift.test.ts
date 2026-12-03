@@ -386,6 +386,7 @@ test("regeneration screens credentials before any replay representation", () => 
       { "pm-arg": ["--url=https://fixture:replay-secret%40example.invalid"] }, { stdin: true, "item-url-base": credential },
       ...["'", '"', "<", ">"].map((char) => ({ title: `Notes https://fixture:replay${char}secret@example.invalid/path` })),
       { title: "Notes https://fixture:two words@example.invalid/path" },
+      { title: "Notes https:/fixture:two words@example.invalid/path" },
       { title: "Notes https://fixture:multi word secret@example.invalid/path and more prose" },
       { title: "Notes https://fixture: spaced password@example.invalid/path" },
       { title: "Notes <//fixture:two words@example.invalid/path>" },
@@ -455,6 +456,35 @@ test("regeneration screens credentials in URL parameters", () => {
         assert.ok(denied.input_required);
         assert.ok(!JSON.stringify(denied).includes(marker));
       }
+    }
+  }
+});
+
+test("regeneration screens credentials after spaces in URL parameter values", () => {
+  const marker = "synthetic-credential-marker";
+  for (const platform of ["linux", "win32"] as const) {
+    for (const title of [
+      `Notes https://example.invalid/path?access_token= ${marker}`,
+      `Notes <s3://example.invalid/path#code_verifier=  ${marker}>`,
+      `Notes https://example.invalid:bad/path?%41PI-Key= ${marker}`,
+      `Notes https://example.invalid/path?view=https:public&token= ${marker}`,
+    ]) {
+      const denied = regenerationCommand({ title }, [process.execPath, "cli.js"], platform);
+      assert.equal(denied.omission_reason, "credentials");
+      assert.deepEqual(denied.argv, []);
+      assert.equal(denied.argv_json, "[]");
+      assert.equal(denied.command, undefined);
+      assert.ok(!JSON.stringify(denied).includes(marker));
+    }
+    for (const title of [
+      "Notes https://example.invalid/path?access_token=",
+      "Notes https://example.invalid/path#code_verifier= ",
+      "Notes https://example.invalid/path?access_token=&view=full and more",
+      "Notes https://example.invalid/path?view= full",
+    ]) {
+      const guide = regenerationCommand({ title }, [process.execPath, "cli.js"], platform);
+      assert.ok(guide.command);
+      assert.ok(guide.argv.includes(`--title=${title}`));
     }
   }
 });

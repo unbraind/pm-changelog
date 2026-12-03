@@ -329,8 +329,13 @@ function startsSpacedPassword(candidate: string): boolean {
 /** Recognize URLs adjacent to prose punctuation as well as whitespace-delimited URLs. */
 function wordsCarryUrlCredentials(value: string): boolean {
   // Unicode whitespace can be literal URL data, including at the start of a secret.
+  const words = value.split(/[ \t\r\n]+/);
   let continuingPassword = false;
-  for (const word of value.split(/[ \t\r\n]+/)) {
+  for (const [index, token] of words.entries()) {
+    // A word after a trailing equals sign can continue a URL parameter value.
+    // Use a placeholder only for screening so the URL parser sees a nonempty
+    // value. An assignment at the end of the input stays genuinely empty.
+    const word = token.endsWith("=") && words[index + 1] ? token + "x" : token;
     if (continuingPassword) {
       const end = word.search(AUTHORITY_END);
       if (USERINFO_SEPARATOR.test(end === -1 ? word : word.slice(0, end))) return true;
