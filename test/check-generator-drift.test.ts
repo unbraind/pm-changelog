@@ -1085,7 +1085,6 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
   ]);
   const usage = readFileSync(resolve("docs/usage.md"), "utf8").replace(/\s+/gu, " ");
   assert.ok(usage.includes("A rendering upgrade includes the `regeneration_argv` and `regeneration_shell` facts when the replay fits the diagnostic budget."));
-  assert.ok(usage.includes("An order-only drift stays `tracker_changed`."));
   writeFileSync(plainOutput, plainCurrent.replace("# Changelog\n", "# Former title\n\n## Unreleased\n\n### Fixed\n\n- Stale (pending)\n"));
   for (const flags of [[], ["--check-pending"]]) {
     const result = runHost(["--json", ...hostArgs, "--mode=replace", ...flags]);
@@ -1560,6 +1559,9 @@ test("retained pre-2026.11.7 ordering is rendering_changed with its original upg
   assert.equal(receipt.compared_rendering_version, "2026.11.6");
   assert.match(receipt.message, /rendering changed in 2026\.11\.7/);
   assert.equal(receipt.drift.order_only, true);
+  const usage = readFileSync(resolve("docs/usage.md"), "utf8").replace(/\s+/gu, " ");
+  assert.match(usage, /An order-only drift stays `tracker_changed` unless the reordered entries match a historical rendering profile\. The check then reports `rendering_changed`\./);
+  assert.match(usage, /The remedy follows the same writer check for reordered entries\. A historical profile match can still require manual repair\./);
   assert.doesNotMatch(receipt.message, /one-time regeneration/);
   assert.equal(receipt.regeneration_command, undefined);
   assert.equal(readFileSync(f.output, "utf8"), old);

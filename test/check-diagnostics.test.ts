@@ -39,6 +39,21 @@ test("only strict failure receipts include stale Unreleased rows", () => {
   }
 });
 
+test("receipts use the writer's indented ATX heading identities", () => {
+  const title = "# Changelog\n\n";
+  const pending = release("Unreleased", "Stale ([pm-stale](https://example.com/items/pm-stale.toon))")
+    .replace("## Unreleased", "  ## Unreleased ###") + "Pending context.\n\n";
+  const released = release("2.0.0", "Stable ([pm-stable](https://example.com/items/pm-stable.toon))")
+    .replace("## 2.0.0", "   ## 2.0.0 ##");
+  const before = title + pending + released;
+  const after = title + released.replace("Stable", "Updated");
+  for (const checkPending of [false, true]) {
+    const { drift } = describeCheckDrift(before, after, { items: [], checkPending }, {}, ["pm-changelog"]).details;
+    assert.equal(drift.items_removed, checkPending ? 1 : 0);
+    assert.deepEqual(drift.affected_sections, checkPending ? ["Unreleased", "2.0.0"] : ["2.0.0"]);
+  }
+});
+
 test("ordinary receipts preserve released hard breaks beside trailing pending notes", () => {
   const releaseWithBreak = release("2.0.0", "Stable  ");
   const pending = release("Unreleased", "Stale");

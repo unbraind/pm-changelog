@@ -155,8 +155,12 @@ The command uses the absolute path of the runtime that produced the diagnostic
 and preserves embedded quotes across the Windows argument parser. The pm
 extension includes the command in its default diagnostic. A rendering upgrade
 includes the `regeneration_argv` and `regeneration_shell` facts when the replay
-fits the diagnostic budget. An order-only drift stays `tracker_changed`.
-The remedy follows the same writer check for reordered entries.
+fits the diagnostic budget. An order-only drift stays `tracker_changed` unless
+the reordered entries match a historical rendering profile. The check then
+reports `rendering_changed`.
+
+The remedy follows the same writer check for reordered entries. A historical
+profile match can still require manual repair.
 Large PowerShell replay payloads travel through standard input to the launcher.
 If the native process still cannot accept the complete arguments, the diagnostic
 asks you to rerun the original command without the check flags.

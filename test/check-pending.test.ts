@@ -538,7 +538,7 @@ test("referenced definitions inside Unreleased still protect released headings",
 
     const unreleased = { id: "pending", status: "closed", title: "New pending work" };
     const prepended = writeChangelog({ ...options, items: [shipped, unreleased], mode: "prepend", check: true });
-    assert.doesNotMatch(prepended.markdown, /\/published/);
+    assert.match(prepended.markdown, /\[1\.0\.0\]: \/published/);
     assert.equal(prepended.changed, true, placement);
     assert.equal(prepended.classification, undefined);
     assert.equal(readFileSync(output, "utf8"), committed);

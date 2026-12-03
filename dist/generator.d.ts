@@ -263,6 +263,14 @@ export declare function compareVersionHeadings(a: string, b: string, fallback: s
  * both segments are numbers so `1.10.0` sorts above `1.9.0`, and lexically
  * otherwise so prerelease suffixes still order deterministically. */
 export declare function compareVersionStrings(a: string, b: string): number;
+interface MarkdownHeadingMatch {
+    index: number;
+    end: number;
+    heading: string;
+    marker: "#" | "##";
+}
+/** Read top-level ATX headings with their original line bounds. */
+export declare function findMarkdownHeadings(markdown: string, marker: "#" | "##" | "both", renderingVersion?: RenderingVersion): MarkdownHeadingMatch[];
 /** Extract heading identity and reuse release placement's zero-padding normalization,
  * while keeping malformed caller input on a bounded linear path. */
 export declare function normalizeReleaseHeadingKey(heading: string): string;
