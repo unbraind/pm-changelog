@@ -1606,6 +1606,40 @@ test("prepend checks leave release-shaped headings inside the configured title a
   }
 });
 
+test("writes refresh pending notes interleaved with a configured title", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-interleaved-pending-title-"));
+  t.after(() => removeGitFixture(dir));
+  const output = join(dir, "CHANGELOG.md");
+  const heading = "# Changelog\n\n";
+  const continuation = "## Published\n\nVersion overview.\n\n";
+  const title = "Changelog\n\n## Published\n\nVersion overview.";
+  const guide = "[guide]: /published";
+  const stale = `## Unreleased\n\n- Stale pending notes\n\n${guide}\n\n`;
+  const published = "## 1.0.0\n\n- [Guide][guide]  \n";
+  const items = [{ id: "fresh", title: "Current delivery", type: "Feature", status: "closed" }];
+  for (const mode of ["prepend", "replace"] as const) {
+    const options = { output, items, title, mode };
+    const generated = createChangelog(options).markdown.slice((heading + continuation).length);
+    const expected = heading + guide + "\n\n" + continuation + generated + "\n" + published;
+    writeFileSync(output, heading + stale + continuation + published);
+    assert.equal(writeChangelog({ ...options, checkPending: true }).markdown, expected);
+    assert.equal(writeChangelog(options).markdown, expected);
+    assert.equal(readFileSync(output, "utf8"), expected);
+    assert.equal(writeChangelog({ ...options, check: true }).changed, false);
+  }
+
+  const titleOnly = heading + stale + continuation.trimEnd() + "\n";
+  writeFileSync(output, titleOnly);
+  assert.equal(writeChangelog({ output, title, mode: "prepend", items: [] }).markdown, titleOnly);
+
+  writeFileSync(output, titleOnly);
+  const promote = { output, title, mode: "prepend" as const, items, version: "2.0.0" };
+  assert.equal(writeChangelog(promote).markdown, createChangelog(promote).markdown);
+
+  writeFileSync(output, heading + "## Unreleased\n\nNo changes.\n\n" + continuation.trimEnd() + "\n");
+  assert.equal(writeChangelog({ output, title, mode: "prepend", items: [] }).markdown, heading + continuation.trimEnd() + "\n");
+});
+
 test("copied reference definitions preserve a multiline Appendix title on subsequent writes", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "pm-appendix-reference-title-"));
   t.after(() => removeGitFixture(dir));

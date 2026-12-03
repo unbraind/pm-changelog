@@ -7,7 +7,7 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#340","github_author:unbraind"
 created_at: "2026-11-11T08:05:31Z"
-updated_at: "2026-12-03T15:49:48.181Z"
+updated_at: "2026-12-03T15:59:23.222Z"
 author: pm-github
 acceptance_criteria: "Regeneration keeps every released section byte for byte across the classifier upgrade and applies the new precedence to Unreleased.; Repaired Issue, Bug, Bugfix and Defect items default to Fixed before title-only CVE or deprecation signals.; Markdown, structured sections, summaries and claim categories agree on release-specific grouping.; Document the five supported filename extensions and the category for the PDF control in Unreleased.; Warn once per item with a qualifying Fixed occurrence across visible release windows even when an earlier occurrence is Added."
 deferred_fields[2]{field,reason}:
@@ -15,7 +15,7 @@ deferred_fields[2]{field,reason}:
   estimated_minutes,Imported from GitHub issue #340. Required fields can be filled after triage.
 expected_result: "Unreleased entries use explicit type and tags, then the repaired bug-type default, then title prose. A changelog update preserves every released section byte for byte, including trailing blank lines, and writes newly inserted versions in the file line-ending style."
 actual_result: "Full regeneration matched all 55,802 bytes and 133 released sections in the 2026.11.30 tag (SHA-256 cadfc2e6df6b3f6447044eb57afbe8dd97e17b610bb1dfb72a51f47e9535d134). The 2026.10.23 entry pmc-txk1 is Fixed. In the mixed-release fixture the pending Feature changed from Fixed to Added while both release bodies retained their published bytes in replace and prepend. Markdown, JSON, summaries, claim categories, lint and semver agree. All four repaired bug types retained Fixed for title-only CVE and deprecation, with explicit security tag and Task controls. Five named files passed 116/116 locally. After extending the byte checks to missing and extra terminal newlines, the five linked regressions passed through pm, four writer compatibility cases passed, and all six isolated regressions passed after undoing their respective reverts. The writer now retains the original CRLF bytes on a no-op and preserves an equivalent preamble during a pending change. The linked two-regression run passed and independent preamble, no-op, first-newline and whole-section fixture reverts each failed. The README lists .md, .mdx, .rst, .adoc and .txt as the filename exclusions and gives PDF as a title-keyword control. The linked regression passed for bare and quoted paths, and the category-precedence file passed 51/51. Defect-title lint emits one warning when an item appears as Added in Unreleased and Fixed in two named releases at a shared inclusive boundary. The linked regression passed and the category-precedence file passed 52/52."
-comments[161]{created_at,author,text}:
+comments[164]{created_at,author,text}:
   "2026-11-29T19:55:04.956Z",codex-agent,"Confirmed with the shipped SDK at 9776e9f. A release-tagged Task naming the dependency-security doc renders as Security while its neutral sibling renders as Other. A feature tag loses to deprecated prose, a refactor tag loses to fix prose, and a repaired Issue loses to security prose. The explicit security tag control renders as Security. Plan: order all category signals by source, keep genuine title fallbacks and exact historical rendering, and verify consumer projections."
   "2026-11-29T19:59:19.981Z",codex-agent,"Behavioral revert in a disposable source copy: restoring only classifyItem from 9776e9f failed 13 of 24 category-precedence tests (11 controls passed). Failures covered both reported doc titles, the security/deprecation/fix precedence collisions, the bug-like type default, public projections and semver/lint. Restoring the fixed function passed 24/24."
   "2026-11-29T20:05:23.215Z",codex-agent,Declared the operator regeneration action for this rendering revision. Apply the rendering-change tag at verified closure so release preparation can attribute the action to its actual delivery.
@@ -177,6 +177,9 @@ comments[161]{created_at,author,text}:
   "2026-12-03T15:48:06.671Z",codex-sol,"Greptile P1 on cf53b73 reproduced: a version-shaped title subheading must not take part in release matching. Recognize the configured title separately and record any interleaved Unreleased range for reference comparison, while rejecting intervening published headings as title content."
   "2026-12-03T15:48:47.311Z",codex-sol,"PRRT_kwDOSfkApc6_PZZi revert proof: restored only level-two matching inside the configured title. The release-shaped-title regression in test/generator.test.ts failed with exit 1 when prepend mistook the overview heading for the release. The fixed path also passes the two historical pending-reference checks in test/check-pending.test.ts."
   "2026-12-03T15:49:40.483Z",codex-sol,"Restored and verified the title-boundary fix. The 15 linked Node 26 cases pass, including version and Unreleased lookalikes in configured content, existing pending-reference receipts, and real release headings between title fragments. Rebuilt dist and passed npm and Bun typechecks, docstring, production audit and pack gates."
+  "2026-12-03T15:58:24.652Z",codex-sol,"Greptile P1 on d35ce4c reproduced: a pending section interleaved with the configured title could survive a refresh. Apply the captured range during prepend and replace. Cover refresh, promotion, empty cleanup, retention with no update, and references used by released notes."
+  "2026-12-03T15:58:47.269Z",codex-sol,"PRRT_kwDOSfkApc6_PwHQ revert proof: disabled only omission of the captured interleaved pending range in a disposable copy. The interleaved-writer regression in test/generator.test.ts failed with exit 1 when stale pending notes survived the refresh."
+  "2026-12-03T15:59:19.423Z",codex-sol,"Restored and verified the interleaved-pending writer fix. All 16 linked Node 26 cases pass, including refresh in both write modes and write-then-check agreement. Rebuilt dist and passed npm and Bun typechecks, docstring, production audit and pack gates."
 files[26]:
   - path: CHANGELOG.md
     scope: project
@@ -240,7 +243,7 @@ files[26]:
   - path: test/shipped-docs.test.ts
     scope: project
     note: Checks that the published-byte guarantee states both refresh exceptions.
-tests[38]:
+tests[39]:
   - command: node --test --test-concurrency=2 test/category-precedence.test.ts
     scope: project
     provenance:
@@ -507,6 +510,13 @@ tests[38]:
     provenance:
       author: codex-sol
       created_at: "2026-12-03T15:48:51.671Z"
+      source_kind: local_mutation
+      source_ref: fix/classify-by-type-and-tags-before-title
+  - command: PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 NPM_CONFIG_USERCONFIG=/dev/null node --test --test-concurrency=2 --test-name-pattern='ATX heading shape|backfills stay|version examples stay|introductory headings|refreshes a named milestone|multiline titles containing Appendix|release-shaped headings inside|refresh pending notes interleaved|copied reference definitions preserve|prepend preserves displaced|historical rendering preserves a whitespace-only|referenced definitions inside Unreleased|retained reference links and images|dotless i is distinct|retained pre-2026.11.7 ordering|receipts use the writer' test/generator.test.ts test/check-pending.test.ts test/check-generator-drift.test.ts test/check-diagnostics.test.ts
+    scope: project
+    provenance:
+      author: codex-sol
+      created_at: "2026-12-03T15:58:49.014Z"
       source_kind: local_mutation
       source_ref: fix/classify-by-type-and-tags-before-title
 docs[3]{path,scope,note}:

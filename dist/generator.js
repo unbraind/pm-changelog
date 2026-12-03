@@ -1709,7 +1709,9 @@ function titleAcrossPendingNotes(markdown, title, version) {
     if (fromMarkdown(before).children.some(node => node.type !== "definition"))
         return undefined;
     const end = continuationStart + continuation.length;
-    return pending ? { end, pending: [firstLineEnd + pending.index, continuationStart] } : { end };
+    return pending ? {
+        end, pending: { start: firstLineEnd + pending.index, headingEnd: firstLineEnd + pending.end, end: continuationStart },
+    } : { end };
 }
 /** Find releases and trailing appendices. An explicit appendix heading
  * keeps its subsections after the last release is removed. Known release
@@ -1792,14 +1794,16 @@ function updateChangelogBlocks(existing, generated, mode, title, version, prepar
     const preambleText = withFileEnding(trimMarkdownBlankLinesAtEnd(generatedPreamble));
     // Once the last release is removed, an unchanged multiline title can still
     // have level-one headings of its own before any surviving appendices.
-    const preamblePrefix = existing.startsWith(preambleText) ? preambleText.length : configuredTitleEnd(existing, title, version);
+    const existingTitle = configuredTitleBounds(existing, title, version);
+    const preamblePrefix = existing.startsWith(preambleText) ? preambleText.length : existingTitle?.end ?? 0;
+    const titlePending = existingTitle?.pending;
     const preparedHeading = preparedBlock && atxHeadingText(preparedBlock.heading);
     const prepared = incoming.find(section => section.heading === preparedHeading);
     const draftKey = prepared?.key ?? (preparedBlock?.selectedEmpty ? normalizeReleaseHeadingKey(preparedHeading) : undefined);
     const windowOrder = new Map(orderedWindows?.map((window, index) => [normalizeReleaseHeadingKey(atxHeadingText(window.heading)), index]));
     const knownKeys = new Set([...incoming.map(section => section.key), draftKey, ...windowOrder.keys()]);
     const previous = changelogBlocks(existing, version, preamblePrefix, knownKeys);
-    if (!previous.length) {
+    if (!previous.length && !titlePending) {
         const merged = mode === "prepend" ? mergeChangelog(existing, generated, { title }, version) : replaceChangelog(existing, generated);
         return { ...merged, markdown: withFileEnding(merged.markdown) };
     }
@@ -1807,13 +1811,16 @@ function updateChangelogBlocks(existing, generated, mode, title, version, prepar
     const additions = incoming.filter(section => section === prepared || section.key === UNRELEASED_HEADING_KEY || !existingKeys.has(section.key));
     const hasPending = incoming.some(section => section.key === UNRELEASED_HEADING_KEY);
     const promote = incoming[0] && !hasPending && !existingKeys.has(incoming[0].key);
+    const replacePending = mode === "replace" || hasPending || promote;
+    const omittedPending = titlePending && (replacePending
+        || isEmptyUnreleasedBody(existing.slice(titlePending.headingEnd, titlePending.end))) ? titlePending : undefined;
     const retained = previous.filter(section => {
         // Match the prepared version even when its existing heading has a stale date.
         if (draftKey !== undefined && section.key === draftKey)
             return false;
         if (section.key !== UNRELEASED_HEADING_KEY)
             return true;
-        if (mode === "replace" || hasPending || promote)
+        if (replacePending)
             return false;
         return !isEmptyUnreleasedBody(existing.slice(section.headingEnd, section.end));
     });
@@ -1829,26 +1836,31 @@ function updateChangelogBlocks(existing, generated, mode, title, version, prepar
             return leftIndex < rightIndex;
         return right !== UNRELEASED_HEADING_KEY && (left === UNRELEASED_HEADING_KEY || compareVersionStrings(left, right) > 0);
     };
-    const priorPreamble = existing.slice(0, previous[0].index);
-    const samePreamble = sameChangelogText(trimMarkdownBlankLinesAtEnd(priorPreamble), trimMarkdownBlankLinesAtEnd(generatedPreamble));
-    let preamble = priorPreamble;
+    const priorPreamble = existing.slice(0, previous[0]?.index ?? existing.length);
+    const retainedPreamble = omittedPending
+        ? priorPreamble.slice(0, omittedPending.start) + priorPreamble.slice(omittedPending.end) : priorPreamble;
+    const samePreamble = sameChangelogText(trimMarkdownBlankLinesAtEnd(retainedPreamble), trimMarkdownBlankLinesAtEnd(generatedPreamble));
+    let preamble = retainedPreamble;
     if (!retained.length && !additions.length) {
         preamble = mode === "replace"
-            ? withFileEnding(generatedPreamble) : trimMarkdownBlankLinesAtEnd(priorPreamble) + ending;
+            ? withFileEnding(generatedPreamble) : trimMarkdownBlankLinesAtEnd(retainedPreamble) + ending;
     }
     else if (mode === "replace") {
         if (!samePreamble)
             preamble = preambleText + ending.repeat(2);
     }
-    else if (additions.length && !findMarkdownHeadings(priorPreamble, "#", version).length) {
-        preamble = withFileEnding(`# ${title ?? DEFAULT_TITLE}\n\n`) + priorPreamble;
+    else if (additions.length && !findMarkdownHeadings(retainedPreamble, "#", version).length) {
+        preamble = withFileEnding(`# ${title ?? DEFAULT_TITLE}\n\n`) + retainedPreamble;
     }
     const parts = [preamble];
     const skipped = [];
     if (mode === "replace" && !samePreamble)
         skipped.push([0, priorPreamble.length]);
+    else if (omittedPending)
+        skipped.push([omittedPending.start, omittedPending.end]);
     const retainedSet = new Set(retained);
-    let action = mode === "prepend" && retained.length === previous.length ? "inserted" : "replaced";
+    let action = mode === "prepend" && !omittedPending
+        && retained.length === previous.length ? "inserted" : "replaced";
     const incomingByKey = new Map(incoming.map(section => [section.key, section]));
     const trailingAppendix = previous.findIndex(section => section.key === undefined);
     let index = 0;
@@ -1886,8 +1898,9 @@ function updateChangelogBlocks(existing, generated, mode, title, version, prepar
             parts.push(section.markdown);
         }
     }
-    if (index < additions.length && retained.at(-1) === previous.at(-1)) {
-        const tail = retained.at(-1).markdown;
+    const lastRetained = retained.at(-1);
+    if (index < additions.length && lastRetained && lastRetained === previous.at(-1)) {
+        const tail = lastRetained.markdown;
         const { openFence } = scanMarkdownHeadings(tail, "##", version);
         if (openFence) {
             const lineBreak = isLineTerminator(tail.at(-1)) ? "" : ending;
@@ -1898,13 +1911,13 @@ function updateChangelogBlocks(existing, generated, mode, title, version, prepar
         insert(index + 1 < additions.length);
     if (mode === "replace" || skipped.length > 0) {
         const definitions = copyDisplacedReferenceDefinitions(existing, skipped, parts.join(""));
-        if (definitions === undefined && preamble !== priorPreamble) {
+        if (definitions === undefined && preamble !== retainedPreamble) {
             // Preserve definitions in place when case-folding protection is unavailable.
-            const priorTitle = findMarkdownHeadings(priorPreamble, "#", version)[0];
+            const priorTitle = findMarkdownHeadings(retainedPreamble, "#", version)[0];
             const titleLine = generatedPreamble.split("\n", 1)[0];
             parts[0] = priorTitle
-                ? priorPreamble.slice(0, priorTitle.index) + titleLine + priorPreamble.slice(priorTitle.end)
-                : titleLine + ending.repeat(2) + priorPreamble;
+                ? retainedPreamble.slice(0, priorTitle.index) + titleLine + retainedPreamble.slice(priorTitle.end)
+                : titleLine + ending.repeat(2) + retainedPreamble;
         }
         else if (definitions?.length) {
             // Replace supplies a title. In prepend, only an added section can
@@ -1932,9 +1945,9 @@ function withoutPendingNotes(original, mode, renderingVersion, preparedHeading, 
     const preparedBodies = [];
     let cursor = 0;
     if (title?.pending) {
-        parts.push(markdown.slice(0, title.pending[0]));
-        pending.push(title.pending);
-        cursor = title.pending[1];
+        parts.push(markdown.slice(0, title.pending.start));
+        pending.push([title.pending.start, title.pending.end]);
+        cursor = title.pending.end;
     }
     for (const block of blocks) {
         if (block.key === undefined)
