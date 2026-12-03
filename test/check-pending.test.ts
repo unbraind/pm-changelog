@@ -293,11 +293,12 @@ for (const operation of ["refresh", "remove"] as const) {
     const output = join(dir, "CHANGELOG.md");
     const heading = "2.0.0";
     const items = operation === "refresh" ? [{ id: "draft", title: "Current draft notes", type: "Feature", status: "closed" }] : [];
-    const options = { items, output, dependencyUpdates: false,
+    const title = "Changelog\n\n# Context\n\nProject notes.";
+    const options = { items, output, title, dependencyUpdates: false,
       releaseWindows: [{ heading, releaseTag: "v2.0.0", pending: true as const }] };
     const draft = "## 2.0.0\n\n### Added\n\n- Stale note\n\n### Fixed\n\n- Another stale note\n\n```md\n# Example only\n```\n\n";
     const expectedDraft = operation === "refresh" ? "## 2.0.0\n\n### Added\n\n- Current draft notes (draft)\n\n" : "";
-    const header = "# Changelog\n\n";
+    const header = `# ${title}\n\n`;
     for (const ending of ["\n", "\r\n"]) {
       const file = (text: string): string => text.replaceAll("\n", ending);
       const appendix = file("# Appendix\n\n| data |  \n\n### Examples\n\n- Keep this  ");

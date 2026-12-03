@@ -1676,7 +1676,8 @@ function findMarkdownHeadings(markdown, marker, renderingVersion = RENDERING_VER
 function changelogBlocks(markdown, version) {
     const marker = RENDERING_PROFILES[version].metadataFirst ? "both" : "##";
     const { matches } = scanMarkdownHeadings(markdown, marker, version);
-    const firstBlock = matches[0]?.marker === "#" ? 1 : 0;
+    const firstRelease = matches.findIndex(match => match.marker === "##");
+    const firstBlock = firstRelease >= 0 ? firstRelease : 1;
     return matches.slice(firstBlock).map((match, index) => {
         const end = matches[firstBlock + index + 1]?.index ?? markdown.length;
         return {
@@ -1725,12 +1726,17 @@ function separatorBeforeRelease(markdown, ending) {
 function updateChangelogBlocks(existing, generated, mode, title, version, preparedBlock, orderedWindows, verifyPublished) {
     const ending = existing.match(/\r\n|[\n\r\u2028\u2029]/u)?.[0] ?? "\n";
     const withFileEnding = (markdown) => markdown.replace(/\r\n|[\n\r\u2028\u2029]/gu, ending);
-    const previous = changelogBlocks(existing, version);
+    const incoming = changelogBlocks(generated, version).filter(section => section.key !== undefined);
+    const generatedPreamble = generated.slice(0, incoming[0]?.index ?? generated.length);
+    const preambleText = withFileEnding(trimMarkdownBlankLinesAtEnd(generatedPreamble));
+    // Once the last release is removed, an unchanged multiline title can still
+    // have level-one headings of its own before any surviving appendices.
+    const preamblePrefix = existing.startsWith(preambleText) ? preambleText.length : 0;
+    const previous = changelogBlocks(existing, version).filter(section => section.index >= preamblePrefix);
     if (!previous.length) {
         const merged = mode === "prepend" ? mergeChangelog(existing, generated, { title }, version) : replaceChangelog(existing, generated);
         return { ...merged, markdown: withFileEnding(merged.markdown) };
     }
-    const incoming = changelogBlocks(generated, version).filter(section => section.key !== undefined);
     const prepared = incoming.find(section => section.heading === preparedBlock?.heading);
     const draftKey = prepared?.key ?? (preparedBlock?.selectedEmpty ? releaseBlockKey(preparedBlock.heading, version) : undefined);
     const existingKeys = new Set(previous.map(section => section.key));
@@ -1762,27 +1768,25 @@ function updateChangelogBlocks(existing, generated, mode, title, version, prepar
         return right !== UNRELEASED_HEADING_KEY && (left === UNRELEASED_HEADING_KEY || compareVersionStrings(left, right) > 0);
     };
     const priorPreamble = existing.slice(0, previous[0].index);
-    const generatedPreamble = generated.slice(0, incoming[0]?.index ?? generated.length);
+    const samePreamble = sameChangelogText(trimMarkdownBlankLinesAtEnd(priorPreamble), trimMarkdownBlankLinesAtEnd(generatedPreamble));
     let preamble = priorPreamble;
     if (!retained.length && !additions.length) {
         preamble = mode === "replace"
             ? withFileEnding(generatedPreamble) : trimMarkdownBlankLinesAtEnd(priorPreamble) + ending;
     }
     else if (mode === "replace") {
-        /** Compare preambles without treating their separator as prose. */
-        const samePreamble = (candidate) => sameChangelogText(trimMarkdownBlankLinesAtEnd(priorPreamble), trimMarkdownBlankLinesAtEnd(candidate));
-        if (!samePreamble(generatedPreamble)) {
-            preamble = withFileEnding(trimMarkdownBlankLinesAtEnd(generatedPreamble)) + ending.repeat(2);
-        }
+        if (!samePreamble)
+            preamble = preambleText + ending.repeat(2);
     }
     else if (additions.length && !findMarkdownHeadings(priorPreamble, "#", version).length) {
         preamble = withFileEnding(`# ${title ?? DEFAULT_TITLE}\n\n`) + priorPreamble;
     }
     const parts = [preamble];
     const skipped = [];
-    if (preamble !== priorPreamble)
+    if (!samePreamble)
         skipped.push([0, priorPreamble.length]);
     const retainedSet = new Set(retained);
+    let action = mode === "prepend" && retained.length === previous.length ? "inserted" : "replaced";
     const incomingByKey = new Map(incoming.map(section => [section.key, section]));
     let trailingAppendix = previous.length;
     while (trailingAppendix > 0 && previous[trailingAppendix - 1].key === undefined)
@@ -1813,6 +1817,7 @@ function updateChangelogBlocks(existing, generated, mode, title, version, prepar
         const body = existing.slice(section.headingEnd, section.end);
         const expectedBody = expected?.markdown.slice(expected.headingEnd - expected.index);
         if (expectedBody !== undefined && !sameChangelogText(trimMarkdownBlankLinesAtEnd(body), trimMarkdownBlankLinesAtEnd(expectedBody))) {
+            action = "replaced";
             parts.push(existing.slice(section.index, section.headingEnd)
                 + withFileEnding(trimMarkdownBlankLinesAtEnd(expectedBody))
                 + ending.repeat(section.end === existing.length && index === additions.length ? 1 : 2));
@@ -1842,17 +1847,15 @@ function updateChangelogBlocks(existing, generated, mode, title, version, prepar
                 : titleLine + ending.repeat(2) + priorPreamble;
         }
         else if (definitions?.length) {
-            const titleHeading = findMarkdownHeadings(preamble, "#", version)[0];
-            const titleEnd = titleHeading?.end ?? 0;
-            parts[0] = preamble.slice(0, titleEnd) + (titleEnd ? ending.repeat(2) : "")
+            const titleEnd = preamble.search(/[\r\n\u2028\u2029]/u);
+            parts[0] = preamble.slice(0, titleEnd) + ending.repeat(2)
                 + definitions.join(ending) + ending.repeat(2)
                 + trimMarkdownStart(preamble.slice(titleEnd), version);
         }
     }
     const markdown = parts.join("");
     const changed = markdown !== existing;
-    return { markdown, changed, action: !changed ? "unchanged"
-            : mode === "prepend" && retained.length === previous.length ? "inserted" : "replaced" };
+    return { markdown, changed, action: changed ? action : "unchanged" };
 }
 /** Omit pending notes using the selected writer's heading boundaries.
  * Keep the prepared heading itself and the references used by retained text. */

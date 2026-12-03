@@ -50,9 +50,8 @@ function referenceDefinitionsInUse(markdown, skipped) {
     const children = fromMarkdown(source, { mdastExtensions: [{ exit: {
                     /** Capture the source spelling without blockquote or list prefixes. */
                     definitionLabel(token) {
-                        const node = this.stack.at(-1);
-                        if (node?.type === "definition")
-                            sourceLabels.set(node, this.sliceSerialize(token));
+                        const definition = this.stack.at(-1);
+                        sourceLabels.set(definition, this.sliceSerialize(token));
                     },
                 } }] }).children;
     const topLevel = new Set(children);

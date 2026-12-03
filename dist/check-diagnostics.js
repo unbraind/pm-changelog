@@ -374,7 +374,8 @@ function manualCheckRemedy(parsed, invocation, hostPreview) {
     const source = hostPreview ? "the preview’s JSON `changelog` field" : "the preview";
     const instructions = `Remedy: Manual repair required. Review and apply the changes from ${source}. Rerun the check.`;
     if (preview.omission_reason)
-        return instructions + "\n" + preview.message;
+        return instructions
+            + "\nRun the original options privately with --check-preview in place of the check flag.";
     return instructions + "\n" + (preview.command === undefined
         ? "For the preview, replay the original pipe with the same input, use --check-preview in place of the check flag and omit --json."
         : `Preview: ${preview.command}`);

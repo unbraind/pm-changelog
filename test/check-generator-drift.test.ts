@@ -825,6 +825,14 @@ test("standalone diagnostics withhold a credential-bearing regeneration", async 
     assert.deepEqual(receipt.regeneration_argv, []);
     assert.equal(receipt.regeneration_input_required, true);
     assert.doesNotMatch(checked.stdout, /synthetic-title-marker/);
+
+    writeFileSync(f.output, current.replace("Delivered check-alpha", "Changed published entry"));
+    const manual = f.run([...args, "--check-pending", "--json", "--no-check-diff"]);
+    assert.equal(manual.status, 1, manual.stderr);
+    const manualReceipt = JSON.parse(manual.stdout);
+    assert.match(manualReceipt.remedy, /original options privately with --check-preview/);
+    assert.equal(manualReceipt.regeneration_command, undefined);
+    assert.doesNotMatch(manual.stdout + manual.stderr, /synthetic-title-marker/);
   }
 });
 
@@ -1385,6 +1393,18 @@ test("registered generate checks budget the structured receipt for both JSON fla
     assert.equal(receipt.details.regeneration_argv, undefined);
     assert.equal(receipt.details.regeneration_argv_json, undefined);
   }
+
+  const longTitle = title.padEnd(5500, "x");
+  writeFileSync(f.output, current.replace(title, longTitle).replace("Delivered check-alpha", "Changed published entry"));
+  const manual = spawnSync(host.bin, [...host.argsPrefix, "--json", ...flags.slice(0, -1), `--title=${longTitle}`, "--check-pending"],
+    { cwd: f.cwd, encoding: "utf8", env: { ...process.env, PM_TELEMETRY_DISABLED: "1", PM_SENTRY_DISABLED: "1" } });
+  assert.equal(manual.status, 1, manual.stderr);
+  const manualReceipt = JSON.parse(manual.stdout || manual.stderr);
+  assert.equal(manualReceipt.code, "tracker_changed");
+  assert.match(manualReceipt.detail, /Manual repair required\. Review a read-only check preview\./u);
+  assert.ok(manualReceipt.details.drift);
+  assert.equal(manualReceipt.details.regeneration_argv, undefined);
+  assert.doesNotMatch(manual.stdout + manual.stderr, /--title=|regeneration_replay=rerun_original/u);
 });
 
 test("hosted replay budgets count UTF-8 bytes and JSON escaping across the whole bundle", () => {
@@ -1559,10 +1579,9 @@ test("retained pre-2026.11.7 ordering is rendering_changed with its original upg
       `previous_rendering_version=${PREVIOUS_RENDERING_VERSION}`,
       "rendering_changed_in=2026.11.7",
       "compared_rendering_version=2026.11.6",
-      `regeneration_argv=${error.context.details?.regeneration_argv_json ?? JSON.stringify(hostedReceiptArgv(error.context.details))}`,
-      `regeneration_shell=${error.context.details?.regeneration_shell}`,
     ]);
     assert.match(error.message, /matches rendering profile 2026\.11\.6/);
+    assert.match(error.message, /Manual repair required/);
     assert.doesNotMatch(error.message, /committed rendering/);
     return true;
   });

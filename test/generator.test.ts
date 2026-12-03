@@ -1430,6 +1430,7 @@ test("prepend checks and writes share ATX release identity", (t) => {
   writeFileSync(output, header + matching.replace("No changes.", "Stale notes") + literal);
   const stale = writeChangelog({ ...options, check: true });
   assert.equal(stale.changed, true);
+  assert.equal(stale.action, "replaced");
   assert.equal(stale.markdown, header + matching + literal);
 });
 
@@ -1534,6 +1535,13 @@ test("replace preserves preamble definitions used by published notes", (t) => {
     assert.equal(writeChangelog(options).markdown, "# Release notes\n\n" + originalPreambleBody + occupiedRelease);
     assert.equal(writeChangelog({ ...options, checkPending: true }).changed, false);
   }
+
+  // A new title may exhaust the available markers while the old labels still parse.
+  const dotlessRelease = "## 2.0.0\n\n- [Guide][guıde]\n";
+  const dotlessPreamble = "# Changelog\n\n[guıde]: /published\n\n";
+  writeFileSync(output, dotlessPreamble + dotlessRelease);
+  assert.equal(writeChangelog({ ...options, title: `Release notes\n\n${occupied}` }).markdown,
+    "# Release notes\n\n[guıde]: /published\n\n" + dotlessRelease);
 });
 
 test("backfill inserts CRLF blocks in version order around published bytes", (t) => {
