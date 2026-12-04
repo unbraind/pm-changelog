@@ -1,0 +1,12 @@
+id: pmc-8nml
+title: Track CRLF checks in the pm-ops changelog wrapper
+description: The downstream wrapper still fails its own read-only comparison after a CRLF-only checkout. Reproduced on its public source at e5c9fd9 with a synthetic release. Follow up in pm-ops and preserve its empty-release wording.
+type: Issue
+status: open
+priority: 2
+tags[1]: "gh:unbraind/pm-ops#338"
+created_at: "2026-11-29T17:33:43.222Z"
+updated_at: "2026-11-29T17:33:43.222Z"
+author: codex-agent
+github_url: "https://github.com/unbraind/pm-ops/issues/338"
+body: ""

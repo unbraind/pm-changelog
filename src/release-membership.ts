@@ -5,7 +5,7 @@ import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } 
 
 import { parseItemDocument, readSettingsWithMetadata, SETTINGS_DEFAULTS } from "@unbrained/pm-cli/sdk";
 
-import { createChangelog } from "./generator.ts";
+import { sourceReleaseSections } from "./generator.ts";
 import type { GenerateChangelogOptions, PmItem } from "./types.ts";
 
 /** Immutable Git blob identity and the SDK parser format selected by its path. */
@@ -77,7 +77,7 @@ async function resolveGitReleaseEvidence(
   }
   const trackerPath = relative(cwd, realpathSync(pmRoot)).split(sep).join("/");
   const trackerPrefix = trackerPath ? `${trackerPath}/` : "";
-  const sections = createChangelog({ ...options, releaseMembership: undefined }).sections;
+  const sections = sourceReleaseSections({ ...options, releaseMembership: undefined });
   let pending: PmItem[] = [];
   for (const window of [...windows].reverse()) {
     const original = sections.find((section) => section.heading === window.heading)!.items;

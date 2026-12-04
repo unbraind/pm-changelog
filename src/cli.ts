@@ -25,12 +25,11 @@ import { countNonChangeClosures } from "./closure-policy.ts";
 
 import { checkItemLinks } from "./item-links.ts";
 import { createUnifiedDiff, DEFAULT_MAX_DIFF_LINES } from "./diff.ts";
-import { diagnoseCheckDrift, regenerationCommand, trackerReorderExplanation } from "./check-drift.ts";
+import { PENDING_ONLY_MESSAGE, PENDING_ONLY_REMEDY } from "./check-drift.ts";
+import { describeCheckDrift } from "./check-diagnostics.ts";
 import {
   RENDERING_VERSION,
   PREVIOUS_RENDERING_VERSION,
-  HISTORICAL_RENDERING_VERSIONS,
-  RENDERING_PROFILES,
   assertRequestedRelease,
   requestedReleaseSuppressed,
   MissingRequestedReleaseError,
@@ -127,6 +126,8 @@ interface CliOptions {
   mode: "replace" | "prepend";
   checkLinks: boolean;
   check: boolean;
+  checkPending: boolean;
+  checkPreview: boolean;
   checkDiff: boolean;
   explain: boolean;
   githubOutput: boolean;
@@ -185,6 +186,8 @@ const KNOWN_OPTIONS = [
   "--changelog-json",
   "--check",
   "--check-links",
+  "--check-pending",
+  "--check-preview",
   "--conventional",
   "--contributors",
   "--dependency-updates",
@@ -341,11 +344,13 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
       generationOptions, trackerRoot,
     ));
   }
-  // Full-file history preserves sectionless releases. Extraction and limited
-  // history still require the requested version so an older release cannot
-  // stand in for it. The pending opt-out retains its existing narrow meaning.
-  if (!requestedReleaseSuppressed(generationOptions) &&
-      (!options.allReleaseTags || options.stdout || options.limit !== undefined || options.sinceVersion !== undefined)) assertRequestedRelease(generationOptions);
+  // The full-file history exception also applies to a Markdown check preview.
+  // Read-only projections and limited history still require the requested version.
+  const projectedOutput = options.auditEvidence || options.summary || options.changelogJson
+    || options.suggestSemver || options.format === "json";
+  const fullFileHistory = options.allReleaseTags && (!options.stdout || options.checkPreview)
+    && !projectedOutput && options.limit === undefined && options.sinceVersion === undefined;
+  if (!fullFileHistory && !requestedReleaseSuppressed(generationOptions)) assertRequestedRelease(generationOptions);
   if (options.auditEvidence) {
     const receipts = options.auditReceipts === undefined ? [] : parseClaimTestReceipts(readFileSync(options.auditReceipts, "utf-8"));
     const report = auditChangelogClaims(generationOptions, receipts);
@@ -429,38 +434,32 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
       output: outputPath,
       mode: options.mode,
       check: options.check,
+      checkPending: options.checkPending,
     });
     const summary = buildSummary(options, result, outputPath, selectionReport);
     let driftMessage: string | undefined;
     if (options.check && result.changed) {
       const committed = existsSync(outputPath) ? readFileSync(outputPath, "utf-8") : "";
-      const diagnosis = diagnoseCheckDrift(committed, result.markdown, RENDERING_VERSION, HISTORICAL_RENDERING_VERSIONS.map((version) => ({
-        version, changedIn: RENDERING_PROFILES[version].changedIn,
-        render: () => writeChangelog({ ...generationOptions, output: outputPath, mode: options.mode, check: true }, version).markdown,
-      })));
-      const { classification } = diagnosis;
-      summary.rendering_changed_in = diagnosis.changedIn;
-      summary.compared_rendering_version = diagnosis.comparedVersion;
-      summary.classification = classification;
-      driftMessage = `Drift classification: ${classification}.`;
-      if (classification !== "tracker_changed") {
-        const guidance = regenerationCommand(regenerationOptions, ["node", fileURLToPath(import.meta.url)]);
-        summary.regeneration_command = guidance.command;
-        summary.regeneration_argv = guidance.argv;
-        summary.regeneration_input_required = guidance.input_required;
-        summary.regeneration_shell = guidance.shell;
-        driftMessage += `${classification === "rendering_changed" ? ` The generator's rendering changed in ${diagnosis.changedIn} (matches rendering profile ${diagnosis.comparedVersion});` : " Entry order changed within existing sections;"} ${guidance.message} this is a one-time regeneration after a pm-changelog upgrade.`;
-      }
-      if (classification === "tracker_changed") driftMessage += trackerReorderExplanation(committed, result.markdown);
+      const diagnosis = describeCheckDrift(committed, result.markdown, { ...generationOptions, output: outputPath, mode: options.mode,
+        checkPending: options.checkPending },
+        regenerationOptions, [process.execPath, fileURLToPath(import.meta.url)]);
+      Object.assign(summary, { classification: diagnosis.classification, ...diagnosis.details });
+      driftMessage = diagnosis.message;
       summary.message = driftMessage;
     }
 
+    if (result.classification) {
+      summary.classification = result.classification;
+      summary.remedy = PENDING_ONLY_REMEDY;
+      summary.message = (result.message ?? PENDING_ONLY_MESSAGE) + "\n" + PENDING_ONLY_REMEDY;
+      console.error(summary.message);
+    }
     if (options.githubOutput) writeGitHubOutput(summary);
     if (options.githubStepSummary) writeGitHubStepSummary(result.markdown);
     if (options.json) {
       process.stdout.write(stringifyUnicodeOutput(summary) + "\n");
     } else if (options.check) {
-      console.error(result.changed ? `Changelog is out of date: ${outputPath}` : `Changelog is up to date: ${outputPath}`);
+      if (!result.classification) console.error(result.changed ? `Changelog is out of date: ${outputPath}` : `Changelog is up to date: ${outputPath}`);
       if (driftMessage) console.error(driftMessage);
     } else {
       console.error(`Wrote ${outputPath}`);
@@ -481,38 +480,37 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
     return;
   }
 
-  const generated = createChangelog(generationOptions);
-  const existing = options.mode === "prepend" && existsSync(outputPath)
+  const preview = options.checkPreview
+    ? writeChangelog({ ...generationOptions, output: outputPath, mode: options.mode, check: true, checkPending: options.checkPending })
+    : undefined;
+  const generated = preview ?? createChangelog(generationOptions);
+  const existing = !preview && options.mode === "prepend" && existsSync(outputPath)
     ? readFileSync(outputPath, "utf-8")
     : undefined;
-  const merged = options.mode === "prepend"
+  const merged = preview ?? (options.mode === "prepend"
     ? mergeChangelog(existing, generated.markdown, { title: options.title })
-    : { markdown: generated.markdown, action: "replaced" as const, changed: true };
+    : { markdown: generated.markdown, action: "replaced" as const, changed: true });
 
-  if (options.stdout) {
-    if (options.json) {
-      const summary = buildSummary(options, {
-        output: outputPath,
-        markdown: merged.markdown,
-        action: merged.action,
-        changed: merged.changed,
-        itemCount: generated.itemCount,
-        excludedNonChangeCount: generated.excludedNonChangeCount,
-        bytes: Buffer.byteLength(merged.markdown, "utf-8"),
-      }, outputPath, selectionReport);
-      if (options.githubOutput) writeGitHubOutput(summary);
-      if (options.githubStepSummary) writeGitHubStepSummary(merged.markdown);
-      process.stdout.write(stringifyUnicodeOutput(summary) + "\n");
-      return;
-    }
-    if (selectionReport) {
-      writeSelectionReport(selectionReport);
-    }
+  if (options.json) {
+    const summary = buildSummary(options, {
+      output: outputPath,
+      markdown: merged.markdown,
+      action: merged.action,
+      changed: merged.changed,
+      itemCount: generated.itemCount,
+      excludedNonChangeCount: generated.excludedNonChangeCount,
+      bytes: Buffer.byteLength(merged.markdown, "utf-8"),
+    }, outputPath, selectionReport);
+    if (options.githubOutput) writeGitHubOutput(summary);
     if (options.githubStepSummary) writeGitHubStepSummary(merged.markdown);
-    process.stdout.write(merged.markdown);
+    process.stdout.write(stringifyUnicodeOutput(summary) + "\n");
     return;
   }
-
+  if (selectionReport) {
+    writeSelectionReport(selectionReport);
+  }
+  if (options.githubStepSummary) writeGitHubStepSummary(merged.markdown);
+  process.stdout.write(merged.markdown);
 }
 
 /** Turn argv into validated options, rejecting an unknown flag with a
@@ -543,6 +541,8 @@ function parseArgs(args: string[]): CliOptions {
     mode: "replace",
     checkLinks: false,
     check: false,
+    checkPending: false,
+    checkPreview: false,
     checkDiff: true,
     explain: false,
     githubOutput: false,
@@ -583,6 +583,15 @@ function parseArgs(args: string[]): CliOptions {
         break;
       case "--check-links":
         options.checkLinks = true;
+        break;
+      case "--check-pending":
+        options.checkPending = true;
+        options.check = true;
+        break;
+      case "--check-preview":
+        options.checkPreview = true;
+        options.stdout = true;
+        options.check = true;
         break;
       case "--check":
         options.check = true;
@@ -1040,7 +1049,7 @@ function buildGenerationOptions(options: CliOptions, items: PmItem[]) {
     excludeTags: options.excludeTags.length > 0 ? options.excludeTags : undefined,
     dependencyUpdates: options.dependencyUpdates,
     // Absolute, because the generator resolves relative paths against gitCwd (--pm-cwd), not this process cwd.
-    changelogPath: options.stdout ? "CHANGELOG.md" : resolve(options.output),
+    changelogPath: options.stdout && !options.checkPreview ? "CHANGELOG.md" : resolve(options.output),
     pendingRelease: options.pendingReleaseWindow,
     gitCwd: options.pmCwd ? resolve(options.pmCwd) : process.cwd(),
     dependencySinceRef: options.dependencySinceRef,
@@ -1109,8 +1118,7 @@ function writeCheckDiff(options: CliOptions, outputPath: string, generated: stri
   process.stderr.write(diff.text);
   if (diff.truncated) {
     process.stderr.write(
-      `... diff truncated: ${diff.omittedLines} more lines not shown (${DEFAULT_MAX_DIFF_LINES}-line cap).`
-      + " Regenerate locally (rerun without --check, e.g. --mode replace) to see the full changelog.\n"
+      `... diff truncated: ${diff.omittedLines} more lines not shown (${DEFAULT_MAX_DIFF_LINES}-line cap). Use --check-preview in place of the check flag and omit --json to see the full preview.\n`
     );
   }
 }
@@ -1230,9 +1238,11 @@ Options:
       --audit-receipts file  JSON array of item, command, outcome and reference test receipts
       --summary             Print a compact one-line-per-change summary (bracketed text or JSON with --format json)
       --check-links         Fail on missing item files or links outside the pm root
-      --check               Do not write; exit 1 when output would change.
+      --check               Compare released history; pending notes are advisory.
                             On drift, also print a unified diff
                             (--- committed vs +++ generated) to stderr
+      --check-pending       Strict file check including pending notes; implies --check
+      --check-preview       Print the full output expected by a file check without writing it
       --no-check-diff       With --check, suppress the drift diff; exit code unchanged
       --github-output       Write summary fields to $GITHUB_OUTPUT
       --set-output          Alias for --github-output

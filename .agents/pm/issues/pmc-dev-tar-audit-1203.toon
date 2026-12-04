@@ -1,0 +1,15 @@
+id: pmc-dev-tar-audit-1203
+title: Clear tar advisories in the pinned pm-cli dev dependency
+description: The broad npm audit on the PR #398 base flags tar through the pinned @unbrained/pm-cli 2026.11.30 dev dependency. The production-only audit reports zero findings. npm audit identifies @unbrained/pm-cli 2026.12.2 as an available remediation. Track the dependency update separately from the changelog review changes.
+type: Issue
+status: open
+priority: 2
+tags[3]: audit,dependencies,security
+created_at: "2026-12-03T01:58:33.395Z"
+updated_at: "2026-12-03T18:27:45.297Z"
+author: codex-sol
+acceptance_criteria: Verify the dev dependency update clears the tar advisory chain in npm audit and keeps the production audit clean.
+files[2]{path,scope}:
+  package.json,project
+  package-lock.json,project
+body: ""

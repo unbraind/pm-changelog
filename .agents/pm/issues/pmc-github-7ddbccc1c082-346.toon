@@ -1,0 +1,42 @@
+id: pmc-github-7ddbccc1c082-346
+title: "Follow-up to #341: normalize line endings before the drift revert proof matches multiline seams"
+description: "GH issue #346: https://github.com/unbraind/pm-changelog/issues/346 · author @unbraind · created 2026-11-12T06:43:58Z · updated 2026-11-13T06:07:19Z"
+type: Issue
+pm_format_version: 4
+status: open
+priority: 2
+tags[2]: "gh:unbraind/pm-changelog#346","github_author:unbraind"
+created_at: "2026-11-12T06:43:58Z"
+updated_at: "2026-11-29T15:39:43.182Z"
+author: pm-github
+deferred_fields[3]{field,reason}:
+  acceptance_criteria,Imported from GitHub issue #346. Required fields can be filled after triage.
+  deadline,Imported from GitHub issue #346. Required fields can be filled after triage.
+  estimated_minutes,Imported from GitHub issue #346. Required fields can be filled after triage.
+comments[7]{created_at,author,text}:
+  "2026-11-29T15:06:29.577Z",codex-agent,"Confirmed on main 56c68c6: the remove-failure-exit seam matches LF src/cli.ts and misses its CRLF copy. The existing fixed/restored controls always run the default drift suite, including for alternate-file mutations. Will exercise both failures through the disposable proof. Published PowerShell command rendering belongs to a separate issue."
+  "2026-11-29T15:13:17.022Z",codex-agent,"Unmodified proof reproduction in a disposable package: remove-failure-exit failed its seam on CRLF src/cli.ts; misstate-recorded-second-boundary counted an already-failing alternate assertion as a detected mutation. Three regression controls now pass. Other proof commands, published Windows regeneration and existing engine issue #363 are enumerated in follow-up #395."
+  "2026-11-29T15:15:54.428Z",codex-agent,"Behavioral revert proof on disposable copies, with one change at a time: preserving raw CRLF makes the multiline CLI test fail 1/1 at remove-failure-exit. Omitting the selected fixed control makes its already-broken-target regression fail 1/1. Omitting the selected restored control makes its post-restoration regression fail 1/1. All three fixed regressions pass (3/3). The complete proof is also running on CRLF source, docs, workflows and fixtures."
+  "2026-11-29T15:19:44.336Z",codex-agent,"Additional controls: an empty test-name selection can appear as one passing file in Node TAP. Rejecting the empty plan and avoiding directory links during normalization each have an independent failing revert (1/1 apiece), then 2/2 pass restored. The five isolated reverts now cover the CLI seam, fixed/restored selections, empty selections and linked inputs. Follow-up importer created pmc-github-7ddbccc1c082-395 for #395."
+  "2026-11-29T15:23:51.157Z",codex-agent,"Targeted local gates: both TypeScript checks passed and docstring checked 323 declarations in 65 files. Identity, shipped Markdown and package privacy tests passed 53/53. Packed content scan checked 119 files with zero findings. Final npm-launched focus passed 5/5 and Bun launching the documented Node test command passed 4/4 selected controls. The package has no separate lint script."
+  "2026-11-29T15:36:33.092Z",codex-agent,"CRLF integration run: 78/78 proof cases passed with zero skipped. All 76 mutations ran their selected controls, with 79 fixed passes, 78 expected assertion failures, and 79 restored passes. The two aggregate suites passed as well. The direct script run took about 26 minutes on the shared host, beyond the older item’s 20-minute shell wrapper. The linked test exercises the five smaller behavioral regressions and portability controls."
+  "2026-11-29T15:39:37.964Z",codex-agent,"Pinned pm test --run --progress passed the complete proof-baseline file, 9/9 with no skips, in 651 seconds. The initial run hit the new CRLF fixture watchdog under simultaneous proof work. Reusing the existing portability budget for the new fixture allowed the identical assertions to complete. The two aggregate CRLF controls were 29/29 fixed and 29/29 restored. Clean-home health matched the CI warning policy."
+files[3]{path,scope}:
+  scripts/drift-proof.ts,project
+  scripts/prove-check-generator-drift-revert.ts,project
+  test/proof-baseline.test.ts,project
+tests[1]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-concurrency=1 test/proof-baseline.test.ts,project,1200,codex-agent,"2026-11-29T15:13:44.712Z",local_mutation,fix/normalize-line-endings-before-revert-proof
+docs[1]{path,scope}:
+  docs/development.md,project
+github_close_reason: ""
+github_closed_at: ""
+github_created_at: "2026-11-12T06:43:58Z"
+github_link_only: false
+github_number: 346
+github_release: ""
+github_state: open
+github_state_reason: unspecified
+github_updated_at: "2026-11-13T06:07:19Z"
+github_url: "https://github.com/unbraind/pm-changelog/issues/346"
+body: "Follow-up to #341. CodeRabbit's review of 354c0e9 left one non-blocking finding: [scripts/prove-check-generator-drift-revert.ts:71](https://github.com/unbraind/pm-changelog/pull/341#discussion_r4536757507). Normalize CRLF to LF before the multiline mutation seams are matched, so the revert proof also works on a Windows checkout with `core.autocrlf=true`. Add a test that feeds a CRLF copy of the source and fails on revert.\n\n---\n\n### GitHub comments (1)\n\n> **@unbraind** (2026-11-13T06:07:18Z)\n>\n> Two Minor findings from the final review of pm-changelog#341 (head 37cc0bb), deferred here under that PR's last-full-round rule:\n> - **PRRT_kwDOSfkApc62-Tap**, `scripts/prove-check-generator-drift-revert.ts:256`. For mutation cases that select another test file, the fixed and restored controls run only `test/check-generator-drift.test.ts`. A target that already fails would count as a detected mutation. Each case must require its own test file and pattern to pass before the mutation and after restoration.\n> - **PRRT_kwDOSfkApc62-Tat**, `src/check-drift.ts:136`. The PowerShell copy of the regeneration command single-quotes each argument, and Windows PowerShell 5.1's legacy native-argument passing then drops embedded double quotes (for example `title: 'Notes \"quoted\"'`). Either escape for that interpreter or require PowerShell 7.3+ with `$PSNativeCommandArgumentPassing = 'Standard'`. The copied-command test must check the exact reproduced option, not only `/Notes/`."

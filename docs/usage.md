@@ -80,29 +80,112 @@ Fail CI if the committed changelog is stale:
 npx pm-changelog --mode prepend --version "$GITHUB_REF_NAME" --check
 ```
 
+`--check` and `--check-pending` compare CRLF and LF as the same line ending.
+A CRLF-only checkout passes without rewriting the file or reporting drift. If
+content changes, the unified diff shows the changed lines with LF line endings.
+
 File-output checks classify differences in both the message and the `--json`
-receipt. An exact match to any older rendering profile reports `rendering_changed`
-and names the matched profile; profiles are tried newest first. Other differences,
-including entry-only reorders without that evidence, are `tracker_changed`.
-An unproved or same-version reorder explains that a `completed_at` edit or a
-manual reorder can cause it. Blank lines and indented details stay with their
-entry. File-output checks (`--check` with `--output`, including its default
-`CHANGELOG.md`) exit **1** for every difference. `--stdout` takes precedence:
+receipt. The default treats a missing or stale `## Unreleased` section as pending.
+Bracketed labels such as `## [Unreleased]` and `## \[Unreleased\]` identify the same section.
+With `--all-release-tags`, notes under the generated prepared release heading
+are also pending until the version matches a release tag. The check uses the
+generator's tag selection, including `--release-tag-pattern` and supported version
+tag spellings. The prepared heading itself must match. The advisory names the
+untagged version when its notes differ. Reference links and images in retained
+Markdown still check their resolved destinations and titles, including definitions
+placed in pending notes.
+Both the standalone JSON receipt and pm host JSON/TOON receipt report
+`classification: pending_only` and `changed: false`. The SDK returns the same
+fields from `writeChangelog({ check: true, ...options })`. Its `markdown` and
+`action` still describe full regeneration. When the SDK selects an older rendering
+profile, the check uses that profile's section boundaries and whitespace rules.
+
+| Classification | Exit | Difference |
+| --- | --- | --- |
+| `pending_only` | 0 | Confined to Unreleased or notes under the prepared untagged release heading. |
+| `rendering_changed` | 1 | Committed output exactly matches an older rendering profile. The receipt names the matched profile. Profiles are tried newest first. |
+| `tracker_changed` | 1 | Other drift, including a changed tagged section or an entry reorder without evidence of a rendering change. |
+
+The counts show confirmed item additions and removals, affected releases, and
+moved rows. A matching TOON link label and filename establish a tracker ID.
+Plain parentheticals, GitHub citations and Git notes have unidentified tracker
+identity. A changed unidentified row includes its section, one-based bullet
+position, and bounded Markdown text. The receipt sets `membership_uncertain`
+when unidentified rows could affect the membership verdict. The structured
+`unidentified_rows_count` covers unmatched occurrences. `unidentified_rows`
+contains a bounded sample.
+
+A row's coordinates are its release name and one-based bullet position.
+Moving an item to another release increments `rows_reassigned` even when
+membership stays the same. A paired bullet that moves together counts as one
+move and includes both explicit IDs in `items`. A split reports the ID that moved.
+Identical unidentified rows can show a physical move with `item: null` and
+`text`. `order_only: true` describes an exact permutation within release groups.
+Blank lines and indented details stay with their entry.
+
+Default text shows up to three section names, three moves, and one unidentified
+row after the counts. The standalone `--json` receipt includes `drift` at the
+top level. The pm host includes it under `details.drift` in JSON and explicit
+TOON errors. Host JSON retains the legacy `verification_errors` entries for
+rendering versions and upgrade regeneration arguments. Each structured sample
+contains up to five entries, with reassigned moves first. A preamble-only edit
+can have zero affected release sections. Ordinary failure receipts omit
+Unreleased and prepared untagged rows. `--check-pending` includes them.
+
+File-output checks (`--check` with `--output`, including its default
+`CHANGELOG.md`) exit **1** for a missing file or required changes to the file.
+Both modes use the writer's release matching and planned output. Prepend checks
+also compare the selected published note bodies with a fresh render. Use `--check-pending` (SDK `checkPending: true`) to include
+pending notes in the same read-only check. `--stdout` takes precedence:
 even with `--check`, it prints the generated output without comparing or writing
 the file and exits **0** when generation succeeds.
 
-Generator drift includes a regeneration invocation built from parsed options,
-with canonical flag names. `--check`, `--github-output` and
+The remedy is based on whether the writer can clear the check. When it can,
+the receipt includes a regeneration invocation built from parsed options with
+canonical flag names. When it preserves bytes that still fail the check, the
+receipt gives a read-only `--check-preview` command and asks the maintainer to apply the
+reviewed changes by hand. In the pm extension the preview is the JSON
+`changelog` field. Recheck the file after applying the remedy. `--check`, `--check-pending`, `--github-output` and
 `--github-step-summary` are omitted so local regeneration needs no CI output files. Repeated `--pm-arg` values use
 `--pm-arg=value` spelling so leading dashes remain values. The tool never infers
 an executable from an embedding host's argv. The JSON receipt includes
 `regeneration_argv`, `regeneration_shell` and `regeneration_input_required`.
-POSIX is the default shell; win32 guidance supplies a PowerShell form and its
-lossless JSON argv. For stdin, no standalone command is advertised: rerun the
-original input pipe without `--check`, supplying the same input to the emitted
-argv. `--no-check-diff` hides only the diff.
+On Windows, copy the command into Windows PowerShell 5.1 or PowerShell 7.
+The command uses the absolute path of the runtime that produced the diagnostic
+and preserves embedded quotes across the Windows argument parser. The pm
+extension includes the command in its default diagnostic. A rendering upgrade
+includes the `regeneration_argv` and `regeneration_shell` facts when the replay
+fits the diagnostic budget. An order-only drift stays `tracker_changed` unless
+the reordered entries match a historical rendering profile. The check then
+reports `rendering_changed`.
 
-The receipt includes `rendering_version` and `previous_rendering_version`.
+The remedy follows the same writer check for reordered entries. A historical
+profile match can still require manual repair.
+Large PowerShell replay payloads travel through standard input to the launcher.
+If the native process still cannot accept the complete arguments, the diagnostic
+asks you to rerun the original command without the check flags.
+If the exact replay exceeds PM's diagnostic budget, the extension asks you
+to rerun the original command with the same options and without `--check`
+or `--check-pending`. The receipt includes `regeneration_replay=rerun_original`
+in place of the replay command and argv facts.
+URL userinfo and nonempty authentication or signing parameters, including OAuth
+codes and PKCE verifiers, require a private rerun with the original options.
+Their argument vector and copied command are
+omitted. In the hosted diagnostic, parse the JSON array following
+`regeneration_argv=`. JSON escapes preserve literal characters in paths and
+titles, including `@`, when the diagnostic passes through PM. Structured
+hosted receipts carry the argv in `details.regeneration_argv` or, for words
+that need those escapes, in `details.regeneration_argv_json`. Parse the latter
+as JSON to recover the original array.
+On POSIX, copy the command into a POSIX shell. For stdin, rerun the
+original input pipe without `--check` or `--check-pending`, supplying the
+same input to the emitted argv. The default stderr diff displays the changed
+Markdown. Use `--no-check-diff` to suppress the diff and withhold link-bearing
+row text from drift samples. The check still reports drift, including release
+headings, row positions and samples of other text.
+
+The structured receipt includes `rendering_version` and `previous_rendering_version`.
+Review item additions, removals, and reassignments as tracker changes before regenerating.
 `RENDERING_VERSION` in `src/generator.ts` identifies the output contract,
 independently of dependency-only package releases. Every output-affecting change
 must bump it and preserve the immediately preceding rules in the shared
@@ -344,7 +427,13 @@ Emit a structured changelog document (releases -> sections -> items) for downstr
 npx pm-changelog --all-release-tags --changelog-json > changelog.json
 ```
 
-Surface breaking changes in a dedicated section. An item is treated as breaking when it carries a truthy `breaking` flag, an explicit `breaking` / `breaking-change` tag, or the standalone word `breaking` in its type or title. Negated/safe phrasings such as `non-breaking`, `not breaking` and `no breaking` are ignored, so describing a change as non-breaking never triggers the section. The breaking items still appear in their normal category below, so this is purely additive:
+Surface breaking changes in a dedicated section. An eligible item can signal a
+breaking change with a truthy `breaking` flag on the item or in its metadata,
+an explicit `breaking` or `breaking-change` tag, or the standalone word
+`breaking` in its type or title. Phrases such as `non-breaking`, `not breaking`,
+and `no breaking` are ignored when matching the word. Ordinary breaking items
+also appear in their normal category. Linked deliveries and SDK contract
+declarations each render once.
 
 ```bash
 npx pm-changelog --stdout --breaking-changes
@@ -471,7 +560,7 @@ and its history untouched in the tracker. Both flags are reported by `--explain`
 | `--since-version <v>` | - | Keep only releases at or newer than version `<v>` (`Unreleased` is always kept; history output only) |
 | `--changelog-json` | false | Print the full structured changelog document (releases -> sections -> items) as JSON to stdout. Distinct from `--json` (CI summary) |
 | `--explain` | false | Emit item-selection diagnostics (`selection_report`) showing stage counts, exclusion reasons, sample items, completion-timestamp attribution provenance (`attribution_provenance`: authoritative `completed_at` vs inferred fallback counts and sample ids), and actionable hints |
-| `--breaking-changes` | false | Emit an additional `Breaking Changes` section per release listing items detected as breaking (a truthy `breaking` flag, a `breaking`/`breaking-change` tag, or the standalone word `breaking` in type/title; negated phrasings like `non-breaking` are ignored) |
+| `--breaking-changes` | false | Show eligible breaking changes in a dedicated section per release. A linked delivery can qualify through either source record and appears once. SDK contract declarations keep their migration entry. |
 | `--dependency-updates` | false | Add a `### Dependencies` section (listed last) to each release, with one bullet per Dependabot commit (`<type>(deps\|deps-dev): bump …`) between the previous and current release tags; a pending release reads to `HEAD`, and a history-rewritten previous tag falls back to the window's time bounds. A release with no closed items but such commits still gets its version heading. Also emitted in `--changelog-json` and `--summary`, and accepted by `pm changelog export`. PR numbers link to GitHub only when `--item-url-base` is a `https://github.com/<owner>/<repo>/…` URL. Not combinable with `--group-by release` or `milestone` |
 | `--suggest-semver` | false | Print a suggested semver bump (`major`/`minor`/`patch`/`none`) as JSON to stdout; never writes the changelog. Computed from the same visible release sections as the output (respects `--limit`/`--since-version`). Also embedded in `--changelog-json` output |
 | `--body-preview <n>` | - | Append the first N characters of each item's body to its entry (single-lined, truncated with an ellipsis when longer). Loads bodies via `--include-body`; falls back to the item `description` when the body is empty |
@@ -479,7 +568,8 @@ and its history untouched in the tracker. Both flags are reported by `--explain`
 | `--include-metadata` | false | Append compact item metadata (`type`, `status`, `priority`, `release`, `milestone`) to each entry |
 | `--mode <mode>` | `replace` | `replace` or `prepend` existing changelog |
 | `--json` | false | Print JSON summary for automation |
-| `--check` | false | Do not write; exit 1 if the output file would change. On drift, also prints a unified diff (`--- committed` vs `+++ generated`) to **stderr** so the cause is visible without rerunning the generator — the common case (a PR branch behind `main`, so the CI merge ref sees a release the branch lacks) shows up as a missing release section in seconds. Capped at ~200 diff lines with an explicit truncation notice |
+| `--check` | false | Check the file without writing. Unreleased-only drift is advisory. On failure, also prints a unified diff (`--- committed` vs `+++ generated`) to **stderr** so the cause is visible without rerunning the generator — the common case (a PR branch behind `main`, so the CI merge ref sees a release the branch lacks) shows up as a missing release section in seconds. Capped at ~200 diff lines with an explicit truncation notice |
+| `--check-pending` | false | Strict read-only check including Unreleased and prepared release notes. Implies `--check`. |
 | `--no-check-diff` | false | With `--check`, suppress the drift diff; the exit code is unchanged. For callers that only want the pass/fail signal |
 | `--github-output` | false | Write summary fields to `$GITHUB_OUTPUT` |
 | `--github-step-summary` | false | Append generated markdown to `$GITHUB_STEP_SUMMARY` |
@@ -640,3 +730,49 @@ and fails before writing output. The package's `changelog:check` runs this check
 Public GitHub issue references and neutral labels have no tracker links to check.
 The exported `checkItemLinks(markdown, pmRoot, itemUrlBase)` performs the same
 validation for programmatic consumers.
+
+## Linked GitHub deliveries
+
+If a closed delivery cites an imported issue by its `gh:owner/repo#N` tag or
+`github_url`, a native `related` dependency in either direction connects the two.
+When exactly one mirror and one delivery match and both qualify for the same release
+section, the delivery supplies the wording, category and position. For example,
+`--item-ref-style label` produces:
+
+```text
+- Preserve release dates (demo-delivery) (demo-mirror)
+```
+
+The default and `toon` styles link both tracker IDs when a tracker URL base is set.
+The `github` style keeps both IDs as labels. Structured changelog and summary
+rows keep the delivery's `id` and add `linked_issue: { mirror_id }`. A claim
+audit attributes the entry to both IDs. Importer citations are used for matching.
+Label grouping uses the delivery’s first non-citation label.
+
+An SDK caller can set `includeLinks: true` and provide `publicGithubRepositories`
+as a set of lowercase `owner/repo` keys after verifying their current public
+visibility. Matched public issues then have a `linked_issue.url` and a Markdown
+issue link. Label style and `--no-links` omit that URL. The CLI and extension
+expose the tracker IDs for paired sources because their importer records do not
+attest to repository visibility.
+
+A pair contributes the strongest eligible semver signal from either source and
+counts as one change. With
+`--breaking-changes`, the paired entry appears once under Breaking Changes in Markdown,
+in the structured release’s `breaking_changes` array, and in the summary. SDK contract
+declarations keep their migration entry. Each source follows the usual breaking rules,
+including the evidence requirement for factual issue closures.
+
+A paired entry uses the delivery’s authored SDK contract declaration when present
+and otherwise takes the mirror’s declaration, including legacy metadata. The
+delivery still supplies the title. The audit checks migration guidance for the
+published declaration and retains both items’ closure and test evidence.
+
+The mirror must have importer creation provenance and a matching source issue URL.
+Shared citations alone, other dependency kinds, unrelated links, and one-to-many
+matches keep their individual entries. Each record retains its own attribution when
+the release windows differ. A frozen milestone uses the relationship evidence
+from its capture, including captured competitors that were still open. Later
+additions, edits, and deletions do not change that decision.
+When upgrading, regenerate a checked-in changelog
+containing eligible pairs once. Older rendering profiles can reproduce the two original entries.

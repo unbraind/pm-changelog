@@ -1,5 +1,24 @@
 import { locateItem, readLocatedItem, readSettings, resolveItemTypeRegistry } from "@unbrained/pm-cli/sdk";
+import type { RegenerationGuidance, RegenerationOptions } from "./check-drift.ts";
 import type { ChangelogItemRefStyle, PmItem } from "./types.ts";
+/** Render Windows guidance with the installed PM JavaScript entry, bypassing npm
+ * and Bun shims. The structured argv describes the same launch as the copied text. */
+declare function extensionRegenerationCommand(options: RegenerationOptions, pmRoot: string, json: boolean | undefined, platform?: NodeJS.Platform): RegenerationGuidance;
+/** Payload owned by the extension before the host adds diagnostic metadata. */
+interface HostedDriftPayload {
+    title: string;
+    detail: string;
+    required?: string;
+    verification_errors: readonly string[];
+    details?: Readonly<Record<string, unknown>>;
+}
+/** Check the whole replay bundle before any part enters the host's bounded diagnostic. */
+declare function hostedDriftPayloadFits(payload: HostedDriftPayload, json: boolean | undefined, ceilings?: Readonly<{
+    text: number;
+    json: number;
+}>): boolean;
+/** Keep the output path whenever the compact error can carry it in full. */
+declare function compactHostedDriftDetail(title: string, explanation: string, action: Pick<HostedDriftPayload, "required" | "verification_errors" | "details">, json?: boolean): string;
 /**
  * Marks a command result as JSON text that pm-changelog has already rendered.
  *
@@ -76,6 +95,9 @@ declare function parseLimitOption(options: Record<string, unknown>): number | un
 declare function parseBodyPreviewOption(options: Record<string, unknown>): number | undefined;
 /** Internal behavior surface used by package-local extension coverage tests. */
 export declare const extensionTestSurface: {
+    extensionRegenerationCommand: typeof extensionRegenerationCommand;
+    hostedDriftPayloadFits: typeof hostedDriftPayloadFits;
+    compactHostedDriftDetail: typeof compactHostedDriftDetail;
     bodyEnrichmentDependencies: BodyEnrichmentDependencies;
     booleanOption: typeof booleanOption;
     enrichItemBodies: typeof enrichItemBodies;

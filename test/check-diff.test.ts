@@ -76,7 +76,7 @@ test("check drift prints a unified diff to stderr naming the actually-differing 
 `;
   writeFileSync(out, stale, "utf-8");
 
-  const result = runCli([...baseArgs(input, out), "--check"]);
+  const result = runCli([...baseArgs(input, out), "--mode=prepend", "--check"]);
 
   assert.equal(result.status, 1, "drift must exit 1");
   // The existing line is preserved verbatim and comes first.
@@ -115,7 +115,7 @@ test("--no-check-diff suppresses the diff but preserves the exit code", () => {
   const stale = `# Changelog\n\n## 1.2.0 - 2026-05-28\n\n### Added\n\n- Add dark mode toggle (pm-feat)\n`;
   writeFileSync(out, stale, "utf-8");
 
-  const result = runCli([...baseArgs(input, out), "--check", "--no-check-diff"]);
+  const result = runCli([...baseArgs(input, out), "--mode=prepend", "--check", "--no-check-diff"]);
 
   assert.equal(result.status, 1, "exit code must stay 1 under --no-check-diff");
   // The existing failure line is still there.
@@ -134,7 +134,7 @@ test("the diff goes to stderr, so a caller capturing stdout is unaffected", () =
   const stale = `# Changelog\n\n## 1.2.0 - 2026-05-28\n`;
   writeFileSync(out, stale, "utf-8");
 
-  const result = runCli([...baseArgs(input, out), "--check"]);
+  const result = runCli([...baseArgs(input, out), "--mode=prepend", "--check"]);
 
   assert.equal(result.status, 1);
   assert.equal(result.stdout, "", "stdout must be empty so stdout-capturing callers are unaffected");
@@ -155,7 +155,7 @@ test("truncation triggers past the cap and states the omitted-line count", () =>
   assert.equal(result.status, 1);
   assert.match(result.stderr, /diff truncated: \d+ more lines not shown/);
   assert.match(result.stderr, new RegExp(`${DEFAULT_MAX_DIFF_LINES}-line cap`));
-  assert.match(result.stderr, /Regenerate locally/);
+  assert.match(result.stderr, /Use --check-preview in place of the check flag/);
   // The truncated diff body must not exceed the cap (the two file headers are
   // outside the cap; count only the lines after them).
   const diffStart = result.stderr.indexOf("--- committed CHANGELOG.md");

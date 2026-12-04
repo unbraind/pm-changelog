@@ -129,9 +129,34 @@ even when their title, tags or metadata contain breaking signals.
 JSON receipts/documents expose `excluded_non_change_count`, counted across input
 before status/time/release filters. SDK generation/write results expose
 `excludedNonChangeCount`. All projections omit the same non-change items.
-Classification is deterministic and reads tracker data only. Existing tags and
-release files are unchanged; regenerating history applies these rules to that output.
-Prepending a new release preserves older sections unless explicitly regenerated.
+In Unreleased, explicit type and tag keywords take precedence. A repaired
+Issue, Bug, Bugfix or Defect defaults to Fixed before the generator scans title prose.
+For example, a repaired Issue with a CVE in its title defaults to Fixed. An explicit
+`security` tag places it under Security.
+A Task tagged `feature` stays under Added when its title mentions
+deprecation. A release Task that only names the dependency-security doc stays
+under Other, while a `security` tag puts it under Security. Title matching skips
+filenames ending in `.md`, `.mdx`, `.rst`, `.adoc` or `.txt`, including quoted
+paths with spaces. This also covers Markdown document link destinations, including
+query strings and fragments. A Task titled `Inspect [the guide](docs/security.md#installation)`
+stays under Other. Quoted text that reads like prose can still supply a category.
+For example, a Task titled `` Inspect `security and privacy guide.md` `` falls
+under Security, while `` Inspect `security guide.md` `` stays under Other. Filenames
+with other extensions can still supply category keywords. For example, a Task
+titled `Inspect security.pdf` falls under Security.
+A phrase such as “security-sensitive files” also counts as Security when the
+item has no category metadata.
+
+Versioned sections use the previous category rules. When updating a changelog
+file, both modes preserve published release blocks byte for byte, including
+trailing blank lines. Named prepared releases can refresh before their tag exists.
+Mutable milestone groups can refresh when neither an explicit version nor
+release-window mode is active. Replace mode inserts new release windows in the
+supplied order and removes selected prepared blocks when they become empty,
+unless `--include-empty` is set. New blocks beside retained releases and full
+milestone replacements use the file's first line ending.
+Replace checks compare against the same writer's planned output. Prepend checks
+compare the selected release notes with a fresh render.
 
 ### Requested release notes
 
@@ -161,6 +186,38 @@ pending window, and only that window may then be absent. A requested version
 that already has a tag still needs its own section, and without
 `--all-release-tags` a missing requested section is always refused. Neither option
 is appropriate as a workaround for omitted delivered work.
+
+File checks accept missing or stale Unreleased notes. With `--all-release-tags`,
+`--check` also accepts stale notes under the prepared release heading while its
+version is untagged. The generator's tag selection and `--release-tag-pattern`
+determine when a version becomes published. The preamble, prepared heading and
+new release blocks must match the planned output. The `pending_only` advisory
+names the untagged version when its notes differ. Use `--check-pending` to
+include pending notes in the comparison. Both checks accept CRLF and LF line endings, including files checked out
+with `core.autocrlf=true`.
+Failed checks name affected releases and show a bounded sample of moved rows.
+Explicit TOON links support confirmed membership counts. Use `--item-ref-style toon`
+with `--item-url-base` to render them. Unidentified rows are shown by position
+and text, with `membership_uncertain: true` when they could
+affect the membership verdict. The remedy line applies to tracker changes,
+order-only drift, and rendering upgrades.
+
+- Run the printed regeneration command when the normal writer can clear the
+  check. Review intended tracker changes before running it.
+- When the check says manual repair is required, run the printed read-only
+  preview and edit the changelog to match the checked output. Review any
+  changes to published blocks before applying them. The pm extension returns
+  the preview in the JSON `changelog` field. Rerun the original check after
+  editing. In prepend mode the preview includes existing history outside the
+  selected release window.
+- With `--stdin`, rerun the original pipe with the same input and omit the check flag
+  for ordinary regeneration. For manual repair, replay that pipe with
+  `--check-preview` in place of the check flag and omit `--json` to see the preview.
+- A `pending_only` advisory already passes. Use `--check-pending` when you also
+  want the check to enforce the pending notes.
+
+Use `--json` for the structured receipt, including the remedy.
+Release preparation still writes the pending package version as a versioned section.
 
 ### Without git
 
@@ -304,12 +361,15 @@ contains Dependabot merges, so each repository adopts it in one reviewed change.
 
 `--item-ref-style` controls how pm item IDs render as references:
 
-- `auto` (default) — an internal `.toon` blob link when `--item-url-base` is set, otherwise a neutral `(id)` label. Byte-for-byte identical to prior behavior.
+- `auto` (default) — an internal `.toon` blob link when `--item-url-base` is set, otherwise a neutral `(id)` label.
 - `label` — always a neutral `(id)` label, never a link. Use for changelogs published to a public registry, where `.agents/pm/...` blob URLs leak tracker structure and may 404.
 - `toon` — force the internal `.toon` blob link (requires `--item-url-base`; falls back to a label when it is unset).
 - `github` — render a public GitHub issue/PR link derived from the item's `gh:owner/repo#number` provenance tag (written by [pm-github](https://github.com/unbraind/pm-github)); items without a valid provenance tag fall back to a neutral label.
 
-See [Usage](docs/usage.md#opt-in-enhancements) for details.
+When an imported GitHub issue and its linked local delivery both qualify for the same
+release, the changelog uses the delivery wording once and includes both tracker IDs.
+The SDK can include the upstream link with verified public repository scope.
+Both records contribute to one semver recommendation and breaking highlight. See [linked deliveries](docs/usage.md#linked-github-deliveries).
 
 ### Release attribution: work that shipped before its tracker was closed
 

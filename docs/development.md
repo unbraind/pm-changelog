@@ -65,10 +65,10 @@ Regenerate changelog:
 npm run changelog:full
 ```
 
-This is the only generator, and `changelog:check` verifies exactly what it
-writes. Rendering in prepend mode instead produces a file the gate rejects,
-because replace mode also emits an `## Unreleased` section for closed but
-unreleased work and orders released items by their `release:` field.
+The project uses replace mode for full generation. `changelog:check` verifies
+the preamble and versioned sections. Changes confined to Unreleased can wait
+for release preparation. To verify the full output including pending work, run
+`npm run changelog:full -- --check-pending`.
 
 Both `changelog:full` and `release:notes` pass `--date-from-version`; keep that
 flag when editing either script or the release workflow. An untagged calendar
@@ -86,6 +86,12 @@ versioned sections remain available with `--include-empty`. Run
 `node scripts/prove-include-empty-tracker-revert.ts` to verify that reverting
 only the generator's empty-section filter fails all three tagged controls with
 `--include-empty`, while the fixed and restored implementations pass.
+
+Run `node scripts/prove-check-generator-drift-revert.ts` to check generator
+drift mutations. The proof converts CRLF text to LF in its disposable package.
+Each case runs its selected test file and name pattern before the mutation,
+checks the expected assertion failure count, restores the target, and runs
+the same selection again. Use `--baseline-only` for the two whole-suite controls.
 
 Package-version lookup fixtures use `resolveReleaseContext`'s optional
 `packageSearchBoundary` to own the whole lookup tree. It is an inclusive

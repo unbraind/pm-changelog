@@ -2,6 +2,7 @@ import { scaledBudget } from "../scripts/acceptance-process.ts";
 import { testDepth } from "./support/depth.ts";
 import { initGitFixture, cloneGitFixture, removeGitFixture } from "./git-fixture.ts";
 import assert from "node:assert/strict";
+import { fromMarkdown } from "mdast-util-from-markdown";
 import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -26,7 +27,7 @@ import {
   resolveReleaseTagWindowResolution,
   writeChangelog,
 } from "../src/index.ts";
-import { resolveInstalledPmCommand } from "../src/generator.ts";
+import { findMarkdownHeadings, resolveInstalledPmCommand } from "../src/generator.ts";
 
 function readEnvironmentValue(
   environment: NodeJS.ProcessEnv,
@@ -1345,6 +1346,705 @@ test("writeChangelog check mode does not overwrite stale files", () => {
   assert.equal(result.action, "replaced");
   assert.equal(result.changed, true);
   assert.equal(readFileSync(output, "utf-8"), "# Changelog\n\nOld content\n");
+});
+
+test("writing mutable milestone groups refreshes their entries", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-mutable-milestone-"));
+  t.after(() => removeGitFixture(dir));
+  const first: PmItem = { id: "first", title: "First delivery", status: "closed", milestone: "Sprint 1", release: "2.0.0" };
+  const second: PmItem = { ...first, id: "second", title: "Second delivery" };
+  for (const mode of ["replace", "prepend"] as const) {
+    const options = { output: join(dir, `${mode}.md`), mode, groupBy: "milestone" as const };
+    const saved = writeChangelog({ ...options, items: [first] });
+    assert.match(saved.markdown, /^## Sprint 1$/m);
+    const refreshed = writeChangelog({ ...options, items: [first, second] });
+    assert.equal(refreshed.changed, true, mode);
+    assert.match(readFileSync(options.output, "utf8"), /Second delivery \(second\)/);
+    assert.equal(writeChangelog({ ...options, items: [first, second], checkPending: true }).changed, false);
+
+    for (const release of [
+      { version: "2.0.0" },
+      { releaseWindows: [{ heading: "2.0.0", releaseTag: "v2.0.0" }] },
+    ]) {
+      const versioned = { ...options, output: join(dir, `${mode}-${release.version ?? "window"}.md`), ...release };
+      const published = writeChangelog({ ...versioned, items: [first] });
+      assert.match(published.markdown, /^## 2\.0\.0$/m);
+      assert.equal(writeChangelog({ ...versioned, items: [first, second] }).markdown, published.markdown);
+    }
+  }
+});
+
+test("a pending single-version write refreshes its draft and clears the next check", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-single-version-draft-"));
+  t.after(() => removeGitFixture(dir));
+  const output = join(dir, "CHANGELOG.md");
+  const first = { id: "first", title: "First delivery", type: "Task", status: "closed" };
+  const second = { ...first, id: "second", title: "Second delivery" };
+  const options = { output, version: "2.0.0", pendingRelease: true, mode: "replace" as const, items: [first] };
+  writeChangelog(options);
+  const updated = { ...options, items: [first, second] };
+  assert.equal(writeChangelog({ ...updated, pendingRelease: false }).changed, false);
+  const written = writeChangelog(updated);
+  assert.equal(writeChangelog({ ...updated, check: true }).changed, false, "the refreshed draft must pass the file check");
+  assert.match(written.markdown, /Second delivery/);
+});
+
+test("replace preserves published ATX release headings and their original bytes", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-atx-release-"));
+  t.after(() => removeGitFixture(dir));
+  const output = join(dir, "CHANGELOG.md");
+  const header = "# Changelog\r\n\r\n";
+  const literalOnly = "## 2.0.0###\r\n\r\n- Literal hashes belong to this heading\r\n";
+  const options = { output, version: "2.0.0", includeEmpty: true, items: [] };
+  for (const heading of ["## 2.0.0 ##", "## [2.0.0]\t## \t"]) {
+    const published = heading + "\r\n\r\n- Published with a hard break  \r\n\r\n" + literalOnly;
+    writeFileSync(output, header + published);
+    assert.equal(writeChangelog(options).changed, false);
+    assert.equal(readFileSync(output, "utf8"), header + published);
+  }
+  writeFileSync(output, header + literalOnly);
+  const written = writeChangelog(options).markdown;
+  assert.match(written, /^## 2\.0\.0\r$/m);
+  assert.ok(written.includes(literalOnly));
+});
+
+test("replace preserves published bytes across the ATX heading shape table", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-atx-heading-shapes-"));
+  t.after(() => removeGitFixture(dir));
+  const output = join(dir, "CHANGELOG.md");
+  const options = { output, version: "1.0.0", includeEmpty: true, items: [] };
+  const lower = "## 1.0.0\n\nNo changes.\n";
+  const header = "# Changelog\n\n";
+  const prose = "Published with a hard break  \n\n";
+  for (const [shape, boundary] of [
+    ["## 2.0.0", true],
+    [" ## 2.0.0", true],
+    ["  ## 2.0.0", true],
+    ["   ## 2.0.0", true],
+    ["   ##\t2.0.0 ### \t", true],
+    ["    ## 9.9.9", false],
+    ["\t  ## 9.9.9", false],
+    ["##\u00a09.9.9", false],
+    ["## ###", false],
+    ["   ```md\n## 9.9.9\n   ```", false],
+    ["~~~md\n## 9.9.9\n~~~", false],
+  ] as const) {
+    const published = boundary ? shape + "\n\n" + prose
+      : "## 2.0.0\n\n" + prose + shape + "\n\n";
+    const preamble = boundary ? "Old preamble.\n\n" : shape + "\n\n";
+    const crlf = (value: string): string => value.replaceAll("\n", "\r\n");
+    const before = crlf(header + preamble + published + lower);
+    const expected = crlf(header + published + lower);
+    writeFileSync(output, before);
+    assert.equal(writeChangelog({ ...options, checkPending: true }).markdown, expected, shape);
+    assert.equal(readFileSync(output, "utf8"), before, shape);
+    assert.equal(writeChangelog(options).markdown, expected, shape);
+    assert.equal(readFileSync(output, "utf8"), expected, shape);
+    assert.equal(writeChangelog({ ...options, check: true }).changed, false, shape);
+    assert.equal(writeChangelog({ ...options, checkPending: true }).changed, false, shape);
+  }
+});
+
+test("CommonMark heading offsets exclude BOM, preceding definitions and line endings", () => {
+  const title = "   # Changelog ###  ";
+  const release = "  [2.0.0](/notes)  \r\n ---  ";
+  const markdown = `\uFEFF${title}\r\n\r\n[guide]: /docs\r\n${release}\r\n`;
+  const start = markdown.indexOf(release);
+  assert.deepEqual(findMarkdownHeadings(markdown, "both"), [
+    { index: 1, end: 1 + title.length, heading: "Changelog", marker: "#", atx: true },
+    { index: start, end: start + release.length, heading: "[2.0.0](/notes)", marker: "##", atx: false },
+  ]);
+});
+
+test("prepend checks close only a fence that hides a backfill in the emitted document", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-emitted-release-fence-"));
+  t.after(() => removeGitFixture(dir));
+  const output = join(dir, "CHANGELOG.md");
+  const options = { output, mode: "prepend" as const, groupBy: "release" as const, items: [
+    { id: "shipped", title: "Ship it", type: "Feature", status: "closed", release: "2.0.0" },
+    { id: "older", title: "Old delivery", type: "Feature", status: "closed", release: "1.0.0" },
+  ] };
+  const expected = createChangelog(options).markdown;
+  const before = expected.slice(0, expected.indexOf("## 1.0.0")) + "````md\n## Example  ";
+  writeFileSync(output, before);
+  const preview = writeChangelog({ ...options, checkPending: true });
+  assert.equal(readFileSync(output, "utf8"), before);
+  assert.equal(preview.markdown, expected);
+  writeFileSync(output, preview.markdown);
+  assert.equal(writeChangelog({ ...options, check: true }).changed, false);
+  assert.equal(writeChangelog(options).changed, false);
+  assert.deepEqual(readFileSync(output), Buffer.from(expected));
+});
+
+test("a backfill obscured by an unclosed HTML comment refuses before writing", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-hidden-release-"));
+  t.after(() => removeGitFixture(dir));
+  const output = join(dir, "CHANGELOG.md");
+  const before = "# Changelog\n\n## 2.0.0\n\n<!--\n# Appendix\n## 1.0.0\n";
+  writeFileSync(output, before);
+  for (const mode of ["prepend", "replace"] as const) {
+    for (const checkPending of [false, true]) {
+      assert.throws(() => writeChangelog({ output, mode, checkPending, version: "1.0.0", includeEmpty: true, items: [] }),
+        /planned release "1\.0\.0" is not a top-level Markdown heading/);
+      assert.equal(readFileSync(output, "utf8"), before);
+    }
+  }
+});
+
+test("direct prepend validates the emitted heading when appending after a Markdown block", () => {
+  const prefix = "# Changelog\n\n## 2.0.0\n\n";
+  const fresh = "# Changelog\n\n## 1.0.0\n\nNo changes.\n";
+  assert.equal(mergeChangelog(prefix + "````md\n# Appendix  ", fresh).markdown,
+    prefix + "````md\n# Appendix  \n````\n\n## 1.0.0\n\nNo changes.\n");
+  assert.throws(() => mergeChangelog(prefix + "<!--\n# Appendix", fresh),
+    /planned release "1\.0\.0" is not a top-level Markdown heading/);
+});
+
+test("a fresh write refuses generated releases obscured by the configured title", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-hidden-generated-release-"));
+  t.after(() => removeGitFixture(dir));
+  const output = join(dir, "CHANGELOG.md");
+  for (const mode of ["prepend", "replace"] as const) {
+    const options = { output, mode, title: "Changelog\n\n<!--", version: "1.0.0", includeEmpty: true, items: [] };
+    assert.throws(() => writeChangelog(options), /planned release "1\.0\.0" is not a top-level Markdown heading/);
+    assert.equal(existsSync(output), false);
+  }
+});
+
+test("historical rendering preserves a whitespace-only ATX title boundary", () => {
+  const prior = "#  \n\nOld preamble.\n";
+  const generated = "# Changelog\n\n## 1.0.0\n\nNotes.\n";
+  for (const [profile, title] of [["2026.11.29", "#  "], ["2026.11.10", "#"]] as const) {
+    const merged = mergeChangelog(prior, generated, {}, profile);
+    assert.equal(merged.markdown, `${title}\n\n## 1.0.0\n\nNotes.\n\nOld preamble.\n`);
+  }
+});
+
+test("prepend backfills stay above an appendix with or without subsections", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-backfill-appendix-"));
+  t.after(() => removeGitFixture(dir));
+  const output = join(dir, "CHANGELOG.md");
+  const header = "# Changelog\n\n";
+  const published = "## 2.0.0\n\n- Published with a hard break  \n\n";
+  const backfill = "## 1.0.0\n\nNo changes.\n\n";
+  const options = { output, mode: "prepend" as const, version: "1.0.0", includeEmpty: true, items: [] };
+  for (const tail of ["", "\n## Further reading\n\n- Keep this  \n",
+    "\n## Further reading\n\n- Keep this  \n\n## 1.0.0\n\n- Example version  \n"]) {
+    const appendix = "# Appendix ##\n\nExtra context.  \n" + tail;
+    writeFileSync(output, header + published + appendix);
+    const expected = header + published + backfill + appendix;
+    assert.equal(writeChangelog({ ...options, checkPending: true }).markdown, expected);
+    assert.equal(writeChangelog(options).markdown, expected);
+    assert.equal(readFileSync(output, "utf8"), expected);
+    assert.equal(writeChangelog({ ...options, check: true }).changed, false);
+
+    // Cleanup can leave an appendix as the only surviving block.
+    writeFileSync(output, header + "## Unreleased\n\nNo changes.\n\n" + appendix);
+    const empty = { ...options, version: undefined, includeEmpty: false };
+    assert.equal(writeChangelog(empty).markdown, header + appendix);
+    assert.equal(writeChangelog(empty).markdown, header + appendix);
+    assert.equal(writeChangelog(options).markdown, header + backfill + appendix);
+  }
+});
+
+test("version examples stay inside an appendix after the last release is removed", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-appendix-example-version-"));
+  t.after(() => removeGitFixture(dir));
+  const output = join(dir, "CHANGELOG.md");
+  const header = "# Changelog\n\n";
+  const appendix = "# Appendix ##\n\nIntroduction to examples.  \n\n## 1.0.0\n\n- Example notes  \n";
+  const backfill = "## 1.0.0\n\nNo changes.\n\n";
+  for (const mode of ["replace", "prepend"] as const) {
+    const empty = { output, items: [], mode };
+    writeFileSync(output, header + "## Unreleased\n\nNo changes.\n\n" + appendix);
+    assert.equal(writeChangelog(empty).markdown, header + appendix);
+    assert.equal(writeChangelog(empty).markdown, header + appendix);
+
+    const options = { ...empty, version: "1.0.0", includeEmpty: true };
+    const expected = header + backfill + appendix;
+    assert.equal(writeChangelog({ ...options, checkPending: true }).markdown, expected);
+    assert.equal(writeChangelog(options).markdown, expected);
+    assert.equal(readFileSync(output, "utf8"), expected);
+    assert.equal(writeChangelog({ ...options, check: true }).changed, false);
+  }
+
+  assert.equal(mergeChangelog(header + appendix, header + backfill).markdown, header + backfill + appendix);
+
+  writeFileSync(output, header + appendix);
+  const retitled = writeChangelog({ output, title: "Release notes", items: [] });
+  assert.equal(retitled.markdown, "# Release notes\n\n" + appendix);
+
+  // The document title can itself be “Appendix”.
+  writeFileSync(output, "# Appendix\n\n## 2.0.0\n\n- Published notes  \n");
+  const options = { output, title: "Appendix", version: "1.0.0", includeEmpty: true, items: [] };
+  assert.equal(writeChangelog(options).markdown, "# Appendix\n\n## 2.0.0\n\n- Published notes  \n\n## 1.0.0\n\nNo changes.\n");
+});
+
+test("introductory headings before a published release do not duplicate it", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-intro-release-boundary-"));
+  t.after(() => removeGitFixture(dir));
+  const output = join(dir, "CHANGELOG.md");
+  const header = "# Changelog\n\n";
+  const intro = "# Introduction\n\n## Further reading\n\nOverview.\n\n";
+  for (const version of ["2.0.0", "Named release"]) {
+    const published = `## ${version}\n\nNo changes.\n`;
+    const before = header + intro + published;
+    const options = { output, version, includeEmpty: true, items: [] };
+    writeFileSync(output, before);
+    const prepend = { ...options, mode: "prepend" as const };
+    assert.equal(writeChangelog(prepend).markdown, before);
+    assert.equal(writeChangelog({ ...prepend, checkPending: true }).changed, false);
+    assert.equal(writeChangelog(options).markdown, header + published);
+  }
+
+  const pending = header + intro + "## Unreleased\n\n- Retain these pending notes\n";
+  writeFileSync(output, pending);
+  assert.equal(writeChangelog({ output, items: [], mode: "prepend" }).markdown, pending);
+
+  writeFileSync(output, header + intro + "## 2.0.0\n\n- Retain these published bytes  \n");
+  const backfill = { output, version: "1.0.0", includeEmpty: true, items: [], mode: "prepend" as const };
+  const expected = header + intro + "## 2.0.0\n\n- Retain these published bytes  \n\n## 1.0.0\n\nNo changes.\n";
+  assert.equal(writeChangelog(backfill).markdown, expected);
+  assert.equal(writeChangelog({ ...backfill, checkPending: true }).changed, false);
+});
+
+test("prepend refreshes a named milestone below an introductory heading", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-intro-milestone-boundary-"));
+  t.after(() => removeGitFixture(dir));
+  const output = join(dir, "CHANGELOG.md");
+  const title = "# Changelog\n\n";
+  const introduction = "# Introduction\n\nProject context.\n\n";
+  const stale = "## Sprint 1\n\n### Added\n\n- Stale delivery\n";
+  writeFileSync(output, title + introduction + stale);
+  const items = [{ id: "fresh", title: "Current delivery", type: "Feature", status: "closed", milestone: "Sprint 1" }];
+  const options = { output, items, groupBy: "milestone" as const, mode: "prepend" as const };
+  const expected = title + introduction + createChangelog(options).markdown.slice(title.length);
+  assert.equal(writeChangelog({ ...options, checkPending: true }).markdown, expected);
+  assert.equal(writeChangelog(options).markdown, expected);
+  assert.equal(readFileSync(output, "utf8"), expected);
+  assert.equal(writeChangelog({ ...options, check: true }).changed, false);
+});
+
+test("configured multiline titles containing Appendix headings keep releases distinct", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-title-appendix-heading-"));
+  t.after(() => removeGitFixture(dir));
+  const output = join(dir, "CHANGELOG.md");
+  const title = "Release notes\n\n# Appendix notes\n\nAbout this changelog.";
+  const header = `# ${title}\n\n`;
+  const published = "## 2.0.0\n\n- Retain these published bytes  \n";
+  const options = { output, title, version: "2.0.0", includeEmpty: true, items: [] };
+  writeFileSync(output, "# Changelog\n\n" + published);
+  assert.equal(writeChangelog(options).markdown, header + published);
+  assert.equal(writeChangelog({ ...options, checkPending: true }).changed, false);
+
+  const prepend = { ...options, version: "1.0.0", mode: "prepend" as const };
+  const lower = "## 1.0.0\n\nNo changes.\n";
+  for (const ending of ["\n", "\r\n"]) {
+    const file = (text: string): string => text.replaceAll("\n", ending);
+    writeFileSync(output, file(header.trimEnd()));
+    assert.equal(writeChangelog(prepend).markdown, file(header + lower));
+    assert.equal(writeChangelog({ ...prepend, checkPending: true }).changed, false);
+
+    const pending = { output, title: file(title), items: [{ id: "pending", title: "Pending change", status: "closed" }] };
+    const checked = writeChangelog({ ...pending, check: true });
+    assert.equal(checked.classification, "pending_only");
+    assert.equal(readFileSync(output, "utf8"), file(header + lower));
+  }
+
+  const otherTitle = "# Changelog archive\n\n";
+  const appendix = "# Appendix\n\n## 1.0.0\n\n- Example notes  \n";
+  assert.equal(mergeChangelog(otherTitle + appendix, "# Changelog\n\n" + lower).markdown,
+    otherTitle + lower + "\n" + appendix);
+});
+
+test("prepend checks leave release-shaped headings inside the configured title alone", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-title-version-heading-"));
+  t.after(() => removeGitFixture(dir));
+  const output = join(dir, "CHANGELOG.md");
+  for (const label of ["2.0.0", "Unreleased"]) {
+    const title = `Release notes\n\n## ${label}\n\nVersion overview.`;
+    const options = { output, title, version: "2.0.0", includeEmpty: true, items: [], mode: "prepend" as const };
+    const expected = `# ${title}\n\n## 2.0.0\n\nNo changes.\n`;
+    writeFileSync(output, `# ${title}\n`);
+    assert.equal(writeChangelog({ ...options, checkPending: true }).markdown, expected);
+    assert.equal(writeChangelog(options).markdown, expected);
+    assert.equal(writeChangelog({ ...options, checkPending: true }).changed, false);
+    assert.equal(writeChangelog({ ...options, check: true }).changed, false);
+    assert.equal(readFileSync(output, "utf8"), expected);
+  }
+});
+
+test("writes refresh pending notes interleaved with a configured title", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-interleaved-pending-title-"));
+  t.after(() => removeGitFixture(dir));
+  const output = join(dir, "CHANGELOG.md");
+  const heading = "# Changelog\n\n";
+  const continuation = "## Published\n\nVersion overview.\n\n";
+  const title = "Changelog\n\n## Published\n\nVersion overview.";
+  const guide = "[guide]: /published";
+  const stale = `## Unreleased\n\n- Stale pending notes\n\n${guide}\n\n`;
+  const published = "## 1.0.0\n\n- [Guide][guide]  \n";
+  const items = [{ id: "fresh", title: "Current delivery", type: "Feature", status: "closed" }];
+  for (const mode of ["prepend", "replace"] as const) {
+    const options = { output, items, title, mode };
+    const generated = createChangelog(options).markdown.slice((heading + continuation).length);
+    const expected = heading + guide + "\n\n" + continuation + generated + "\n" + published;
+    writeFileSync(output, heading + stale + continuation + published);
+    assert.equal(writeChangelog({ ...options, checkPending: true }).markdown, expected);
+    assert.equal(writeChangelog(options).markdown, expected);
+    assert.equal(readFileSync(output, "utf8"), expected);
+    assert.equal(writeChangelog({ ...options, check: true }).changed, false);
+  }
+
+  const titleOnly = heading + stale + continuation.trimEnd() + "\n";
+  writeFileSync(output, titleOnly);
+  assert.equal(writeChangelog({ output, title, mode: "prepend", items: [] }).markdown, titleOnly);
+
+  writeFileSync(output, titleOnly);
+  const promote = { output, title, mode: "prepend" as const, items, version: "2.0.0" };
+  assert.equal(writeChangelog(promote).markdown, createChangelog(promote).markdown);
+
+  writeFileSync(output, heading + "## Unreleased\n\nNo changes.\n\n" + continuation.trimEnd() + "\n");
+  assert.equal(writeChangelog({ output, title, mode: "prepend", items: [] }).markdown, heading + continuation.trimEnd() + "\n");
+});
+
+test("title continuation lookup skips matches inside pending blocks", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-title-continuation-"));
+  t.after(() => removeGitFixture(dir));
+  const output = join(dir, "CHANGELOG.md");
+  const title = "Changelog\n\nRelease notes";
+  const header = "# Changelog\n\n";
+  const continuation = "Release notes\n\n";
+  const published = "## 1.0.0\n\n- Published notes  \n";
+  const items = [{ id: "fresh", title: "Current delivery", type: "Feature", status: "closed" }];
+  for (const mode of ["prepend", "replace"] as const) {
+    const options = { output, title, mode, items };
+    const generated = createChangelog(options).markdown;
+    for (const stale of ["- Release notes\n\n", "> Release notes\n\n",
+      "Release notes with additional text.\n\n", "Release notes\ncontinues on another line.\n\n",
+      "```text\nRelease notes\n```\n\n", "- Release notes\n\n  Release notes\n\n"]) {
+      const before = header + "## Unreleased\n\n" + stale + continuation + published;
+      writeFileSync(output, before);
+      const first = writeChangelog(options);
+      assert.equal(first.markdown, generated + "\n" + published, stale);
+      assert.equal(writeChangelog({ ...options, check: true }).changed, false);
+      assert.equal(writeChangelog(options).changed, false);
+      assert.deepEqual(readFileSync(output), Buffer.from(first.markdown));
+    }
+  }
+});
+
+test("copied reference definitions preserve a multiline Appendix title on subsequent writes", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-appendix-reference-title-"));
+  t.after(() => removeGitFixture(dir));
+  const output = join(dir, "CHANGELOG.md");
+  const released = "## 2.0.0\n\n- [Guide][guide]  \n";
+  const title = "Release notes\n\n# Appendix notes\n\n[guide]: /new";
+  const options = { output, title, version: "2.0.0", includeEmpty: true, items: [] };
+  writeFileSync(output, "# Changelog\n\n[guide]: /published\n\n" + released);
+  const expected = "# Release notes\n\n[guide]: /published\n\n# Appendix notes\n\n[guide]: /new\n\n" + released;
+  assert.equal(writeChangelog(options).markdown, expected);
+  assert.equal(writeChangelog({ ...options, checkPending: true }).changed, false);
+  assert.equal(writeChangelog(options).markdown, expected);
+
+  const pending = { ...options, version: undefined, items: [{ id: "pending", title: "Pending change", status: "closed" }] };
+  assert.equal(writeChangelog({ ...pending, check: true }).classification, "pending_only");
+
+  // Prose, a different heading, or a longer first line do not prove the configured title.
+  for (const [prefix, appendixTitle] of [
+    ["# Release notes\n\n## 7.0.0\n\nPublished notes.\n\n", "# Appendix notes"],
+    ["# Release notes\n\n## 8.0.0\n\nRecent notes.\n\n## 7.0.0\n\nPublished notes.\n\n", "# Appendix notes"],
+    ["# Release notes\n\n# Unreleased\n\nAppendix context.\n\n", "# Appendix notes"],
+    ["# Release notes\n\nA prose paragraph.\n\n", "# Appendix notes"],
+    ["# Release notes\n\nSee [guide]: /prose\n\n", "# Appendix notes"],
+    ["# Release notes\n\n[guide]: /published\n\n", "# Appendix examples"],
+    ["# Release notes archive\n\n[guide]: /published\n\n", "# Appendix notes"],
+  ]) {
+    const appendix = appendixTitle + "\n\n[guide]: /new\n\n" + released;
+    writeFileSync(output, prefix + appendix);
+    const added = writeChangelog({ ...options, version: "3.0.0", mode: "prepend" });
+    assert.equal(added.markdown, prefix + "## 3.0.0\n\nNo changes.\n\n" + appendix);
+  }
+});
+
+test("prepend checks and writes share ATX release identity", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-prepend-atx-"));
+  t.after(() => removeGitFixture(dir));
+  const output = join(dir, "CHANGELOG.md");
+  const options = { output, mode: "prepend" as const, version: "2.0.0", includeEmpty: true, items: [] };
+  const header = "# Changelog\r\n\r\n";
+  const matching = "## 2.0.0 ##\r\n\r\nNo changes.\r\n\r\n";
+  const literal = "## 2.0.0###\r\n\r\n- Literal heading  \r\n";
+  for (const before of [header + matching + literal, header + literal]) {
+    writeFileSync(output, before);
+    const preview = writeChangelog({ ...options, checkPending: true });
+    assert.equal(readFileSync(output, "utf8"), before);
+    const result = writeChangelog(options);
+    assert.deepEqual(preview, result);
+    assert.equal(result.changed, before === header + literal);
+    assert.equal(result.markdown.split("\r\n").filter(line => /^## 2\.0\.0(?: ##)?$/.test(line)).length, 1);
+    assert.ok(result.markdown.includes(literal));
+    assert.equal(writeChangelog({ ...options, check: true }).changed, false);
+  }
+  writeFileSync(output, header + matching.replace("No changes.", "Stale notes") + literal);
+  const stale = writeChangelog({ ...options, check: true });
+  assert.equal(stale.changed, true);
+  assert.equal(stale.action, "replaced");
+  assert.equal(stale.markdown, header + matching + literal);
+});
+
+test("replace keeps source spelling for nested reference labels", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-nested-definition-"));
+  t.after(() => removeGitFixture(dir));
+  const output = join(dir, "CHANGELOG.md");
+  const longLabel = "ß".repeat(500);
+  const rawLabel = String.raw`Hand\]book &amp; Guide`;
+  const published = `## 2.0.0\n\n[Handbook][${longLabel}] and [Diagram][${rawLabel}].  \n`;
+  const before = `# Changelog\n\n> [${longLabel}]: /handbook\n\n- [${rawLabel.replace(" &amp;", "\n  &amp;")}]: /diagram\n\n` + published;
+  const options = { output, title: "Release notes", items: [] };
+  writeFileSync(output, before);
+  const checked = writeChangelog({ ...options, checkPending: true });
+  const result = writeChangelog(options);
+  assert.deepEqual(result, checked);
+  assert.equal(result.markdown, `# Release notes\n\n[${longLabel}]: </handbook>\n[${rawLabel}]: </diagram>\n\n` + published);
+  assert.equal(fromMarkdown(result.markdown).children.filter(node => node.type === "definition").length, 2);
+});
+
+test("replace retains only discarded Unreleased definitions needed by surviving notes", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-pending-definition-"));
+  t.after(() => removeGitFixture(dir));
+  const output = join(dir, "CHANGELOG.md");
+  const published = "## 1.0.0\n\n- [Guide][guide] and ![Diagram][image]  \n\n[guide]: /shadow\n";
+  const pending = '## Unreleased\n\n- [draft]\n\n[guide]: /manual "Published guide"\n[draft]: /pending\n\n> [image]: /diagram "Published diagram"\n\n';
+  const header = "# Changelog\n\n";
+  for (const items of [[], [{ id: "new", title: "New draft work", status: "closed" }]]) {
+    writeFileSync(output, header + pending + published);
+    const options = { items, output };
+    const checked = writeChangelog({ ...options, checkPending: true });
+    assert.equal(readFileSync(output, "utf8"), header + pending + published);
+    const result = writeChangelog(options);
+    assert.deepEqual(result, checked);
+    const definitions = fromMarkdown(result.markdown).children.filter(node => node.type === "definition");
+    assert.deepEqual(definitions.slice(0, 2).map(({ identifier, url, title }) => [identifier, url, title]),
+      [["guide", "/manual", "Published guide"], ["image", "/diagram", "Published diagram"]]);
+    assert.doesNotMatch(result.markdown, /\[draft\]:/);
+    assert.ok(result.markdown.endsWith(published));
+    assert.equal(writeChangelog({ ...options, checkPending: true }).changed, false);
+  }
+});
+
+test("prepend preserves displaced definitions only when retained links need them", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-prepend-reference-retention-"));
+  t.after(() => removeGitFixture(dir));
+  const output = join(dir, "CHANGELOG.md");
+  const header = "# Changelog\n\n";
+  const guide = '[guide]: /manual "Published guide"';
+  const pending = `## Unreleased\n\n[Draft][draft]\n\n${guide}\n[draft]: /pending\n\n`;
+  const published = "## 1.0.0\n\n- [Guide][guide]  \n";
+  const items = [{ id: "new", title: "New draft work", status: "closed" }];
+  const options = { items, output, mode: "prepend" as const };
+  const fresh = createChangelog(options).markdown;
+  for (const [trailingDefinition, needsCopy] of [
+    ["", true],
+    ["\n[GUIDE]: </manual> 'Published guide'\n", false],
+    ["\n[guide]: /shadow\n", true],
+  ] as const) {
+    const release = published + trailingDefinition;
+    const before = header + pending + release;
+    const expected = header + (needsCopy ? guide + "\n\n" : "")
+      + fresh.slice(header.length) + "\n" + release;
+    writeFileSync(output, before);
+    const preview = writeChangelog({ ...options, checkPending: true });
+    assert.equal(readFileSync(output, "utf8"), before);
+    assert.deepEqual(writeChangelog(options), preview);
+    assert.equal(readFileSync(output, "utf8"), expected);
+    assert.equal(writeChangelog({ ...options, check: true }).changed, false);
+  }
+});
+
+test("replacement title definitions cannot redirect links in retained release notes", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-title-definition-"));
+  t.after(() => removeGitFixture(dir));
+  const output = join(dir, "CHANGELOG.md");
+  const published = '## 1.0.0\n\n- [Guide][guide]  \n\n[guide]: /manual "Published guide"\n[unused]: /old\n';
+  const before = "# Changelog\n\n" + published;
+  for (const conflicting of ["/overview", "/manual"]) {
+    writeFileSync(output, before);
+    const options = { items: [], output,
+      title: `Release notes\n\n[guide]: ${conflicting} "Overview"\n[new]: /new\n[unused]: /new-unused` };
+    const preview = writeChangelog({ ...options, checkPending: true });
+    const result = writeChangelog(options);
+    assert.deepEqual(result, preview);
+    const definitions = fromMarkdown(result.markdown).children.filter(node => node.type === "definition");
+    assert.deepEqual(definitions.slice(0, 4).map(({ identifier, url, title }) => [identifier, url, title]),
+      [["guide", "/manual", "Published guide"], ["guide", conflicting, "Overview"], ["new", "/new", null], ["unused", "/new-unused", null]]);
+    assert.ok(result.markdown.endsWith(published));
+    assert.equal(writeChangelog({ ...options, checkPending: true }).changed, false);
+  }
+});
+
+test("replace preserves preamble definitions used by published notes", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-published-references-"));
+  t.after(() => removeGitFixture(dir));
+  const output = join(dir, "CHANGELOG.md");
+  const guide = '[guide]: <docs/guide.md> "Published guide"';
+  const published = "## 2.0.0\n\n- [Guide][GUIDE], ![Diagram][image], [details] and [local]  \n\n"
+    + "[guide]: /shadow\n[local]: /release-local\n\n`[unused]`\n";
+  const before = "# Changelog\n\nOld introductory text.\n\n" + guide + "\n"
+    + "[unused]: /unused\n\n> [image]:\n>   <docs/diagram.svg> 'Published diagram'\n> [details]: </details?a=1&b=2>\n\n" + published;
+  const expected = "# Release notes\n\n" + guide
+    + "\n[image]: <docs/diagram.svg> \"Published diagram\"\n[details]: </details?a=1&#38;b=2>\n\n" + published;
+  const options = { output, title: "Release notes", items: [] };
+  for (const ending of ["\n", "\r\n"]) {
+    const checkout = before.replaceAll("\n", ending);
+    const after = expected.replaceAll("\n", ending);
+    writeFileSync(output, checkout);
+    assert.equal(writeChangelog({ ...options, checkPending: true }).markdown, after);
+    assert.equal(readFileSync(output, "utf8"), checkout);
+    assert.equal(writeChangelog(options).markdown, after);
+    assert.equal(readFileSync(output, "utf8"), after);
+    assert.equal(writeChangelog({ ...options, checkPending: true }).changed, false);
+    assert.equal(writeChangelog(options).changed, false);
+  }
+
+  writeFileSync(output, before);
+  const multiline = { ...options, title: options.title + "\n\n[guide]: /new-title-shadow" };
+  const replaced = writeChangelog(multiline).markdown;
+  assert.ok(replaced.indexOf(guide) < replaced.indexOf("[guide]: /new-title-shadow"));
+  assert.ok(replaced.endsWith(published));
+  assert.equal(writeChangelog({ ...multiline, checkPending: true }).changed, false);
+
+  // With every case-folding marker occupied, keep the full preamble content.
+  const occupied = Array.from({ length: 0x1900 }, (_, index) => String.fromCharCode(0xE000 + index)).join("");
+  const originalPreambleBody = "Old introductory text.\n\n[guide]: /published\n\n";
+  const occupiedRelease = `## 2.0.0\n\n- [guide] \`ı${occupied}\`\n`;
+  for (const originalTitle of ["# Changelog\n\n", ""]) {
+    writeFileSync(output, originalTitle + originalPreambleBody + occupiedRelease);
+    assert.equal(writeChangelog(options).markdown, "# Release notes\n\n" + originalPreambleBody + occupiedRelease);
+    assert.equal(writeChangelog({ ...options, checkPending: true }).changed, false);
+  }
+
+  // A new title may exhaust the available markers while the old labels still parse.
+  const dotlessRelease = "## 2.0.0\n\n- [Guide][guıde]\n";
+  const dotlessPreamble = "# Changelog\n\n[guıde]: /published\n\n";
+  writeFileSync(output, dotlessPreamble + dotlessRelease);
+  assert.equal(writeChangelog({ ...options, title: `Release notes\n\n${occupied}` }).markdown,
+    "# Release notes\n\n[guıde]: /published\n\n" + dotlessRelease);
+});
+
+test("backfill inserts CRLF blocks in version order around published bytes", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-crlf-backfill-"));
+  t.after(() => removeGitFixture(dir));
+  const output = join(dir, "CHANGELOG.md");
+  const header = "# Changelog\r\n\r\n";
+  const pending = "## Unreleased\r\n\r\n- Release draft\r\n\r\n";
+  const newer = "## [v03.0.0] - 2026-10-12\r\n\r\n- Published wording\r\n\r\n```md\r\n## 2.0.0\r\n```\r\n \r\n";
+  const older = "## 1.0.0\r\n\r\n- Handwritten note  \r\n";
+  const selected: PmItem[] = [
+    { id: "tail", title: "Backfill the oldest", type: "Feature", status: "closed", release: "0.9.0" },
+    { id: "middle", title: "Backfill the middle", type: "Feature", status: "closed", release: "2.0.0" },
+    { id: "edited", title: "Different tracker wording", type: "Feature", status: "closed", release: "3.0.0" },
+    { id: "head", title: "Publish the newest", type: "Feature", status: "closed", release: "4.0.0" },
+  ];
+  const expected = header + "## 4.0.0\r\n\r\n### Added\r\n\r\n- Publish the newest (head)\r\n\r\n"
+    + newer + "## 2.0.0\r\n\r\n### Added\r\n\r\n- Backfill the middle (middle)\r\n\r\n"
+    + older + "\r\n## 0.9.0\r\n\r\n### Added\r\n\r\n- Backfill the oldest (tail)\r\n";
+  for (const mode of ["replace", "prepend"] as const) {
+    const options = { items: selected, groupBy: "release" as const, output, mode };
+    writeFileSync(output, header + pending + newer + older);
+    assert.equal(writeChangelog(options).changed, true);
+    const bytes = readFileSync(output);
+    assert.ok(bytes.includes("## 2.0.0\r\n\r\n### Added\r\n"), mode);
+    assert.deepEqual(bytes, Buffer.from(expected), mode);
+    assert.equal(writeChangelog(options).changed, false, mode);
+
+    writeFileSync(output, header);
+    const newFile = writeChangelog({ ...options, items: [selected[3]!] }).markdown;
+    assert.equal(newFile, header + "## 4.0.0\r\n\r\n### Added\r\n\r\n- Publish the newest (head)\r\n", mode);
+  }
+
+  writeFileSync(output, header + pending + newer + older);
+  const backfill = writeChangelog({ output, mode: "prepend", groupBy: "release", items: selected.slice(1, 3) });
+  assert.equal(backfill.markdown, header + pending + newer + "## 2.0.0\r\n\r\n### Added\r\n\r\n- Backfill the middle (middle)\r\n\r\n" + older);
+});
+
+/** Drive the real file entry point with a watchdog so a stalled scan can fail the test. */
+function runReleaseBackfill(cwd: string, mode: "replace" | "prepend", ...flags: string[]) {
+  const selected = [
+    { id: "shipped", title: "Ship it", type: "Feature", status: "closed", release: "2.0.0" },
+    { id: "older", title: "Old delivery", type: "Feature", status: "closed", release: "1.0.0" },
+  ];
+  return spawnSync(process.execPath, [
+    join(process.cwd(), "src", "cli.ts"), "--stdin", "--group-by", "release",
+    "--mode", mode, "--no-dependency-updates", ...flags,
+  ], {
+    cwd, input: JSON.stringify(selected), encoding: "utf8", timeout: scaledBudget(5_000), killSignal: "SIGKILL",
+  });
+}
+
+test("backfill preserves an unterminated CRLF release and its hard break", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-crlf-unterminated-"));
+  t.after(() => removeGitFixture(dir));
+  const output = join(dir, "CHANGELOG.md");
+  const release = "# Changelog\r\n\r\n## 2.0.0\r\n\r\n### Added\r\n\r\n- Ship it (shipped)";
+  for (const mode of ["replace", "prepend"] as const) {
+    for (const [tail, separator] of [["  ", "\r\n\r\n"], ["\r\n\r\n \t", "\r\n"]] as const) {
+      writeFileSync(output, release + tail);
+      const result = runReleaseBackfill(dir, mode);
+      assert.ifError(result.error);
+      assert.equal(result.status, 0, result.stderr);
+      const expected = release + tail + separator + "## 1.0.0\r\n\r\n### Added\r\n\r\n- Old delivery (older)\r\n";
+      assert.deepEqual(readFileSync(output), Buffer.from(expected), mode);
+    }
+  }
+});
+
+test("backfill after an open release fence preserves the prefix and writes once", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-backfill-open-fence-"));
+  t.after(() => removeGitFixture(dir));
+  const output = join(dir, "CHANGELOG.md");
+  const ending = "\r\n";
+  for (const mode of ["replace", "prepend"] as const) {
+    for (const { fence, prefix, tail, boundary } of [
+      { fence: "````", prefix: "", tail: "", boundary: `${ending}\`\`\`\`${ending.repeat(2)}` },
+      { fence: "~~~~~", prefix: "", tail: ending, boundary: `~~~~~${ending.repeat(2)}` },
+      { fence: "```", prefix: "> ", tail: "", boundary: ending.repeat(2) },
+    ]) {
+      const published = ["# Changelog", "", "## 2.0.0", "", `${prefix}${fence}md`, `${prefix}## Example  `].join(ending) + tail;
+      writeFileSync(output, published);
+      const options = { output, mode, version: "1.0.0", includeEmpty: true, items: [] };
+      const first = writeChangelog(options);
+      const second = writeChangelog(options);
+      assert.equal(second.changed, false, "the next write should find the backfilled heading");
+      assert.deepEqual(readFileSync(output), Buffer.from(first.markdown));
+      assert.equal(first.markdown, published + boundary + ["## 1.0.0", "", "No changes.", ""].join(ending));
+    }
+  }
+});
+
+test("backfill generation and checks finish at the end of an unterminated release", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-unterminated-scan-"));
+  t.after(() => removeGitFixture(dir));
+  const output = join(dir, "CHANGELOG.md");
+  const committed = "# Changelog\n\n## 2.0.0\n\n### Added\n\n- Ship it (shipped)";
+  for (const mode of ["replace", "prepend"] as const) {
+    writeFileSync(output, committed);
+    const check = runReleaseBackfill(dir, mode, "--check-pending");
+    assert.ifError(check.error);
+    assert.equal(check.status, 1, check.stderr);
+    assert.match(check.stderr, /Changelog is out of date/);
+    assert.equal(readFileSync(output, "utf8"), committed);
+    const write = runReleaseBackfill(dir, mode);
+    assert.ifError(write.error);
+    assert.equal(write.status, 0, write.stderr);
+    assert.match(readFileSync(output, "utf8"), /\(shipped\)\n\n## 1\.0\.0\n/);
+
+    const options = { output, mode, version: "1.0.0", includeEmpty: true, items: [] };
+    writeFileSync(output, "## 2.0.0");
+    assert.equal(writeChangelog(options).markdown, "# Changelog\n\n## 2.0.0\n\n## 1.0.0\n\nNo changes.\n");
+    writeFileSync(output, committed + "\r");
+    assert.equal(writeChangelog(options).markdown, committed + "\r\n\n## 1.0.0\n\nNo changes.\n");
+  }
 });
 
 test("CLI writes GitHub Actions outputs", () => {
@@ -2784,6 +3484,8 @@ test("pm package install activates changelog command", (t) => {
     USERPROFILE: home,
     PM_GLOBAL_PATH: globalPmPath,
     PM_PATH: projectPmPath,
+    PM_TELEMETRY_DISABLED: "1",
+    PM_SENTRY_DISABLED: "1",
     TEMP: dir,
     TMP: dir,
     TMPDIR: dir,
@@ -2968,6 +3670,7 @@ function nodeEntrypointEnvironment(dir: string, inherited: NodeJS.ProcessEnv): N
     // waits only for the foreground CLI, so even a successful rmSync can be
     // followed by that worker recreating the fixture's global PM root.
     PM_TELEMETRY_DISABLED: "1",
+    PM_SENTRY_DISABLED: "1",
   };
 }
 
