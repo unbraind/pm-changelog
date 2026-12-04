@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { readPublicationState } from "../scripts/rendering-release-boundary.ts";
-import { execFileSync } from "node:child_process";
+import { execFileSync } from "./support/child-process.ts";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";

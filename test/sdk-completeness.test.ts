@@ -1,6 +1,6 @@
 /** Exercise complete-list certification and fresh history verification on a real non-git tracker. */
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawnSync, childEnvironment } from "./support/child-process.ts";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -21,7 +21,7 @@ test("SDK whole-corpus certification rejects contradictory receipts before chang
   const complete = await listAllComplete({}, { cwd: directory, pmRoot, noExtensions: true });
   const raw = JSON.stringify(complete);
   assert.deepEqual(parseListAllItemsJson(raw), complete.items);
-  assert.deepEqual(readPmItems({ cwd: directory, pmRoot, env: { ...env, PATH: "" } }), complete.items);
+  assert.deepEqual(readPmItems({ cwd: directory, pmRoot, env: childEnvironment({ ...env, PATH: "" }) }), complete.items);
   assert.deepEqual(parseListAllItemsJson(JSON.stringify({ ...complete, read_output: undefined })), complete.items);
 
   const cases: ReadonlyArray<readonly [string, Record<string, unknown>, string]> = [

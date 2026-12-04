@@ -1,6 +1,6 @@
 /** Execute the documentation gate with each native validation failing in turn. */
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawnSync } from "./support/child-process.ts";
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { parseDocument } from 'yaml';

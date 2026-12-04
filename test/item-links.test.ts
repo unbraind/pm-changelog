@@ -1,6 +1,6 @@
 import { scaledBudget } from "../scripts/acceptance-process.ts";
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawnSync, childEnvironment } from "./support/child-process.ts";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -18,7 +18,7 @@ async function fixture() {
   const cwd = mkdtempSync(join(tmpdir(), "pm-changelog-item-links-"));
   const pmRoot = join(cwd, ".agents", "pm");
   const cli = join(process.cwd(), "node_modules", "@unbrained", "pm-cli", "dist", "cli.js");
-  const env = { ...process.env, PM_PATH: pmRoot, PM_GLOBAL_PATH: join(cwd, "global"), DO_NOT_TRACK: "1" };
+  const env = childEnvironment({ ...process.env, PM_PATH: pmRoot, PM_GLOBAL_PATH: join(cwd, "global"), DO_NOT_TRACK: "1" });
   try {
     for (const args of [
       ["init", "--yes", "--agent-guidance", "skip"],

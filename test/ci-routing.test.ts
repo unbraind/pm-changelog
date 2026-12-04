@@ -1,6 +1,6 @@
 /** Execute every quick-tier detector against inert records and tracker programs. */
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawnSync } from "./support/child-process.ts";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

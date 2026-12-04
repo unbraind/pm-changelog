@@ -1,6 +1,6 @@
 import { initGitFixture, cloneGitFixture, removeGitFixture, fixtureEnvironment } from "./git-fixture.ts";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync } from "./support/child-process.ts";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";

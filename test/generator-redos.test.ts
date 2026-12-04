@@ -1,6 +1,6 @@
 import { scaledBudget } from "../scripts/acceptance-process.ts";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn } from "./support/child-process.ts";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";

@@ -1,6 +1,6 @@
 /** Whole-tracker reads keep every projected field and reject real omission receipts. */
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync } from "./support/child-process.ts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

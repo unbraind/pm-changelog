@@ -3,7 +3,7 @@ import { formatLocalTimestampDate } from "../src/release-context.ts";
 import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
 import { tmpdir } from "node:os";
-import { spawnSync } from "node:child_process";
+import { spawnSync } from "./support/child-process.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { PmCliError, runInit, runCreate, runWithActiveExtensions, listAllComplete } from "@unbrained/pm-cli/sdk";

@@ -1,6 +1,6 @@
 /** Execute the lifecycle workflow wrapper against failures before and during public-copy validation. */
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawnSync } from "./support/child-process.ts";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

@@ -7,7 +7,7 @@ import { initGitFixture, removeGitFixture } from "./git-fixture.ts";
  */
 import { describe, it } from "node:test";
 import { equal, ok } from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync } from "./support/child-process.ts";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

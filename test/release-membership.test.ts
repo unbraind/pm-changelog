@@ -1,6 +1,6 @@
 import { initGitFixture, removeGitFixture } from "./git-fixture.ts";
 import { deepEqual, equal, rejects, throws } from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync } from "./support/child-process.ts";
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

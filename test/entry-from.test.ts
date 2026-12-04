@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawnSync, childEnvironment } from "./support/child-process.ts";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -22,7 +22,7 @@ function tracker(t: TestContext) {
   const cwd = mkdtempSync(join(tmpdir(), "pm-changelog-entry-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const pmRoot = join(cwd, ".agents", "pm");
-  const env = { ...process.env, PM_PATH: pmRoot, PM_GLOBAL_PATH: join(cwd, "global"), PM_AUTHOR: "test-agent", DO_NOT_TRACK: "1" };
+  const env = childEnvironment({ ...process.env, PM_PATH: pmRoot, PM_GLOBAL_PATH: join(cwd, "global"), PM_AUTHOR: "test-agent", DO_NOT_TRACK: "1" });
   const pmCli = resolve("node_modules/@unbrained/pm-cli/dist/cli.js");
   const cli = resolve("dist/cli.js");
   const initialized = spawnSync(process.execPath, [pmCli, "init", "--yes", "--agent-guidance", "skip"], { cwd, env, encoding: "utf8" });

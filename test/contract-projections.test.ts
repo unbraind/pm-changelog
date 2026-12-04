@@ -1,7 +1,7 @@
 import { testDepth } from "./support/depth.ts";
 /** Adversarial projection parity, including historical nulls and packed consumers. */
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawnSync } from "./support/child-process.ts";
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";

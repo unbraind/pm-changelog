@@ -3,7 +3,7 @@ import { testDepth } from "./support/depth.ts";
 import { initGitFixture, cloneGitFixture, removeGitFixture } from "./git-fixture.ts";
 import assert from "node:assert/strict";
 import { fromMarkdown } from "mdast-util-from-markdown";
-import { execFileSync, spawnSync } from "node:child_process";
+import { childEnvironment, execFileSync, spawnSync } from "./support/child-process.ts";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -3458,8 +3458,10 @@ test("pm package install activates changelog command", (t) => {
     NODE_OPTIONS: "--require=must-not-reach-child-processes",
     PM_GLOBAL_PATH: join(dir, "inherited-global-pm"),
     PM_PATH: join(dir, "inherited-project-pm"),
+    PM_TELEMETRY_DISABLED: "0",
+    PM_SENTRY_DISABLED: "0",
   };
-  const pmEnv: NodeJS.ProcessEnv = {};
+  const allowed: NodeJS.ProcessEnv = {};
   // Only executable discovery, platform bootstrapping, and locale inputs may
   // be inherited. Code-loading, credential, network, user-config, and terminal
   // variables must remain excluded or be replaced with fixture-owned roots.
@@ -3475,17 +3477,16 @@ test("pm package install activates changelog command", (t) => {
     "LC_CTYPE",
   ] as const) {
     const value = readEnvironmentValue(inheritedEnv, key);
-    if (value !== undefined) pmEnv[key] = value;
+    if (value !== undefined) allowed[key] = value;
   }
-  Object.assign(pmEnv, {
+  const pmEnv = childEnvironment({
+    ...allowed,
     APPDATA: appData,
     HOME: home,
     LOCALAPPDATA: localAppData,
     USERPROFILE: home,
     PM_GLOBAL_PATH: globalPmPath,
     PM_PATH: projectPmPath,
-    PM_TELEMETRY_DISABLED: "1",
-    PM_SENTRY_DISABLED: "1",
     TEMP: dir,
     TMP: dir,
     TMPDIR: dir,
@@ -3501,6 +3502,8 @@ test("pm package install activates changelog command", (t) => {
   assert.equal(pmEnv.NODE_OPTIONS, undefined);
   assert.equal(pmEnv.APPDATA, appData);
   assert.equal(pmEnv.LOCALAPPDATA, localAppData);
+  assert.equal(pmEnv.PM_TELEMETRY_DISABLED, "1");
+  assert.equal(pmEnv.PM_SENTRY_DISABLED, "1");
   // Windows treats environment keys case-insensitively, so emitting both PATH
   // and Path would create duplicate logical entries even though Object.keys()
   // reports distinct strings on the parent platform.
@@ -3658,20 +3661,16 @@ test("pm package install activates changelog command", (t) => {
     // extension_command_handler_failed fallback that re-invoked the handler.
     /Changelog is out of date/
   );
+  assert.equal(existsSync(join(globalPmPath, "runtime", "telemetry")), false);
 });
 
 /** Keep fixture telemetry from spawning writers that outlive synchronous CLI calls. */
 function nodeEntrypointEnvironment(dir: string, inherited: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  return {
+  return childEnvironment({
     ...inherited,
     PM_GLOBAL_PATH: join(dir, "global-pm"),
     PM_PATH: join(dir, ".agents", "pm"),
-    // PM's telemetry flush uses a detached, unreferenced child. execFileSync
-    // waits only for the foreground CLI, so even a successful rmSync can be
-    // followed by that worker recreating the fixture's global PM root.
-    PM_TELEMETRY_DISABLED: "1",
-    PM_SENTRY_DISABLED: "1",
-  };
+  });
 }
 
 test("node-entrypoint fixture suppresses delayed telemetry workers even with test-event opt-in", (t) => {

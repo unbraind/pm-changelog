@@ -1,5 +1,5 @@
 /** Shared lifecycle for real Git fixtures; subprocesses must stay foreground. */
-import { execFileSync } from "node:child_process";
+import { execFileSync } from "./support/child-process.ts";
 import { rmSync } from "node:fs";
 
 const fixtureConfig = ["gc.auto=0", "maintenance.auto=false", "core.fsmonitor=false"];

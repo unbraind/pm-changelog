@@ -1,6 +1,6 @@
 /** Evidence policy fixtures follow SDK/fleet rows; no source tracker is mutated. */
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawnSync, childEnvironment } from "./support/child-process.ts";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -355,6 +355,6 @@ test("no-git stdin and real tracker input apply the evidence rule without a git 
       assert.match(rendered, /Closed: Follow-up release repair/);
     }
   }
-  const rows = readPmItems({ cwd, pmRoot, env: noGitEnv });
+  const rows = readPmItems({ cwd, pmRoot, env: childEnvironment(noGitEnv) });
   assert.equal(rows.find((item) => item.id === created.item.id)?.close_reason, incident.close_reason);
 });
