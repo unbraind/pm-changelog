@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "./support/child-process.ts";
+import { spawnSync } from "node:child_process";
+import { childEnvironment } from "./support/child-environment.ts";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -176,24 +177,24 @@ test("SDK, standalone and actual pm host publish core facets without git", async
   assert.deepEqual(await readAudienceContracts(pmRoot, { audience: "operator" }), buildAudienceContracts({ items: (await importFixtureItems(pmRoot)), audience: "operator" }));
   const cli = resolve("dist/cli.js");
   for (const args of [["contracts", "--pm-root", pmRoot], ["contracts", "--pm-root", pmRoot, "--json"], ["contracts", "--pm-root", pmRoot, "--format", "json"]]) {
-    const run = spawnSync(process.execPath, [cli, ...args], { cwd, env, encoding: "utf8" });
+    const run = spawnSync(process.execPath, [cli, ...args], { cwd, env: childEnvironment(env), encoding: "utf8" });
     assert.equal(run.status, 0, run.stderr);
     assert.deepEqual(args.includes("--json") || args.includes("--format") ? JSON.parse(run.stdout) : decode(run.stdout), expected);
   }
   const pm = resolve("node_modules/@unbrained/pm-cli/dist/cli.js");
   const mutation = spawnSync(process.execPath, [pm, "--path", pmRoot, "update", expected.ledger[0].item,
-    "--field", `change_facets=${JSON.stringify([{ audience: "operator", text: "Restart the fixture worker." }])}`], { cwd, env, encoding: "utf8" });
+    "--field", `change_facets=${JSON.stringify([{ audience: "operator", text: "Restart the fixture worker." }])}`], { cwd, env: childEnvironment(env), encoding: "utf8" });
   assert.equal(mutation.status, 0, mutation.stderr);
   for (const flags of [["--format", "json"], ["--format", "toon"]]) {
-    const run = spawnSync(process.execPath, [pm, "--path", pmRoot, "changelog", "contracts", ...flags], { cwd, env, encoding: "utf8" });
+    const run = spawnSync(process.execPath, [pm, "--path", pmRoot, "changelog", "contracts", ...flags], { cwd, env: childEnvironment(env), encoding: "utf8" });
     assert.equal(run.status, 0, run.stderr);
     assert.deepEqual(flags[1] === "json" ? JSON.parse(run.stdout) : decode(run.stdout), expected);
   }
-  const bad = spawnSync(process.execPath, [cli, "contracts", "--pm-root", pmRoot, "--audience", "typo"], { cwd, env, encoding: "utf8" });
+  const bad = spawnSync(process.execPath, [cli, "contracts", "--pm-root", pmRoot, "--audience", "typo"], { cwd, env: childEnvironment(env), encoding: "utf8" });
   assert.equal(bad.status, 1);
   assert.equal(JSON.parse(bad.stderr).error.code, "invalid_audience");
   assert.ok(JSON.parse(bad.stderr).error.remedy);
-  const hostBad = spawnSync(process.execPath, [pm, "--path", pmRoot, "changelog", "contracts", "--audience", "typo"], { cwd, env, encoding: "utf8" });
+  const hostBad = spawnSync(process.execPath, [pm, "--path", pmRoot, "changelog", "contracts", "--audience", "typo"], { cwd, env: childEnvironment(env), encoding: "utf8" });
   assert.notEqual(hostBad.status, 0);
   assert.match(hostBad.stderr, /invalid_audience/);
   const activation = await activateExtensionForTest(extension, { name: "pm-changelog", capabilities: ["commands", "schema", "importers", "renderers"] });

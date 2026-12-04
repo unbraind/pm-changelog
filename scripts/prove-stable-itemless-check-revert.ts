@@ -11,11 +11,12 @@ try {
   cpSync(resolve("package.json"), join(scratch, "package.json"));
   symlinkSync(resolve("node_modules"), join(scratch, "node_modules"), "junction");
   mkdirSync(join(scratch, "test"));
+  cpSync(resolve("test/support"), join(scratch, "test/support"), { recursive: true });
   for (const file of ["stable-itemless-check.test.ts", "git-fixture.ts"]) cpSync(resolve("test", file), join(scratch, "test", file));
   /** Run only the stability property and visibility regressions with isolated Git identity. */
   const run = (pattern = "^property:|^empty Unreleased") => spawnSync(process.execPath, ["--test", "--test-concurrency=2", `--test-name-pattern=${pattern}`, "test/stable-itemless-check.test.ts"], {
     cwd: scratch, encoding: "utf8", timeout: 180000,
-    env: { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", DO_NOT_TRACK: "1" },
+    env: { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", DO_NOT_TRACK: "1", PM_TELEMETRY_DISABLED: "1", PM_SENTRY_DISABLED: "1" },
   });
   for (const mutation of [
     { name: "empty-unreleased-restored", file: "generator.ts", from: "|| (options.includeEmpty && (RENDERING_PROFILES[renderingVersion].emptyUnreleased || sectionVersionKey(section.heading) !== undefined))", to: "|| options.includeEmpty", failures: 2 },

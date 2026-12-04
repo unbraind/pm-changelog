@@ -18,7 +18,7 @@ import { initGitFixture, removeGitFixture } from "./git-fixture.ts";
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { execFileSync } from "./support/child-process.ts";
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";

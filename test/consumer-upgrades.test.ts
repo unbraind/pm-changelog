@@ -1,6 +1,7 @@
 import { testDepth } from "./support/depth.ts";
 import assert from "node:assert/strict";
-import { spawnSync } from "./support/child-process.ts";
+import { spawnSync } from "node:child_process";
+import { childEnvironment } from "./support/child-environment.ts";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -130,13 +131,13 @@ test("actual host, standalone and SDK agree without git; refusals are nonzero wi
   const args = ["--audience", "operator", "--from", "1.0.0", "--to", "4.0.0"];
   for (const flags of [[], ["--json"], ["--format", "json"]]) {
     for (const command of [[resolve("dist/cli.js"), "upgrades", "--pm-root", pmRoot], [resolve("node_modules/@unbrained/pm-cli/dist/cli.js"), "--path", pmRoot, "changelog", "upgrades"]]) {
-      const result = spawnSync(process.execPath, [...command, ...args, ...flags], { cwd, env, encoding: "utf8" });
+      const result = spawnSync(process.execPath, [...command, ...args, ...flags], { cwd, env: childEnvironment(env), encoding: "utf8" });
       assert.equal(result.status, 0, result.stderr);
       assert.deepEqual(flags.length ? JSON.parse(result.stdout) : decodeToon(result.stdout), expected);
     }
   }
   for (const command of [[resolve("dist/cli.js"), "upgrades", "--pm-root", pmRoot], [resolve("node_modules/@unbrained/pm-cli/dist/cli.js"), "--path", pmRoot, "changelog", "upgrades"]]) {
-    const result = spawnSync(process.execPath, [...command, ...args, "--format", "invalid"], { cwd, env, encoding: "utf8" });
+    const result = spawnSync(process.execPath, [...command, ...args, "--format", "invalid"], { cwd, env: childEnvironment(env), encoding: "utf8" });
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, /invalid_upgrade_options/);
   }

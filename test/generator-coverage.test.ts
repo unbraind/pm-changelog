@@ -1,3 +1,4 @@
+import { childEnvironment } from "./support/child-environment.ts";
 /**
  * Targeted coverage tests for generator.ts branches the main generator suite
  * does not already exercise. Each case drives the exported generator surface
@@ -391,7 +392,7 @@ describe("generator: misc exported helpers", () => {
     // Point at a binary that exists but exits non-zero (`false`), so the
     // status !== 0 branch fires. Use a stable coreutil that always fails.
     throws(
-      () => readPmItems({ pmBin: "false" }),
+      () => readPmItems({ env: childEnvironment(), pmBin: "false" }),
       /failed/,
     );
   });

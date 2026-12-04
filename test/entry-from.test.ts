@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { spawnSync, childEnvironment } from "./support/child-process.ts";
+import { spawnSync } from "node:child_process";
+import { childEnvironment } from "./support/child-environment.ts";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -25,13 +26,13 @@ function tracker(t: TestContext) {
   const env = childEnvironment({ ...process.env, PM_PATH: pmRoot, PM_GLOBAL_PATH: join(cwd, "global"), PM_AUTHOR: "test-agent", DO_NOT_TRACK: "1" });
   const pmCli = resolve("node_modules/@unbrained/pm-cli/dist/cli.js");
   const cli = resolve("dist/cli.js");
-  const initialized = spawnSync(process.execPath, [pmCli, "init", "--yes", "--agent-guidance", "skip"], { cwd, env, encoding: "utf8" });
+  const initialized = spawnSync(process.execPath, [pmCli, "init", "--yes", "--agent-guidance", "skip"], { cwd, env: childEnvironment(env), encoding: "utf8" });
   assert.equal(initialized.status, 0, initialized.stderr);
   return {
     cwd, pmRoot, env,
     /** Invoke built package code against this tracker with complete read flags. */
     changelog(args: string[]) {
-      return spawnSync(process.execPath, [cli, "--pm-root", pmRoot, "--pm-arg=--output-budget", "--pm-arg=unbounded", "--pm-arg=--output-limit", "--pm-arg=unbounded", ...args], { cwd, env, encoding: "utf8" });
+      return spawnSync(process.execPath, [cli, "--pm-root", pmRoot, "--pm-arg=--output-budget", "--pm-arg=unbounded", "--pm-arg=--output-limit", "--pm-arg=unbounded", ...args], { cwd, env: childEnvironment(env), encoding: "utf8" });
     },
   };
 }
@@ -76,7 +77,7 @@ test("built entry-from renders resolution, preserves default bytes and checks th
   const document = fixture.changelog(["--changelog-json", "--entry-from", "close_reason"]);
   assert.match(document.stdout, /"entry_from": "close_reason"/);
   assert.doesNotMatch(document.stdout, /root-sensitive/);
-  const items = readPmItems({ cwd: fixture.cwd, pmRoot: fixture.pmRoot, env: fixture.env, pmArgs: ["--output-budget", "unbounded", "--output-limit", "unbounded"] });
+  const items = readPmItems({ cwd: fixture.cwd, pmRoot: fixture.pmRoot, env: childEnvironment(fixture.env), pmArgs: ["--output-budget", "unbounded", "--output-limit", "unbounded"] });
   assert.equal(items[0].title, DEFECT);
   assert.equal(items[0].close_reason, RESOLUTION);
   assert.equal(fixture.changelog(["--entry-from", "description"]).status, 1);
@@ -89,7 +90,7 @@ test("real tracker fallbacks, escaping, projections and filtering preserve entry
   assert.ok(typeof fixed.item.id === "string");
   await runCreate({ title: "The ignored command fails", type: "Issue", status: "closed", file: ["path=test/sync.test.ts,scope=project"], closeReason: "Hidden resolution", tags: "changelog:ignore", createMode: "progressive" }, global);
   await runCreate({ title: "The open command fails", type: "Issue", createMode: "progressive" }, global);
-  const read = () => readPmItems({ cwd: fixture.cwd, pmRoot: fixture.pmRoot, env: fixture.env, pmArgs: ["--output-budget", "unbounded", "--output-limit", "unbounded"] });
+  const read = () => readPmItems({ cwd: fixture.cwd, pmRoot: fixture.pmRoot, env: childEnvironment(fixture.env), pmArgs: ["--output-budget", "unbounded", "--output-limit", "unbounded"] });
   const options = { items: read(), entryFrom: "close_reason" as const, excludeTags: ["changelog:ignore"] };
   assert.deepEqual(createChangelogSummary(options).map((entry) => entry.title), [RESOLUTION]);
   assert.equal(buildChangelogDocument(options).releases[0].sections[0].items[0].title, RESOLUTION);
@@ -139,7 +140,7 @@ test("check warns without drift, excludes hidden entries, and recovery clears wa
     if (args.includes("skip")) await runUpdate(created.item.id, { tags: "skip" }, global);
     assert.doesNotMatch(fixture.changelog(["--check", "--stdout", ...args]).stderr, /defect_title/);
   }
-  const items = readPmItems({ cwd: fixture.cwd, pmRoot: fixture.pmRoot, env: fixture.env, pmArgs: ["--output-budget", "unbounded", "--output-limit", "unbounded"] });
+  const items = readPmItems({ cwd: fixture.cwd, pmRoot: fixture.pmRoot, env: childEnvironment(fixture.env), pmArgs: ["--output-budget", "unbounded", "--output-limit", "unbounded"] });
   const item = items[0];
   assert.deepEqual(lintChangelogEntries({ items, sectionBy: "type" }), []);
   assert.deepEqual(lintChangelogEntries({ items: [{ ...item, title: "Fix the comment-sync test that fails across roots" }] }), []);

@@ -1,6 +1,7 @@
 import { scaledBudget } from "../scripts/acceptance-process.ts";
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "./support/child-process.ts";
+import { execFileSync, spawnSync } from "node:child_process";
+import { childEnvironment } from "./support/child-environment.ts";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { devNull, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -96,7 +97,7 @@ test("proof controls complete in a fresh clone and a source archive without orig
     // The mutation cases run once, through the registered pm test; here only the controls run in each location.
     const result = spawnSync(process.execPath, ["scripts/prove-check-generator-drift-revert.ts", "--baseline-only"], {
       cwd, encoding: "utf8", timeout: scaledBudget(600000),
-      env: { PATH: process.env.PATH, HOME: root, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", PM_AUTHOR: "codex-changelog339-1111", PM_TELEMETRY_SOURCE_CONTEXT: "automation", PM_TELEMETRY_DISABLED: "1", PM_SENTRY_DISABLED: "1", DO_NOT_TRACK: "1" },
+      env: childEnvironment({ PATH: process.env.PATH, HOME: root, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", PM_AUTHOR: "codex-changelog339-1111", PM_TELEMETRY_SOURCE_CONTEXT: "automation", DO_NOT_TRACK: "1" }),
     });
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.match(result.stdout, /"baseline":"working-tree"/);
@@ -117,7 +118,7 @@ function driftCase(t: TestContext, name: string) {
     await proveGeneratorDrift(/^${name}$/);`;
   return { cwd, run: () => spawnSync(process.execPath, ["--input-type=module", "-e", program], {
     cwd, encoding: "utf8", timeout: scaledBudget(600000),
-    env: { PATH: process.env.PATH, HOME: cwd, GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: "1", PM_TELEMETRY_DISABLED: "1", PM_SENTRY_DISABLED: "1" },
+    env: childEnvironment({ PATH: process.env.PATH, HOME: cwd, GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: "1" }),
   }) };
 }
 

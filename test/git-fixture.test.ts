@@ -1,6 +1,7 @@
 /** Verify fixture policy through real Git config and production-style commands. */
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "./support/child-process.ts";
+import { execFileSync, spawnSync } from "node:child_process";
+import { childEnvironment } from "./support/child-environment.ts";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -48,7 +49,7 @@ test("git fixtures ignore repository overrides for initialization, cloning and t
   const scratch = mkdtempSync(join(tmpdir(), "pm-git-location-"));
   t.after(() => removeGitFixture(scratch));
   const env = proofEnvironment(scratch);
-  const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, env, encoding: "utf8", stdio: "pipe" }).trim();
+  const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, env: childEnvironment(env), encoding: "utf8", stdio: "pipe" }).trim();
   const intended = join(scratch, "intended"), foreign = join(scratch, "foreign");
   for (const cwd of [intended, foreign]) {
     mkdirSync(cwd);
@@ -79,7 +80,7 @@ test("git fixtures ignore repository overrides for initialization, cloning and t
       cloneGitFixture(${JSON.stringify(cloned)}, [${JSON.stringify(intended)}]);
       assert.equal(addGitTagAlias(${JSON.stringify(cloned)}, ${JSON.stringify(name)}, 'HEAD'), true);
       assert.equal(addGitTagAlias(${JSON.stringify(cloned)}, ${JSON.stringify(name.toUpperCase())}, 'HEAD'), false);`;
-    const result = spawnSync(process.execPath, ["--input-type=module", "-e", source], { env: { ...env, ...inherited }, encoding: "utf8" });
+    const result = spawnSync(process.execPath, ["--input-type=module", "-e", source], { env: childEnvironment({ ...env, ...inherited }), encoding: "utf8" });
     assert.equal(result.status, 0, `${Object.keys(inherited).join(",")}: ${result.stderr}`);
     assert.equal(git(initialized, "config", "--local", "gc.auto"), "0");
     assert.equal(git(cloned, "tag", "--list"), name);

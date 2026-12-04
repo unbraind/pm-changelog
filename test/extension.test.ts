@@ -1,6 +1,7 @@
 import { initGitFixture, cloneGitFixture, removeGitFixture, fixtureEnvironment } from "./git-fixture.ts";
 import assert from "node:assert/strict";
-import { execFileSync } from "./support/child-process.ts";
+import { execFileSync } from "node:child_process";
+import { childEnvironment } from "./support/child-environment.ts";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -721,7 +722,7 @@ test("CLI and extension produce byte-identical output with and without --no-pend
   initGitFixture(cwd);
   const pmRoot = join(cwd, ".agents", "pm");
   await runInit("parity", { path: pmRoot }, { defaults: true, agentGuidance: "skip" });
-  execFileSync("git", ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "fixture"], { cwd, stdio: "pipe", env: { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_DATE: "2026-01-01T10:00:00Z", GIT_COMMITTER_DATE: "2026-01-01T10:00:00Z" } });
+  execFileSync("git", ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "fixture"], { cwd, stdio: "pipe", env: childEnvironment({ PATH: process.env.PATH, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_DATE: "2026-01-01T10:00:00Z", GIT_COMMITTER_DATE: "2026-01-01T10:00:00Z" }) });
   execFileSync("git", ["tag", "v2026.1.1"], { cwd, stdio: "pipe", env: fixtureEnvironment() });
   await runCreate({ id: "pending-parity", title: "Deliver pending work", type: "Task", status: "closed", closeReason: "Delivered", release: "2099.1.2", createMode: "progressive", unset: ["parent", "goal", "objective", "sprint"] }, { path: pmRoot, author: "fixture" });
   // A future version not yet tagged triggers the pending-release path; with
@@ -747,7 +748,7 @@ test("CLI and extension produce byte-identical output with and without --no-pend
     const cliOutput = execFileSync(process.execPath, cliArgs, {
       cwd,
       encoding: "utf-8",
-      env: { ...process.env, TZ: "UTC" },
+      env: childEnvironment({ ...process.env, TZ: "UTC" }),
     });
 
     // Extension surface — reads items via the SDK, resolves tags from
@@ -844,7 +845,7 @@ test("generate and export retain itemless Dependabot notes at the output path af
   await runInit("pending-fixture", { path: root }, { defaults: true, agentGuidance: "skip" });
   initGitFixture(scratch);
   const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "Fixture", GIT_COMMITTER_NAME: "Fixture", GIT_AUTHOR_EMAIL: "fixture@example.invalid", GIT_COMMITTER_EMAIL: "fixture@example.invalid", GIT_AUTHOR_DATE: "2026-10-31T10:00:00Z", GIT_COMMITTER_DATE: "2026-10-31T10:00:00Z" };
-  const git = (...args: string[]) => execFileSync("git", args, { cwd: scratch, env, stdio: "pipe" });
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: scratch, env: childEnvironment(env), stdio: "pipe" });
   git("add", ".agents");
   git("-c", "commit.gpgsign=false", "commit", "-m", "Tracker baseline");
   git("tag", "v2026.10.31");

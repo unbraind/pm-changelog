@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "./support/child-process.ts";
+import { spawnSync } from "node:child_process";
+import { childEnvironment } from "./support/child-environment.ts";
 import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -35,7 +36,7 @@ test("real SDK declarations render once with migration in Markdown and JSON with
   }
   const env = { ...process.env, PM_GLOBAL_PATH: join(cwd, "global"), PM_PATH: root, DO_NOT_TRACK: "1", GIT_CEILING_DIRECTORIES: dirname(cwd) };
   for (const flags of [["--stdout"], ["--changelog-json"]]) {
-    const run = spawnSync(process.execPath, [resolve("dist/cli.js"), "--pm-root", root, "--date", "2026-11-06", ...flags], { cwd, env, encoding: "utf8" });
+    const run = spawnSync(process.execPath, [resolve("dist/cli.js"), "--pm-root", root, "--date", "2026-11-06", ...flags], { cwd, env: childEnvironment(env), encoding: "utf8" });
     assert.equal(run.status, 0, run.stderr);
     if (flags[0] === "--stdout") assert.equal(run.stdout, markdown);
     else assert.deepEqual(JSON.parse(run.stdout), JSON.parse(JSON.stringify(document)));
@@ -132,7 +133,7 @@ test("actual extension authors declarations and host audit finds SDK-created mis
   const items = (await listAllComplete({}, { pmRoot: root })).items as PmItem[];
   const env = { ...process.env, PM_GLOBAL_PATH: join(cwd, "global"), PM_PATH: root, DO_NOT_TRACK: "1", GIT_CEILING_DIRECTORIES: dirname(cwd) };
   const args = ["--path", root, "changelog", "audit", "--format", "json"];
-  const run = spawnSync(process.execPath, [resolve("node_modules/@unbrained/pm-cli/dist/cli.js"), ...args], { cwd, env, encoding: "utf8" });
+  const run = spawnSync(process.execPath, [resolve("node_modules/@unbrained/pm-cli/dist/cli.js"), ...args], { cwd, env: childEnvironment(env), encoding: "utf8" });
   assert.equal(run.status, 0, run.stderr);
   const report = JSON.parse(run.stdout) as ReturnType<typeof auditChangelogClaims>;
   assert.equal(report.claims[0].section, "Changed (SDK contract)");

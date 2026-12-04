@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "./support/child-process.ts";
+import { spawnSync } from "node:child_process";
+import { childEnvironment } from "./support/child-environment.ts";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -26,7 +27,7 @@ async function tracker(t: TestContext) {
   t.mock.timers.tick(1000);
   await client.comments("stable-new", { add: "Initial progress evidence" });
   const options = (): GenerateChangelogOptions => ({
-    items: readPmItems({ pmRoot: root, cwd }),
+    items: readPmItems({ env: childEnvironment(), pmRoot: root, cwd }),
     includeStatuses: ["closed", "in_progress"],
     version: "1.0.0",
     date: "2026-11-01",
@@ -142,7 +143,7 @@ function localeProjection(items: PmItem[], locale: string): string {
     console.log(JSON.stringify({ markdown: createChangelog(options).markdown,
       document: buildChangelogDocument(options), summary: createChangelogSummary(options) }));`;
   const result = spawnSync(process.execPath, ["--input-type=module", "-e", script, JSON.stringify(items)],
-    { cwd: resolve("."), encoding: "utf8", env: { ...process.env, LANG: locale, LC_ALL: locale } });
+    { cwd: resolve("."), encoding: "utf8", env: childEnvironment({ ...process.env, LANG: locale, LC_ALL: locale }) });
   assert.equal(result.status, 0, result.stderr);
   return result.stdout;
 }

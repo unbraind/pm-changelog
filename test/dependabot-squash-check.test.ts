@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "./support/child-process.ts";
+import { execFileSync, spawnSync } from "node:child_process";
+import { childEnvironment } from "./support/child-environment.ts";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -53,14 +54,14 @@ function consumerFixture(t: TestContext, version: string, previousPins: readonly
     PM_PATH: undefined, PM_ROOT: undefined,
     GIT_AUTHOR_DATE: "2026-11-25T12:00:00Z", GIT_COMMITTER_DATE: "2026-11-25T12:00:00Z",
   };
-  const git = (...args: string[]) => execFileSync("git", args, { cwd, env, encoding: "utf8", stdio: "pipe" }).trim();
+  const git = (...args: string[]) => execFileSync("git", args, { cwd, env: childEnvironment(env), encoding: "utf8", stdio: "pipe" }).trim();
   const write = (file: string, value: string) => writeFileSync(join(cwd, file), value);
   const manifest = (next: string) => write("package.json", JSON.stringify({ version: next }));
   const readChangelog = () => readFileSync(join(cwd, "CHANGELOG.md"), "utf8");
-  const cli = (...args: string[]) => spawnSync(process.execPath, [cliPath, ...args], { cwd, env, encoding: "utf8" });
+  const cli = (...args: string[]) => spawnSync(process.execPath, [cliPath, ...args], { cwd, env: childEnvironment(env), encoding: "utf8" });
   initGitFixture(cwd, ["-b", "main"]);
   execFileSync(process.execPath, [pmPath, "init", "dep", "--defaults", "--agent-guidance", "skip", "--no-merge-fence"],
-    { cwd, env, stdio: "pipe" });
+    { cwd, env: childEnvironment(env), stdio: "pipe" });
 
   manifest("2026.11.25");
   write("CHANGELOG.md", "# Changelog\n\n" + publishedBlock);

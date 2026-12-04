@@ -1,6 +1,7 @@
 /** Execute the documentation gate with each native validation failing in turn. */
 import assert from 'node:assert/strict';
-import { spawnSync } from "./support/child-process.ts";
+import { spawnSync } from "node:child_process";
+import { childEnvironment } from "./support/child-environment.ts";
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { parseDocument } from 'yaml';
@@ -17,7 +18,7 @@ node() { check; }
 npm() { check; }
 check() { count=$((count+1)); if [ "$count" -eq "$FAIL_AT" ]; then return 17; fi; }
 `;
-    const result = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', stub + step.run], { encoding: 'utf8', env: { ...process.env, FAIL_AT: String(failure) } });
+    const result = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', stub + step.run], { encoding: 'utf8', env: childEnvironment({ ...process.env, FAIL_AT: String(failure) }) });
     assert.equal(result.status, 17, result.stderr);
   }
 });

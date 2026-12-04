@@ -1,6 +1,7 @@
 /** Evidence policy fixtures follow SDK/fleet rows; no source tracker is mutated. */
 import assert from "node:assert/strict";
-import { spawnSync, childEnvironment } from "./support/child-process.ts";
+import { spawnSync } from "node:child_process";
+import { childEnvironment } from "./support/child-environment.ts";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -192,7 +193,7 @@ test("no-git CLI keeps neutral breaking closures visible without recommending a 
   ]);
   for (const mode of [["--suggest-semver"], ["--changelog-json", "--suggest-semver", "--breaking-changes"], ["--stdout", "--breaking-changes"]]) {
     const result = spawnSync(process.execPath, [resolve("dist/cli.js"), "--stdin", ...mode], {
-      cwd, encoding: "utf8", env: { ...process.env, PATH: "" }, input,
+      cwd, encoding: "utf8", env: childEnvironment({ ...process.env, PATH: "" }), input,
     });
     assert.equal(result.status, 0, result.stderr);
     if (mode.includes("--stdout")) {
@@ -226,7 +227,7 @@ test("no-git workflow outputs and selection diagnostics report non-change exclus
   const githubOutput = join(cwd, "outputs.txt");
   for (const mode of [[], ["--stdout", "--mode", "prepend"]]) {
     const result = spawnSync(process.execPath, [resolve("dist/cli.js"), "--stdin", "--json", "--github-output", "--explain", ...mode], {
-      cwd, encoding: "utf8", env: { ...process.env, PATH: "", GITHUB_OUTPUT: githubOutput },
+      cwd, encoding: "utf8", env: childEnvironment({ ...process.env, PATH: "", GITHUB_OUTPUT: githubOutput }),
       input: JSON.stringify([incident, { ...incident, id: "fixture-duplicate", close_reason: "Duplicate of fixture-other" }]),
     });
     assert.equal(result.status, 0, result.stderr);
@@ -235,7 +236,7 @@ test("no-git workflow outputs and selection diagnostics report non-change exclus
   }
   assert.deepEqual(readFileSync(githubOutput, "utf8").match(/^excluded_non_change_count=1$/gm), ["excluded_non_change_count=1", "excluded_non_change_count=1"]);
   const explained = spawnSync(process.execPath, [resolve("dist/cli.js"), "--stdin", "--stdout", "--explain"], {
-    cwd, encoding: "utf8", env: { ...process.env, PATH: "" },
+    cwd, encoding: "utf8", env: childEnvironment({ ...process.env, PATH: "" }),
     input: JSON.stringify([incident, { ...incident, id: "fixture-duplicate", close_reason: "Duplicate of fixture-other" }]),
   });
   assert.equal(explained.status, 0, explained.stderr);
@@ -302,7 +303,7 @@ test("no-git stdin and real tracker input apply the evidence rule without a git 
   const pmRoot = join(cwd, ".agents", "pm");
   const env = { ...process.env, PM_PATH: pmRoot, PM_GLOBAL_PATH: join(cwd, "global"), PM_AUTHOR: "fixture-agent", DO_NOT_TRACK: "1", GIT_CEILING_DIRECTORIES: dirname(cwd) };
   const pm = resolve("node_modules/@unbrained/pm-cli/dist/cli.js");
-  const init = spawnSync(process.execPath, [pm, "init", "--yes", "--agent-guidance", "skip", "--no-merge-fence"], { cwd, env, encoding: "utf8" });
+  const init = spawnSync(process.execPath, [pm, "init", "--yes", "--agent-guidance", "skip", "--no-merge-fence"], { cwd, env: childEnvironment(env), encoding: "utf8" });
   assert.equal(init.status, 0, init.stderr);
   const created = await runCreate({ title: incident.title, type: "Issue", status: "closed", closeReason: incident.close_reason, createMode: "progressive" }, { path: pmRoot });
   await runCreate({ title: "Ignore duplicate", type: "Issue", status: "closed", closeReason: "Cannot reproduce", createMode: "progressive" }, { path: pmRoot });
@@ -315,13 +316,13 @@ test("no-git stdin and real tracker input apply the evidence rule without a git 
   const noGitEnv = { ...env, PATH: "" };
   const cli = resolve("dist/cli.js");
   const args = ["--stdout", "--json"];
-  const stdin = spawnSync(process.execPath, [cli, "--stdin", ...args], { cwd, env: noGitEnv, encoding: "utf8", input: JSON.stringify({ items: [incident, { ...incident, id: "fixture-ignored", close_reason: "Not planned" }] }) });
+  const stdin = spawnSync(process.execPath, [cli, "--stdin", ...args], { cwd, env: childEnvironment(noGitEnv), encoding: "utf8", input: JSON.stringify({ items: [incident, { ...incident, id: "fixture-ignored", close_reason: "Not planned" }] }) });
   assert.equal(stdin.status, 0, stdin.stderr);
   const stdinReceipt = JSON.parse(stdin.stdout) as { markdown: string; excluded_non_change_count: number };
   assert.equal(stdinReceipt.excluded_non_change_count, 1);
   assert.match(stdinReceipt.markdown, /### Closed\n\n- Closed: Historical workflow incident/);
   assert.doesNotMatch(stdinReceipt.markdown, /### Fixed/);
-  const tracker = spawnSync(process.execPath, [cli, "--pm-root", pmRoot, ...args], { cwd, env: noGitEnv, encoding: "utf8" });
+  const tracker = spawnSync(process.execPath, [cli, "--pm-root", pmRoot, ...args], { cwd, env: childEnvironment(noGitEnv), encoding: "utf8" });
   assert.equal(tracker.status, 0, tracker.stderr);
   const receipt = JSON.parse(tracker.stdout) as { markdown: string; excluded_non_change_count: number };
   assert.equal(receipt.excluded_non_change_count, 1);
@@ -332,7 +333,7 @@ test("no-git stdin and real tracker input apply the evidence rule without a git 
   for (const title of ["Deferred deploy repair", "Follow-up release repair"]) assert.ok(receipt.markdown.includes(`- Closed: ${title} (`));
   assert.doesNotMatch(receipt.markdown, /Ignore duplicate/);
   for (const mode of [["--changelog-json"], ["--summary", "--format", "json"], ["--suggest-semver"], ["--suggest-semver", "--explain"]]) {
-    const projection = spawnSync(process.execPath, [cli, "--stdin", ...mode], { cwd, env: noGitEnv, encoding: "utf8", input: JSON.stringify([incident, { ...incident, id: "fixture-ignored", close_reason: "Invalid" }]) });
+    const projection = spawnSync(process.execPath, [cli, "--stdin", ...mode], { cwd, env: childEnvironment(noGitEnv), encoding: "utf8", input: JSON.stringify([incident, { ...incident, id: "fixture-ignored", close_reason: "Invalid" }]) });
     assert.equal(projection.status, 0, projection.stderr);
     assert.equal((JSON.parse(projection.stdout) as { excluded_non_change_count: number }).excluded_non_change_count, 1);
   }

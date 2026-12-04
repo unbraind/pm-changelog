@@ -9,8 +9,8 @@ import { initGitFixture, removeGitFixture } from "./git-fixture.ts";
  * `npm ci` registered cannot mask a launcher that registers none.
  */
 import assert from "node:assert/strict";
-import { spawnSync } from "./support/child-process.ts";
-import type { SpawnSyncReturns } from "node:child_process";
+import { spawnSync, type SpawnSyncReturns } from "node:child_process";
+import { childEnvironment } from "./support/child-environment.ts";
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
@@ -76,7 +76,7 @@ function stubPm(name: string, status: number, body = ""): string {
 
 /** Run npm's prepare entry point from `cwd`, with `path` as PATH and an explicit lifecycle command. */
 function prepare(cwd: string, path: string, command = "ci"): SpawnSyncReturns<string> {
-  return spawnSync(process.execPath, [launcher], { cwd, encoding: "utf8", env: { ...process.env, PATH: path, npm_command: command } });
+  return spawnSync(process.execPath, [launcher], { cwd, encoding: "utf8", env: childEnvironment({ ...process.env, PATH: path, npm_command: command }) });
 }
 
 /** The merge drivers registered in a checkout's LOCAL Git config, by name. */
@@ -136,7 +136,7 @@ test("an invalid global lookup path preserves the installer failure", () => {
   const result = spawnSync(process.execPath, [launcher], {
     cwd: directory,
     encoding: "utf8",
-    env: { ...process.env, PATH: hostPath, NODE_PATH: lookupFile },
+    env: childEnvironment({ ...process.env, PATH: hostPath, NODE_PATH: lookupFile }),
   });
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /MODULE_NOT_FOUND/);

@@ -1,6 +1,7 @@
 /** Execute the lifecycle workflow wrapper against failures before and during public-copy validation. */
 import assert from 'node:assert/strict';
-import { spawnSync } from "./support/child-process.ts";
+import { spawnSync } from "node:child_process";
+import { childEnvironment } from "./support/child-environment.ts";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -25,7 +26,7 @@ const execFileSync = (command, args) => {
 };`).replaceAll('tmpdir()', 'process.env.FIXTURE_TMP_ROOT');
     const script = join(root, 'fixture.mjs');
     writeFileSync(script, fixture + "\nconsole.log('CALL_COUNT=' + calls);\n");
-    const run = (failure: number) => spawnSync(process.execPath, [script], { encoding: 'utf8', env: { ...process.env, FIXTURE_TMP_ROOT: root, FAIL_AT: String(failure) } });
+    const run = (failure: number) => spawnSync(process.execPath, [script], { encoding: 'utf8', env: childEnvironment({ ...process.env, FIXTURE_TMP_ROOT: root, FAIL_AT: String(failure) }) });
     const success = run(0);
     assert.equal(success.status, 0, success.stderr);
     const count = Number(success.stdout.match(/CALL_COUNT=(\d+)/)?.[1]);

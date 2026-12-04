@@ -1,6 +1,6 @@
 /** Regression coverage for publication boundaries and packed-content privacy. */
 import { deepEqual, equal, match, ok } from "node:assert/strict";
-import { execFileSync, spawnSync } from "./support/child-process.ts";
+import { execFileSync, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

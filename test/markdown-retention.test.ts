@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "./support/child-process.ts";
+import { execFileSync } from "node:child_process";
+import { childEnvironment } from "./support/child-environment.ts";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -306,7 +307,7 @@ test("committed fenced examples cannot authorize dependency-only releases in any
     const dir = mkdtempSync(join(tmpdir(), "pm-fenced-publication-"));
     t.after(() => removeGitFixture(dir));
     initGitFixture(dir);
-    const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, env, stdio: "pipe" });
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, env: childEnvironment(env), stdio: "pipe" });
     const version = `1.0.${index}`;
     writeFileSync(join(dir, "CHANGELOG.md"), `# Changelog\n\n${open}${marker}markdown\n${continuation}## ${version}\n${continuation}No changes.\n${continuation}${marker}\n`);
     git("add", "CHANGELOG.md");

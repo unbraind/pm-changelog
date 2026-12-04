@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "./support/child-process.ts";
+import { execFileSync, spawnSync } from "node:child_process";
+import { childEnvironment } from "./support/child-environment.ts";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -15,9 +16,9 @@ function fixture(t: { after: (fn: () => void) => void }) {
   const env = { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_CEILING_DIRECTORIES: dirname(dir),
     GIT_AUTHOR_NAME: "Fixture", GIT_COMMITTER_NAME: "Fixture", GIT_AUTHOR_EMAIL: "fixture@example.invalid", GIT_COMMITTER_EMAIL: "fixture@example.invalid",
     DO_NOT_TRACK: "1", PM_TELEMETRY_DISABLED: "1", PM_SENTRY_DISABLED: "1" };
-  const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, env, encoding: "utf8", stdio: "pipe" }).trim();
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, env: childEnvironment(env), encoding: "utf8", stdio: "pipe" }).trim();
   const commit = (subject: string, date = "2026-11-10T10:00:00Z") => execFileSync("git", ["-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", subject], {
-    cwd: dir, env: { ...env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date }, stdio: "pipe",
+    cwd: dir, env: childEnvironment({ ...env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date }), stdio: "pipe",
   });
   writeFileSync(join(dir, "package.json"), JSON.stringify({ version: "2026.11.9" }));
   writeFileSync(join(dir, "items.json"), JSON.stringify({ items: [{ id: "old", title: "Older delivery", type: "Task", status: "closed", release: "2026.11.9" }] }));
@@ -26,7 +27,7 @@ function fixture(t: { after: (fn: () => void) => void }) {
   git("tag", "v2026.11.9");
   writeFileSync(join(dir, "package.json"), JSON.stringify({ version: "2026.11.10" }));
   const cli = (...flags: string[]) => spawnSync(process.execPath, [resolve("src/cli.ts"), "--input", "items.json", "--all-release-tags",
-    "--release-version-from-package", "--date-from-version", "--respect-item-release", "--output", "CHANGELOG.md", ...flags], { cwd: dir, env, encoding: "utf8" });
+    "--release-version-from-package", "--date-from-version", "--respect-item-release", "--output", "CHANGELOG.md", ...flags], { cwd: dir, env: childEnvironment(env), encoding: "utf8" });
   const read = () => readFileSync(join(dir, "CHANGELOG.md"), "utf8");
   return { dir, git, commit, cli, read };
 }

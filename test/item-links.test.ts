@@ -1,6 +1,7 @@
 import { scaledBudget } from "../scripts/acceptance-process.ts";
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync, childEnvironment } from "./support/child-process.ts";
+import { execFileSync, spawnSync } from "node:child_process";
+import { childEnvironment } from "./support/child-environment.ts";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,7 +25,7 @@ async function fixture() {
       ["init", "--yes", "--agent-guidance", "skip"],
       ["schema", "add-type", "ReviewFinding", "--folder", "review-findings"],
       ["schema", "add-type", "SpacedFinding", "--folder", "review notes"],
-    ]) execFileSync(process.execPath, [cli, ...args], { cwd, env, stdio: "pipe" });
+    ]) execFileSync(process.execPath, [cli, ...args], { cwd, env: childEnvironment(env), stdio: "pipe" });
     const extensionRoot = join(pmRoot, "extensions", "link-types");
     mkdirSync(extensionRoot, { recursive: true });
     writeFileSync(join(extensionRoot, "manifest.json"), JSON.stringify({ name: "link-types", version: "1.0.0", entry: "./index.mjs", capabilities: ["schema"] }));
@@ -44,13 +45,13 @@ async function fixture() {
 
 /** Invoke the built package CLI against this tracker and capture both streams. */
 function generate(f: Awaited<ReturnType<typeof fixture>>, args: string[]) {
-  return spawnSync(process.execPath, [join(process.cwd(), "dist", "cli.js"), "--pm-root", f.pmRoot, "--item-url-base", base, ...args], { cwd: f.cwd, env: f.env, encoding: "utf8" });
+  return spawnSync(process.execPath, [join(process.cwd(), "dist", "cli.js"), "--pm-root", f.pmRoot, "--item-url-base", base, ...args], { cwd: f.cwd, env: childEnvironment(f.env), encoding: "utf8" });
 }
 
 test("real project and extension type links use registry folders and every emitted path exists", async () => {
   const f = await fixture();
   try {
-    const items = readPmItems({ cwd: f.cwd, pmRoot: f.pmRoot, env: f.env, pmArgs: ["--output-budget=1", "--output-limit=1"] });
+    const items = readPmItems({ cwd: f.cwd, pmRoot: f.pmRoot, env: childEnvironment(f.env), pmArgs: ["--output-budget=1", "--output-limit=1"] });
     assert.equal(items.length, 14);
     const wrapper = join(f.cwd, "pm-wrapper.mjs");
     writeFileSync(wrapper, `#!/usr/bin/env node
@@ -66,7 +67,7 @@ process.exit(result.status ?? 1);
     chmodSync(wrapper, 0o755);
     for (const failure of ["message", "silent"]) {
       assert.throws(() => readPmItems({ cwd: f.cwd, pmRoot: f.pmRoot,
-        env: { ...f.env, PM_CHANGELOG_SCHEMA_FAILURE: failure, PM_CHANGELOG_TEST_CLI: join(process.cwd(), "node_modules", "@unbrained", "pm-cli", "dist", "cli.js") },
+        env: childEnvironment({ ...f.env, PM_CHANGELOG_SCHEMA_FAILURE: failure, PM_CHANGELOG_TEST_CLI: join(process.cwd(), "node_modules", "@unbrained", "pm-cli", "dist", "cli.js") }),
         pmBin: wrapper,
       }), failure === "message" ? /Schema transport unavailable/ : /pm schema list --json failed/);
     }
@@ -101,7 +102,7 @@ process.exit(result.status ?? 1);
     await assert.rejects(cliTestSurface.main([...inProcess, "--mode", "prepend"]), /no tracker file/);
     assert.equal(generate(f, ["--output", output, "--mode", "prepend", "--stdout", "--check-links"]).status, 1);
     assert.match(readFileSync(output, "utf8"), /reviewfindings/);
-    const noBase = spawnSync(process.execPath, [join(process.cwd(), "dist", "cli.js"), "--pm-root", f.pmRoot, "--stdout", "--check-links"], { cwd: f.cwd, env: f.env, encoding: "utf8" });
+    const noBase = spawnSync(process.execPath, [join(process.cwd(), "dist", "cli.js"), "--pm-root", f.pmRoot, "--stdout", "--check-links"], { cwd: f.cwd, env: childEnvironment(f.env), encoding: "utf8" });
     assert.equal(noBase.status, 1);
     assert.match(noBase.stderr, /requires --item-url-base/);
     await assert.rejects(cliTestSurface.main(["--input", input, "--check-links"]), /requires --item-url-base/);
@@ -151,7 +152,7 @@ if (process.argv.includes("list") && !process.argv.includes("schema")) {
     mkdirSync(join(f.pmRoot, "archives"));
     for (const id of ["archived", "registered"]) writeFileSync(join(f.pmRoot, "archives", `${id}.toon`), "fixture");
     const items = readPmItems({ cwd: f.cwd, pmRoot: f.pmRoot, pmBin: wrapper,
-      env: { ...f.env, PM_CHANGELOG_TEST_CLI: join(process.cwd(), "node_modules", "@unbrained", "pm-cli", "dist", "cli.js") } });
+      env: childEnvironment({ ...f.env, PM_CHANGELOG_TEST_CLI: join(process.cwd(), "node_modules", "@unbrained", "pm-cli", "dist", "cli.js") }) });
     assert.equal(items.find((item) => item.id === "archived")?.itemFolder, "archives");
     assert.equal(items.find((item) => item.id === "registered")?.itemFolder, "archives");
     assert.equal(items.find((item) => item.type === "ReviewFinding" && item.id !== "registered")?.itemFolder, "review-findings");

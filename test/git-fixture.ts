@@ -1,13 +1,14 @@
 /** Shared lifecycle for real Git fixtures; subprocesses must stay foreground. */
-import { execFileSync } from "./support/child-process.ts";
+import { execFileSync } from "node:child_process";
 import { rmSync } from "node:fs";
+import { childEnvironment } from "./support/child-environment.ts";
 
 const fixtureConfig = ["gc.auto=0", "maintenance.auto=false", "core.fsmonitor=false"];
 const foregroundArgs = fixtureConfig.flatMap((setting) => ["-c", setting]);
 
 /** Keep inherited repository locations from redirecting an owned fixture's commands. */
 export function fixtureEnvironment(): NodeJS.ProcessEnv {
-  return Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_(DIR|WORK_TREE|INDEX_FILE|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|COMMON_DIR|NAMESPACE|PREFIX)$/i.test(key)));
+  return childEnvironment(Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_(DIR|WORK_TREE|INDEX_FILE|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|COMMON_DIR|NAMESPACE|PREFIX)$/i.test(key))));
 }
 
 /** Persist overrides so Git invoked by the production code also stays idle. */

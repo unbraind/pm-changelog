@@ -1,7 +1,8 @@
 import { testDepth } from "./support/depth.ts";
 /** Adversarial projection parity, including historical nulls and packed consumers. */
 import assert from "node:assert/strict";
-import { spawnSync } from "./support/child-process.ts";
+import { spawnSync } from "node:child_process";
+import { childEnvironment } from "./support/child-environment.ts";
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
@@ -94,7 +95,7 @@ test("packed contract projections agree in Node and available Bun SDK, CLI and h
   /** Run real package tools without inherited credentials and surface assertion failures. */
   const run = (binary: string, args: string[], directory: string) => {
     const command = selectCommand(binary, args, { platform: process.platform, execPath: process.execPath, npmExecPath: process.env.npm_execpath, exists: existsSync });
-    const result = spawnSync(command.command, command.args, { cwd: directory, env: childEnv, shell: command.shell, encoding: "utf8", timeout: scaledBudget(120000) });
+    const result = spawnSync(command.command, command.args, { cwd: directory, env: childEnvironment(childEnv), shell: command.shell, encoding: "utf8", timeout: scaledBudget(120000) });
     assert.equal(result.status, 0, result.error?.message ?? result.stdout + result.stderr);
     return result.stdout;
   };
@@ -143,7 +144,7 @@ test("packed contract projections run without Bun installed", (t) => {
   delete nodeOnlyEnv.PM_TEST_REQUIRE_BUN;
   const result = spawnSync(process.execPath, ["--test", "--test-concurrency=2", "--test-name-pattern=^packed contract projections agree", "test/contract-projections.test.ts"], {
     cwd: resolve("."), encoding: "utf8", timeout: scaledBudget(120000),
-    env: nodeOnlyEnv,
+    env: childEnvironment(nodeOnlyEnv),
   });
   assert.equal(result.status, 0, result.error?.message ?? result.stdout + result.stderr);
   assert.match(result.stdout, /pass 1/);
@@ -151,7 +152,7 @@ test("packed contract projections run without Bun installed", (t) => {
   // instead of silently passing it Node-only.
   const required = spawnSync(process.execPath, ["--test", "--test-concurrency=2", "--test-name-pattern=^packed contract projections agree", "test/contract-projections.test.ts"], {
     cwd: resolve("."), encoding: "utf8", timeout: scaledBudget(120000),
-    env: { ...childEnv, PM_TEST_REQUIRE_BUN: "1" },
+    env: childEnvironment({ ...childEnv, PM_TEST_REQUIRE_BUN: "1" }),
   });
   assert.notEqual(required.status, 0, "the required-Bun gate must refuse a Bun-free run");
   assert.match(required.stdout + required.stderr, /requires Bun/);

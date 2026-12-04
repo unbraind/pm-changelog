@@ -1,6 +1,7 @@
 import { testDepth } from "./support/depth.ts";
 import assert from "node:assert/strict";
-import { spawnSync } from "./support/child-process.ts";
+import { spawnSync } from "node:child_process";
+import { childEnvironment } from "./support/child-environment.ts";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -236,14 +237,14 @@ test("standalone and host commands match SDK without a git executable, including
   const file = join(cwd, "correction.json"); writeFileSync(file, JSON.stringify(input(milestone)));
   const commands = [[resolve("dist/cli.js"), "corrections", "--pm-root", root], [resolve("node_modules/@unbrained/pm-cli/dist/cli.js"), "--path", root, "changelog", "corrections"]];
   for (const command of commands) {
-    const result = spawnSync(process.execPath, [...command, "append", "--input", file, "--json"], { cwd, env, encoding: "utf8" });
+    const result = spawnSync(process.execPath, [...command, "append", "--input", file, "--json"], { cwd, env: childEnvironment(env), encoding: "utf8" });
     assert.equal(result.status, 0, result.stderr); assert.equal(JSON.parse(result.stdout).correction.wording, input(milestone).wording);
     for (const flags of [[], ["--json"], ["--format", "json"]]) {
-      const read = spawnSync(process.execPath, [...command, "view", "--release", "v1", "--item", "fix-claim0", ...flags], { cwd, env, encoding: "utf8" });
+      const read = spawnSync(process.execPath, [...command, "view", "--release", "v1", "--item", "fix-claim0", ...flags], { cwd, env: childEnvironment(env), encoding: "utf8" });
       assert.equal(read.status, 0, read.stderr);
       assert.deepEqual(flags.length ? JSON.parse(read.stdout) : decode(read.stdout), await readReleaseCorrectionView(root, "v1", "fix-claim0"));
     }
-    const bad = spawnSync(process.execPath, [...command, "view", "--format", "invalid"], { cwd, env, encoding: "utf8" });
+    const bad = spawnSync(process.execPath, [...command, "view", "--format", "invalid"], { cwd, env: childEnvironment(env), encoding: "utf8" });
     assert.notEqual(bad.status, 0); assert.match(bad.stderr, /correction_invalid/);
   }
   assert.ok(JSON.parse(await runReleaseCorrectionsCommand(root, "append", { input: file, format: "json" })).correction);

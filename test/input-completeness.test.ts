@@ -1,6 +1,7 @@
 /** Real tracker receipts must survive the caller-supplied JSON boundary. */
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "./support/child-process.ts";
+import { execFileSync, spawnSync } from "node:child_process";
+import { childEnvironment } from "./support/child-environment.ts";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -18,7 +19,7 @@ test("caller input completeness: real receipts protect full history on stdin and
     PM_TELEMETRY_DISABLED: "1", PM_AUTHOR: "fixture-agent",
   };
   const pm = join(process.cwd(), "node_modules", "@unbrained", "pm-cli", "dist", "cli.js");
-  execFileSync(process.execPath, [pm, "init", "--id-prefix", "fixture", "--no-merge-fence"], { cwd: directory, env });
+  execFileSync(process.execPath, [pm, "init", "--id-prefix", "fixture", "--no-merge-fence"], { cwd: directory, env: childEnvironment(env) });
   for (const [id, title, status] of [
     ["preserved", "Synthetic preserved feature", "closed"],
     ["retained", "Synthetic retained fix", "closed"],
@@ -27,7 +28,7 @@ test("caller input completeness: real receipts protect full history on stdin and
     execFileSync(process.execPath, [pm, "create", "--type", "Feature", "--id", id,
       "--title", title, "--status", status, "--create-mode", "progressive",
       ...(status === "closed" ? ["--close-reason", "Synthetic fixture completion",
-        "--completed-at", "2026-10-05T00:00:00Z"] : [])], { cwd: directory, env });
+        "--completed-at", "2026-10-05T00:00:00Z"] : [])], { cwd: directory, env: childEnvironment(env) });
   }
   const complete = await listAllComplete({}, { cwd: directory, pmRoot, noExtensions: true });
   assert.equal(complete.items.length, 3);
@@ -45,7 +46,7 @@ test("caller input completeness: real receipts protect full history on stdin and
       const result = spawnSync(process.execPath, [cli, ...baseArgs, "--stdout", "--status", "closed",
         "--since", "2026-10-01", "--until", "2026-10-06",
         ...(transport === "stdin" ? ["--stdin"] : ["--input", input])],
-      { input: JSON.stringify(selected), encoding: "utf8", cwd: directory, env });
+      { input: JSON.stringify(selected), encoding: "utf8", cwd: directory, env: childEnvironment(env) });
       assert.equal(result.status, 0, result.stderr);
       assert.match(result.stdout, /Synthetic preserved feature/);
       assert.match(result.stdout, /Synthetic retained fix/);
@@ -93,7 +94,7 @@ test("caller input completeness: real receipts protect full history on stdin and
         writeFileSync(input, raw);
         const result = spawnSync(process.execPath, [cli, ...baseArgs, "--output", output,
           ...(transport === "stdin" ? ["--stdin"] : ["--input", input])],
-        { input: raw, encoding: "utf8", cwd: directory, env });
+        { input: raw, encoding: "utf8", cwd: directory, env: childEnvironment(env) });
         assert.equal(result.status, 1, result.stderr);
         assert.match(result.stderr, /incomplete and was refused/);
         assert.ok(result.stderr.includes(signal), result.stderr);
@@ -114,7 +115,7 @@ test("caller input completeness: real receipts protect full history on stdin and
         writeFileSync(input, raw);
         const result = spawnSync(process.execPath, [cli, ...baseArgs, "--stdout", "--status", "open,closed",
           ...(transport === "stdin" ? ["--stdin"] : ["--input", input])],
-        { input: raw, encoding: "utf8", cwd: directory, env });
+        { input: raw, encoding: "utf8", cwd: directory, env: childEnvironment(env) });
         assert.equal(result.status, 0, result.stderr);
         assert.ok(result.stdout.includes(subset[0]!.title));
       }

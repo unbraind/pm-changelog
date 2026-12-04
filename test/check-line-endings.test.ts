@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "./support/child-process.ts";
+import { execFileSync, spawnSync } from "node:child_process";
+import { childEnvironment } from "./support/child-environment.ts";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { devNull, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -26,7 +27,7 @@ test("standalone file checks accept a real autocrlf checkout in replace and prep
   const lf = writeChangelog({ ...release, output }).markdown;
   initGitFixture(cwd);
   const env = { ...fixtureEnvironment(), GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: "1", GIT_ATTR_NOSYSTEM: "1" };
-  const git = (...args: string[]) => execFileSync("git", args, { cwd, env, stdio: "pipe" });
+  const git = (...args: string[]) => execFileSync("git", args, { cwd, env: childEnvironment(env), stdio: "pipe" });
   git("config", "core.autocrlf", "true");
   git("config", "core.attributesFile", devNull);
   git("add", "CHANGELOG.md");
@@ -36,7 +37,7 @@ test("standalone file checks accept a real autocrlf checkout in replace and prep
   assert.equal(checkout, lf.replaceAll("\n", "\r\n"));
   for (const mode of ["replace", "prepend"]) for (const check of ["--check", "--check-pending"]) {
     const result = spawnSync(process.execPath, [resolve("dist/cli.js"), "--stdin", "--version", release.version,
-      "--include-empty", "--no-dependency-updates", "--mode", mode, check, "--json"], { cwd, env: childEnv, input: "[]", encoding: "utf8" });
+      "--include-empty", "--no-dependency-updates", "--mode", mode, check, "--json"], { cwd, env: childEnvironment(childEnv), input: "[]", encoding: "utf8" });
     assert.equal(result.status, 0, result.stderr);
     const receipt = JSON.parse(result.stdout);
     assert.equal(receipt.changed, false);
@@ -52,7 +53,7 @@ test("a real edit in a CRLF file fails and the CLI diff contains only that edit"
   const edited = current.replace("# Changelog", "# Former title").replaceAll("\n", "\r\n");
   writeFileSync(output, edited);
   const result = spawnSync(process.execPath, [resolve("dist/cli.js"), "--stdin", "--version", release.version,
-    "--include-empty", "--no-dependency-updates", "--check", "--json"], { cwd, env: childEnv, input: "[]", encoding: "utf8" });
+    "--include-empty", "--no-dependency-updates", "--check", "--json"], { cwd, env: childEnvironment(childEnv), input: "[]", encoding: "utf8" });
   assert.equal(result.status, 1);
   assert.equal(JSON.parse(result.stdout).classification, "tracker_changed");
   assert.deepEqual(result.stderr.split("\n").filter(line => /^[+-](?![+-])/.test(line)), ["-# Former title", "+# Changelog"]);
@@ -144,7 +145,7 @@ test("installed pm host accepts CRLF-only file checks in JSON and TOON", async (
   for (const json of [false, true]) {
     const result = spawnSync(process.execPath, [resolve("node_modules/@unbrained/pm-cli/dist/cli.js"), "--pm-path", root,
       ...(json ? ["--json"] : []), "changelog", "generate", "--output", output, "--release-version", release.version,
-      "--include-empty", "--no-dependency-updates", "--check"], { cwd, env: childEnv, encoding: "utf8" });
+      "--include-empty", "--no-dependency-updates", "--check"], { cwd, env: childEnvironment(childEnv), encoding: "utf8" });
     assert.equal(result.status, 0, result.stderr);
     const receipt = (json ? JSON.parse(result.stdout) : decode(result.stdout)) as { changed: boolean; classification?: string };
     assert.equal(receipt.changed, false);

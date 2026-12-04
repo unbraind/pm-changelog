@@ -1,6 +1,6 @@
 /** The tracker-health filter each CI tier applies to `pm health --json`, run through the real jq program. */
 import assert from 'node:assert/strict';
-import { spawnSync } from "./support/child-process.ts";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from 'node:fs';
 import { test, type TestContext } from 'node:test';
 

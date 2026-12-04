@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "./support/child-process.ts";
+import { execFileSync } from "node:child_process";
+import { childEnvironment } from "./support/child-environment.ts";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -22,8 +23,8 @@ async function releaseFixture(t: TestContext, items: readonly [string, string][]
   const git = (...args: string[]): string => execFileSync("git", args, { cwd, env: fixtureEnvironment(), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
   const commit = (date: string): string => {
     const env = { ...fixtureEnvironment(), GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date };
-    execFileSync("git", ["add", "package.json", ".agents/pm"], { cwd, env });
-    execFileSync("git", ["-c", "user.name=unbrained", "-c", "user.email=1153461+unbraind@users.noreply.github.com", "commit", "--allow-empty", "-m", `Release fixture ${date}`], { cwd, env, stdio: "pipe" });
+    execFileSync("git", ["add", "package.json", ".agents/pm"], { cwd, env: childEnvironment(env) });
+    execFileSync("git", ["-c", "user.name=unbrained", "-c", "user.email=1153461+unbraind@users.noreply.github.com", "commit", "--allow-empty", "-m", `Release fixture ${date}`], { cwd, env: childEnvironment(env), stdio: "pipe" });
     return git("rev-parse", "HEAD");
   };
   return { cwd, pmRoot, commit, git };

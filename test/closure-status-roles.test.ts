@@ -1,6 +1,7 @@
 import { testDepth } from "./support/depth.ts";
 import assert from "node:assert/strict";
-import { spawnSync } from "./support/child-process.ts";
+import { spawnSync } from "node:child_process";
+import { childEnvironment } from "./support/child-environment.ts";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -177,7 +178,7 @@ test("host and standalone generation, export, summary, audit, contracts and upgr
   const activation = await activateExtensionForTest(extension, { name: "pm-changelog", capabilities: ["commands", "schema", "importers", "renderers"] }); assert.deepEqual(activation.failed, []);
   for (const milestones of [false, true]) {
     for (const mode of [["--changelog-json", "--suggest-semver", "--breaking-changes"], ["--summary", "--format", "json"], ["--suggest-semver", "--explain"]]) {
-      const result = spawnSync(process.execPath, [resolve("dist/cli.js"), "--pm-root", root, ...(milestones ? ["--milestones"] : []), ...mode], { cwd, env, encoding: "utf8" });
+      const result = spawnSync(process.execPath, [resolve("dist/cli.js"), "--pm-root", root, ...(milestones ? ["--milestones"] : []), ...mode], { cwd, env: childEnvironment(env), encoding: "utf8" });
       assert.equal(result.status, 0, result.stderr);
       const output = JSON.parse(result.stdout) as unknown;
       assert.doesNotMatch(JSON.stringify(output), /Omitted duplicate/);
@@ -193,13 +194,13 @@ test("host and standalone generation, export, summary, audit, contracts and upgr
   const external = JSON.stringify(items.map((item) => item.status === "delivered" ? { ...item, status: "  CONSTRUCTOR\r\n" } : item));
   const inputPath = join(cwd, "external.json"); writeFileSync(inputPath, external);
   for (const input of [["--input", inputPath], ["--stdin"]]) {
-    const result = spawnSync(process.execPath, [resolve("dist/cli.js"), ...input, "--pm-root", root, "--changelog-json", "--status", "landed_alias"], { cwd, env, input: external, encoding: "utf8" });
+    const result = spawnSync(process.execPath, [resolve("dist/cli.js"), ...input, "--pm-root", root, "--changelog-json", "--status", "landed_alias"], { cwd, env: childEnvironment(env), input: external, encoding: "utf8" });
     assert.equal(result.status, 0, result.stderr);
     const document = JSON.parse(result.stdout) as ReturnType<typeof buildChangelogDocument>;
     assert.equal(document.item_count, 2); assert.equal(document.excluded_non_change_count, 2);
     assert.doesNotMatch(JSON.stringify(document), /Omitted duplicate/); assert.match(JSON.stringify(document), /Closed: Investigation ended/);
   }
-  const defaults = spawnSync(process.execPath, [resolve("dist/cli.js"), "--input", inputPath, "--changelog-json"], { cwd, env, encoding: "utf8" });
+  const defaults = spawnSync(process.execPath, [resolve("dist/cli.js"), "--input", inputPath, "--changelog-json"], { cwd, env: childEnvironment(env), encoding: "utf8" });
   assert.equal(defaults.status, 0, defaults.stderr); assert.equal(JSON.parse(defaults.stdout).item_count, 0);
   const exported = hostValue((await runRegisteredCommandForTest(activation.commands, { command: "changelog export", pmRoot: root, options: { format: "json" } })).result) as { item_count: number; excluded_non_change_count: number; markdown: string };
   assert.equal(exported.item_count, 2); assert.equal(exported.excluded_non_change_count, 2); assert.doesNotMatch(exported.markdown, /Omitted duplicate/);

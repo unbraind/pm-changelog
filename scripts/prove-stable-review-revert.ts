@@ -10,6 +10,7 @@ try {
   for (const file of ["src", "docs", "README.md", "CHANGELOG.md", "package.json"]) cpSync(resolve(file), join(scratch, file), { recursive: true });
   symlinkSync(resolve("node_modules"), join(scratch, "node_modules"), "junction");
   mkdirSync(join(scratch, "test"));
+  cpSync(resolve("test/support"), join(scratch, "test/support"), { recursive: true });
   for (const file of ["stable-itemless-check.test.ts", "release-context.test.ts", "shipped-docs.test.ts", "git-fixture.ts"]) cpSync(resolve("test", file), join(scratch, "test", file));
   const releaseFile = readFileSync(join(scratch, "src/release-context.ts"), "utf8");
   const start = releaseFile.indexOf("function compareSameInstantTagNames(");

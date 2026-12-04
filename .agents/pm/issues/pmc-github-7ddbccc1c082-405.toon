@@ -7,23 +7,29 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#405","github_author:unbraind"
 created_at: "2026-11-30T21:51:33Z"
-updated_at: "2026-12-04T23:35:31.650Z"
+updated_at: "2026-12-04T23:49:31.015Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #405. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #405. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #405. Required fields can be filled after triage.
-comments[3]{created_at,author,text}:
+comments[7]{created_at,author,text}:
   "2026-12-04T23:29:25.990Z",codex-sol,Reused the issue mirror and its birth history from gated sync PR #392. Main already sets both opt-outs in the package-install allowlist and uses the retrying removeGitFixture helper. Auditing every other test subprocess environment and adding deterministic coverage for the shared opt-out policy and package-install isolation.
   "2026-12-04T23:35:28.310Z",codex-sol,"Package-install keeps its allowlist and uses removeGitFixture (rmSync with maxRetries 5). It checks both opt-outs against a simulated telemetry-enabled parent and checks for absence of global runtime telemetry artifacts after all package commands. Standard test launchers apply both flags after env construction, including mixed-case overrides on Windows. The standalone packed probe forwards the isolated launcher environment."
   "2026-12-04T23:35:29.429Z",codex-sol,"Node 22.23.4 linked named-file batch passed 394/394 with zero skips via pm test --run --progress. Node 26.13.0 passed the two child-process checks, package-install smoke and delayed-worker regression (4/4). npm run build and npm run build:test passed. Replacing only childEnvironment with identity-copy made test/child-process.test.ts fail on the opt-out assertion. Restoring only the raw child_process import in test/ci-deep.test.ts made its structural test fail and identify that file. Both controls were restored. The CI-equivalent tracker health filter passed with an isolated global tracker and the existing advisory baseline."
-files[67]{path,scope}:
-  test/acceptance-process.test.ts,project
+  "2026-12-04T23:40:26.302Z",codex-sol,"CodeQL thread 4807320472 on 62afb93b1ea8bf612f67b2f03ddb7f0fd5d6e47f reported environment-derived shell paths at the centralized spawnSync sink. Keep native subprocess calls and their existing options at the original call sites. Apply only the shared childEnvironment helper to explicit subprocess environments, with a structural assertion on those options. No shell command or argument selection changes."
+  "2026-12-04T23:43:00.216Z",codex-sol,"Review threads 4807332184, 4807334004 and 4807334022. Selective proof workspaces now copy test/support alongside fixture tests. Calls to readPmItems in fixtures use the shared opt-out environment, preserving the production reader contract. The source assertion checks named, namespace, require and dynamic import subprocess calls; synthetic AST controls verify recognition."
+  "2026-12-04T23:49:17.643Z",codex-sol,"Revised test typecheck passed. Node 22 reproduced both controls: helper-only identity copy failed the opt-out assertion, and removing the helper from one explicit env option in test/ci-deep.test.ts failed the structural test at that call site. Restored controls passed. Node 26 passed 5/5 focused tests including the installed-package smoke, mixed-case opt-outs and the delayed-worker probe. A linked Node 22 batch for the original native-call-site revision passed 394/394. The expanded 12-file confirmation is linked separately."
+  "2026-12-04T23:49:22.033Z",codex-sol,"Selective-copy confirmation: scripts/prove-empty-unreleased-revert.ts reached the expected mutation failures, scripts/prove-itemless-pending-revert.ts reached the expected fixture mutations, and scripts/prove-include-empty-tracker-revert.ts ran eight passing cases before its existing 240-second child budget expired under concurrent load. A fresh copied workspace reran the named native no-Git case and passed 1/1. This verifies helper resolution in the selective copies."
+files[65]{path,scope}:
+  scripts/prove-empty-unreleased-revert.ts,project
+  scripts/prove-include-empty-tracker-revert.ts,project
+  scripts/prove-itemless-pending-revert.ts,project
+  scripts/prove-stable-itemless-check-revert.ts,project
+  scripts/prove-stable-review-revert.ts,project
   test/agent-contract-drift.test.ts,project
   test/audience-contracts.test.ts,project
   test/bun-milestones-smoke.ts,project
-  test/check-diagnostics.test.ts,project
-  test/check-diff.test.ts,project
   test/check-generator-drift.test.ts,project
   test/check-line-endings.test.ts,project
   test/check-pending.test.ts,project
@@ -33,7 +39,6 @@ files[67]{path,scope}:
   test/ci-health-filter.test.ts,project
   test/ci-routing.test.ts,project
   test/claim-audit.test.ts,project
-  test/cli-regression.test.ts,project
   test/cli-tracker-target.test.ts,project
   test/closure-evidence.test.ts,project
   test/closure-status-roles.test.ts,project
@@ -45,15 +50,14 @@ files[67]{path,scope}:
   test/dependabot-squash-check.test.ts,project
   test/dependency-updates.test.ts,project
   test/empty-unreleased.test.ts,project
+  test/enhancements.test.ts,project
   test/entry-from.test.ts,project
   test/extension.test.ts,project
-  test/fixtures/sleeping-process-tree.mjs,project
   test/full-projection.test.ts,project
-  test/generator-redos.test.ts,project
+  test/generator-coverage.test.ts,project
   test/generator.test.ts,project
   test/git-fixture.test.ts,project
   test/git-fixture.ts,project
-  test/identity-audit.test.ts,project
   test/include-empty-tracker.test.ts,project
   test/independent-proof-portability.test.ts,project
   test/input-completeness.test.ts,project
@@ -81,12 +85,11 @@ files[67]{path,scope}:
   test/sdk-completeness.test.ts,project
   test/stable-itemless-check.test.ts,project
   test/stable-section-order.test.ts,project
-  test/support/child-process.ts,project
+  test/support/child-environment.ts,project
   test/unicode-contract-output.test.ts,project
-  test/verify-package.test.ts,project
-  test/verify-release-publish-attestation.test.ts,project
-tests[1]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
+tests[2]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
   node --test --test-concurrency=2 test/child-process.test.ts test/generator.test.ts test/git-fixture.test.ts test/acceptance-process.test.ts test/contract-projections.test.ts test/entry-from.test.ts test/item-links.test.ts test/sdk-completeness.test.ts test/closure-evidence.test.ts,project,600,codex-sol,"2026-12-04T23:31:59.430Z",local_mutation,fix/package-install-telemetry-405
+  node --test --test-concurrency=3 test/child-process.test.ts test/generator.test.ts test/git-fixture.test.ts test/contract-projections.test.ts test/entry-from.test.ts test/item-links.test.ts test/sdk-completeness.test.ts test/closure-evidence.test.ts test/full-projection.test.ts test/enhancements.test.ts test/generator-coverage.test.ts test/stable-section-order.test.ts,project,600,codex-sol,"2026-12-04T23:42:13.087Z",local_mutation,fix/package-install-telemetry-405
 docs[1]{path,scope,note}:
   docs/development.md,project,Existing fixture and verification guidance
 github_close_reason: ""

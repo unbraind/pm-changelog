@@ -1,6 +1,7 @@
 /** Execute every quick-tier detector against inert records and tracker programs. */
 import assert from 'node:assert/strict';
-import { spawnSync } from "./support/child-process.ts";
+import { spawnSync } from "node:child_process";
+import { childEnvironment } from "./support/child-environment.ts";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -31,8 +32,8 @@ test('quick routing excludes only inert tracker formats and gates executable tra
     const input = join(root, 'input'); const output = join(root, 'output');
     writeFileSync(input, path + '\0'); writeFileSync(output, '');
     const child = spawnSync('bash', ['--noprofile', '--norc', '-c', 'git() { cat "$CI_PATH_INPUT"; };\n' + script], {
-      encoding: 'utf8', timeout: 30000, env: { ...process.env, GITHUB_EVENT_NAME: 'pull_request',
-        BASE_SHA: 'base', HEAD_SHA: 'head', RUNNER_TEMP: root, CI_PATH_INPUT: input, GITHUB_OUTPUT: output },
+      encoding: 'utf8', timeout: 30000, env: childEnvironment({ ...process.env, GITHUB_EVENT_NAME: 'pull_request',
+        BASE_SHA: 'base', HEAD_SHA: 'head', RUNNER_TEMP: root, CI_PATH_INPUT: input, GITHUB_OUTPUT: output }),
     });
     assert.equal(child.status, 0, child.stderr);
     assert.equal(readFileSync(output, 'utf8').trim(), `code=${code}`, path);

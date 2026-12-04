@@ -1,6 +1,7 @@
 import { initGitFixture, removeGitFixture } from "./git-fixture.ts";
 import { deepEqual, equal, rejects, throws } from "node:assert/strict";
-import { execFileSync } from "./support/child-process.ts";
+import { execFileSync } from "node:child_process";
+import { childEnvironment } from "./support/child-environment.ts";
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -21,7 +22,7 @@ function git(root: string, args: string[], date = "2026-09-10T04:00:00Z"): strin
   return execFileSync("git", args, {
     cwd: root,
     encoding: "utf8",
-    env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date },
+    env: childEnvironment({ ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date }),
     stdio: ["ignore", "pipe", "pipe"],
   }).trim();
 }

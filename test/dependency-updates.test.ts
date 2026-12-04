@@ -7,7 +7,8 @@ import { initGitFixture, removeGitFixture } from "./git-fixture.ts";
  */
 import { describe, it } from "node:test";
 import { equal, ok } from "node:assert/strict";
-import { execFileSync } from "./support/child-process.ts";
+import { execFileSync } from "node:child_process";
+import { childEnvironment } from "./support/child-environment.ts";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -53,7 +54,7 @@ function commitIn(dir: string, message: string, date?: string): void {
     cwd: dir,
     encoding: "utf-8",
     stdio: ["ignore", "ignore", "ignore"],
-    env,
+    env: childEnvironment(env),
   });
 }
 

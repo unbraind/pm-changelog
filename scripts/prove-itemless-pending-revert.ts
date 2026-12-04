@@ -12,6 +12,7 @@ try {
   cpSync(resolve("manifest.json"), join(scratch, "manifest.json"));
   symlinkSync(resolve("node_modules"), join(scratch, "node_modules"), "junction");
   mkdirSync(join(scratch, "test"));
+  cpSync(resolve("test/support"), join(scratch, "test/support"), { recursive: true });
   for (const file of ["itemless-pending.test.ts", "extension.test.ts", "git-fixture.ts"]) cpSync(resolve("test", file), join(scratch, "test", file));
   /** Execute real-git regressions without printing scratch paths or inherited environment. */
   const run = (pattern: string, testFile = "itemless-pending.test.ts") => spawnSync(process.execPath, ["--test", `--test-name-pattern=${pattern}`, `test/${testFile}`], {

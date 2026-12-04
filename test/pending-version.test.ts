@@ -1,6 +1,7 @@
 import { testDepth } from "./support/depth.ts";
 import assert from "node:assert/strict";
-import { spawnSync } from "./support/child-process.ts";
+import { spawnSync } from "node:child_process";
+import { childEnvironment } from "./support/child-environment.ts";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -95,7 +96,7 @@ test("real non-git tracker permits delivered unassigned work and diagnoses still
   await runCreate({ id: "release-open", title: "Fix delivery", type: "Task", createMode: "progressive", unset: ["parent", "release", "goal", "sprint", "objective"] }, { path: pmRoot, author: "release-test" });
   const bin = join(scratch, "bin"); mkdirSync(bin);
   const childEnv = { PATH: bin, HOME: scratch, PM_AUTHOR: "release-test", PM_GLOBAL_PATH: join(scratch, "global"), GIT_CEILING_DIRECTORIES: dirname(scratch), DO_NOT_TRACK: "1" };
-  const run = (): ReturnType<typeof spawnSync> => spawnSync(process.execPath, [resolve("src/cli.ts"), "--pm-root", pmRoot, "--version", "2026.10.29", "--respect-item-release", "--stdout", "--date-from-version"], { cwd: scratch, env: childEnv, encoding: "utf8" });
+  const run = (): ReturnType<typeof spawnSync> => spawnSync(process.execPath, [resolve("src/cli.ts"), "--pm-root", pmRoot, "--version", "2026.10.29", "--respect-item-release", "--stdout", "--date-from-version"], { cwd: scratch, env: childEnvironment(childEnv), encoding: "utf8" });
   const refused = run();
   assert.equal(refused.status, 1, String(refused.stderr));
   assert.equal(String(refused.stdout), "");
@@ -112,21 +113,21 @@ test("pending --stdout --limit 1 never substitutes the latest existing Git relea
   t.after(() => rmSync(scratch, { recursive: true, force: true }));
   const gitEnv = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "Fixture", GIT_AUTHOR_EMAIL: "fixture@example.invalid", GIT_COMMITTER_NAME: "Fixture", GIT_COMMITTER_EMAIL: "fixture@example.invalid", GIT_AUTHOR_DATE: "2026-10-28T12:00:00Z", GIT_COMMITTER_DATE: "2026-10-28T12:00:00Z" };
   for (const args of [["init"], ["-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "fixture"], ["tag", "v2026.10.28"]]) {
-    const result = spawnSync("git", args, { cwd: scratch, env: gitEnv, encoding: "utf8" });
+    const result = spawnSync("git", args, { cwd: scratch, env: childEnvironment(gitEnv), encoding: "utf8" });
     assert.equal(result.status, 0, result.stderr);
   }
   const input = join(scratch, "items.json");
   writeFileSync(input, JSON.stringify({ items: [{ id: "old", title: "Old delivery", status: "closed", type: "Task", release: "2026.10.28", closed_at: "2026-10-28T10:00:00Z" }] }));
   const args = [resolve("src/cli.ts"), "--input", input, "--all-release-tags", "--version", "2026.10.29", "--date-from-version", "--stdout", "--limit", "1"];
-  const refused = spawnSync(process.execPath, args, { cwd: scratch, env: gitEnv, encoding: "utf8" });
+  const refused = spawnSync(process.execPath, args, { cwd: scratch, env: childEnvironment(gitEnv), encoding: "utf8" });
   assert.equal(refused.status, 1, refused.stderr);
   assert.equal(refused.stdout, "");
   assert.equal(JSON.parse(refused.stderr).error.code, "MISSING_REQUESTED_RELEASE");
-  const explicitEmpty = spawnSync(process.execPath, [...args, "--include-empty"], { cwd: scratch, env: gitEnv, encoding: "utf8" });
+  const explicitEmpty = spawnSync(process.execPath, [...args, "--include-empty"], { cwd: scratch, env: childEnvironment(gitEnv), encoding: "utf8" });
   assert.equal(explicitEmpty.status, 0, explicitEmpty.stderr);
   assert.match(explicitEmpty.stdout, /^## 2026\.10\.29 - 2026-10-29$/m);
   assert.doesNotMatch(explicitEmpty.stdout, /^## 2026\.10\.28/m);
-  const historical = spawnSync(process.execPath, [...args, "--no-pending-release"], { cwd: scratch, env: gitEnv, encoding: "utf8" });
+  const historical = spawnSync(process.execPath, [...args, "--no-pending-release"], { cwd: scratch, env: childEnvironment(gitEnv), encoding: "utf8" });
   assert.equal(historical.status, 0, historical.stderr);
   assert.match(historical.stdout, /^## 2026\.10\.28/m);
 });
@@ -137,12 +138,12 @@ test("--no-pending-release never excuses a tagged requested version without note
   const gitEnv = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "Fixture", GIT_AUTHOR_EMAIL: "fixture@example.invalid", GIT_COMMITTER_NAME: "Fixture", GIT_COMMITTER_EMAIL: "fixture@example.invalid" };
   // Both versions are tagged, so there is no pending window to suppress; only 2026.10.28 has notes.
   for (const args of [["init"], ["-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "first"], ["tag", "v2026.10.28"], ["-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "second"], ["tag", "v2026.10.29"]]) {
-    const result = spawnSync("git", args, { cwd: scratch, env: gitEnv, encoding: "utf8" });
+    const result = spawnSync("git", args, { cwd: scratch, env: childEnvironment(gitEnv), encoding: "utf8" });
     assert.equal(result.status, 0, result.stderr);
   }
   const input = join(scratch, "items.json");
   writeFileSync(input, JSON.stringify({ items: [{ id: "old", title: "Old delivery", status: "closed", type: "Task", release: "2026.10.28", closed_at: "2026-10-28T10:00:00Z" }] }));
-  const refused = spawnSync(process.execPath, [resolve("src/cli.ts"), "--input", input, "--all-release-tags", "--no-pending-release", "--version", "2026.10.29", "--date-from-version", "--stdout", "--limit", "1"], { cwd: scratch, env: gitEnv, encoding: "utf8" });
+  const refused = spawnSync(process.execPath, [resolve("src/cli.ts"), "--input", input, "--all-release-tags", "--no-pending-release", "--version", "2026.10.29", "--date-from-version", "--stdout", "--limit", "1"], { cwd: scratch, env: childEnvironment(gitEnv), encoding: "utf8" });
   assert.equal(refused.status, 1, refused.stdout);
   assert.equal(refused.stdout, "", "the 2026.10.28 section must not stand in for the tagged 2026.10.29");
   assert.equal(JSON.parse(refused.stderr).error.code, "MISSING_REQUESTED_RELEASE");

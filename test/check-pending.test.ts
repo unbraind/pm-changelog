@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "./support/child-process.ts";
+import { execFileSync, spawnSync } from "node:child_process";
+import { childEnvironment } from "./support/child-environment.ts";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -29,17 +30,17 @@ async function releaseFixture(t: TestContext) {
   const env = { PATH: process.env.PATH, HOME: dir, NODE_OPTIONS: process.env.NODE_OPTIONS, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1",
     GIT_AUTHOR_NAME: "Fixture", GIT_COMMITTER_NAME: "Fixture", GIT_AUTHOR_EMAIL: "fixture@example.invalid",
     GIT_COMMITTER_EMAIL: "fixture@example.invalid", DO_NOT_TRACK: "1", PM_TELEMETRY_DISABLED: "1", PM_SENTRY_DISABLED: "1" };
-  const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, env, encoding: "utf8", stdio: "pipe" }).trim();
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, env: childEnvironment(env), encoding: "utf8", stdio: "pipe" }).trim();
   const commit = (subject: string, day: number) => {
     const date = `2026-11-${day}T12:00:00Z`;
-    execFileSync("git", ["commit", "--allow-empty", "-m", subject], { cwd: dir, env: { ...env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date }, stdio: "pipe" });
+    execFileSync("git", ["commit", "--allow-empty", "-m", subject], { cwd: dir, env: childEnvironment({ ...env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date }), stdio: "pipe" });
   };
   const manifest = (version: string) => writeFileSync(join(dir, "package.json"), JSON.stringify({ version }));
   const output = join(dir, "CHANGELOG.md");
   const read = () => readFileSync(output, "utf8");
   const cli = (...args: string[]) => spawnSync(process.execPath, [resolve("src/cli.ts"), "--pm-root", root,
     "--all-release-tags", "--dependency-updates", "--include-empty", "--release-version-from-package",
-    "--respect-item-release", "--date-from-version", "--item-url-base", itemBase, ...args], { cwd: dir, env, encoding: "utf8" });
+    "--respect-item-release", "--date-from-version", "--item-url-base", itemBase, ...args], { cwd: dir, env: childEnvironment(env), encoding: "utf8" });
   const deliver = (id: string, day: number) => runCreate({ id, title: id, type: "Task", status: "closed",
     closeReason: "Implemented the change", completedAt: `2026-11-${day}T09:00:00Z`, createMode: "progressive" }, { path: root });
   manifest("2026.11.10");
@@ -130,9 +131,9 @@ test("replace writes and both file checks converge on the same bytes across rele
   t.after(() => removeGitFixture(dir));
   initGitFixture(dir, ["-b", "main"]);
   const git = (args: string[], date?: string) => execFileSync("git", args, {
-    cwd: dir, stdio: "pipe", env: { ...fixtureEnvironment(), GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date,
+    cwd: dir, stdio: "pipe", env: childEnvironment({ ...fixtureEnvironment(), GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date,
       GIT_AUTHOR_NAME: "Fixture", GIT_COMMITTER_NAME: "Fixture", GIT_AUTHOR_EMAIL: "fixture@example.invalid",
-      GIT_COMMITTER_EMAIL: "fixture@example.invalid" },
+      GIT_COMMITTER_EMAIL: "fixture@example.invalid" }),
   });
   const publishedWindows = ["1.7.0", "1.8.0", "2.0.0", "1.9.1"].map((version, index) => {
     const date = `2026-11-${20 + index}`;

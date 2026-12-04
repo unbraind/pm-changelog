@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "./support/child-process.ts";
+import { execFileSync, spawnSync } from "node:child_process";
+import { childEnvironment } from "./support/child-environment.ts";
 import { createHash } from "node:crypto";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -179,14 +180,14 @@ test("real non-git tracker works through SDK, standalone and host CLI with git a
   const env = { ...process.env, PM_PATH: join(cwd, ".agents/pm"), PM_GLOBAL_PATH: join(cwd, "global"), PM_AUTHOR: "fixture-agent", DO_NOT_TRACK: "1", GIT_CEILING_DIRECTORIES: dirname(cwd), PATH: "" };
   const pm = resolve("node_modules/@unbrained/pm-cli/dist/cli.js");
   const pmRoot = join(cwd, ".agents/pm");
-  const init = spawnSync(process.execPath, [pm, "init", "--yes", "--agent-guidance", "skip", "--no-merge-fence"], { cwd, env, encoding: "utf8" });
+  const init = spawnSync(process.execPath, [pm, "init", "--yes", "--agent-guidance", "skip", "--no-merge-fence"], { cwd, env: childEnvironment(env), encoding: "utf8" });
   assert.equal(init.status, 0, init.stderr);
   const created = await runCreate({ title: base.title, type: "Issue", status: "closed", closeReason: base.close_reason, test: [`command=${receipt.command},scope=project`], createMode: "progressive" }, { path: pmRoot });
   assert.throws(() => auditChangelogClaims({ items: [], dependencyUpdates: true, gitCwd: cwd }), (error: unknown) => error instanceof ClaimAuditError && error.code === "git_required");
   const receiptsFile = join(cwd, "receipts.json");
   writeFileSync(receiptsFile, JSON.stringify([{ ...receipt, item: created.item.id }]));
   const cli = resolve("dist/cli.js");
-  const run = (args: string[]) => spawnSync(process.execPath, [cli, ...args], { cwd, env, encoding: "utf8" });
+  const run = (args: string[]) => spawnSync(process.execPath, [cli, ...args], { cwd, env: childEnvironment(env), encoding: "utf8" });
   const good = run(["audit", "--pm-root", pmRoot, "--audit-receipts", receiptsFile, "--json", "--check"]);
   assert.equal(good.status, 0, good.stderr);
   assert.equal(JSON.parse(good.stdout).ready, true);
@@ -216,10 +217,10 @@ test("real non-git tracker works through SDK, standalone and host CLI with git a
   cpSync(resolve("manifest.json"), join(extensionRoot, "manifest.json"));
   writeFileSync(join(extensionRoot, "package.json"), JSON.stringify({ type: "module" }));
   symlinkSync(resolve("node_modules"), join(extensionRoot, "node_modules"), "junction");
-  const actual = spawnSync(process.execPath, [pm, "--path", pmRoot, "changelog", "audit", "--format", "json"], { cwd, env, encoding: "utf8" });
+  const actual = spawnSync(process.execPath, [pm, "--path", pmRoot, "changelog", "audit", "--format", "json"], { cwd, env: childEnvironment(env), encoding: "utf8" });
   assert.equal(actual.status, 0, actual.stderr);
   assert.equal(JSON.parse(actual.stdout).unsupported_count, 1);
-  const actualGap = spawnSync(process.execPath, [pm, "--path", pmRoot, "changelog", "audit", "--check"], { cwd, env, encoding: "utf8" });
+  const actualGap = spawnSync(process.execPath, [pm, "--path", pmRoot, "changelog", "audit", "--check"], { cwd, env: childEnvironment(env), encoding: "utf8" });
   assert.notEqual(actualGap.status, 0, actualGap.stderr);
   assert.match(actualGap.stderr, /unsupported_claims/);
   assert.match(actualGap.stderr, /claims\[1\]/);
