@@ -6,6 +6,13 @@
 
 > Release note (issue 384): file checks now accept changes confined to Unreleased and report pending_only. Versioned sections are compared after normalizing CRLF to LF. Use --check-pending for a strict check including Unreleased.
 
+## Unreleased
+
+### Dependencies
+
+- Bump marked ([#416](https://github.com/unbraind/pm-changelog/pull/416))
+- Bump the codeql-action group across 1 directory with 2 updates
+
 ## 2026.12.4 - 2026-12-04
 
 ### Dependencies
