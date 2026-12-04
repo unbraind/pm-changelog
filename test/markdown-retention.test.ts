@@ -39,27 +39,70 @@ test("property: CommonMark heading shapes preserve published bytes across write,
     await t.test(label.replaceAll("\n", " / "), () => {
       for (const mode of ["prepend", "replace"] as const) {
         for (const eol of commonMarkLineEndings) {
-          const file = (text: string): string => text.replaceAll("\n", eol);
-          const options = { output, mode, version: "1.0.0", includeEmpty: true, items: [] };
-          const before = file(header + published + appendix);
-          const expected = file(header + published + closer + backfill + (appendix ? "\n" + appendix : ""));
-          writeFileSync(output, before);
-          const preview = writeChangelog({ ...options, checkPending: true });
-          assert.equal(readFileSync(output, "utf8"), before);
-          assert.deepEqual(writeChangelog(options), preview);
-          assert.equal(preview.markdown, expected);
-          assert.ok(fromMarkdown(preview.markdown).children.some(node => node.type === "heading" && node.depth === 2
-            && node.position?.start.offset === expected.indexOf(file(backfill))));
-          assert.equal(writeChangelog({ ...options, check: true }).changed, false);
-          assert.equal(writeChangelog({ ...options, checkPending: true }).changed, false);
-          assert.equal(writeChangelog(options).changed, false);
-          assert.deepEqual(readFileSync(output), Buffer.from(expected));
+          for (const bom of ["", "\uFEFF"]) {
+            const file = (text: string): string => bom + text.replaceAll("\n", eol);
+            const options = { output, mode, version: "1.0.0", includeEmpty: true, items: [] };
+            const before = file(header + published + appendix);
+            const expected = file(header + published + closer + backfill + (appendix ? "\n" + appendix : ""));
+            writeFileSync(output, before);
+            const preview = writeChangelog({ ...options, checkPending: true });
+            assert.equal(readFileSync(output, "utf8"), before);
+            assert.deepEqual(writeChangelog(options), preview);
+            assert.equal(preview.markdown, expected);
+            assert.ok(fromMarkdown(preview.markdown).children.some(node => node.type === "heading" && node.depth === 2
+              && node.position?.start.offset === expected.indexOf(backfill.replaceAll("\n", eol)) - bom.length));
+            assert.equal(writeChangelog({ ...options, check: true }).changed, false);
+            assert.equal(writeChangelog({ ...options, checkPending: true }).changed, false);
+            assert.equal(writeChangelog(options).changed, false);
+            assert.deepEqual(readFileSync(output), Buffer.from(expected));
+          }
         }
       }
     });
   }
 });
 
+
+test("property: a BOM leaves configured-title and release boundaries identical", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-bom-title-"));
+  t.after(() => removeGitFixture(dir));
+  const output = join(dir, "CHANGELOG.md");
+  const pending = "## Unreleased\n\n- Stale pending notes\n\n";
+  const published = "## 2.0.0\n\n- Published with a hard break  \n";
+  const titleStart = "# Release notes\n\n";
+  const titleContinuation = "## 9.0.0\n\nVersion overview.";
+  const title = titleStart.slice(2) + titleContinuation;
+  for (const mode of ["replace", "prepend"] as const) {
+    for (const eol of commonMarkLineEndings) {
+      for (const interleaved of ["", pending]) {
+        const before = (titleStart + interleaved + titleContinuation + "\n\n" + published).replaceAll("\n", eol);
+        const options = { output, mode, title, version: "1.0.0", includeEmpty: true, items: [] };
+        writeFileSync(output, before);
+        const plain = writeChangelog(options);
+        assert.ok(plain.markdown.includes(published.replaceAll("\n", eol)));
+        assert.equal(plain.markdown.split("## 9.0.0").length, 2);
+        writeFileSync(output, "\uFEFF" + before);
+        const prefixed = writeChangelog(options);
+        assert.deepEqual(prefixed, { ...plain, markdown: "\uFEFF" + plain.markdown, bytes: plain.bytes + 3 });
+        assert.deepEqual(readFileSync(output), Buffer.from(prefixed.markdown));
+        for (const check of [{ check: true }, { checkPending: true }]) {
+          const checked = writeChangelog({ ...options, ...check });
+          assert.equal(checked.changed, false);
+          assert.equal(checked.markdown, prefixed.markdown);
+        }
+      }
+    }
+  }
+});
+
+
+/** Verify the fixture's merge and repeat it with a checkout BOM. */
+function assertMergeFixture(existing: string, generatedMarkdown: string, expected: string, message?: string): void {
+  const plain = mergeChangelog(existing, generatedMarkdown);
+  assert.equal(plain.markdown, expected, message);
+  assert.deepEqual(mergeChangelog("\uFEFF" + existing, generatedMarkdown),
+    { ...plain, markdown: "\uFEFF" + expected }, message);
+}
 
 test("property: fenced headings are opaque in cleanup, extraction, replacement, insertion and promotion", () => {
   let cases = 0;
@@ -72,17 +115,17 @@ test("property: fenced headings are opaque in cleanup, extraction, replacement, 
         fence + " trailing prose", "## 9.0.0", indent + fence + marker + " \t"].join(eol);
       const prefix = `# Changelog\n\n${example}\n\n`;
       const clean = prefix + history;
-      assert.equal(mergeChangelog(prefix + empty + history, "# Changelog\n").markdown, clean, "cleanup");
-      assert.equal(mergeChangelog(clean, "# Changelog\n").markdown, clean, "no-op");
-      assert.equal(mergeChangelog(clean, generated).markdown, prefix + generated.slice(13) + "\n" + history, "insertion");
-      assert.equal(mergeChangelog(prefix + "## 2.0.0\n\nOld delivery.\n\n" + history, generated).markdown,
+      assertMergeFixture(prefix + empty + history, "# Changelog\n", clean, "cleanup");
+      assertMergeFixture(clean, "# Changelog\n", clean, "no-op");
+      assertMergeFixture(clean, generated, prefix + generated.slice(13) + "\n" + history, "insertion");
+      assertMergeFixture(prefix + "## 2.0.0\n\nOld delivery.\n\n" + history, generated,
         prefix + generated.slice(13) + "\n" + history, "replacement");
-      assert.equal(mergeChangelog(prefix + "## Unreleased\n\nPending delivery.\n\n" + history, generated).markdown,
+      assertMergeFixture(prefix + "## Unreleased\n\nPending delivery.\n\n" + history, generated,
         prefix + generated.slice(13) + "\n" + history, "promotion");
       const sectionWithExample = `# Changelog\n\n## 2.0.0\n\n${example}\n`;
-      assert.equal(mergeChangelog("# Changelog\n", sectionWithExample).markdown, sectionWithExample, "generated extraction");
+      assertMergeFixture("# Changelog\n", sectionWithExample, sectionWithExample, "generated extraction");
       const untitled = example + "\n\n" + history;
-      assert.equal(mergeChangelog(untitled, generated).markdown,
+      assertMergeFixture(untitled, generated,
         prefix + generated.slice(13) + "\n" + history, "title detection");
       cases++;
     }
@@ -105,16 +148,16 @@ test("property: container fences never consume subsequent releases in any Markdo
       const prefix = `# Changelog\n\n${example}\n\n`;
       const clean = prefix + history;
       const expected = prefix + generated.slice(13) + "\n" + history;
-      assert.equal(mergeChangelog(prefix + empty + history, "# Changelog\n").markdown, clean, "cleanup");
-      assert.equal(mergeChangelog(clean, generated).markdown, expected, "insertion");
-      assert.equal(mergeChangelog(prefix + "## 2.0.0\n\nOld delivery.\n\n" + history, generated).markdown, expected, "replacement");
-      assert.equal(mergeChangelog(prefix + "## Unreleased\n\nPending delivery.\n\n" + history, generated).markdown, expected, "promotion");
+      assertMergeFixture(prefix + empty + history, "# Changelog\n", clean, "cleanup");
+      assertMergeFixture(clean, generated, expected, "insertion");
+      assertMergeFixture(prefix + "## 2.0.0\n\nOld delivery.\n\n" + history, generated, expected, "replacement");
+      assertMergeFixture(prefix + "## Unreleased\n\nPending delivery.\n\n" + history, generated, expected, "promotion");
       // The reported failure replaces the release CONTAINING the list example.
-      assert.equal(mergeChangelog(`# Changelog\n\n## 2.0.0\n\n${example}\n\n${history}`, generated).markdown,
+      assertMergeFixture(`# Changelog\n\n## 2.0.0\n\n${example}\n\n${history}`, generated,
         generated + "\n" + history, "history after containing release");
       const extracted = `# Changelog\n\n## 2.0.0\n\n${example}\n\n${history}`;
-      assert.equal(mergeChangelog("# Changelog\n", extracted).markdown, extracted, "generated extraction");
-      assert.equal(mergeChangelog(example + "\n\n" + history, generated).markdown, expected, "title detection");
+      assertMergeFixture("# Changelog\n", extracted, extracted, "generated extraction");
+      assertMergeFixture(example + "\n\n" + history, generated, expected, "title detection");
       cases++;
     }
   }
@@ -136,12 +179,12 @@ test("container exits, continuation fences, sibling lists and quoted literals pr
     "> ```\n> \n> sample\n> ```", "> ```\n>     ```\n> ```",
   ]) {
     const existing = `# Changelog\n\n## 2.0.0\n\n${example}\n\n${history}`;
-    assert.equal(mergeChangelog(existing, generated).markdown, generated + "\n" + history, example);
-    assert.equal(mergeChangelog(existing, "# Changelog\n").markdown, existing, "no-op");
+    assertMergeFixture(existing, generated, generated + "\n" + history, example);
+    assertMergeFixture(existing, "# Changelog\n", existing, "no-op");
   }
   for (const prefix of ["- paragraph\n\nOutside.\n\n", "> paragraph\ncontinued\n\n"]) {
     const existing = `# Changelog\n\n${prefix}  \`\`\`text\n${empty}${history}`;
-    assert.equal(mergeChangelog(existing, "# Changelog\n").markdown, existing, "paragraph outside a container");
+    assertMergeFixture(existing, "# Changelog\n", existing, "paragraph outside a container");
   }
 });
 
@@ -158,15 +201,15 @@ test("property: thematic breaks never create list containers or expose fenced he
           const prefix = `# Changelog\n\n${example}\n\n`;
           const clean = prefix + history;
           const expected = prefix + generated.slice(13) + "\n" + history;
-          assert.equal(mergeChangelog(prefix + empty + history, "# Changelog\n").markdown, clean, "cleanup");
-          assert.equal(mergeChangelog(clean, "# Changelog\n").markdown, clean, "no-op");
-          assert.equal(mergeChangelog(clean, generated).markdown, expected, "insertion");
-          assert.equal(mergeChangelog(prefix + "## 2.0.0\n\nOld.\n\n" + history, generated).markdown, expected, "replacement");
-          assert.equal(mergeChangelog(prefix + "## Unreleased\n\nPending.\n\n" + history, generated).markdown, expected, "promotion");
+          assertMergeFixture(prefix + empty + history, "# Changelog\n", clean, "cleanup");
+          assertMergeFixture(clean, "# Changelog\n", clean, "no-op");
+          assertMergeFixture(clean, generated, expected, "insertion");
+          assertMergeFixture(prefix + "## 2.0.0\n\nOld.\n\n" + history, generated, expected, "replacement");
+          assertMergeFixture(prefix + "## Unreleased\n\nPending.\n\n" + history, generated, expected, "promotion");
           const extracted = `# Changelog\n\n## 2.0.0\n\n${example}\n\n${history}`;
-          assert.equal(mergeChangelog("# Changelog\n", extracted).markdown, extracted, "generated extraction");
-          assert.equal(mergeChangelog(extracted, generated).markdown, generated + "\n" + history, "history after containing release");
-          assert.equal(mergeChangelog(example + "\n\n" + history, generated).markdown, expected, "title detection");
+          assertMergeFixture("# Changelog\n", extracted, extracted, "generated extraction");
+          assertMergeFixture(extracted, generated, generated + "\n" + history, "history after containing release");
+          assertMergeFixture(example + "\n\n" + history, generated, expected, "title detection");
           cases++;
         }
       }
@@ -178,12 +221,12 @@ test("property: thematic breaks never create list containers or expose fenced he
 test("unclosed fences hide all remaining headings, while invalid openers do not hide releases", () => {
   for (const opening of ["```", "~~~", "   ````markdown", " ~~~~~text"]) {
     const existing = `# Changelog\n\n${opening}\n## Unreleased\n\nNo changes.\n\n## 1.0.0\n`;
-    assert.equal(mergeChangelog(existing, "# Changelog\n").markdown, existing);
-    assert.equal(mergeChangelog("# Changelog\n", existing).markdown, "# Changelog\n");
+    assertMergeFixture(existing, "# Changelog\n", existing);
+    assertMergeFixture("# Changelog\n", existing, "# Changelog\n");
   }
   for (const opening of ["``", "~~", "    ```", "```bad`info"]) {
     const existing = `# Changelog\n\n${opening}\n\n${empty}${history}`;
-    assert.equal(mergeChangelog(existing, "# Changelog\n").markdown, `# Changelog\n\n${opening}\n\n${history}`);
+    assertMergeFixture(existing, "# Changelog\n", `# Changelog\n\n${opening}\n\n${history}`);
   }
 });
 
@@ -194,10 +237,10 @@ test("bounded list, quote and mixed nesting keeps later release boundaries intac
     const example = [open.repeat(depth) + "text", continued + "```markdown", continued + "## Unreleased",
       continued + "No changes.", continued + "```"].join("\n");
     const prefix = `# Changelog\n\n${example}\n\n`;
-    assert.equal(mergeChangelog(prefix + empty + history, "# Changelog\n").markdown, prefix + history);
-    assert.equal(mergeChangelog(prefix + history, generated).markdown, prefix + generated.slice(13) + "\n" + history);
+    assertMergeFixture(prefix + empty + history, "# Changelog\n", prefix + history);
+    assertMergeFixture(prefix + history, generated, prefix + generated.slice(13) + "\n" + history);
     const containing = `# Changelog\n\n## 2.0.0\n\n${example}\n\n${history}`;
-    assert.equal(mergeChangelog(containing, generated).markdown, generated + "\n" + history);
+    assertMergeFixture(containing, generated, generated + "\n" + history);
   }
 });
 
@@ -205,17 +248,50 @@ test("property: retained indentation and hard-break spaces survive every Markdow
   for (const indent of ["    ", "\t", " \t  "]) for (const eol of ["\n", "\r\n", "\r", "\u2028", "\u2029"]) {
     const code = `${indent}retained code  ${eol}${indent}second line  `;
     const prefix = code + "\n\n";
-    assert.equal(mergeChangelog(prefix + empty + history, "# Changelog\n").markdown, prefix + history);
-    assert.equal(mergeChangelog(prefix + empty, "# Changelog\n").markdown, code + "\n");
+    assertMergeFixture(prefix + empty + history, "# Changelog\n", prefix + history);
+    assertMergeFixture(prefix + empty, "# Changelog\n", code + "\n");
     const titled = `# Changelog\n\n${code}\n`;
-    assert.equal(mergeChangelog(titled, generated).markdown, generated + "\n" + code + "\n", "after title");
+    assertMergeFixture(titled, generated, generated + "\n" + code + "\n", "after title");
     const untitled = code + "\n\n" + history;
-    assert.equal(mergeChangelog(untitled, generated).markdown,
+    assertMergeFixture(untitled, generated,
       `# Changelog\n\n${code}\n\n` + generated.slice(13) + "\n" + history, "ensure title");
     const before = `# Changelog\n\n${code}\n\n`;
-    assert.equal(mergeChangelog(before + "## 2.0.0\n\nOld.\n\n" + history, generated).markdown,
+    assertMergeFixture(before + "## 2.0.0\n\nOld.\n\n" + history, generated,
       before + generated.slice(13) + "\n" + history, "before replacement");
-    assert.equal(mergeChangelog(titled, "# Changelog\n").markdown, titled, "trailing hard break");
+    assertMergeFixture(titled, "# Changelog\n", titled, "trailing hard break");
+  }
+});
+
+test("Unicode separators and hard-break spaces survive before and after a release splice", () => {
+  for (const separator of ["\u2028", "\u2029"]) {
+    for (const eol of commonMarkLineEndings) {
+      const first = `# Changelog${eol}${eol}Title context${separator}  `;
+      const last = `${separator}  `;
+      assertMergeFixture(first + eol.repeat(2) + history, generated,
+        first + "\n\n" + generated.slice(13) + "\n" + history, "separator and spaces before insertion");
+      const appendix = "# Appendix\n\n" + last;
+      const headed = first + eol.repeat(2) + "## 2.0.0" + eol.repeat(2) + "Old delivery." + eol.repeat(2) + appendix + eol;
+      assertMergeFixture(headed, generated, first + "\n\n" + generated.slice(13) + "\n" + appendix + "\n");
+      const onlyContent = "# Changelog\n\n" + last;
+      assertMergeFixture(onlyContent + "\n\n", "# Changelog\n", onlyContent + "\n", "separator-only final line");
+    }
+  }
+});
+
+test("title-only prepend keeps Unicode pending content", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-unicode-pending-"));
+  t.after(() => removeGitFixture(dir));
+  const output = join(dir, "CHANGELOG.md");
+  for (const separator of ["\u2028", "\u2029"]) {
+    for (const content of [separator, "No changes." + separator]) {
+      const existing = "# Changelog\n\n## Unreleased\n\n" + content + "  \n";
+      assertMergeFixture(existing, "# Changelog\n", existing);
+      writeFileSync(output, existing);
+      const options = { output, mode: "prepend" as const, items: [] };
+      assert.equal(writeChangelog(options).markdown, existing);
+      assert.equal(writeChangelog({ ...options, checkPending: true }).changed, false);
+      assert.deepEqual(readFileSync(output), Buffer.from(existing));
+    }
   }
 });
 

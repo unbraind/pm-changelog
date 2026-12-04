@@ -6,14 +6,18 @@ export function normalizeLineEndings(text) {
 export function sameChangelogText(left, right) {
     return normalizeLineEndings(left) === normalizeLineEndings(right);
 }
-/** Return whether a code unit ends an ECMAScript line. */
+/** Return whether a code unit ends a CommonMark line. */
 export function isLineTerminator(character) {
-    return "\n\r\u2028\u2029".includes(character);
+    return character === "\n" || character === "\r";
+}
+/** Identify the whitespace allowed on a blank CommonMark line. */
+export function isMarkdownWhitespace(character) {
+    return /[ \t\r\n]/u.test(character);
 }
 /** Remove final blank lines and their terminators, preserving hard-break spaces. */
 export function trimMarkdownBlankLinesAtEnd(markdown) {
     let lastContent = markdown.length - 1;
-    while (lastContent >= 0 && markdown[lastContent].trim() === "")
+    while (lastContent >= 0 && isMarkdownWhitespace(markdown[lastContent]))
         lastContent--;
     if (lastContent < 0)
         return "";

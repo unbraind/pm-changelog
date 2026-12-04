@@ -947,7 +947,7 @@ test("historical dependency profiles reproduce published subject-matcher bytes i
   const modern = published.replace("- Bump lower fixture", "- Bump mixed fixture (#3)\n- Bump upper fixture (#2)\n- Bump lower fixture");
   for (const extra of [{}, { releaseWindows: [{ heading: "1.0.0", releaseTag: "v1.0.0" }] }]) {
     const options = { items, gitCwd: cwd, version: "1.0.0", dependencyUpdates: true, ...extra };
-    for (const profile of HISTORICAL_RENDERING_VERSIONS) assert.equal(createChangelog(options, undefined, profile).markdown, ["2026.11.29", "2026.11.12"].includes(profile) ? modern : published, profile);
+    for (const profile of HISTORICAL_RENDERING_VERSIONS) assert.equal(createChangelog(options, undefined, profile).markdown, ["2026.11.29-1", "2026.11.29", "2026.11.12"].includes(profile) ? modern : published, profile);
     const current = createChangelog(options).markdown;
     assert.equal(current, modern);
     assert.deepEqual(diagnoseCheckDrift(published, current, RENDERING_VERSION, HISTORICAL_RENDERING_VERSIONS.map((version) => ({ version,
@@ -1242,6 +1242,29 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
   await assert.rejects(() => run({ check: true }), (error: unknown) => error instanceof PmCliError && error.code === "tracker_changed" && error.context.required === undefined && error.exitCode === 1);
   rmSync(f.output);
   await assert.rejects(() => run({ check: true }), (error: unknown) => error instanceof PmCliError && error.code === "tracker_changed" && error.exitCode === 1);
+});
+
+test("file-check diagnostics count TOON rows at BOM-free offsets", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "pm-check-bom-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const output = join(cwd, "CHANGELOG.md");
+  const itemUrlBase = "https://example.invalid/items";
+  const old = { id: "pm-old", title: "Previous delivery", type: "Task", status: "closed" };
+  const next = { ...old, id: "pm-next", title: "Current delivery" };
+  const options = { items: [old], version: "1.0.0", itemUrlBase, itemRefStyle: "toon" as const };
+  const args = [CLI, "--stdin", "--version", "1.0.0", "--item-url-base", itemUrlBase, "--item-ref-style", "toon",
+    "--mode=prepend", "--check-pending", "--json"];
+  const receipts = ["", "\uFEFF"].map(bom => {
+    const before = bom + createChangelog(options).markdown;
+    writeFileSync(output, before);
+    const check = spawnSync(process.execPath, args, { cwd, input: JSON.stringify([next]), encoding: "utf8" });
+    assert.equal(check.status, 1, check.stderr);
+    assert.equal(readFileSync(output, "utf8"), before);
+    return JSON.parse(check.stdout).drift;
+  });
+  assert.equal(receipts[0].items_added, 1);
+  assert.equal(receipts[0].items_removed, 1);
+  assert.deepEqual(receipts[1], receipts[0]);
 });
 
 test("file-check preview uses the custom output for itemless tagged dependency notes", async (t) => {
@@ -1600,16 +1623,16 @@ test("rendering history survives later version bumps and never upgrades equal or
     { classification: "rendering_changed", changedIn: "2026.11.7", comparedVersion: "2026.11.6" });
   assert.deepEqual(diagnoseCheckDrift(current, current, "2026.11.12", [profile]), { classification: "tracker_changed" });
   assert.deepEqual(diagnoseCheckDrift(old, current, "2026.11.12", [{ ...profile, version: "2026.11.12" }]), { classification: "tracker_changed" });
-  assert.deepEqual(HISTORICAL_RENDERING_VERSIONS, ["2026.11.29", "2026.11.12", "2026.11.11", "2026.11.10", "2026.11.7", "2026.11.6"]);
+  assert.deepEqual(HISTORICAL_RENDERING_VERSIONS, ["2026.11.29-1", "2026.11.29", "2026.11.12", "2026.11.11", "2026.11.10", "2026.11.7", "2026.11.6"]);
   const tried: string[] = [];
   const profiles = HISTORICAL_RENDERING_VERSIONS.map((version) => ({ version, changedIn: RENDERING_PROFILES[version].changedIn,
-    render: () => { tried.push(version); return ["2026.11.29", "2026.11.12", "2026.11.11", "2026.11.10"].includes(version) ? current : old; } }));
+    render: () => { tried.push(version); return ["2026.11.29-1", "2026.11.29", "2026.11.12", "2026.11.11", "2026.11.10"].includes(version) ? current : old; } }));
   assert.equal(diagnoseCheckDrift(old, current, RENDERING_VERSION, profiles).comparedVersion, "2026.11.7");
-  assert.deepEqual(tried, ["2026.11.29", "2026.11.12", "2026.11.11", "2026.11.10", "2026.11.7"]);
+  assert.deepEqual(tried, ["2026.11.29-1", "2026.11.29", "2026.11.12", "2026.11.11", "2026.11.10", "2026.11.7"]);
   assert.equal(diagnoseCheckDrift("different", current, RENDERING_VERSION, profiles).classification, "tracker_changed");
 });
 
-test("prepend category upgrade reports guidance with or without a terminal newline", (t) => {
+test("escaped-angle category upgrade reports guidance with or without a terminal newline", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "pm-prepend-upgrade-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const output = join(dir, "CHANGELOG.md");
@@ -1617,7 +1640,7 @@ test("prepend category upgrade reports guidance with or without a terminal newli
   const options = {
     groupBy: "release" as const,
     items: [
-      { id: "pending", type: "Feature", status: "closed", title: "Parser fix fails on restart" },
+      { id: "pending", type: "Task", status: "closed", title: String.raw`Inspect [guide](<security\>>)` },
       { id: "older", type: "Feature", status: "closed", title: "Deprecated client", release: "1.0.0" },
     ],
   };

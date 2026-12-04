@@ -107,7 +107,8 @@ function readSections(markdown: string) {
 
 /** Project the check scope while retaining definitions used by released Markdown. */
 function checkProjection(input: string, checkPending: boolean, preparedHeading: string | undefined) {
-  const markdown = normalizeLineEndings(input);
+  // Micromark excludes the BOM from source offsets used by headings and rows.
+  const markdown = normalizeLineEndings(input.replace(/^\uFEFF/u, ""));
   const boundaries = checkPending ? [] : findMarkdownHeadings(markdown, "both").map(match => ({
     offset: match.index, end: match.end, heading: diagnosticReleaseHeading(match),
   }));

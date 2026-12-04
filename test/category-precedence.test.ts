@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { listAllComplete } from "@unbrained/pm-cli/sdk";
 import { buildConsumerUpgrades } from "../src/consumer-upgrades.ts";
-import { buildChangelogDocument, createChangelog, createChangelogSummary, lintChangelogEntries, PREVIOUS_RENDERING_VERSION, RENDERING_VERSION, suggestSemver, writeChangelog } from "../src/generator.ts";
+import { buildChangelogDocument, createChangelog, createChangelogSummary, lintChangelogEntries, PREVIOUS_RENDERING_VERSION, suggestSemver, writeChangelog } from "../src/generator.ts";
 import type { PmItem } from "../src/types.ts";
 
 // Exercise the public projections with a single row so duplicate or missing
@@ -181,6 +181,32 @@ test("document link query strings and fragments are excluded from title classifi
   ] as const) {
     const items = [{ id: "entry", type: "Task", status: "closed", title, tags: [...tags] }];
     assert.equal(createChangelogSummary({ items })[0]?.category, expected, title);
+  }
+});
+
+test("escaped angles in Markdown destinations leave labels and titles visible", () => {
+  const escaped = String.raw`Inspect [guide](<security\>>)`;
+  for (const [title, category] of [
+    [escaped, "Other"],
+    [String.raw`Inspect [guide](<docs/setup.md?section=security\>#deprecated>)`, "Other"],
+    [String.raw`Inspect [guide](<docs/security\<guide.md>)`, "Other"],
+    [String.raw`Inspect [Security](<docs/setup.md?section=deprecated\>>)`, "Security"],
+    [String.raw`Inspect [guide](<docs/setup.md?section=deprecated\>> "Security")`, "Security"],
+    [String.raw`Inspect [guide](<security\>)`, "Security"],
+    [String.raw`Inspect [guide](<docs/setup.md?section=security\\>>)`, "Security"],
+    [String.raw`Inspect [outer](<[guide](<security\>>)`, "Other"],
+    ["Inspect `[guide](docs/setup.md?section=security)`", "Other"],
+  ]) {
+    const items = [{ id: "entry", type: "Task", status: "closed", title }];
+    assert.equal(createChangelogSummary({ items })[0]?.category, category, title);
+  }
+  for (const [title, category] of [
+    [escaped, "Security"],
+    ["Inspect [guide](<docs/setup.md?filter=security", "Security"],
+    ["Inspect [outer](<[guide](<docs/setup.md?filter=security>)", "Other"],
+  ]) {
+    const options = { items: [{ id: "entry", type: "Task", status: "closed", title }] };
+    assert.deepEqual(createChangelog(options, undefined, PREVIOUS_RENDERING_VERSION).markdown.match(/^### .+$/gm), [`### ${category}`]);
   }
 });
 
@@ -363,8 +389,8 @@ test("category precedence upgrade action covers document-only changes and existi
   const item = items.find(entry => entry.id === "pmc-github-7ddbccc1c082-340");
   assert.ok(item);
   const report = buildConsumerUpgrades({
-    items: [{ ...item, status: "closed", close_reason: "Fixed category precedence", release: RENDERING_VERSION }],
-    audience: "operator", from: PREVIOUS_RENDERING_VERSION, to: RENDERING_VERSION,
+    items: [{ ...item, status: "closed", close_reason: "Fixed category precedence", release: PREVIOUS_RENDERING_VERSION }],
+    audience: "operator", from: "2026.11.29", to: PREVIOUS_RENDERING_VERSION,
   });
   const step = report.steps.find(action => action.id === "regenerate-category-precedence-340");
   assert.ok(step);
@@ -386,7 +412,7 @@ const categoryUpgrade = {
 };
 
 test("published categories stay byte-identical across a classifier change in every release", () => {
-  const prior = createChangelog(categoryUpgrade, undefined, PREVIOUS_RENDERING_VERSION).markdown;
+  const prior = createChangelog(categoryUpgrade, undefined, "2026.11.29").markdown;
   const claims: (string | undefined)[] = [];
   const current = createChangelog(categoryUpgrade, claim => claims.push(claim.category)).markdown;
   const firstRelease = "## 2.0.0\n";
@@ -444,7 +470,7 @@ test("released file bytes survive replace and prepend when Unreleased is regroup
   const dir = mkdtempSync(join(tmpdir(), "category-release-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const output = join(dir, "CHANGELOG.md");
-  const prior = createChangelog(categoryUpgrade, undefined, PREVIOUS_RENDERING_VERSION).markdown;
+  const prior = createChangelog(categoryUpgrade, undefined, "2026.11.29").markdown;
   const start = prior.indexOf("## 2.0.0\n");
   assert.ok(start > 0);
   const oldest = prior.indexOf("## 1.0.0\n", start);

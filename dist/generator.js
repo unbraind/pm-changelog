@@ -1,7 +1,7 @@
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { linkedMirror, linkedIssueFields, projectLinkedDeliveries } from "./linked-deliveries.js";
 import { comparePendingDrift, copyDisplacedReferenceDefinitions, preparedReleaseHeading, retainedReferenceDefinitions } from "./check-drift.js";
-import { isLineTerminator, sameChangelogText, trimMarkdownBlankLinesAtEnd } from "./line-endings.js";
+import { isLineTerminator, isMarkdownWhitespace, sameChangelogText, trimMarkdownBlankLinesAtEnd } from "./line-endings.js";
 import { normalizeUnicodeText } from "./output-unicode.js";
 import { readContractChange } from "./contract-changes.js";
 import { spawnSync } from "node:child_process";
@@ -15,9 +15,9 @@ import { isNonChangeClosure, needsNeutralClosure, countNonChangeClosures, isDone
 import { builtinItemFolder, resolveItemFolder } from "./item-links.js";
 /** Rendering contract revision. Bump on every output-affecting change and retain
  * the preceding rules in this shared pipeline for exact check diagnostics. */
-export const RENDERING_VERSION = "2026.11.29-1";
-/** Previous output contract matched some title keywords alongside type and tags. */
-export const PREVIOUS_RENDERING_VERSION = "2026.11.29";
+export const RENDERING_VERSION = "2026.12.4";
+/** Previous output contract did not recognize escaped angles in destinations. */
+export const PREVIOUS_RENDERING_VERSION = "2026.11.29-1";
 /** Dependabot's squash-merged subjects: a conventional-commit type, a `deps` or
  * `deps-dev` scope, and the `bump` verb (`build(deps-dev): bump jscpd from …`,
  * `chore(deps): bump the codeql-action group with 2 updates`). The type, scope
@@ -31,7 +31,8 @@ const LEGACY_DEPENDABOT_SUBJECT = /^[\w-]+\((?:deps|deps-dev)\): bump /;
 /** Retained output contracts in the same generator. Never remove older ordering
  * comparisons when advancing the current/previous Markdown rendering revisions. */
 export const RENDERING_PROFILES = {
-    "2026.11.29-1": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, changedIn: "2026.11.29-1" },
+    "2026.12.4": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, changedIn: "2026.12.4" },
+    "2026.11.29-1": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, changedIn: "2026.12.4" },
     "2026.11.29": { metadataFirst: false, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, changedIn: "2026.11.29-1" },
     "2026.11.12": { metadataFirst: false, linkedDeliveries: false, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, changedIn: "2026.11.29" },
     "2026.11.11": { metadataFirst: false, linkedDeliveries: false, dependencySubject: LEGACY_DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, changedIn: "2026.11.12" },
@@ -696,6 +697,12 @@ function toDocumentItem(item, options) {
  * which is what lets `--check` fail only on real drift.
  */
 export function mergeChangelog(existingMarkdown, generatedMarkdown, options = {}, renderingVersion = RENDERING_VERSION) {
+    const { bom, markdown } = splitChangelogBom(existingMarkdown);
+    const merged = mergeChangelogContent(markdown, generatedMarkdown, options, renderingVersion);
+    return { ...merged, markdown: bom + merged.markdown };
+}
+/** Splice releases using offsets within the document content. */
+function mergeChangelogContent(existingMarkdown, generatedMarkdown, options, renderingVersion) {
     const existing = existingMarkdown === undefined ? undefined : trimMarkdownEnd(existingMarkdown, renderingVersion);
     const generated = trimMarkdownEnd(generatedMarkdown, renderingVersion);
     if (!existing) {
@@ -889,6 +896,12 @@ export function preservesPublishedBlocks(options, renderingVersion = RENDERING_V
     const mutableMilestones = options.groupBy === "milestone" && !options.version && !isInReleaseWindowMode(options);
     return RENDERING_PROFILES[renderingVersion].metadataFirst && !mutableMilestones;
 }
+/** Keep the initial UTF-8 BOM outside the Markdown document and its offsets. */
+function splitChangelogBom(markdown) {
+    return markdown?.startsWith("\uFEFF")
+        ? { bom: "\uFEFF", markdown: markdown.slice(1) }
+        : { bom: "", markdown };
+}
 /** Plan the same merge for a file write, file check, or regeneration preview. */
 function planChangelogMerge(existing, generated, options, renderingVersion, checking) {
     const mode = options.mode ?? "replace";
@@ -906,7 +919,7 @@ function planChangelogMerge(existing, generated, options, renderingVersion, chec
     }
     else {
         result = mode === "prepend"
-            ? mergeChangelog(existing, generated.markdown, { title: options.title }, renderingVersion)
+            ? mergeChangelogContent(existing, generated.markdown, { title: options.title }, renderingVersion)
             : replaceChangelog(existing, generated.markdown);
     }
     if (RENDERING_PROFILES[renderingVersion].metadataFirst) {
@@ -945,10 +958,11 @@ function acceptedPendingDrift(existing, merged, options, renderingVersion) {
 /** Test whether normal regeneration can produce the expected check output. */
 export function regenerationClearsCheck(existing, expected, options) {
     const generated = createChangelog(options);
-    const write = planChangelogMerge(existing, generated, options, RENDERING_VERSION, false);
-    const written = write.changed ? write.markdown : existing;
+    const { bom, markdown } = splitChangelogBom(existing);
+    const write = planChangelogMerge(markdown, generated, options, RENDERING_VERSION, false);
+    const written = write.changed ? write.markdown : markdown;
     if (options.mode !== "prepend")
-        return written === expected;
+        return bom + written === expected;
     const checked = planChangelogMerge(written, generated, options, RENDERING_VERSION, true);
     return !checked.changed || (!options.checkPending && acceptedPendingDrift(written, checked, options, RENDERING_VERSION) !== undefined);
 }
@@ -958,13 +972,13 @@ export function regenerationClearsCheck(existing, expected, options) {
 export function writeChangelog(options, renderingVersion = RENDERING_VERSION) {
     const output = resolve(options.output ?? "CHANGELOG.md");
     const generated = createChangelog(options, undefined, renderingVersion);
-    const existing = existsSync(output) ? readFileSync(output, "utf-8") : undefined;
+    const { bom, markdown: existing } = splitChangelogBom(existsSync(output) ? readFileSync(output, "utf-8") : undefined);
     const checking = Boolean(options.check || options.checkPending);
     const currentFile = RENDERING_PROFILES[renderingVersion].metadataFirst && existing !== undefined;
     const merged = planChangelogMerge(existing, generated, options, renderingVersion, checking);
     const pendingOnly = options.check && !options.checkPending && merged.changed
         && acceptedPendingDrift(existing, merged, options, renderingVersion);
-    const markdown = currentFile && !merged.changed ? existing : merged.markdown;
+    const markdown = bom + (currentFile && !merged.changed ? existing : merged.markdown);
     if (!checking) {
         writeFileSync(output, markdown, "utf-8");
     }
@@ -1093,7 +1107,9 @@ export function parseListAllItemsJson(raw) {
 /** Rebuild the whole file from generated markdown, reporting whether the result
  * differs from what was there. */
 function replaceChangelog(existingMarkdown, generatedMarkdown) {
-    const generated = generatedMarkdown.trimEnd() + "\n";
+    const ending = existingMarkdown?.match(/\r\n|[\n\r]/u)?.[0];
+    const fresh = generatedMarkdown.trimEnd() + "\n";
+    const generated = ending === undefined ? fresh : fresh.replace(/\r\n|[\n\r]/gu, ending);
     const existing = existingMarkdown?.trimEnd();
     if (!existing) {
         return {
@@ -1102,7 +1118,7 @@ function replaceChangelog(existingMarkdown, generatedMarkdown) {
             changed: true,
         };
     }
-    const changed = !sameChangelogText(generated, existing + "\n");
+    const changed = !sameChangelogText(generated, existing + (ending ?? "\n"));
     return {
         markdown: generated,
         action: changed ? "replaced" : "unchanged",
@@ -1617,8 +1633,7 @@ function configuredTitleBounds(markdown, title, version) {
     if (!RENDERING_PROFILES[version].metadataFirst)
         return undefined;
     const configured = trimMarkdownBlankLinesAtEnd(`# ${title ?? DEFAULT_TITLE}`);
-    const lineEnding = /\r\n|[\n\r\u2028\u2029]/gu;
-    const checkout = configured.replace(lineEnding, markdown.match(/\r\n|[\n\r\u2028\u2029]/u)?.[0] ?? "\n");
+    const checkout = configured.replace(/\r\n|[\n\r]/gu, markdown.match(/\r\n|[\n\r]/u)?.[0] ?? "\n");
     for (const candidate of new Set([configured, checkout])) {
         const bounds = markdown.startsWith(candidate) ? { end: candidate.length } : titleAcrossPendingNotes(markdown, candidate, version);
         if (bounds && (markdown.length === bounds.end || isLineTerminator(markdown[bounds.end])))
@@ -1628,7 +1643,7 @@ function configuredTitleBounds(markdown, title, version) {
 }
 /** Match a title split by copied definitions or by an older Unreleased block. */
 function titleAcrossPendingNotes(markdown, title, version) {
-    const firstLineEnd = title.search(/[\r\n\u2028\u2029]/u);
+    const firstLineEnd = title.search(/[\r\n]/u);
     if (firstLineEnd < 0 || !markdown.startsWith(title.slice(0, firstLineEnd))
         || !isLineTerminator(markdown.charAt(firstLineEnd)))
         return undefined;
@@ -1711,9 +1726,9 @@ function separatorBeforeRelease(markdown, ending) {
     let breaks = 0;
     while (index > 0 && breaks < 2) {
         const character = markdown[--index];
-        if (!isWhitespaceCharacter(character))
+        if (!isMarkdownWhitespace(character))
             break;
-        if (character === "\n" || character === "\r") {
+        if (isLineTerminator(character)) {
             breaks++;
             if (character === "\n" && markdown[index - 1] === "\r")
                 index--;
@@ -1742,7 +1757,13 @@ function fenceHidingNextRelease(markdown, headingOffset) {
 }
 /** Recognize the empty placeholder used by both prepend planners. */
 function isEmptyUnreleasedBody(markdown) {
-    const trimmed = markdown.trim();
+    let start = 0;
+    let end = markdown.length;
+    while (start < end && isMarkdownWhitespace(markdown[start]))
+        start++;
+    while (end > start && isMarkdownWhitespace(markdown[end - 1]))
+        end--;
+    const trimmed = markdown.slice(start, end);
     return trimmed === "" || trimmed === "No changes.";
 }
 /** Split once at release headings and merge new headings around the published
@@ -1765,7 +1786,9 @@ function updateChangelogBlocks(existing, generated, mode, title, version, prepar
     const knownKeys = new Set([...incoming.map(section => section.key), draftKey, ...windowOrder.keys()]);
     const previous = changelogBlocks(existing, version, preamblePrefix, knownKeys);
     if (!previous.length && !titlePending) {
-        const merged = mode === "prepend" ? mergeChangelog(existing, generated, { title }, version) : replaceChangelog(existing, generated);
+        if (mode === "replace")
+            return replaceChangelog(existing, generated);
+        const merged = mergeChangelogContent(existing, generated, { title }, version);
         return { ...merged, markdown: withFileEnding(merged.markdown) };
     }
     const existingKeys = new Set(previous.map(section => section.key));
@@ -1977,7 +2000,7 @@ function trimMarkdownStart(markdown, renderingVersion = RENDERING_VERSION) {
     let start = 0;
     for (let index = 0; index < markdown.length; index++) {
         const character = markdown[index];
-        if (!isWhitespaceCharacter(character))
+        if (!isMarkdownWhitespace(character))
             return markdown.slice(start);
         if (isLineTerminator(character))
             start = index + 1;
@@ -2270,7 +2293,7 @@ function classifyItem(item, context, renderingVersion = RENDERING_VERSION) {
     // Keep the destination's whitespace boundaries so a flag value stays intact.
     // Quoted document paths also stay attached to their flag for this pass.
     const title = metadataFirst
-        ? withoutQuotedDocumentPaths(maskLinkedDocumentDestinations(item.title))
+        ? withoutQuotedDocumentPaths(maskLinkedDocumentDestinations(item.title, renderingVersion === "2026.11.29-1"))
         : item.title;
     const sanitizedTitle = title.replace(/(?<![\w-])-{1,2}[a-z0-9][\w-]*(?:=\S*)?/gi, " ");
     // Two signal tiers:
@@ -2410,25 +2433,52 @@ function scanPlainLinkDestinationEnds(title, start, ends) {
     }
     return title.length;
 }
+/** Find the closing angle bracket in one pass, skipping CommonMark escapes.
+ * An unescaped opening angle bracket ends the scan and may start another
+ * candidate, so malformed nested openers cannot repeatedly scan the tail. */
+function scanAngleLinkDestinationEnd(title, start) {
+    const tokens = /\\[<>\\]|[<>\r\n]/gu;
+    tokens.lastIndex = start + 1;
+    let escapedAngle = false;
+    for (let match = tokens.exec(title); match; match = tokens.exec(title)) {
+        const token = match[0];
+        if (token === ">")
+            return { end: tokens.lastIndex, escapedAngle };
+        if (token.length === 1)
+            return undefined;
+        if (token !== "\\\\")
+            escapedAngle = true;
+    }
+    return undefined;
+}
 /** Mask each destination up to its own closing delimiter, leaving labels and titles visible. */
-function maskLinkedDocumentDestinations(title) {
+function maskLinkedDocumentDestinations(title, legacyAngles) {
     const parts = [];
     const openers = /\]\([ \t]*/gu;
     const plainEnds = new Map();
     let plainScannedTo = -1;
-    let nextAngleCloser = -1;
+    let nextLegacyAngleCloser = -1;
     let copied = 0;
     for (let opener = openers.exec(title); opener; opener = openers.exec(title)) {
         const start = openers.lastIndex;
         let end;
+        let escapedAngle = false;
         if (title[start] === "<") {
-            if (nextAngleCloser <= start) {
-                const closer = title.indexOf(">", start + 1);
-                nextAngleCloser = closer === -1 ? title.length : closer;
+            if (legacyAngles) {
+                if (nextLegacyAngleCloser <= start) {
+                    const closer = title.indexOf(">", start + 1);
+                    nextLegacyAngleCloser = closer === -1 ? title.length : closer;
+                }
+                if (nextLegacyAngleCloser === title.length)
+                    continue;
+                end = nextLegacyAngleCloser + 1;
             }
-            if (nextAngleCloser === title.length)
-                continue;
-            end = nextAngleCloser + 1;
+            else {
+                const destination = scanAngleLinkDestinationEnd(title, start);
+                if (!destination)
+                    continue;
+                ({ end, escapedAngle } = destination);
+            }
         }
         else {
             // A later start inside the scan follows a nested "(" whose end was
@@ -2446,7 +2496,9 @@ function maskLinkedDocumentDestinations(title) {
         if (!LINKED_DOCUMENT_CLOSER.test(title))
             continue;
         const destination = title.slice(start, end);
-        if (!LINKED_DOCUMENT_DESTINATION.test(destination))
+        // A valid escape marks the angle-bracketed content as a literal
+        // destination, including when it has no recognizable file extension.
+        if (!escapedAngle && !LINKED_DOCUMENT_DESTINATION.test(destination))
             continue;
         parts.push(title.slice(copied, start), destination.replace(/\S+/gu, "|"));
         copied = end;
