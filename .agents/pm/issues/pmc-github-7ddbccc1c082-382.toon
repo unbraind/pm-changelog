@@ -7,13 +7,30 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#382","github_author:unbraind"
 created_at: "2026-11-26T05:49:31Z"
-updated_at: "2026-11-26T14:11:41.397Z"
+updated_at: "2026-12-04T20:49:08.816Z"
 author: pm-github
-deferred_fields[4]{field,reason}:
+deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #382. Required fields can be filled after triage.
-  assignee,Imported from GitHub issue #382. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #382. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #382. Required fields can be filled after triage.
+comments[5]{created_at,author,text}:
+  "2026-12-04T20:29:22.798Z",codex-sol,Reproducing the three GitHub comments and the original report with real squash and merge commits on the 2026.12.4 baseline. The matrix will check both caller flag variants and verify full release notes independently of the exit status.
+  "2026-12-04T20:33:50.571Z",codex-sol,"Current origin/main c6f117f and npm 2026.12.4 have byte-identical dist output. All 48 caller checks passed across three update shapes, Unreleased and prepared windows, and four Git refs. Before squash, the short note matches. After squash, main, the branch with main as second parent, and the CI ref with main as first parent report pending_only. Both flag variants agree. Full regeneration and tagged release notes retain version ranges present in the subject and link each PR. Use pm-changelog 2026.12.4 or newer for advisory pending checks together with replace-mode preservation of published history."
+  "2026-12-04T20:39:29.653Z",codex-sol,"Two isolated behavioral controls failed as expected. Disabling the pending-only allowance made the 18 post-squash stages exit with tracker_changed while all six pre-squash stages stayed green. Adding --first-parent to the dependency Git log made all six merged-main previews lose their completed entry, while checks and the main-first CI merge previews stayed green. The committed tests exercise both mechanisms independently."
+  "2026-12-04T20:41:14.992Z",codex-sol,A separate post-squash check against the same committed file confirmed the minimum for the combined behavior. Published 2026.12.3 exited 1 with tracker_changed because it would remove the existing released block. 2026.12.4 kept the block and exited 0 with pending_only. Consumer lockfiles on older versions need their own upgrade.
+  "2026-12-04T20:49:06.091Z",codex-sol,"The PM-linked Node test command passed 289 tests, including 30 matrix tests, with zero skips or failures. Typecheck, test typecheck, and the docstring gate passed. The linked test set is limited to the matrix, dependency generator, generator writer, and pending check tests. Open issue-sync PR #392 also edits this item; this branch keeps the main history stream as a byte-identical prefix."
+files[3]:
+  - path: CHANGELOG.md
+    scope: project
+    note: Regenerated package changelog
+  - path: README.md
+    scope: project
+  - path: test/dependabot-squash-check.test.ts
+    scope: project
+tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-concurrency=2 test/dependabot-squash-check.test.ts test/dependency-updates.test.ts test/generator.test.ts test/check-pending.test.ts,project,codex-sol,"2026-12-04T20:34:44.365Z",local_mutation,fix/dependabot-changelog-382
+docs[1]{path,scope,note}:
+  README.md,project,Dependency entries and minimum consumer version
 github_close_reason: ""
 github_closed_at: ""
 github_created_at: "2026-11-26T05:49:31Z"
