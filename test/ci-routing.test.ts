@@ -38,3 +38,15 @@ test('quick routing excludes only inert tracker formats and gates executable tra
     assert.equal(readFileSync(output, 'utf8').trim(), `code=${code}`, path);
   }
 });
+
+test('windows portability gates hosted time on the shared code-change tier', { skip: process.platform === 'win32' && 'The workflow detector runs in Ubuntu Bash' }, () => {
+  const document = parseDocument(readFileSync('.github/workflows/ci.yml', 'utf8'), { uniqueKeys: true, strict: true });
+  assert.deepEqual(document.errors, []);
+  const windows = (document.toJS().jobs as Record<string, { steps: { id?: string; name?: string; if?: string }[] }>)['windows-portability'];
+  assert.ok(windows, 'the windows-portability job exists');
+  assert.ok(windows.steps.some(step => step.id === 'changes'), 'the job runs the shared code-change detector');
+  for (const step of windows.steps) {
+    if (step.id === 'changes' || step.name === 'Checkout') continue;
+    assert.equal(step.if, "steps.changes.outputs.code == 'true'", `ungated work step: ${step.name ?? 'unnamed'}`);
+  }
+});

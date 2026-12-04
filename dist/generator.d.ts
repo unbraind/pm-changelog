@@ -1,22 +1,56 @@
 import type { ChangelogClaimSource } from "./types.ts";
-import type { ChangelogStatusContext, ChangelogDocument, ChangelogEntryFrom, ChangelogSelectionReport, ChangelogSummaryEntry, DependencyCommit, GeneratedChangelog, GenerateChangelogOptions, MergeChangelogOptions, MergeChangelogResult, PmItem, ReadPmItemsOptions, SemverSuggestion, WriteChangelogOptions, WriteChangelogResult } from "./types.ts";
+import type { ChangelogStatusContext, ChangelogDocument, ChangelogEntryFrom, ChangelogSelectionReport, ChangelogSection, ChangelogSummaryEntry, DependencyCommit, GeneratedChangelog, GenerateChangelogOptions, MergeChangelogOptions, MergeChangelogResult, PmItem, ReadPmItemsOptions, SemverSuggestion, WriteChangelogOptions, WriteChangelogResult } from "./types.ts";
 /** Rendering contract revision. Bump on every output-affecting change and retain
  * the preceding rules in this shared pipeline for exact check diagnostics. */
-export declare const RENDERING_VERSION = "2026.11.12";
-/** Previous output contract: dependency matching was case-sensitive. */
-export declare const PREVIOUS_RENDERING_VERSION = "2026.11.11";
+export declare const RENDERING_VERSION = "2026.12.4";
+/** Previous output contract did not recognize escaped angles in destinations. */
+export declare const PREVIOUS_RENDERING_VERSION = "2026.11.29-1";
 /** Retained output contracts in the same generator. Never remove older ordering
  * comparisons when advancing the current/previous Markdown rendering revisions. */
 export declare const RENDERING_PROFILES: {
-    readonly "2026.11.12": {
+    readonly "2026.12.4": {
+        readonly metadataFirst: true;
+        readonly linkedDeliveries: true;
         readonly dependencySubject: RegExp;
         readonly contractFormatting: true;
         readonly modernMarkdown: true;
         readonly completionOrder: true;
         readonly emptyUnreleased: false;
-        readonly changedIn: "2026.11.12";
+        readonly changedIn: "2026.12.4";
+    };
+    readonly "2026.11.29-1": {
+        readonly metadataFirst: true;
+        readonly linkedDeliveries: true;
+        readonly dependencySubject: RegExp;
+        readonly contractFormatting: true;
+        readonly modernMarkdown: true;
+        readonly completionOrder: true;
+        readonly emptyUnreleased: false;
+        readonly changedIn: "2026.12.4";
+    };
+    readonly "2026.11.29": {
+        readonly metadataFirst: false;
+        readonly linkedDeliveries: true;
+        readonly dependencySubject: RegExp;
+        readonly contractFormatting: true;
+        readonly modernMarkdown: true;
+        readonly completionOrder: true;
+        readonly emptyUnreleased: false;
+        readonly changedIn: "2026.11.29-1";
+    };
+    readonly "2026.11.12": {
+        readonly metadataFirst: false;
+        readonly linkedDeliveries: false;
+        readonly dependencySubject: RegExp;
+        readonly contractFormatting: true;
+        readonly modernMarkdown: true;
+        readonly completionOrder: true;
+        readonly emptyUnreleased: false;
+        readonly changedIn: "2026.11.29";
     };
     readonly "2026.11.11": {
+        readonly metadataFirst: false;
+        readonly linkedDeliveries: false;
         readonly dependencySubject: RegExp;
         readonly contractFormatting: true;
         readonly modernMarkdown: true;
@@ -25,6 +59,8 @@ export declare const RENDERING_PROFILES: {
         readonly changedIn: "2026.11.12";
     };
     readonly "2026.11.10": {
+        readonly metadataFirst: false;
+        readonly linkedDeliveries: false;
         readonly dependencySubject: RegExp;
         readonly contractFormatting: true;
         readonly modernMarkdown: false;
@@ -33,6 +69,8 @@ export declare const RENDERING_PROFILES: {
         readonly changedIn: "2026.11.11";
     };
     readonly "2026.11.7": {
+        readonly metadataFirst: false;
+        readonly linkedDeliveries: false;
         readonly dependencySubject: RegExp;
         readonly contractFormatting: false;
         readonly modernMarkdown: false;
@@ -41,6 +79,8 @@ export declare const RENDERING_PROFILES: {
         readonly changedIn: "2026.11.10";
     };
     readonly "2026.11.6": {
+        readonly metadataFirst: false;
+        readonly linkedDeliveries: false;
         readonly dependencySubject: RegExp;
         readonly contractFormatting: false;
         readonly modernMarkdown: false;
@@ -52,7 +92,7 @@ export declare const RENDERING_PROFILES: {
 /** Supported output contracts; package dependency upgrades need not bump these. */
 export type RenderingVersion = keyof typeof RENDERING_PROFILES;
 /** Older profiles survive subsequent current/previous rendering-version bumps. */
-export declare const HISTORICAL_RENDERING_VERSIONS: ("2026.11.10" | "2026.11.11" | "2026.11.12" | "2026.11.6" | "2026.11.7")[];
+export declare const HISTORICAL_RENDERING_VERSIONS: ("2026.11.10" | "2026.11.11" | "2026.11.12" | "2026.11.29" | "2026.11.29-1" | "2026.11.6" | "2026.11.7" | "2026.12.4")[];
 type PmCommand = {
     bin: string;
     argsPrefix: string[];
@@ -119,8 +159,9 @@ export declare function assertRequestedRelease(options: GenerateChangelogOptions
  * and from the `changelog export --format json` payload (which wraps markdown).
  * It applies the same filtering, limiting and grouping as the markdown path so
  * the two stay in sync, but emits structured data instead of rendered text.
+ * Source-item attribution ledgers request each eligible record to retain its individual declarations.
  */
-export declare function buildChangelogDocument(options: GenerateChangelogOptions): ChangelogDocument;
+export declare function buildChangelogDocument(options: GenerateChangelogOptions, projection?: "entries" | "source-items"): ChangelogDocument;
 /**
  * OPT-IN (`--summary`): build a compact one-line-per-change list for quick
  * agent scanning. Reuses the same filtering, section building, visibility
@@ -176,10 +217,13 @@ export declare function resolveInstalledPmCommand(dependencies?: InstalledPmComm
  * into a parse error that reads like corruption.
  */
 export declare function readPmItems(options?: ReadPmItemsOptions): PmItem[];
-/** Generate and persist a changelog, or with `check` compare against what is on
- * disk without writing. The returned `changed` flag is the drift signal CI acts
- * on; check mode never touches the file, so a failing gate leaves the committed
- * changelog intact. */
+/** Use opaque release blocks except in historical renderers and mutable milestone views. */
+export declare function preservesPublishedBlocks(options: GenerateChangelogOptions, renderingVersion?: RenderingVersion): boolean;
+/** Test whether normal regeneration can produce the expected check output. */
+export declare function regenerationClearsCheck(existing: string, expected: string, options: WriteChangelogOptions): boolean;
+/** Update Unreleased and insert new releases while preserving published blocks.
+ * File checks use the writer plan. Prepend checks also compare the published
+ * note bodies selected by that plan against fresh renders. */
 export declare function writeChangelog(options: WriteChangelogOptions, renderingVersion?: RenderingVersion): WriteChangelogResult;
 /** Parse caller-supplied pm JSON, preserving receipt-free intentional subsets.
  * Envelopes with explicit read metadata are inspected by the public SDK before
@@ -212,6 +256,8 @@ export declare class IncompleteListAllError extends Error {
  * @throws {IncompleteListAllError} when the SDK cannot certify intact delivery.
  * @throws {SyntaxError} when the answer is not valid JSON. */
 export declare function parseListAllItemsJson(raw: string): PmItem[];
+/** Supply uncombined source occurrences while Git verifies each record's release membership. */
+export declare function sourceReleaseSections(options: GenerateChangelogOptions): ChangelogSection[];
 /** Order two release headings, pinning a `fallback` heading (the unset
  * `Unreleased` bucket) ahead of every versioned release, then newest-first by
  * version. Exported for direct testing because the comparator's fallback and
@@ -227,6 +273,16 @@ export declare function compareVersionHeadings(a: string, b: string, fallback: s
  * both segments are numbers so `1.10.0` sorts above `1.9.0`, and lexically
  * otherwise so prerelease suffixes still order deterministically. */
 export declare function compareVersionStrings(a: string, b: string): number;
+interface MarkdownHeadingMatch {
+    index: number;
+    end: number;
+    heading: string;
+    marker: "#" | "##";
+    atx: boolean;
+}
+/** Read top-level ATX and setext headings with their original source bounds.
+ * Historical profiles retain their original unindented ATX spelling. */
+export declare function findMarkdownHeadings(markdown: string, marker: "#" | "##" | "both", renderingVersion?: RenderingVersion): MarkdownHeadingMatch[];
 /** Extract heading identity and reuse release placement's zero-padding normalization,
  * while keeping malformed caller input on a bounded linear path. */
 export declare function normalizeReleaseHeadingKey(heading: string): string;

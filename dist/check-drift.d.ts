@@ -1,20 +1,28 @@
+import type { ChangelogOutputMode, ChangelogReleaseWindow } from "./types.ts";
 /** Failure categories describe observable output, never a successful check. */
 export type CheckDriftClassification = "reorder_only" | "rendering_changed" | "tracker_changed";
-/** An advisory for file checks whose versioned Markdown still matches. */
+/** The original advisory for file checks with only Unreleased drift. */
 export declare const PENDING_ONLY_MESSAGE = "Drift classification: pending_only. Only Unreleased differs.";
+/** Ordinary checks already succeed when all drift is confined to pending notes. */
+export declare const PENDING_ONLY_REMEDY = "Remedy: No change is required. The check already passes.";
+/** Read the prepared heading from the tag resolver's synthetic window. */
+export declare function preparedReleaseHeading(windows?: readonly ChangelogReleaseWindow[]): string | undefined;
 /** Retained Markdown bytes and the link definitions that affect those bytes. */
 export interface PendingDriftProjection {
     markdown: string;
     linkedDefinitions: () => string | undefined;
+    preparedBodies: string[];
 }
 /** Compare retained bytes first, then the effective document-scoped definitions.
  * A missing file must still be created, even for an empty release history. */
-export declare function isPendingOnlyDrift(committed: string | undefined, generated: string, withoutPending: (markdown: string) => PendingDriftProjection): boolean;
-/** Compare the first definition of each retained link or image reference.
- * Parse the whole input so definitions in pending, nested, or later blocks can
- * still resolve retained text. Walk in source order so the pending cursor only
- * advances. Definition layout and shadowed definitions have no link effect. */
+export declare function comparePendingDrift(committed: string | undefined, generated: string, withoutPending: (markdown: string) => PendingDriftProjection): {
+    preparedChanged: boolean;
+} | undefined;
+/** Compare the effective definitions independently of layout or shadowed definitions. */
 export declare function retainedReferenceDefinitions(markdown: string, pending: readonly (readonly [number, number])[]): string | undefined;
+/** Copy original winners when a replace would remove or shadow a definition
+ * used by retained Markdown. Install these ahead of new definitions. */
+export declare function copyDisplacedReferenceDefinitions(markdown: string, skipped: readonly (readonly [number, number])[], candidate: string): string[] | undefined;
 /** Rendering revisions belonging to the two renderings being compared. */
 export interface RenderingRevisions {
     current: string;
@@ -31,8 +39,9 @@ export interface HistoricalRenderingComparison {
     changedIn: string;
     render: () => string;
 }
-/** Exact historical matches retain their upgrade evidence beyond the last release. */
-export declare function diagnoseCheckDrift(committed: string, generated: string, current: string, comparisons: readonly HistoricalRenderingComparison[]): {
+/** Compare historical renders with the check mode's end-of-file rules.
+ * Prepend ignores final blank lines and keeps hard-break spaces significant. */
+export declare function diagnoseCheckDrift(committed: string, generated: string, current: string, comparisons: readonly HistoricalRenderingComparison[], mode?: ChangelogOutputMode): {
     classification: CheckDriftClassification;
     changedIn?: string;
     comparedVersion?: string;
@@ -42,8 +51,10 @@ export type RegenerationOptions = Readonly<Record<string, string | number | bool
 /** A ready command or an explicit requirement to restore the original input. */
 export interface RegenerationGuidance {
     argv: string[];
+    argv_json: string;
     command?: string;
     input_required: boolean;
+    omission_reason?: "credentials" | "windows_command_line_limit";
     shell: "posix" | "powershell";
     message: string;
 }
@@ -52,10 +63,17 @@ export interface RegenerationGuidance {
 export declare function canonicalRegenerationOptions(options: Readonly<Record<string, unknown>>, flags: readonly {
     long?: string;
 }[]): RegenerationOptions;
+/** Protect JSON strings from PM's text redactor while preserving the original argv on parse. */
+declare function regenerationArgvJson(argv: readonly string[], protect: boolean, redact?: ((text: string) => string) | null | undefined): string;
+/** Exposes the replay serializer for testing projections with and without a host redactor. */
+export declare const checkDriftTestSurface: {
+    regenerationArgvJson: typeof regenerationArgvJson;
+};
+/** Check options on hosted failures that do not offer a regeneration command. */
+export declare function regenerationOptionsCarryCredentials(options: RegenerationOptions): boolean;
 /** Build from parsed flags, never process.argv or an inferred host entrypoint.
  * Equals syntax keeps leading-dash option values intact, notably --pm-arg pairs.
- * Receipts always include argv, and Windows text explicitly targets PowerShell. */
+ * Windows text targets PowerShell. Receipts withhold replay when any word contains credentials. */
 export declare function regenerationCommand(options: RegenerationOptions, invocation: readonly string[], platform?: NodeJS.Platform): RegenerationGuidance;
-/** A tracker reorder is distinct from a proved upgrade, even with equal lines. */
-export declare function trackerReorderExplanation(committed: string, generated: string): string;
+export {};
 //# sourceMappingURL=check-drift.d.ts.map

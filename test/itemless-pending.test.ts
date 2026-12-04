@@ -39,7 +39,7 @@ function capitalizedBumpFixture(t: { after: (fn: () => void) => void }) {
   const context = fixture(t);
   const { dir, git, commit, env, input } = context;
   writeFileSync(input, JSON.stringify({ items: [{ id: "old", title: "Historical delivery", status: "closed", type: "Task", completed_at: "2026-10-31T09:00:00Z", updated_at: "2026-10-31T09:00:00Z" }] }));
-  writeFileSync(join(dir, "CHANGELOG.md"), "# Changelog\n\n## 2026.10.31 - 2026-10-31\n\n### Changed\n\n- Historical delivery (old)\n");
+  writeFileSync(join(dir, "CHANGELOG.md"), "# Changelog\n\n## 2026.10.31 - 2026-10-31\n\n### Other\n\n- Historical delivery (old)\n");
   git("add", "CHANGELOG.md");
   commit("docs: historical release notes", "2026-10-31T10:00:00Z");
   git("tag", "--force", "v2026.10.31");
@@ -110,9 +110,9 @@ test("capitalized dependency-only CLI semver uses the same accepted single windo
   ]);
 });
 
-test("capitalized dependency-only CLI check reports and repairs dependency note drift", (t) => {
+test("capitalized dependency-only CLI check reports and adds a missing release", (t) => {
   const { dir, run } = capitalizedBumpFixture(t);
-  const args = ["--since-previous-tag", "--until-release-tag", "--mode", "replace", "--output", "CHANGELOG.md"];
+  const args = ["--since-previous-tag", "--until-release-tag", "--mode", "prepend", "--output", "CHANGELOG.md"];
   const drift = run([...args, "--check"]);
   assert.equal(drift.status, 1, drift.stderr);
   assert.match(drift.stderr, /Changelog is out of date/);
@@ -337,11 +337,13 @@ test("CLI uses custom output from a nested git cwd; stdout always reads CHANGELO
   const context = fixture(t);
   mkdirSync(join(context.dir, "notes"));
   tagWindow(context, "notes/RELEASES.md", "## 2026.11.1\n");
+  const output = join(context.dir, "notes/RELEASES.md");
+  writeFileSync(output, "# Changelog\n");
   const args = [resolve("src/cli.ts"), "--input", context.input, "--all-release-tags", "--version", "2026.11.1", "--date-from-version", "--output", "RELEASES.md", "--limit", "1"];
   const run = (extra: string[]) => spawnSync(process.execPath, [...args, ...extra], { cwd: join(context.dir, "notes"), env: context.env, encoding: "utf8" });
   const rendered = run(["--mode", "replace"]);
   assert.equal(rendered.status, 0, rendered.stderr);
-  assert.match(readFileSync(join(context.dir, "notes/RELEASES.md"), "utf8"), /Bump preserved/);
+  assert.match(readFileSync(output, "utf8"), /Bump preserved/);
   const stdout = run(["--stdout"]);
   assert.equal(stdout.status, 1, stdout.stderr);
   assert.equal(stdout.stdout, "");
@@ -352,10 +354,12 @@ test("CLI resolves --output from the process cwd even when --pm-cwd names anothe
   const context = fixture(t);
   mkdirSync(join(context.dir, "notes"));
   tagWindow(context, "notes/RELEASES.md", "## 2026.11.1\n");
+  const output = join(context.dir, "notes/RELEASES.md");
+  writeFileSync(output, "# Changelog\n");
   const args = [resolve("src/cli.ts"), "--input", context.input, "--pm-cwd", context.dir, "--all-release-tags", "--version", "2026.11.1", "--date-from-version", "--output", "RELEASES.md", "--limit", "1", "--mode", "replace"];
   const rendered = spawnSync(process.execPath, args, { cwd: join(context.dir, "notes"), env: context.env, encoding: "utf8" });
   assert.equal(rendered.status, 0, rendered.stderr);
-  assert.match(readFileSync(join(context.dir, "notes/RELEASES.md"), "utf8"), /Bump preserved/);
+  assert.match(readFileSync(output, "utf8"), /Bump preserved/);
 });
 
 for (const state of ["pending", "tagged"]) {
@@ -380,3 +384,25 @@ for (const state of ["pending", "tagged"]) {
     }
   });
 }
+
+test("check-preview still validates the requested release in non-Markdown projections", (t) => {
+  const { dir, commit, env, input } = fixture(t);
+  commit("docs: no dependency delivery");
+  const output = join(dir, "CHANGELOG.md");
+  const before = "# Changelog\n";
+  writeFileSync(output, before);
+  const args = [resolve("src/cli.ts"), "--input", input, "--all-release-tags", "--stdout",
+    "--version", "2026.11.1", "--check-preview", "--no-dependency-updates", "--output", output];
+  const run = (...extra: string[]) => spawnSync(process.execPath, [...args, ...extra], { cwd: dir, env, encoding: "utf8" });
+  const preview = run();
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.match(preview.stdout, /Historical delivery/);
+  for (const flags of [["--summary"], ["--changelog-json"], ["--format", "json"], ["--suggest-semver"], ["--audit-evidence"]]) {
+    const refused = run(...flags);
+    assert.equal(refused.status, 1, refused.stderr || flags.join(" "));
+    assert.equal(JSON.parse(refused.stderr).error.code, "MISSING_REQUESTED_RELEASE");
+    assert.equal(refused.stdout, "");
+  }
+  assert.equal(run("--summary", "--include-empty").status, 0);
+  assert.equal(readFileSync(output, "utf8"), before);
+});

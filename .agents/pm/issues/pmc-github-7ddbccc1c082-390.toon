@@ -1,0 +1,73 @@
+id: pmc-github-7ddbccc1c082-390
+title: Render a linked GitHub issue mirror and local delivery once per release
+description: "GH issue #390: https://github.com/unbraind/pm-changelog/issues/390 · author @unbraind · created 2026-11-27T22:32:52Z · updated 2026-11-27T22:32:52Z"
+type: Issue
+pm_format_version: 4
+status: open
+priority: 2
+tags[2]: "gh:unbraind/pm-changelog#390","github_author:unbraind"
+created_at: "2026-11-27T22:32:52Z"
+updated_at: "2026-11-29T13:45:37.729Z"
+author: pm-github
+deferred_fields[3]{field,reason}:
+  acceptance_criteria,Imported from GitHub issue #390. Required fields can be filled after triage.
+  deadline,Imported from GitHub issue #390. Required fields can be filled after triage.
+  estimated_minutes,Imported from GitHub issue #390. Required fields can be filled after triage.
+comments[20]{created_at,author,text}:
+  "2026-11-29T09:35:12.729Z",codex-agent,"Reproduced on c905b0e through the shipped CLI with two closed records in 1.0.0, matching GitHub citation and an explicit related dependency: Added showed the delivery while Closed also showed the mirror. Preserve release assignment and collapse only a proven one-to-one pair in the shared rendering path."
+  "2026-11-29T09:49:09.806Z",codex-agent,Declared the operator regeneration action in change_facets. The catalog requires items tagged rendering-change to be eligible for publication. This item stays open for review; apply rendering-change at verified closure so the release job can attribute the action. The former rendering profile retains separate entries.
+  "2026-11-29T09:51:14.873Z",codex-agent,"Behavioral revert proof: 12 independent mutations in a disposable package copy each failed its selected regression with an assertion. Same-release coverage caught no folding, mirror prose, dropped structured references, and lost audit source. Split-release coverage caught cross-release pairing. Control cases caught tag-only pairing and accepting other dependency kinds. Ambiguity tests caught first-of-many and multiple-mirror selection. Historical occurrence tests caught borrowed edges. Native tracker tests caught early folding before milestone ownership or Git tag verification. All production functions were restored in the copy."
+  "2026-11-29T09:51:59.149Z",codex-agent,"Tested a single verified npm pack artifact (119 files) with two independent consumer installs. npm with Node and Bun with Bun each passed 3 checks: installed SDK output, standalone structured JSON and Markdown. The content/privacy scan passed all 119 files. Pinned linked-test execution passed (1 command); the focused suite covers 6 cases."
+  "2026-11-29T10:04:41.923Z",codex-agent,"Final behavioral revert proof: each of 15 isolated function changes produced an assertion failure. The changes disabled pairing, crossed releases, trusted a tag without an edge, trusted unrelated edges, picked the first of many deliveries, accepted multiple mirrors, borrowed a historical edge, used mirror prose, dropped structured references, dropped an audit source, repeated a multi-label entry, repeated a breaking entry, lost milestone ownership, persisted a raw issue URL, or grouped before Git attribution. Restoring the implementation passed all 7 regression cases. The non-Git baseline differential on 268 items matched the SDK result and all three CLI byte streams; 546 tracker artifacts were unchanged."
+  "2026-11-29T10:18:49.919Z",codex-agent,"The pinned build, test compilation, typecheck and docstring gate passed (64 files and 315 declarations). The linked pm test passed 1/1 with 7 cases. The entire render-drift catalog file passed 29/29 after keeping this review item open. With fresh release tags the generator updated only the provisional November 27 heading to its published November 28 UTC tag date. Both package managers passed all three consumer checks on the regenerated tarball; the package privacy scan passed all 119 files. Tarball SHA-256 a322e77141253746a43d195a5752097d4afd58d162b6ac74696e3795967bf079."
+  "2026-11-29T10:25:09.076Z",codex-agent,"The targeted run exercised 1,025 existing cases in 48 test files, with 1,024 passing initially and only the open-item catalog mismatch failing. All 29 in the affected file passed after correcting the tracker tag, with no skipped cases in either run. The seven new behavioral cases passed through the linked test on the final fixture. CI-style tracker health accepted the existing advisory baseline in an isolated home."
+  "2026-11-29T10:30:25.541Z",codex-agent,Code scanning flagged the regression test's URL substring assertion. Verify the complete rendered entry and destination so an enclosing or extended URL cannot satisfy the test. The product renderer already emits a canonical link.
+  "2026-11-29T10:31:33.654Z",codex-agent,"CodeQL review thread PRRT_kwDOSfkApc69NN9-: the same-release regression now compares the whole Markdown heading and entry, including the exact link destination. Extending just the rendered upstream path by one segment failed this assertion. Restoring the renderer passed all seven linked cases. This adds a sixteenth detected behavioral reversion. Typecheck, test compilation and the docstring gate passed."
+  "2026-11-29T10:55:43.045Z",codex-agent,"Re-review PRRT_kwDOSfkApc69NYIm. When the renderer combines two records, either source's eligible breaking signal must survive in every breaking projection. The current predicate reads only delivery fields. I will exercise the full existing signal vocabulary and closure policy against both inputs and check the Markdown, JSON, summary, claim audit and semver results. The branch is current with main."
+  "2026-11-29T10:58:21.782Z",codex-agent,"Reproduced on the previous PR head: an affirmatively fixed mirror carrying breaking=true lost the Breaking Changes entry when paired. The shared classifier now checks both records under the same standalone eligibility rules and counts the paired entry once. The existing file links cover the generator and both changed tests. The new adversarial matrix checks direct and metadata flags, tags, type and title, negatives, release visibility, dual signals, and contract placement. Five isolated reverts failed an assertion: delivery-only classification, delivery-only highlights, delivery-only semver, a neutral delivery vetoing the mirror, and ignoring source eligibility. Restoring the patch passed the adversarial matrix. The packed-consumer regression is linked alongside the existing native linked-delivery test."
+  "2026-11-29T11:28:41.758Z",codex-agent,"Re-review gates passed. The targeted run passed all 737 cases across 27 files with zero skips, including eight linked delivery cases and the packed Node and Bun consumer. Both linked pm tests also passed. Typecheck, package and test builds, the docstring gate for 315 declarations, and the package content scan for all 119 files passed. All runtime and documentation changes are within the original PR files. No other component uses a separate paired breaking classifier."
+  "2026-11-29T11:58:04.236Z",codex-agent,"Re-review PRRT_kwDOSfkApc69Nz_N and review 6102751364. Rule for display: a paired entry publishes one contract declaration, preferring the delivery's authored declaration and using the mirror's declaration when the delivery has none. Rule for the audit: validate only the declaration that the entry publishes while retaining ordinary evidence for both records. The audit callback producer and pairing projection are already in the PR diff. The branch is current with main."
+  "2026-11-29T12:00:07.596Z",codex-agent,"Behavioral revert proof for PRRT_kwDOSfkApc69Nz_N and review PRR_kwDOSfkApc8AAAABa8CYhA: five independent mutations failed assertions in the declaration-precedence test. The test caught dropping the mirror-only declaration, overwriting a delivery declaration, auditing a shadowed direct mirror declaration, auditing a shadowed legacy metadata declaration, and skipping gaps on the declaration that actually renders. Restored code passed in all four layouts and both input orders. The audit keeps both evidence records. The existing file and test links cover the pairing/generator patch, the precedence regression and packed-consumer test. The outside-diff claim-audit loop receives corrected claim data from the already-changed generator."
+  "2026-11-29T12:10:22.076Z",codex-agent,"Round two verification: 673 cases passed in the first 24-file target, with two packed failures caused by the inherited empty declaration in the breaking-only fixture. The corrected fixture keeps the existing breaking assertion and adds separate mirror-only contract assertions. The whole affected packed test file and the linked delivery regression passed through the two linked pm commands. All 675 distinct targeted cases now have a passing result. Build, test compilation, typecheck, 315 docstrings and 119 packaged files passed. No independent instance outside the PR diff was identified."
+  "2026-11-29T13:05:18.608Z",codex-agent,"Round three scope and rules: frozen releases use their captured relationship evidence including unclaimed competitors, inferred GitHub source references require verified public scope, pairing preserves an eligible semver contribution, and provider identifiers are primitive-checked at the input boundary. Review PRR_kwDOSfkApc8AAAABa8Porw includes both kinds of mutable milestone evidence. The orchestrator's other three findings have no inline thread IDs in GitHub. Working branch is current with main."
+  "2026-11-29T13:12:14.734Z",codex-agent,"Round three reproduction and revert proof: adding a live competitor changed an existing capture from one entry to two, and deleting a captured competitor incorrectly reduced two entries to one. Separate graph mutations reproduced both failures. Privacy mutations exposed an unverified locator, a provenance tag, a generic GitHub URL, and nested/API-style URLs. A delivery-only semver mutation lost the mirror's patch signal, and two coercion mutations crashed on malformed provider numbers or tags. All nine behavioral perturbations failed the named regression cases. The importer stores no verified repository scope, so paired URLs are withheld by default. Existing linked files and tests cover the frozen-history, SDK/CLI privacy, semver, stdin and packed cases."
+  "2026-11-29T13:31:10.826Z",codex-agent,"Round three local gates passed: 800 cases across 31 targeted files with no skips, two linked pm tests, Node and Bun packed consumers, package scan of 119 files, TypeScript builds and typecheck, and 317 document declarations. Frozen evidence is scoped to the originating milestone, private and unknown upstream locators stay internal, and a pair keeps the strongest eligible semver contribution. Out-of-scope follow-up candidate: a CLI or extension verifier could obtain current public repository evidence for callers that want paired upstream URLs. No such verifier or attested field exists in the importer today."
+  "2026-11-29T13:44:19.766Z",codex-agent,"All 1208 tests passed on the first round-three head. Node 26 enforced the unchanged coverage threshold and flagged one branch in linked-deliveries: a release containing both a paired row and an ordinary row. Adding a mixed-section regression that compares the ordinary row to its standalone output."
+  "2026-11-29T13:45:32.848Z",codex-agent,"Coverage follow-up: when a paired row shares a release with an unrelated item, Markdown and structured entries preserve the unrelated item's standalone bytes and fields. Dropping unrelated rows reproduced the regression with one row instead of two. Restored focused tests passed 14 of 14 on Node 24 and Node 26. The Node 26 focused diagnostic reported 100 percent lines, branches and functions for linked-deliveries.ts. This is the tenth round-three behavioral revert proof and leaves runtime files unchanged."
+files[11]{path,scope}:
+  src/agent-contract-drift.ts,project
+  src/audience-contracts.ts,project
+  src/generator.ts,project
+  src/linked-deliveries.ts,project
+  src/milestones.ts,project
+  src/release-membership.ts,project
+  src/types.ts,project
+  test/check-generator-drift.test.ts,project
+  test/cli-coverage.test.ts,project
+  test/fixtures/contract-projection-consumer.ts,project
+  test/linked-deliveries.test.ts,project
+tests[2]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-concurrency=2 test/linked-deliveries.test.ts,project,240,codex-agent,"2026-11-29T09:46:21.023Z",local_mutation,feat/render-mirror-and-delivery-once
+  node --test --test-concurrency=2 test/contract-projections.test.ts,project,600,codex-agent,"2026-11-29T10:58:11.696Z",local_mutation,feat/render-mirror-and-delivery-once
+docs[2]{path,scope}:
+  docs/usage.md,project
+  README.md,project
+change_facets[1]:
+  - audience: operator
+    text: Regenerate changelogs containing same-release GitHub mirrors and linked deliveries.
+    breaking: true
+    upgrade_actions[1]:
+      - id: regenerate-linked-deliveries-390
+        title: Regenerate changelogs containing linked GitHub deliveries
+        requires: []
+github_close_reason: ""
+github_closed_at: ""
+github_created_at: "2026-11-27T22:32:52Z"
+github_link_only: false
+github_number: 390
+github_release: ""
+github_state: open
+github_state_reason: unspecified
+github_updated_at: "2026-11-27T22:32:52Z"
+github_url: "https://github.com/unbraind/pm-changelog/issues/390"
+body: "A GitHub issue mirror and a locally curated delivery item can both be eligible for the same release. The issue mirror preserves GitHub source history, and the delivery item preserves the curated description of what shipped. pm-github is adding a native `related` edge between them in unbraind/pm-github#296.\n\nWhen both records are closed and selected for the same release, render one changelog entry using the curated delivery where possible and retaining the upstream issue and tracker references. Keep each record's original attribution when they fall in different releases. Shared `gh:` tags, unrelated `related` edges, and ambiguous groups should never collapse entries on their own.\n\nCover a same-release linked pair, a pair split across releases, unrelated items carrying the same tag, and multiple curated items linked to one mirror. Keep text and structured release output consistent."

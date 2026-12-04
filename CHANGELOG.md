@@ -4,9 +4,29 @@
 
 > Release note (issue 337): empty Unreleased sections are always omitted; --include-empty retains only versioned release sections. Callers' committed changelogs drop the legacy empty Unreleased / No changes. block on their next regeneration, including prepend mode. Non-empty unreleased items and dependency notes are preserved.
 
-> Release note (issue 384): file checks now accept changes confined to Unreleased and report pending_only. Versioned sections are still checked exactly. Use --check-pending for a strict check including Unreleased.
+> Release note (issue 384): file checks now accept changes confined to Unreleased and report pending_only. Versioned sections are compared after normalizing CRLF to LF. Use --check-pending for a strict check including Unreleased.
 
-## 2026.11.27 - 2026-11-27
+## 2026.12.4 - 2026-12-04
+
+### Dependencies
+
+- Bump @unbrained/pm-cli ([#412](https://github.com/unbraind/pm-changelog/pull/412))
+
+## 2026.12.3 - 2026-12-03
+
+### Dependencies
+
+- Bump @unbrained/pm-cli ([#408](https://github.com/unbraind/pm-changelog/pull/408))
+- Bump pm-ops ([#407](https://github.com/unbraind/pm-changelog/pull/407))
+
+## 2026.11.30 - 2026-11-30
+
+### Dependencies
+
+- Bump the pm-toolchain group across 1 directory with 2 updates ([#399](https://github.com/unbraind/pm-changelog/pull/399))
+- Bump the dependencies group across 1 directory with 2 updates ([#389](https://github.com/unbraind/pm-changelog/pull/389))
+
+## 2026.11.27 - 2026-11-28
 
 No changes.
 

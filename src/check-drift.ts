@@ -1,26 +1,40 @@
+import { normalizeLineEndings, sameChangelogText, trimMarkdownBlankLinesAtEnd } from "./line-endings.ts";
 import { fromMarkdown } from "mdast-util-from-markdown";
+import * as pmSdk from "@unbrained/pm-cli/sdk";
+import type { Definition } from "mdast";
+import type { ChangelogOutputMode, ChangelogReleaseWindow } from "./types.ts";
 
 /** Failure categories describe observable output, never a successful check. */
 export type CheckDriftClassification = "reorder_only" | "rendering_changed" | "tracker_changed";
 
-/** An advisory for file checks whose versioned Markdown still matches. */
+/** The original advisory for file checks with only Unreleased drift. */
 export const PENDING_ONLY_MESSAGE = "Drift classification: pending_only. Only Unreleased differs.";
+
+/** Ordinary checks already succeed when all drift is confined to pending notes. */
+export const PENDING_ONLY_REMEDY = "Remedy: No change is required. The check already passes.";
+
+/** Read the prepared heading from the tag resolver's synthetic window. */
+export function preparedReleaseHeading(windows?: readonly ChangelogReleaseWindow[]): string | undefined {
+  return windows?.find(({ pending }) => pending)?.heading;
+}
 
 /** Retained Markdown bytes and the link definitions that affect those bytes. */
 export interface PendingDriftProjection {
   markdown: string;
   linkedDefinitions: () => string | undefined;
+  preparedBodies: string[];
 }
 
 /** Compare retained bytes first, then the effective document-scoped definitions.
  * A missing file must still be created, even for an empty release history. */
-export function isPendingOnlyDrift(committed: string | undefined, generated: string, withoutPending: (markdown: string) => PendingDriftProjection): boolean {
-  if (committed === undefined) return false;
-  const existing = withoutPending(committed);
-  const candidate = withoutPending(generated);
-  if (existing.markdown !== candidate.markdown) return false;
+export function comparePendingDrift(committed: string | undefined, generated: string, withoutPending: (markdown: string) => PendingDriftProjection): { preparedChanged: boolean } | undefined {
+  if (committed === undefined) return undefined;
+  const existing = withoutPending(normalizeLineEndings(committed));
+  const candidate = withoutPending(normalizeLineEndings(generated));
+  if (existing.markdown !== candidate.markdown) return undefined;
   const definitions = existing.linkedDefinitions();
-  return definitions !== undefined && definitions === candidate.linkedDefinitions();
+  if (definitions === undefined || definitions !== candidate.linkedDefinitions()) return undefined;
+  return { preparedChanged: JSON.stringify(existing.preparedBodies) !== JSON.stringify(candidate.preparedBodies) };
 }
 
 /** Choose an unused, one-code-unit marker so micromark's upper/lower folding
@@ -37,37 +51,83 @@ function dotlessIMarker(markdown: string): string | undefined {
   return undefined;
 }
 
-/** Compare the first definition of each retained link or image reference.
+/** Find the first definition of each retained link or image reference.
  * Parse the whole input so definitions in pending, nested, or later blocks can
- * still resolve retained text. Walk in source order so the pending cursor only
- * advances. Definition layout and shadowed definitions have no link effect. */
-export function retainedReferenceDefinitions(markdown: string, pending: readonly (readonly [number, number])[]): string | undefined {
-  if (!markdown.includes("]:")) return "[]";
+ * still resolve retained text. Walk in source order so the skip cursor only
+ * advances. */
+function referenceDefinitionsInUse(markdown: string, skipped: readonly (readonly [number, number])[]) {
   const marker = markdown.includes("ı") ? dotlessIMarker(markdown) : "";
   if (marker === undefined) return undefined;
   const source = marker ? markdown.replaceAll("ı", marker) : markdown;
-  const nodes = fromMarkdown(source).children.reverse();
-  const firstDefinitions = new Map<string, readonly [string, string | null]>();
+  const sourceLabels = new WeakMap<Definition, string>();
+  const children = fromMarkdown(source, { mdastExtensions: [{ exit: {
+    /** Capture the source spelling without blockquote or list prefixes. */
+    definitionLabel(token) {
+      const definition = this.stack.at(-1) as Definition;
+      sourceLabels.set(definition, this.sliceSerialize(token));
+    },
+  } }] }).children;
+  const topLevel = new Set(children);
+  const nodes = children.reverse();
+  const firstDefinitions = new Map<string, Definition>();
   const retainedLabels = new Set<string>();
-  let pendingIndex = 0;
+  let skipIndex = 0;
   for (let node = nodes.pop(); node; node = nodes.pop()) {
     if (node.type === "definition" && !firstDefinitions.has(node.identifier)) {
-      firstDefinitions.set(node.identifier, [node.url, node.title ?? null]);
+      firstDefinitions.set(node.identifier, node);
     }
     if (node.type === "linkReference" || node.type === "imageReference") {
       const offset = node.position!.start.offset!;
-      while (pending[pendingIndex] && pending[pendingIndex][1] <= offset) pendingIndex++;
-      if (!pending[pendingIndex] || offset < pending[pendingIndex][0]) retainedLabels.add(node.identifier);
+      while (skipped[skipIndex] && skipped[skipIndex][1] <= offset) skipIndex++;
+      if (!skipped[skipIndex] || offset < skipped[skipIndex][0]) retainedLabels.add(node.identifier);
     }
     if ("children" in node) {
       for (let index = node.children.length - 1; index >= 0; index--) nodes.push(node.children[index]!);
     }
   }
+  /** Undo the case-folding protection in parsed values. */
   const restore = (value: string): string => marker ? value.replaceAll(marker, "ı") : value;
-  return JSON.stringify([...retainedLabels].map((label) => {
-    const [url, title] = firstDefinitions.get(label)!;
-    return [restore(label), restore(url), title === null ? null : restore(title)];
-  }));
+  return { definitions: [...retainedLabels].map(label => firstDefinitions.get(label)!), restore, topLevel, sourceLabels, firstDefinitions };
+}
+
+/** Compare the effective definitions independently of layout or shadowed definitions. */
+export function retainedReferenceDefinitions(markdown: string, pending: readonly (readonly [number, number])[]): string | undefined {
+  if (!markdown.includes("]:")) return "[]";
+  const references = referenceDefinitionsInUse(markdown, pending);
+  return references && JSON.stringify(references.definitions.map(({ identifier, url, title }) =>
+    [references.restore(identifier), references.restore(url), title == null ? null : references.restore(title)]));
+}
+
+/** Keep the parsed value of a definition when moving it out of a Markdown container. */
+function escapeDefinitionValue(value: string): string {
+  return value.replace(/[&<>"\\\t\r\n]/gu, character => `&#${character.charCodeAt(0)};`);
+}
+
+/** Copy original winners when a replace would remove or shadow a definition
+ * used by retained Markdown. Install these ahead of new definitions. */
+export function copyDisplacedReferenceDefinitions(
+  markdown: string, skipped: readonly (readonly [number, number])[], candidate: string,
+): string[] | undefined {
+  if (markdown === candidate || !markdown.includes("]:")) return [];
+  const references = referenceDefinitionsInUse(markdown, skipped);
+  if (!references || !references.definitions.length) return references && [];
+  const next = referenceDefinitionsInUse(candidate, []);
+  if (!next) return undefined;
+  const { definitions, restore, topLevel, sourceLabels } = references;
+  const candidates = new Map([...next.firstDefinitions].map(([label, node]) => [next.restore(label), node]));
+  return definitions
+    .filter(node => {
+      const other = candidates.get(restore(node.identifier));
+      return other === undefined || next.restore(other.url) !== restore(node.url)
+        || (other.title == null ? null : next.restore(other.title)) !== (node.title == null ? null : restore(node.title));
+    })
+    .sort((left, right) => left.position!.start.offset! - right.position!.start.offset!)
+    .map(node => {
+      if (topLevel.has(node)) return markdown.slice(node.position!.start.offset!, node.position!.end.offset!);
+      const label = restore(sourceLabels.get(node)!).replace(/[ \t]*[\r\n]+[ \t\r\n]*/gu, " ");
+      const title = node.title == null ? "" : ` "${escapeDefinitionValue(restore(node.title))}"`;
+      return `${label}: <${escapeDefinitionValue(restore(node.url))}>${title}`;
+    });
 }
 
 /** Canonicalize complete entry blocks within each heading-delimited section.
@@ -125,24 +185,29 @@ export interface RenderingRevisions { current: string; previous: string }
 
 /** Compare entry units without losing section boundaries or continuation prose. */
 export function isEntryReorder(committed: string, generated: string): boolean {
-  return committed !== generated && canonicalEntryOrder(committed) === canonicalEntryOrder(generated);
+  const before = normalizeLineEndings(committed);
+  const after = normalizeLineEndings(generated);
+  return before !== after && canonicalEntryOrder(before) === canonicalEntryOrder(after);
 }
 
 /** An upgrade needs different revisions AND an exact previous-renderer match.
  * A current-version/manual/timestamp reorder supplies neither proof on its own. */
 export function classifyCheckDrift(committed: string, generated: string, previous: () => string, revisions: RenderingRevisions): CheckDriftClassification {
-  const upgrade = revisions.previous !== revisions.current && committed === previous();
+  const upgrade = revisions.previous !== revisions.current && sameChangelogText(committed, previous());
   if (isEntryReorder(committed, generated)) return upgrade ? "reorder_only" : "tracker_changed";
-  return committed !== generated && upgrade ? "rendering_changed" : "tracker_changed";
+  return upgrade && !sameChangelogText(committed, generated) ? "rendering_changed" : "tracker_changed";
 }
 
 /** One retained comparison profile with the upgrade that changed its output. */
 export interface HistoricalRenderingComparison { version: string; changedIn: string; render: () => string }
-/** Exact historical matches retain their upgrade evidence beyond the last release. */
-export function diagnoseCheckDrift(committed: string, generated: string, current: string, comparisons: readonly HistoricalRenderingComparison[]): { classification: CheckDriftClassification; changedIn?: string; comparedVersion?: string } {
-  if (committed !== generated) {
+/** Compare historical renders with the check mode's end-of-file rules.
+ * Prepend ignores final blank lines and keeps hard-break spaces significant. */
+export function diagnoseCheckDrift(committed: string, generated: string, current: string, comparisons: readonly HistoricalRenderingComparison[], mode: ChangelogOutputMode = "replace"): { classification: CheckDriftClassification; changedIn?: string; comparedVersion?: string } {
+  const trimEnd = mode === "prepend" ? trimMarkdownBlankLinesAtEnd : (markdown: string) => markdown.trimEnd();
+  const before = trimEnd(committed);
+  if (!sameChangelogText(before, trimEnd(generated))) {
     for (const profile of comparisons) {
-      if (profile.version !== current && committed === profile.render()) {
+      if (profile.version !== current && sameChangelogText(before, trimEnd(profile.render()))) {
         return { classification: "rendering_changed", changedIn: profile.changedIn, comparedVersion: profile.version };
       }
     }
@@ -155,8 +220,10 @@ export type RegenerationOptions = Readonly<Record<string, string | number | bool
 /** A ready command or an explicit requirement to restore the original input. */
 export interface RegenerationGuidance {
   argv: string[];
+  argv_json: string;
   command?: string;
   input_required: boolean;
+  omission_reason?: "credentials" | "windows_command_line_limit";
   shell: "posix" | "powershell";
   message: string;
 }
@@ -187,30 +254,243 @@ export function canonicalRegenerationOptions(options: Readonly<Record<string, un
   return result;
 }
 
-/** Build from parsed flags, never process.argv or an inferred host entrypoint.
- * Equals syntax keeps leading-dash option values intact, notably --pm-arg pairs.
- * Receipts always include argv, and Windows text explicitly targets PowerShell. */
-export function regenerationCommand(options: RegenerationOptions, invocation: readonly string[], platform: NodeJS.Platform = process.platform): RegenerationGuidance {
+/** Count UTF-16 units including separators, Windows quoting, and the final NUL. */
+function windowsCommandLineLength(argv: readonly string[], quoteAll = false): number {
+  return argv.reduce((length, arg) => length + (quoteAll || !arg || /[ \t"]/.test(arg)
+    ? pmSdk.quoteWindowsCommandArg(arg).length : arg.length), argv.length);
+}
+
+/** CreateProcessW maximum length, including the terminating NUL. */
+const WINDOWS_COMMAND_LINE_LIMIT = 32_767;
+
+/** Launch with exact argv through Node and stream large wrapper payloads outside the native command line. */
+function powerShellRegenerationCommand(argv: readonly string[]): string | undefined {
+  if (windowsCommandLineLength(argv) > WINDOWS_COMMAND_LINE_LIMIT) return undefined;
+  const [runtime, ...args] = argv;
+  const launch = [runtime, "--input-type=commonjs", "-e"];
+  const wrapper = (input: string) => [
+    `const args = JSON.parse(Buffer.from(${input}, 'base64').toString('utf8'));`,
+    "const result = require('node:child_process').spawnSync(process.execPath, args, { stdio: 'inherit' });",
+    "if (result.error) throw result.error;",
+    "process.exitCode = result.status ?? 1;",
+  ].join(" ");
+  const quote = (arg: string): string => "'" + arg.replaceAll("'", "''") + "'";
+  const executable = Buffer.from(runtime, "utf8").toString("base64");
+  const payload = Buffer.from(JSON.stringify(args), "utf8").toString("base64");
+  const prefix = `& ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${executable}'))) ${launch.slice(1).join(" ")}`;
+  const inline = wrapper("process.argv[1]");
+  if (windowsCommandLineLength([...launch, inline, payload], true) <= WINDOWS_COMMAND_LINE_LIMIT) return `${prefix} ${quote(inline)} ${payload}`;
+  // Base64 is ASCII; both PowerShell editions can pipe it even with legacy output encoding.
+  const streamed = wrapper("require('node:fs').readFileSync(0, 'utf8')");
+  if (windowsCommandLineLength([...launch, streamed], true) > WINDOWS_COMMAND_LINE_LIMIT) return undefined;
+  return `${quote(payload)} | ${prefix} ${quote(streamed)}`;
+}
+
+/** Normalized URL parameter names that can carry authentication or signing secrets. */
+const CREDENTIAL_PARAMETERS = new Set([
+  "accesstoken", "apikey", "auth", "authorization", "authtoken", "awsaccesskeyid", "clientassertion", "clientsecret", "code", "codeverifier",
+  "credential", "idtoken", "key", "passwd", "password", "refreshtoken", "secret", "sig", "signature",
+  "sastoken", "securitytoken", "sessiontoken", "subscriptionkey", "token", "xamzcredential",
+  "xamzsecuritytoken", "xamzsignature", "xgoogcredential",
+  "xgoogsecuritytoken", "xgoogsignature",
+]);
+
+/** Credential-specific suffixes also recognize provider-prefixed key names. */
+const CREDENTIAL_KEY_SUFFIXES = ["apikey", "apitoken", "privatekey", "secretaccesskey", "secretkey", "signingkey"];
+
+/** These names identify private values when qualified by an OAuth prefix. */
+const OAUTH_CREDENTIAL_PARAMETERS = new Set(["consumersecret", "verifier"]);
+
+/** Check names after URL decoding, preserving ordinary selectors and empty parameters. */
+function hasCredentialParameter(parameters: URLSearchParams): boolean {
+  for (const [name, value] of parameters) {
+    const normalized = name.toLowerCase().replace(/[-_]/g, "");
+    const oauthStart = normalized.lastIndexOf("oauth");
+    const oauthName = oauthStart === -1 ? "" : normalized.slice(oauthStart + "oauth".length)
+      .replace(/^[12]/, "").replace(/tokensecret$/, "token");
+    if (value && (CREDENTIAL_PARAMETERS.has(normalized) || CREDENTIAL_PARAMETERS.has(oauthName) || OAUTH_CREDENTIAL_PARAMETERS.has(oauthName) ||
+      CREDENTIAL_KEY_SUFFIXES.some((suffix) => normalized.endsWith(suffix)))) return true;
+  }
+  return false;
+}
+
+/** Recognize URL-shaped input even when its authority cannot be parsed. */
+const NETWORK_URL_PREFIX = /^(?:(?:https?|wss?|ftp):[\\/]*|(?:[a-z][a-z\d+.-]*:)?[\\/]{2})/i;
+
+/** Path, query and fragment separators terminate a URL authority. */
+const AUTHORITY_END = /[\\/?#]/;
+
+/** Match literal or encoded userinfo separators, including cmd's escaped percent. */
+const USERINFO_SEPARATOR = /@|%\^?40/i;
+
+/** WebDAV uses @SSL and @port in backslash-delimited UNC authorities. */
+const WEB_DAV_UNC = /^(?:\\\\\?\\UNC\\|\\\\)[\p{L}\p{N}_.-]+(?:@ssl(?:@\d{1,5})?|@\d{1,5})(?:\\[^<>:"/\\|?*\x00-\x1f]+)*\\?$/iu;
+
+/** Recognize named parameters in URL fragments, including repeated separators. */
+function hasFragmentCredential(fragment: string): boolean {
+  return hasCredentialParameter(new URLSearchParams(fragment.replace(/[?#]/g, "&")));
+}
+
+/** Recognize userinfo and credential parameters in a whole URL or network reference. */
+function carriesUrlCredentials(candidate: string, base?: string): boolean {
+  if (base === undefined && WEB_DAV_UNC.test(candidate)) return false;
+  const relative = candidate.startsWith("//") || candidate.startsWith("\\\\");
+  const url = URL.parse(relative ? `https:${candidate}` : candidate, base);
+  if (url?.hostname) {
+    if (url.username || url.password) return true;
+    if (hasCredentialParameter(url.searchParams)) return true;
+    if (hasFragmentCredential(url.hash.slice(1))) return true;
+  }
+  // Encoded userinfo and malformed authorities still resemble network URLs.
+  const prefix = NETWORK_URL_PREFIX.exec(candidate);
+  if (!prefix) return false;
+  const network = candidate.slice(prefix[0].length);
+  const [authority] = network.split(AUTHORITY_END, 1);
+  if (USERINFO_SEPARATOR.test(authority)) return true;
+  if (url?.hostname) return false;
+  const hash = network.indexOf("#");
+  const path = hash === -1 ? network : network.slice(0, hash);
+  const query = path.indexOf("?");
+  if (query !== -1 && hasCredentialParameter(new URLSearchParams(path.slice(query + 1)))) return true;
+  return hash !== -1 && hasFragmentCredential(network.slice(hash + 1));
+}
+
+/** Screen URL values embedded in flags or prose before encoding replay data. */
+function carriesRegenerationCredentials(arg: string): boolean {
+  const value = arg.replace(/^(?:--[^=\s]+=[ \t]*)+/, "");
+  const base = arg.startsWith("--item-url-base=") ? "https://example.invalid" : undefined;
+  if (carriesUrlCredentials(value, base)) return true;
+  // The URL parser ignores tab, CR and LF anywhere, including inside userinfo and
+  // parameter values. Keep both word scans because a control character can
+  // also be the only separator between prose and an embedded URL.
+  const stripped = value.replace(/[\t\r\n]/g, "");
+  return wordsCarryUrlCredentials(value)
+    || (stripped !== value && wordsCarryUrlCredentials(stripped));
+}
+
+/** A colon in an unfinished authority may introduce a password containing spaces. */
+function startsSpacedPassword(candidate: string): boolean {
+  const prefix = NETWORK_URL_PREFIX.exec(candidate);
+  if (!prefix) return false;
+  const authority = candidate.slice(prefix[0].length);
+  if (!authority.includes(":") || AUTHORITY_END.test(authority)) return false;
+  const relative = candidate.startsWith("//") || candidate.startsWith("\\\\");
+  return authority.endsWith(":") || !URL.canParse(relative ? `https:${candidate}` : candidate);
+}
+
+/** Recognize URLs adjacent to prose punctuation as well as whitespace-delimited URLs. */
+function wordsCarryUrlCredentials(value: string): boolean {
+  // Unicode whitespace can be literal URL data, including at the start of a secret.
+  const words = value.split(/[ \t\r\n]+/);
+  let continuingPassword = false;
+  for (const [index, token] of words.entries()) {
+    // A word after a trailing equals sign can continue a URL parameter value.
+    // Use a placeholder only for screening so the URL parser sees a nonempty
+    // value. An assignment at the end of the input stays genuinely empty.
+    const continued = token.endsWith("=") && words[index + 1] ? token + "x" : token;
+    // Close the parameter at a Markdown autolink boundary. A separator keeps
+    // any following prose punctuation from becoming part of an empty value.
+    const word = continued.replace(/(<[a-z][a-z\d+.-]*:[^<>]*)>/gi, "$1#");
+    if (continuingPassword) {
+      const end = word.search(AUTHORITY_END);
+      if (USERINFO_SEPARATOR.test(end === -1 ? word : word.slice(0, end))) return true;
+      continuingPassword = end === -1;
+    }
+    // The full word may contain a credential whose value starts with a scheme.
+    if (carriesUrlCredentials(word)) return true;
+    const adjacent = word.split(/(?=(?:https?|wss?|ftp):)|[^a-z\d+./\\-](?=(?:[a-z][a-z\d+.-]*:)?[\\/]{2})/i);
+    continuingPassword ||= adjacent.some(startsSpacedPassword);
+    if (adjacent.length === 1) continue;
+    if (adjacent.some((candidate) => carriesUrlCredentials(candidate))) return true;
+    // Keep named values intact even when another URL begins inside a parameter.
+    if (adjacent.some((candidate) => NETWORK_URL_PREFIX.test(candidate)) &&
+        hasFragmentCredential(word)) return true;
+  }
+  return false;
+}
+
+/** Protect JSON strings from PM's text redactor while preserving the original argv on parse. */
+function regenerationArgvJson(argv: readonly string[], protect: boolean,
+  redact: ((text: string) => string) | null | undefined = Reflect.get(pmSdk, "redactUrlCredentialsInText")): string {
+  if (!protect) return JSON.stringify(argv);
+  // Earlier supported hosts do not export their redactor. Keep the fully escaped
+  // representation there. Newer hosts can identify strings actually affected by
+  // invocation-scoped redaction so a long unrelated value stays compact.
+  const encode = (arg: string) => '"' + arg.replace(/[\s\S]/g, escapeJsonCharacter) + '"';
+  if (!redact) return `[${argv.map(encode).join(",")}]`;
+  const escapeMarkers = (word: string) => word.replace(/@|%(?=\^?40)/gi, escapeJsonCharacter);
+  const words = argv.map((arg) => {
+    const word = escapeMarkers(JSON.stringify(arg));
+    if (redact(word) === word) return word;
+    // Break the redactor's fragment matches without expanding every code unit.
+    const sparse = '"' + arg.replace(/[\s\S]{1,4}/g, (chunk) =>
+      escapeJsonCharacter(chunk[0]) + JSON.stringify(chunk.slice(1)).slice(1, -1)) + '"';
+    const protectedWord = escapeMarkers(sparse);
+    return redact(protectedWord) === protectedWord ? protectedWord : encode(arg);
+  });
+  const compact = `[${words.join(",")}]`;
+  return redact(compact) === compact ? compact : `[${argv.map(encode).join(",")}]`;
+}
+
+/** Exposes the replay serializer for testing projections with and without a host redactor. */
+export const checkDriftTestSurface = { regenerationArgvJson };
+
+/** Escape one UTF-16 code unit without changing the JSON-decoded value. */
+function escapeJsonCharacter(char: string): string {
+  return "\\u" + char.charCodeAt(0).toString(16).padStart(4, "0");
+}
+
+/** Render a protected POSIX word, preserving the trailing newlines stripped by command substitution. */
+function protectedPosixWord(arg: string): string {
+  let end = arg.length;
+  while (arg[end - 1] === "\n") end--;
+  const octal = Array.from(Buffer.from(arg.slice(0, end)), (byte) => "\\0" + byte.toString(8).padStart(3, "0")).join("");
+  const tail = end === arg.length ? "" : "'" + arg.slice(end) + "'";
+  return `"$(printf '%b' '${octal}')"${tail}`;
+}
+
+/** Render accepted options as individual replay arguments. */
+function regenerationArguments(options: RegenerationOptions): string[] {
   const args: string[] = [];
   for (const [name, value] of Object.entries(options)) {
     if (name === "check" || name === "check-pending" || name === "github-output" || name === "github-step-summary" || value === undefined || value === false) continue;
     if (value === true) args.push(`--${name}`);
     else for (const entry of Array.isArray(value) ? value : [value]) args.push(`--${name}=${entry}`);
   }
-  const argv = [...invocation, ...args];
-  const shell = platform === "win32" ? "powershell" : "posix";
-  if (options.stdin === true) return { argv, input_required: true, shell,
-    message: `Regeneration requires the same stdin input or original pipe. Rerun the original pipe without --check or --check-pending; regeneration argv ${JSON.stringify(argv)}.` };
-  const command = shell === "powershell"
-    ? "& " + argv.map((arg) => "'" + arg.replace(/'/g, "''") + "'").join(" ")
-    : argv.map((arg) => /^[a-zA-Z0-9_./:=@,+-]+$/.test(arg) ? arg : "'" + arg.replace(/'/g, "'\\''") + "'").join(" ");
-  return { argv, command, input_required: false, shell,
-    message: `Run ${command}${shell === "powershell" ? ` (PowerShell); argv ${JSON.stringify(argv)}` : ""}.` };
+  return args;
 }
 
-/** A tracker reorder is distinct from a proved upgrade, even with equal lines. */
-export function trackerReorderExplanation(committed: string, generated: string): string {
-  return isEntryReorder(committed, generated)
-    ? " Entry order differs without proof of a rendering-version upgrade; a completed_at edit or manual reorder can cause this."
-    : "";
+/** Check options on hosted failures that do not offer a regeneration command. */
+export function regenerationOptionsCarryCredentials(options: RegenerationOptions): boolean {
+  return regenerationArguments(options).some(carriesRegenerationCredentials);
+}
+
+/** Build from parsed flags, never process.argv or an inferred host entrypoint.
+ * Equals syntax keeps leading-dash option values intact, notably --pm-arg pairs.
+ * Windows text targets PowerShell. Receipts withhold replay when any word contains credentials. */
+export function regenerationCommand(options: RegenerationOptions, invocation: readonly string[], platform: NodeJS.Platform = process.platform): RegenerationGuidance {
+  const args = regenerationArguments(options);
+  const shell = platform === "win32" ? "powershell" : "posix";
+  const argv = [...invocation, ...args];
+  const runtime = invocation[0] ?? "";
+  const absoluteRuntime = runtime === process.execPath || /^(?:[a-z]:[\\/]|\\\\[^\\])/i.test(runtime);
+  if (shell === "powershell" && !absoluteRuntime) argv.splice(0, invocation.length > 0 ? 1 : 0, process.execPath);
+  if (argv.some(carriesRegenerationCredentials)) {
+    return { argv: [], argv_json: "[]", input_required: true, shell, omission_reason: "credentials",
+      message: "Regeneration requires the original options with credentials supplied privately. Rerun without --check or --check-pending." };
+  }
+  // The host can redact a credential-shaped literal and shared fragments.
+  const protect = argv.some((arg) => /@|%\^?40/i.test(arg));
+  const argv_json = regenerationArgvJson(argv, protect);
+  if (options.stdin === true) return { argv, argv_json, input_required: true, shell,
+    message: `Regeneration requires the same stdin input or original pipe. Rerun the original pipe without --check or --check-pending; regeneration argv ${argv_json}.` };
+  const command = shell === "powershell"
+    ? powerShellRegenerationCommand(argv)
+    : argv.map(protect && argv.some((arg) => arg.includes(":") && /@|%\^?40/i.test(arg))
+      ? protectedPosixWord
+      : (arg) => /^[a-zA-Z0-9_./:=@,+-]+$/.test(arg) ? arg : "'" + arg.replace(/'/g, "'\\''") + "'").join(" ");
+  if (command === undefined) return { argv: [], argv_json: "[]", input_required: true, shell, omission_reason: "windows_command_line_limit",
+    message: "Regeneration exceeds the Windows native command-line limit. Rerun the original command without --check or --check-pending using the same options." };
+  return { argv, argv_json, command, input_required: false, shell,
+    message: `Run ${command}${shell === "powershell" ? ` (PowerShell); argv ${argv_json}` : ""}.` };
 }

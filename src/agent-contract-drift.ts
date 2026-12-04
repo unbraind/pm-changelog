@@ -128,7 +128,7 @@ export function buildAgentContractDrift(options: AgentContractDriftOptions): Age
   }
   const document = buildChangelogDocument({ items: [...byId.values()], groupBy: "release",
     statusRegistry: options.statusRegistry, statusSelection: options.statusSelection === undefined ? undefined : normalizeUnicodeOutput(new Map(options.statusSelection)),
-    omittedNonChangeIds: options.omittedNonChangeIds === undefined ? undefined : normalizeUnicodeOutput(new Set(options.omittedNonChangeIds)) });
+    omittedNonChangeIds: options.omittedNonChangeIds === undefined ? undefined : normalizeUnicodeOutput(new Set(options.omittedNonChangeIds)) }, "source-items");
   const omissions: AgentContractOmission[] = [], observations = new Map<string, Map<string, Observation>>();
   let recordCount = 0;
   for (const release of document.releases) {

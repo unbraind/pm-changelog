@@ -874,6 +874,8 @@ test("generate and export retain itemless Dependabot notes at the output path af
   for (const command of ["changelog generate", "changelog export"]) {
     const modeOptions = command === "changelog generate" ? { mode: "replace" } : {};
     for (const range of [{ "since-previous-tag": true, "until-release-tag": true }, ...(command === "changelog generate" ? [{ "all-release-tags": true }] : [])]) {
+      // The tagged file supplies release evidence for a fresh output.
+      writeFileSync(output, "# Changelog\n");
       const options = { ...modeOptions, output, "release-version": "2026.11.1", "date-from-version": true, ...range };
       const result = commandResult(await runRegisteredCommandForTest(commands, { command, options, pmRoot: root })) as { file: string };
       assert.equal(result.file, output);
@@ -892,6 +894,17 @@ test("generate and export retain itemless Dependabot notes at the output path af
   for (const subset of [{ stdout: true }, { limit: "1" }, { "since-version": "2026.11.1" }]) {
     await assert.rejects(runRegisteredCommandForTest(commands, { command: "changelog generate", options: { ...history, ...subset }, pmRoot: root }),
       (error: unknown) => (error as { context?: { code?: string } }).context?.code === "MISSING_REQUESTED_RELEASE");
+  }
+  const previewOptions = { ...history, "check-preview": true };
+  const preview = commandResult(await runRegisteredCommandForTest(commands, {
+    command: "changelog generate", options: previewOptions, pmRoot: root,
+  })) as { changelog: string };
+  assert.equal(preview.changelog, readFileSync(output, "utf8"));
+  for (const projection of [{ summary: true }, { "changelog-json": true }, { format: "json" },
+    { "suggest-semver": true }, { "audit-evidence": true }]) {
+    await assert.rejects(runRegisteredCommandForTest(commands, { command: "changelog generate", options: { ...previewOptions, ...projection }, pmRoot: root }),
+      (error: unknown) => (error as { context?: { code?: string } }).context?.code === "MISSING_REQUESTED_RELEASE",
+      "MISSING_REQUESTED_RELEASE for " + Object.keys(projection).join(", "));
   }
 
 });

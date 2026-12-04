@@ -1,10 +1,11 @@
 /** Prove the regression detects a behavioral revert in a disposable copy only. */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fixedRunFailureSummary } from "./fixed-run-diagnostic.ts";
+import { proofEnvironment, readProofSource, restoreProofSource } from "./proof-workspace.ts";
 
 // CI passes no arguments and proves every case. Exact local rule filters save CPU; unknown rules refuse.
 const selectedRules = process.argv.slice(2);
@@ -17,23 +18,30 @@ try {
   mkdirSync(join(scratch, "test"));
   cpSync(resolve("test", "support"), join(scratch, "test", "support"), { recursive: true });
   for (const testFile of ["agent-contract-drift.test.ts", "contract-report-closure.test.ts", "help-parser-contract.test.ts", "unicode-contract-output.test.ts"]) cpSync(resolve("test", testFile), join(scratch, "test", testFile));
-  if (!selectedRules.length) {
-  const source = join(scratch, "src/agent-contract-drift.ts"), original = readFileSync(source, "utf8");
-  const pattern = /export function buildAgentContractDrift\(options: AgentContractDriftOptions\): AgentContractDriftReport \{[\s\S]*?\n\}\n\n\/\*\* Certified/;
-  assert.match(original, pattern);
-  /** Capture child output for the redacted failure summary. */
-  const run = () => spawnSync(process.execPath, ["--test", "--test-concurrency=2", "--test-name-pattern=ten releases", "test/agent-contract-drift.test.ts"], {
-    cwd: scratch, encoding: "utf8", env: { PATH: process.env.PATH, DO_NOT_TRACK: "1" }, timeout: 120000,
-  });
-  const fixedRun = run();
-  assert.equal(fixedRun.status, 0, fixedRunFailureSummary(fixedRun.stdout + fixedRun.stderr));
-  try {
-    writeFileSync(source, original.replace(pattern, 'export function buildAgentContractDrift(options: AgentContractDriftOptions): AgentContractDriftReport {\n  return { schema_version: 1, from: options.from, to: options.to, complete: true, definitions: [], baseline: [], changes: [], unchanged: [], omissions: [] };\n}\n\n/** Certified'));
-    const reverted = run(); assert.notEqual(reverted.status, 0); assert.match(reverted.stdout + reverted.stderr, /AssertionError|ERR_ASSERTION/);
-  } finally { writeFileSync(source, original); }
-  const restoredRun = run();
-  assert.equal(restoredRun.status, 0, fixedRunFailureSummary(restoredRun.stdout + restoredRun.stderr));
-  console.log(JSON.stringify({ fixed_pass: 1, behavioral_revert_fail: 1, restored_pass: 1, disposable_copy: true }));
+  const childEnv = proofEnvironment(scratch);
+  const replayRule = "complete release replay";
+  if (!selectedRules.length || selectedRules.includes(replayRule)) {
+    testedRules.add(replayRule);
+    const path = join(scratch, "src/agent-contract-drift.ts");
+    const { original, source } = readProofSource(path);
+    const pattern = /export function buildAgentContractDrift\(options: AgentContractDriftOptions\): AgentContractDriftReport \{[\s\S]*?\n\}\n\n\/\*\* Certified/;
+    assert.match(source, pattern);
+    /** Capture child output for the redacted failure summary. */
+    const run = () => spawnSync(process.execPath, ["--test", "--test-reporter=tap", "--test-concurrency=2", "--test-name-pattern=ten releases", "test/agent-contract-drift.test.ts"], {
+      cwd: scratch, encoding: "utf8", env: childEnv, timeout: 120000,
+    });
+    const fixedRun = run();
+    assert.equal(fixedRun.status, 0, fixedRunFailureSummary(fixedRun.stdout + fixedRun.stderr));
+    assert.match(fixedRun.stdout, /# pass 1\b/);
+    let restored_sha256: string;
+    try {
+      writeFileSync(path, source.replace(pattern, 'export function buildAgentContractDrift(options: AgentContractDriftOptions): AgentContractDriftReport {\n  return { schema_version: 1, from: options.from, to: options.to, complete: true, definitions: [], baseline: [], changes: [], unchanged: [], omissions: [] };\n}\n\n/** Certified'));
+      const reverted = run(); assert.notEqual(reverted.status, 0); assert.match(reverted.stdout + reverted.stderr, /AssertionError|ERR_ASSERTION/);
+    } finally { restored_sha256 = restoreProofSource(path, original); }
+    const restoredRun = run();
+    assert.equal(restoredRun.status, 0, fixedRunFailureSummary(restoredRun.stdout + restoredRun.stderr));
+    assert.match(restoredRun.stdout, /# pass 1\b/);
+    console.log(JSON.stringify({ rule: replayRule, fixed_pass: 1, behavioral_revert_fail: 1, restored_pass: 1, restored_sha256, disposable_copy: true }));
   }
   /** Replace exactly one named function; all other fixed functions and schemas remain unchanged. */
   const functionText = (module: string, name: string): string => {
@@ -108,24 +116,26 @@ try {
   ]) {
     if (selectedRules.length && !selectedRules.includes(mutant.rule)) continue;
     testedRules.add(mutant.rule);
-    const path = join(scratch, "src", mutant.file), fixed = readFileSync(path, "utf8");
+    const path = join(scratch, "src", mutant.file);
+    const { original, source: fixed } = readProofSource(path);
     const fixedFunction = functionText(fixed, mutant.name), revertedFunction = mutant.revert(fixedFunction);
     assert.notEqual(revertedFunction, fixedFunction, `${mutant.rule} must actually restore the old behavior`);
     const args = ["--test", "--test-concurrency=2", `--test-name-pattern=${mutant.match}`, `test/${mutant.testFile ?? "contract-report-closure.test.ts"}`];
-    const options = { cwd: scratch, encoding: "utf8" as const, env: { PATH: process.env.PATH, DO_NOT_TRACK: "1" }, timeout: 180000 };
+    const options = { cwd: scratch, encoding: "utf8" as const, env: childEnv, timeout: 180000 };
     const fixedResult = spawnSync(process.execPath, args, options);
     assert.equal(fixedResult.status, 0, fixedRunFailureSummary(fixedResult.stdout + fixedResult.stderr));
     assert.match(fixedResult.stdout, /tests [1-9]/);
+    let restored_sha256: string;
     try {
       writeFileSync(path, fixed.replace(fixedFunction, revertedFunction));
       const reverted = spawnSync(process.execPath, args, options);
       assert.notEqual(reverted.status, 0, `${mutant.name} must fail on behavioral revert`);
       assert.match(reverted.stdout + reverted.stderr, /AssertionError|ERR_ASSERTION/);
-    } finally { writeFileSync(path, fixed); }
+    } finally { restored_sha256 = restoreProofSource(path, original); }
     const restoredResult = spawnSync(process.execPath, args, options);
     assert.equal(restoredResult.status, 0, fixedRunFailureSummary(restoredResult.stdout + restoredResult.stderr));
     assert.match(restoredResult.stdout, /tests [1-9]/);
-    console.log(JSON.stringify({ function: mutant.name, rule: mutant.rule, fixed_pass: true, behavioral_revert_fail: true, restored_pass: true, pure_source_tests: true }));
+    console.log(JSON.stringify({ function: mutant.name, rule: mutant.rule, fixed_pass: true, behavioral_revert_fail: true, restored_pass: true, restored_sha256, pure_source_tests: true }));
   }
   assert.ok(selectedRules.every((rule) => testedRules.has(rule)), "Every explicitly selected revert rule must exist and execute");
 } finally { rmSync(scratch, { recursive: true, force: true }); }

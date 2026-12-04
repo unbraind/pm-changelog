@@ -35,6 +35,12 @@ export interface PmItem {
   files?: unknown;
   tests?: unknown;
   links?: unknown;
+  /** Native dependencies and importer provenance used when projecting linked deliveries. */
+  dependencies?: unknown;
+  github_url?: unknown;
+  github_number?: unknown;
+  github_import?: unknown;
+  github_link_only?: unknown;
   /** Long-form prose. In pm workspaces the item body is stored in
    * `description`; `body` is frequently empty. The opt-in `--body-preview`
    * feature falls back to this when `body` is empty. Never affects default
@@ -68,10 +74,15 @@ export interface PmItem {
   due_date?: string;
 }
 
+/** Tracker identity and an optional verified public URL for a paired delivery. */
+export interface ChangelogEntryReferences {
+  linked_issue?: { mirror_id: string; url?: string };
+}
+
 /** OPT-IN (`--summary`): a compact one-line-per-change entry for quick agent
  * scanning. Each entry pairs a release heading with the category/group and the
  * item title/id, so agents can ingest changes without parsing full markdown. */
-export interface ChangelogSummaryEntry {
+export interface ChangelogSummaryEntry extends ChangelogEntryReferences {
   /** Release heading (e.g. "1.2.0 - 2026-05-17" or "Unreleased - 2026-05-17"). */
   heading: string;
   /** Normalized version key (e.g. "1.2.0"), or undefined for Unreleased. */
@@ -119,6 +130,8 @@ export interface ChangelogReleaseWindow {
    * timestamps, eliminating duplicates from `pm update --release` bumping
    * `updated_at` after the tag was created. */
   releaseTag?: string;
+  /** This window represents a prepared release without a matching Git tag. */
+  pending?: true;
   since?: string;
   sinceExclusive?: boolean;
   until?: string;
@@ -137,6 +150,9 @@ export interface ChangelogStatusContext {
 /** Everything shaping a rendering. Opt-in presentation never bypasses closure evidence or non-change exclusions. */
 export interface GenerateChangelogOptions extends ChangelogStatusContext {
   items: PmItem[];
+  /** Lowercase owner/repo keys whose public visibility the SDK caller has verified.
+   * Linked issue URLs require this scope and includeLinks, and label style omits them. */
+  publicGithubRepositories?: ReadonlySet<string>;
   /** OPT-IN: prefer close_reason for entry prose; blank/absent values use title. */
   entryFrom?: ChangelogEntryFrom;
   title?: string;
@@ -348,15 +364,17 @@ export interface WriteChangelogOptions extends GenerateChangelogOptions {
   output?: string;
   mode?: ChangelogOutputMode;
   check?: boolean;
-  /** Strict read-only check including the Unreleased section. */
+  /** Strict read-only check including Unreleased and prepared release notes. */
   checkPending?: boolean;
 }
 
 /** What a write produced: the destination, the markdown, and whether anything
  * actually differed from what was already on disk. */
 export interface WriteChangelogResult {
-  /** Advisory when a check accepts a difference confined to Unreleased. */
+  /** Advisory when a check accepts a difference confined to pending notes. */
   classification?: "pending_only";
+  /** Advisory naming the prepared version when its notes differed. */
+  message?: string;
   output: string;
   markdown: string;
   action: ChangelogMergeAction;
@@ -388,14 +406,14 @@ export interface DependencyCommit {
  * every grouping mode reduces to before markdown is emitted. */
 export interface ChangelogSection {
   heading: string;
-  items: PmItem[];
+  items: (PmItem & ChangelogEntryReferences)[];
   /** Parsed non-merge Dependabot commits selected by the itemless default or
    * explicit dependencyUpdates, when gitCwd is provided. */
   dependencyCommits?: DependencyCommit[];
 }
 
 /** A single item as it appears in the structured `--changelog-json` document. */
-export interface ChangelogDocumentItem {
+export interface ChangelogDocumentItem extends ChangelogEntryReferences {
   /** Present only for declared changes, including empty strings for missing evidence. */
   contract_change?: ContractChange;
   id?: string;
@@ -549,7 +567,7 @@ export interface ChangelogAttributionProvenance {
   inferred_sample: string[];
 }
 
-/** One rendered release-note line and its original tracker sources. */
+/** One rendered release-note line with tracker evidence and the declaration it publishes. */
 export interface ChangelogClaimSource {
   /** Semantic item category before conventional headings or custom grouping. */
   category?: string;

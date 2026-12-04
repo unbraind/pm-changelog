@@ -1,6 +1,6 @@
 {
   "name": "pm-changelog",
-  "version": "2026.11.27",
+  "version": "2026.12.4",
   "description": "Generate CHANGELOG.md files from pm-cli items for local and CI usage",
   "repository": {
     "type": "git",
@@ -113,10 +113,10 @@
     "@unbrained/pm-cli": ">=2026.10.23"
   },
   "devDependencies": {
-    "@types/node": "26.6.6",
-    "@unbrained/pm-cli": "2026.11.24",
-    "marked": "18.2.0",
-    "pm-ops": "2026.11.22",
+    "@types/node": "26.6.11",
+    "@unbrained/pm-cli": "2026.11.30",
+    "marked": "18.4.0",
+    "pm-ops": "2026.11.27",
     "typescript": "7.0.2",
     "typescript5": "npm:typescript@5.9.3",
     "yaml": "2.9.1"

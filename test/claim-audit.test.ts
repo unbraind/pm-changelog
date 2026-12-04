@@ -67,13 +67,18 @@ test("repair assertions cannot be inferred from Fixed wording alone", () => {
 
 test("claim source categories follow the classifier rather than arbitrary group headings", () => {
   const item: PmItem = { id: "fixture-group", title: "Security hardening", type: "Fixed", status: "closed" };
-  const options = { items: [item], sectionBy: "type" as const };
-  const categories: Array<string | undefined> = [];
-  createChangelog(options, (source) => { categories.push(source.category); });
-  assert.deepEqual(categories, ["Security"]);
-  const report = auditChangelogClaims(options);
-  assert.equal(report.claims[0].section, "Fixed");
-  assert.equal(report.claims[0].gaps.includes("repair"), false);
+  for (const [tags, expectedCategory, needsRepair] of [
+    [[], "Fixed", true],
+    [["security"], "Security", false],
+  ] as const) {
+    const options = { items: [{ ...item, tags: [...tags] }], sectionBy: "type" as const };
+    const categories: Array<string | undefined> = [];
+    createChangelog(options, (source) => { categories.push(source.category); });
+    assert.deepEqual(categories, [expectedCategory]);
+    const report = auditChangelogClaims(options);
+    assert.equal(report.claims[0].section, "Fixed");
+    assert.equal(report.claims[0].gaps.includes("repair"), needsRepair);
+  }
 });
 
 test("delivery evidence is affirmative; malformed rows remain gaps", () => {

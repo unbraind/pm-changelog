@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { EXIT_CODE, PmCliError, listAllComplete, normalizeStatusInput, readSettings, resolveRuntimeStatusRegistry, SETTINGS_DEFAULTS } from "@unbrained/pm-cli/sdk";
 import type { RuntimeStatusRegistry } from "@unbrained/pm-cli/sdk";
 import type { ChangelogReleaseWindow, PmItem } from "./types.ts";
-import { visibleChangelogItems } from "./generator.ts";
+import { frozenPairingSource, relatedDependencies, releaseIssueUrl, type PairingItem } from "./linked-deliveries.ts";
+import { sourceReleaseSections } from "./generator.ts";
 import { isNonChangeClosure } from "./closure-policy.ts";
 
 /** Stable refusal identifiers for automation and recovery. */
@@ -96,6 +97,11 @@ function renderItem(item: PmItem): PmItem {
       return Object.keys(rendered).length ? [rendered] : [];
     });
   }
+  const issue = releaseIssueUrl(item);
+  if (issue) row.github_url = issue;
+  if (item.github_import === true) row.github_import = true;
+  const related = relatedDependencies(item);
+  if (related.length) row.dependencies = related;
   return row;
 }
 
@@ -264,7 +270,7 @@ export function resolveTrackerReleaseLedger(milestones: readonly ReleaseMileston
     const eligible = new Set(milestone.schema === 2 ? milestone.doneItemIds : doneIds(milestone.items, resolveRuntimeStatusRegistry(SETTINGS_DEFAULTS.schema), true));
     const context = { statusSelection: new Map(milestone.items.map((item) => [item.id!, eligible.has(item.id!)])) };
     // Rendering is the publication oracle. Merely appearing in a done-role capture owns nothing.
-    const published = new Set(visibleChangelogItems({ items: [...milestone.items], ...context }).map((item) => item.id!));
+    const published = new Set(sourceReleaseSections({ items: [...milestone.items], ...context }).flatMap(section => section.items.map(item => item.id!)));
     for (const item of milestone.items) {
       if (published.has(item.id!) && !claims.has(item.id!)) claims.set(item.id!, { milestone, item });
       if (eligible.has(item.id!) && isNonChangeClosure(item, context) && !omittedNonChanges.has(item.id!)) omittedNonChanges.set(item.id!, item);
@@ -289,7 +295,9 @@ export function resolveTrackerReleaseHistory(milestones: readonly ReleaseMilesto
     windows.unshift({ heading, releaseTag: milestone.name });
     for (const frozen of milestone.items) {
       if (claims.get(frozen.id!)?.milestone !== milestone) continue;
-      items.push({ ...frozen, release: undefined, metadata: { ...frozen.metadata, release: undefined } });
+      const item: PairingItem = { ...frozen, release: undefined, metadata: { ...frozen.metadata, release: undefined },
+        [frozenPairingSource]: { rows: milestone.items, original: frozen } };
+      items.push(item);
       membership.set(frozen.id!, heading);
       statusSelection.set(frozen.id!, true);
     }

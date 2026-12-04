@@ -1,0 +1,15 @@
+id: pmc-7nqx
+title: Screen private URL values in standalone changelog check diffs
+description: The standalone check can print private URL parameters from generated Markdown to its raw stderr diff. The replay receipt screens these values independently. PR #404 covers copied regeneration guidance. The standalone diff emitter in src/cli.ts needs a separate fix.
+type: Issue
+status: open
+priority: 2
+tags[2]: changelog-diff,security
+created_at: "2026-12-01T04:23:52.313Z"
+updated_at: "2026-12-01T04:23:52.313Z"
+author: codex-agent
+acceptance_criteria: "With the default diff enabled, changed Markdown containing synthetic URL credentials does not expose them on stderr. Ordinary diff context and nonzero drift status survive. JSON receipt behavior remains consistent with default text output."
+component: standalone changelog check
+files[1]{path,scope}:
+  src/cli.ts,project
+body: ""

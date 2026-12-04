@@ -4,12 +4,14 @@ import { resolve } from "node:path";
 
 import {
   defineExtension,
+  estimatePmOutputTokens,
   getActiveExtensionRegistrations,
   listAllItemMetadata,
   locateItem,
   readLocatedItem,
   readSettings,
   resolveItemTypeRegistry,
+  resolvePmDiagnosticOutputBudget,
   resolveRuntimeStatusRegistry,
   EXIT_CODE,
   PmCliError,
@@ -26,8 +28,10 @@ import { auditChangelogClaims, assertChangelogClaims, formatClaimAudit, parseCla
 
 import { countNonChangeClosures } from "./closure-policy.ts";
 
-import { PENDING_ONLY_MESSAGE, diagnoseCheckDrift, regenerationCommand, canonicalRegenerationOptions, trackerReorderExplanation } from "./check-drift.ts";
-import { RENDERING_VERSION, PREVIOUS_RENDERING_VERSION, HISTORICAL_RENDERING_VERSIONS, RENDERING_PROFILES, assertRequestedRelease, requestedReleaseSuppressed, MissingRequestedReleaseError, buildChangelogDocument, createChangelog, createChangelogSummary, explainChangelogSelection, formatSummaryLine, lintChangelogEntries, parseChangelogEntryFrom, mergeChangelog, suggestSemver, writeChangelog } from "./generator.ts";
+import { PENDING_ONLY_MESSAGE, PENDING_ONLY_REMEDY, canonicalRegenerationOptions, regenerationCommand, regenerationOptionsCarryCredentials } from "./check-drift.ts";
+import type { RegenerationGuidance, RegenerationOptions } from "./check-drift.ts";
+import { describeCheckDrift } from "./check-diagnostics.ts";
+import { RENDERING_VERSION, PREVIOUS_RENDERING_VERSION, assertRequestedRelease, requestedReleaseSuppressed, MissingRequestedReleaseError, buildChangelogDocument, createChangelog, createChangelogSummary, explainChangelogSelection, formatSummaryLine, lintChangelogEntries, parseChangelogEntryFrom, mergeChangelog, resolveInstalledPmCommand, suggestSemver, writeChangelog } from "./generator.ts";
 import {
   MissingTagHistoryError,
   resolveGenerationReleaseWindows,
@@ -36,6 +40,69 @@ import {
 } from "./release-context.ts";
 import { resolveGitReleaseHistory } from "./release-membership.ts";
 import type { ChangelogEntryFrom, ChangelogGroupBy, ChangelogItemRefStyle, ChangelogSectionBy, GenerateChangelogOptions, PmItem } from "./types.ts";
+
+/** Resolve the argv prefix that launches the installed PM JavaScript entry,
+ * bypassing npm and Bun shims on Windows. */
+function extensionRegenerationInvocation(pmRoot: string, json: boolean | undefined, platform: NodeJS.Platform = process.platform): string[] {
+  const args = ["--path", pmRoot, ...(json ? ["--json"] : []), "changelog", "generate"];
+  if (platform !== "win32") return ["pm", ...args];
+  const host = resolveInstalledPmCommand();
+  return [host.bin, ...host.argsPrefix, ...args];
+}
+
+/** Render Windows guidance with the installed PM JavaScript entry, bypassing npm
+ * and Bun shims. The structured argv describes the same launch as the copied text. */
+function extensionRegenerationCommand(options: RegenerationOptions, pmRoot: string, json: boolean | undefined, platform: NodeJS.Platform = process.platform) {
+  return regenerationCommand(options, extensionRegenerationInvocation(pmRoot, json, platform), platform);
+}
+
+/** Payload owned by the extension before the host adds diagnostic metadata. */
+interface HostedDriftPayload {
+  title: string;
+  detail: string;
+  required?: string;
+  verification_errors: readonly string[];
+  details?: Readonly<Record<string, unknown>>;
+}
+
+/** Use the protected argv encoding when raw words would expose redaction markers. */
+function hostedDriftReceiptDetails(
+  details: ReturnType<typeof describeCheckDrift>["details"], guidance: RegenerationGuidance | undefined,
+) {
+  const { regeneration_argv: _argv, ...rest } = details;
+  if (!guidance) return rest;
+  const { remedy: _remedy, ...replayDetails } = rest;
+  const { argv, argv_json } = guidance;
+  return argv_json === JSON.stringify(argv)
+    ? { ...replayDetails, regeneration_argv: argv }
+    : { ...replayDetails, regeneration_argv_json: argv_json };
+}
+
+/** Reserve bytes for PM's formatting, refusal metadata and compact recovery fields. */
+const HOSTED_ERROR_ENVELOPE_BYTES = { text: 512, json: 1024 };
+
+/** The PM host admits up to 4 KiB of compact JSON in its structured details slot. */
+const HOSTED_ERROR_DETAILS_BYTES = 4096;
+
+/** Check the whole replay bundle before any part enters the host's bounded diagnostic. */
+function hostedDriftPayloadFits(payload: HostedDriftPayload, json: boolean | undefined,
+  ceilings = resolvePmDiagnosticOutputBudget("error").default_max_estimated_tokens_by_format): boolean {
+  const format = json ? "json" : "text";
+  if (json && payload.details && Buffer.byteLength(JSON.stringify(payload.details), "utf8") > HOSTED_ERROR_DETAILS_BYTES) return false;
+  const rendered = json ? JSON.stringify(payload, null, 2)
+    : [payload.title, payload.detail, payload.required, ...payload.verification_errors].join("\n");
+  return estimatePmOutputTokens(Buffer.byteLength(rendered, "utf8") + HOSTED_ERROR_ENVELOPE_BYTES[format]) <= ceilings[format];
+}
+
+/** Keep the output path whenever the compact error can carry it in full. */
+function compactHostedDriftDetail(title: string, explanation: string,
+  action: Pick<HostedDriftPayload, "required" | "verification_errors" | "details">, json?: boolean): string {
+  const detail = `${title}\n${explanation}`;
+  return hostedDriftPayloadFits({ ...action, title, detail }, json) ? detail : `Changelog is out of date.\n${explanation}`;
+}
+
+/** A bounded action for invocations that do not fit as an exact replay. */
+const RERUN_ORIGINAL_REGENERATION = "Rerun the original command without --check or --check-pending using the same options.";
 
 /**
  * Marks a command result as JSON text that pm-changelog has already rendered.
@@ -95,7 +162,7 @@ function renderCommandResult(context: { result?: unknown } | undefined): string 
 
 export default defineExtension({
   name: "pm-changelog",
-  version: "2026.11.27",
+  version: "2026.12.4",
 
   activate(api) {
     api.registerItemFields([{ name: "change_facets", type: "array", optional: true }, { name: "contract_change", type: "object", optional: true }]);
@@ -204,14 +271,16 @@ export default defineExtension({
         { long: "--dependency-updates", description: "Add Dependabot notes to every git window; default non-merge Dependabot notes for itemless pending windows, retained after tagging only when the output changelog at that tag contains the version heading" },
         { long: "--no-dependency-updates", description: "Disable git notes including the itemless default" },
         { long: "--no-pending-release", description: "Nothing is being released right now: suppress the pending release window for an untagged package version" },
-        { long: "--check-pending", description: "Strict file check including Unreleased; implies --check" },
-        { long: "--check", description: "Check versioned output; Unreleased drift is advisory" },
+        { long: "--check-pending", description: "Strict file check including pending notes; implies --check" },
+        { long: "--check-preview", description: "Return the full output expected by a file check without writing it" },
+        { long: "--check", description: "Check released history; pending notes are advisory" },
       ],
       async run(ctx) {
         const output = (ctx.options["output"] as string | undefined) ?? "CHANGELOG.md";
-        const stdout = Boolean(ctx.options["stdout"]);
+        const checkPreview = booleanOption(ctx.options, "check-preview", "checkPreview");
+        const stdout = checkPreview || Boolean(ctx.options["stdout"]);
         const checkPending = booleanOption(ctx.options, "check-pending", "checkPending");
-        const check = checkPending || Boolean(ctx.options["check"]);
+        const check = checkPreview || checkPending || Boolean(ctx.options["check"]);
         const groupByOption = stringOption(ctx.options, "group-by", "groupBy") ?? "version";
         const modeOption = (ctx.options["mode"] as string | undefined) ?? "replace";
 
@@ -347,10 +416,17 @@ export default defineExtension({
             throw new PmCliError(`Cannot verify release membership: ${String(error)}`, EXIT_CODE.GENERIC_FAILURE);
           }
         }
-        // Full-file history preserves sectionless releases; extraction and
-        // limited history still require the requested version, as in the CLI.
-        if (!requestedReleaseSuppressed(generationOptions) &&
-            (!allReleaseTags || stdout || limitValue !== undefined || generationOptions.sinceVersion !== undefined)) withRequestedReleaseDiagnostics(() => assertRequestedRelease(generationOptions));
+        const auditEvidence = booleanOption(ctx.options, "audit-evidence", "auditEvidence");
+        const summaryOption = booleanOption(ctx.options, "summary", "summary");
+        const suggestSemverOption = booleanOption(ctx.options, "suggest-semver", "suggestSemver");
+        const changelogJson = booleanOption(ctx.options, "changelog-json", "changelogJson") || (wantsJsonFormat && !suggestSemverOption);
+        // Keep the full-file history exception for Markdown previews, as in the CLI.
+        const projectedOutput = auditEvidence || summaryOption || changelogJson || suggestSemverOption;
+        const fullFileHistory = allReleaseTags && (!stdout || checkPreview) && !projectedOutput
+          && limitValue === undefined && generationOptions.sinceVersion === undefined;
+        if (!fullFileHistory && !requestedReleaseSuppressed(generationOptions)) {
+          withRequestedReleaseDiagnostics(() => assertRequestedRelease(generationOptions));
+        }
         if (check) {
           for (const warning of lintChangelogEntries(generationOptions)) console.error(`Warning: ${warning}`);
         }
@@ -358,7 +434,7 @@ export default defineExtension({
         // extension cannot declare that spelling. Selection diagnostics stay
         // available under `--explain-selection`; the standalone CLI keeps
         // `--explain` because it is not a pm subcommand.
-        if (booleanOption(ctx.options, "audit-evidence", "auditEvidence")) {
+        if (auditEvidence) {
           const receiptFile = stringOption(ctx.options, "audit-receipts", "auditReceipts");
           const receipts = receiptFile === undefined ? [] : parseClaimTestReceipts(readFileSync(receiptFile, "utf-8"));
           const report = auditChangelogClaims(generationOptions, receipts);
@@ -372,10 +448,6 @@ export default defineExtension({
         const selectionReport = booleanOption(ctx.options, "explain-selection", "explainSelection")
           ? explainChangelogSelection(generationOptions)
           : undefined;
-
-        // OPT-IN (`--format json` without `--summary`): alias for the structured
-        // --changelog-json document so agents have a single --format flag.
-        const summaryOption = booleanOption(ctx.options, "summary", "summary");
 
         // OPT-IN (`--summary`): compact one-line-per-change output for quick
         // agent scanning. Never writes a file.
@@ -402,8 +474,7 @@ export default defineExtension({
         // OPT-IN (`--changelog-json` or `--format json`): structured document;
         // never writes a file. `--suggest-semver` keeps its dedicated JSON shape
         // below instead of being aliased to the full document.
-        const suggestSemverOption = booleanOption(ctx.options, "suggest-semver", "suggestSemver");
-        if (booleanOption(ctx.options, "changelog-json", "changelogJson") || (wantsJsonFormat && !suggestSemverOption)) {
+        if (changelogJson) {
           const document = buildChangelogDocument(generationOptions);
           return renderedCommandResult({
             document,
@@ -425,12 +496,13 @@ export default defineExtension({
           });
         }
 
-        const generated = createChangelog(generationOptions);
-
         if (stdout) {
-          const merged = mode === "prepend"
-            ? mergeChangelog(undefined, generated.markdown, { title: titleOption })
-            : { markdown: generated.markdown, action: "replaced" as const, changed: true };
+          const generated = createChangelog(generationOptions);
+          const merged = checkPreview
+            ? writeChangelog({ ...generationOptions, output, mode, check, checkPending })
+            : mode === "prepend"
+              ? mergeChangelog(undefined, generated.markdown, { title: titleOption })
+              : { markdown: generated.markdown, action: "replaced" as const, changed: true };
           return {
             changelog: merged.markdown,
             action: merged.action,
@@ -450,22 +522,63 @@ export default defineExtension({
         });
         if (result.changed && check) {
           const committed = existsSync(result.output) ? readFileSync(result.output, "utf-8") : "";
-          const drift = diagnoseCheckDrift(committed, result.markdown, RENDERING_VERSION, HISTORICAL_RENDERING_VERSIONS.map((version) => ({
-            version, changedIn: RENDERING_PROFILES[version].changedIn,
-            render: () => writeChangelog({ ...generationOptions, output, mode, check: true }, version).markdown,
-          })));
-          const { classification } = drift;
           const parsed = canonicalRegenerationOptions(ctx.options, generateCommand.flags ?? []);
-          const guidance = classification === "tracker_changed" ? undefined : regenerationCommand(parsed, ["pm", "--path", ctx.pm_root, ...(ctx.global.json ? ["--json"] : []), "changelog", "generate"]);
-          const diagnosis = `Drift classification: ${classification}.${classification === "rendering_changed" ? ` The generator's rendering changed in ${drift.changedIn} (matches rendering profile ${drift.comparedVersion}).` : ""}${classification === "tracker_changed" ? trackerReorderExplanation(committed, result.markdown) : ""}`;
-          const remedy = guidance ? ` ${guidance.message} this is a one-time regeneration after a pm-changelog upgrade.` : "";
-          throw new PmCliError(`Changelog is out of date: ${result.output}\n${diagnosis}${remedy}`, EXIT_CODE.GENERIC_FAILURE, {
-            code: classification, required: guidance?.command, verification_errors: [`rendering_version=${RENDERING_VERSION}`, `previous_rendering_version=${PREVIOUS_RENDERING_VERSION}`, ...(drift.changedIn ? [`rendering_changed_in=${drift.changedIn}`, `compared_rendering_version=${drift.comparedVersion}`] : []), ...(guidance ? [`regeneration_argv=${JSON.stringify(guidance.argv)}`] : [])],
+          const { classification, explanation: driftExplanation, details, guidance } = describeCheckDrift(committed, result.markdown,
+            { ...generationOptions, output, mode, checkPending }, parsed, extensionRegenerationInvocation(ctx.pm_root, ctx.global.json), extensionRegenerationInvocation(ctx.pm_root, true));
+          // Keep the host from echoing a second, unbounded copy of the input.
+          const privateReplay = guidance
+            ? guidance.omission_reason === "credentials"
+            : regenerationOptionsCarryCredentials(parsed);
+          const recovery = {
+            recovery_mode: "compact" as const,
+            attempted_command: privateReplay ? "pm changelog generate [arguments withheld]" : "pm changelog generate [original arguments]",
+            normalized_args: ["changelog", "generate"],
+            suggested_retry: privateReplay ? "pm changelog generate --help" : undefined,
+          };
+          const facts = [`rendering_version=${details.rendering_version}`, `previous_rendering_version=${details.previous_rendering_version}`,
+            ...(details.rendering_changed_in ? [`rendering_changed_in=${details.rendering_changed_in}`, `compared_rendering_version=${details.compared_rendering_version}`] : [])];
+          const verificationErrors = guidance && classification !== "tracker_changed"
+            ? [...facts, `regeneration_argv=${guidance.argv_json}`, `regeneration_shell=${guidance.shell}`]
+            : facts;
+          const title = `Changelog is out of date: ${result.output}`;
+          const remedy = guidance?.command
+            ? " Use the supplied regeneration command."
+            : guidance ? ` ${guidance.message}` : `\n${details.remedy}`;
+          const detail = `${title}\n${driftExplanation}${remedy}`;
+          // The budget that fits the payload must be the one the host emits with:
+          // `--output-format json` is a JSON encoding even without `--json`.
+          const json = ctx.global.json || ctx.global.outputFormat === "json";
+          const structured = json || ctx.global.outputFormat;
+          const fullDetails = structured ? hostedDriftReceiptDetails(details, guidance) : undefined;
+          const fits = hostedDriftPayloadFits({ title, detail, required: guidance?.command, verification_errors: verificationErrors,
+            details: fullDetails }, json);
+          const rerunOriginal = !fits && guidance !== undefined && !privateReplay;
+          const action = {
+            required: rerunOriginal ? RERUN_ORIGINAL_REGENERATION : guidance?.command,
+            verification_errors: rerunOriginal ? [...facts, "regeneration_replay=rerun_original"] : verificationErrors,
+          };
+          // A withheld replay stays atomic: the structured receipt drops every
+          // regeneration field with it instead of leaking the oversized argv.
+          const compactManual = !fits && guidance === undefined;
+          const receiptDetails = rerunOriginal || compactManual
+            ? { drift: details.drift, rendering_version: details.rendering_version, previous_rendering_version: details.previous_rendering_version,
+              ...(details.rendering_changed_in ? { rendering_changed_in: details.rendering_changed_in, compared_rendering_version: details.compared_rendering_version } : {}) }
+            : fullDetails;
+          const compactRemedy = compactManual ? "\nRemedy: Manual repair required. Review a read-only check preview."
+            : rerunOriginal ? "" : remedy;
+          const message = fits ? detail : compactHostedDriftDetail(title, `${driftExplanation}${compactRemedy}`,
+            { ...action, details: receiptDetails }, json);
+          // The default text diagnostic stays compact; the structured details
+          // travel only with an encoding the host renders within its own budget.
+          throw new PmCliError(message, EXIT_CODE.GENERIC_FAILURE, {
+            code: classification, ...action, recovery,
+            ...(structured ? { details: receiptDetails } : {}),
           });
         }
-        if (result.classification) console.error(PENDING_ONLY_MESSAGE);
+        const pendingMessage = (result.message ?? PENDING_ONLY_MESSAGE) + "\n" + PENDING_ONLY_REMEDY;
+        if (result.classification) console.error(pendingMessage);
         return {
-          ...(result.classification ? { classification: result.classification, message: PENDING_ONLY_MESSAGE } : {}),
+          ...(result.classification ? { classification: result.classification, message: pendingMessage, remedy: PENDING_ONLY_REMEDY } : {}),
           file: result.output,
           action: result.action,
           changed: result.changed,
@@ -840,6 +953,9 @@ function parseBodyPreviewOption(options: Record<string, unknown>): number | unde
 
 /** Internal behavior surface used by package-local extension coverage tests. */
 export const extensionTestSurface = {
+  extensionRegenerationCommand,
+  hostedDriftPayloadFits,
+  compactHostedDriftDetail,
   bodyEnrichmentDependencies: BODY_ENRICHMENT_DEPENDENCIES,
   booleanOption,
   enrichItemBodies,

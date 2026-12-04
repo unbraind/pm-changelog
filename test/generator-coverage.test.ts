@@ -574,26 +574,21 @@ describe("generator: bracketed and Unreleased heading insertion", () => {
     }
   });
 
-  it("matches release headings across CR-only and Unicode line terminators", () => {
-    // findMarkdownHeadings must treat every ECMAScript line terminator as a
-    // boundary, not only \n. A CR-only document and \u2028 separators exercise
-    // the general terminator path; the old \n-only scan saw the whole document
-    // as one line and never matched the existing release, so replace would
-    // duplicate instead of merging.
-    for (const terminator of ["\r", "\u2028", "\u2029"]) {
-      const existing = [`# Changelog`, ``, `## 1.0.0 - 2026-01-01`, ``, `### Fixed`, ``, `- Old`].join(terminator);
-      const generated = "# Changelog\n\n## 1.0.0 - 2026-01-01\n\n### Fixed\n\n- New\n";
+  it("accepts bare CR heading boundaries and leaves Unicode separators as text", () => {
+    const generated = "# Changelog\n\n## 1.0.0 - 2026-01-01\n\n### Fixed\n\n- New\n";
+    const original = ["# Changelog", "", "## 1.0.0 - 2026-01-01", "", "### Fixed", "", "- Old"];
+    for (const terminator of ["\r", "\r\n"]) {
+      const existing = original.join(terminator) + terminator;
       const merged = mergeChangelog(existing, generated);
-      ok(merged.markdown.includes("- New"), `CR/Unicode terminator did not merge: ${JSON.stringify(terminator)}`);
-      ok(!merged.markdown.includes("- Old"), `CR/Unicode terminator left the old entry: ${JSON.stringify(terminator)}`);
+      ok(merged.markdown.includes("- New"));
+      ok(!merged.markdown.includes("- Old"));
     }
-    // A bare CR at the very end (no following code unit) exercises the
-    // lineStart < markdown.length guard in the \r\n advance, where the
-    // short-circuit must stop without indexing past the end.
-    const trailingCr = "# Changelog\r\r## 1.0.0 - 2026-01-01\r\r### Fixed\r\r- Old\r";
-    const trailingMerged = mergeChangelog(trailingCr, "# Changelog\n\n## 1.0.0 - 2026-01-01\n\n### Fixed\n\n- New\n");
-    ok(trailingMerged.markdown.includes("- New"), "trailing bare CR did not merge");
-    ok(!trailingMerged.markdown.includes("- Old"), "trailing bare CR left the old entry");
+    for (const character of ["\u2028", "\u2029"]) {
+      const nonHeading = `Content ${character}## 1.0.0${character} - Old`;
+      const merged = mergeChangelog(`# Changelog\n\n${nonHeading}\n`, generated);
+      ok(merged.markdown.includes("- New"));
+      ok(merged.markdown.includes(nonHeading));
+    }
   });
 });
 
