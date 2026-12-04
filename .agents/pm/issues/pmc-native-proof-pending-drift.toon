@@ -1,0 +1,14 @@
+id: pmc-native-proof-pending-drift
+title: Align native tracker revert proof with pending-only drift
+description: "The independent native tracker proof reaches the expected three reverted failures, then requires the obsolete Changelog is out of date diagnostic. Main b400c9f7e00484d804b67dc03e405d0154db3447 reproduces the pending_only advisory for the first reverted case. Update the proof to verify the current diagnostic and preserve exact failed test identities, fixed controls and restored controls."
+type: Issue
+status: open
+priority: 2
+tags[2]: changelog,tests
+created_at: "2026-12-04T23:57:31.809Z"
+updated_at: "2026-12-04T23:57:33.108Z"
+author: codex-sol
+files[2]{path,scope}:
+  scripts/prove-include-empty-tracker-revert.ts,project
+  test/include-empty-tracker.test.ts,project
+body: ""
