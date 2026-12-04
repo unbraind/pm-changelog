@@ -10,8 +10,9 @@
 
 ### Dependencies
 
+- Bump @unbrained/pm-cli to 2026.12.3 (tar 8)
+- Bump unbraind/pm-ops/.github/workflows/daily-release.yml from 2026.11.14 to 2026.11.22 ([#380](https://github.com/unbraind/pm-changelog/pull/380))
 - Bump marked ([#416](https://github.com/unbraind/pm-changelog/pull/416))
-- Bump unbraind/pm-ops/.github/workflows/daily-release.yml
 
 ## 2026.12.4 - 2026-12-04
 
