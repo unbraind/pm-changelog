@@ -1985,7 +1985,8 @@ function isEmptyUnreleasedBody(markdown: string): boolean {
   let end = markdown.length;
   while (start < end && isMarkdownWhitespace(markdown[start]!)) start++;
   while (end > start && isMarkdownWhitespace(markdown[end - 1]!)) end--;
-  return start === end || markdown.slice(start, end) === "No changes.";
+  const trimmed = markdown.slice(start, end);
+  return trimmed === "" || trimmed === "No changes.";
 }
 
 /** Split once at release headings and merge new headings around the published

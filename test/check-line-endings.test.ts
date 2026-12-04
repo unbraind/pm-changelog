@@ -95,6 +95,10 @@ test("mutable milestone replacement keeps the checkout line ending through previ
     items: [{ id: "delivery", title: "Current delivery", milestone: "Sprint 1", status: "closed" }] };
   const clean = writeChangelog(options).markdown;
   assert.match(clean, /^## Sprint 1$/m);
+  writeFileSync(output, "# Changelog");
+  const withoutEnding = writeChangelog(options);
+  assert.equal(withoutEnding.action, "replaced");
+  assert.equal(withoutEnding.markdown, clean);
   for (const ending of ["\r\n", "\r", "\n"]) {
     const expected = clean.replaceAll("\n", ending);
     const before = expected.replace("Current delivery", "Stale delivery");
