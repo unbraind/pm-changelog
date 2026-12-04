@@ -331,8 +331,18 @@ Dependabot subjects. Notes appear last in markdown, structured JSON (`dependenci
 `--group-by release` or `milestone`, which have no git window.
 
 Ranges run from the previous tag (exclusive) to the release tag, or `HEAD` for a pending release.
-An explicit `--until` also bounds the single-window range. Orphaned tags fall back to window timestamps.
-Dependabot PR links derive from a GitHub `--item-url-base`; descriptions are escaped literal text.
+The range includes reachable non-merge commits through either parent of a merge. An explicit
+`--until` also bounds the single-window range. Orphaned tags fall back to window timestamps.
+Notes retain version ranges from commit subjects and link a known PR number when
+`--item-url-base` points to GitHub. Descriptions are escaped literal text.
+
+With `--mode replace --all-release-tags --release-version-from-package`, use pm-changelog
+**2026.12.4 or newer** for both published-block preservation and advisory pending checks.
+When the only difference after a Dependabot squash is a version range or PR number added
+to a note in `Unreleased` or a prepared, untagged release, `--check` passes with
+`pending_only`. This also applies with `--respect-item-release`. Full regeneration
+writes the completed pending entry.
+Use `--check-pending` to enforce the pending notes during checks.
 
 `--stdout --limit 1` with a requested pending version returns that version's own section. If no section
 survives selection, the CLI exits non-zero with typed `MISSING_REQUESTED_RELEASE` before writing output;
