@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { childEnvironment } from "./support/child-environment.ts";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -20,7 +21,7 @@ async function registryFixture(t: TestContext) {
   writeFileSync(join(cwd, "package.json"), JSON.stringify({ name: "fixture", version: "2.0.0" }));
   /** Commit exactly the fixture's package and tracker at the publication second. */
   const commit = () => {
-    const options = { cwd, env: { ...fixtureEnvironment(), GIT_AUTHOR_DATE: "2026-11-03T00:00:00Z", GIT_COMMITTER_DATE: "2026-11-03T00:00:00Z" }, encoding: "utf8" as const, stdio: "pipe" as const };
+    const options = { cwd, env: childEnvironment({ ...fixtureEnvironment(), GIT_AUTHOR_DATE: "2026-11-03T00:00:00Z", GIT_COMMITTER_DATE: "2026-11-03T00:00:00Z" }), encoding: "utf8" as const, stdio: "pipe" as const };
     execFileSync("git", ["add", "package.json", ".agents"], options);
     execFileSync("git", ["-c", "user.name=unbrained", "-c", "user.email=1153461+unbraind@users.noreply.github.com", "commit", "--allow-empty", "-m", "Capture publication registry"], options);
     return execFileSync("git", ["rev-parse", "HEAD"], options).trim();

@@ -1,6 +1,7 @@
 import { testDepth } from "./support/depth.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { childEnvironment } from "./support/child-environment.ts";
 import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -148,17 +149,17 @@ test("standalone and registered host paths enforce the same owning release in JS
     await assert.rejects(runRegisteredCommandForTest(activation.commands, { command: "changelog corrections", pmRoot: root, args: ["append"], options: { input: file, format } }), wrongRelease);
     for (const command of [[resolve("dist/cli.js"), "corrections", "--pm-root", root], [resolve("node_modules/@unbrained/pm-cli/dist/cli.js"), "--path", root, "changelog", "corrections"]]) {
       for (const action of [["view", "--release", captures[2].name, "--item", "own-early"], ["append", "--input", file]]) {
-        const refused = spawnSync(process.execPath, [...command, ...action, "--format", format], { cwd, env: childEnv, encoding: "utf8" });
+        const refused = spawnSync(process.execPath, [...command, ...action, "--format", format], { cwd, env: childEnvironment(childEnv), encoding: "utf8" });
         assert.notEqual(refused.status, 0, refused.stdout); assert.match(refused.stderr, /correction_missing/);
       }
-      const viewed = spawnSync(process.execPath, [...command, "view", "--release", captures[1].name, "--item", "own-early", "--format", format], { cwd, env: childEnv, encoding: "utf8" });
+      const viewed = spawnSync(process.execPath, [...command, "view", "--release", captures[1].name, "--item", "own-early", "--format", format], { cwd, env: childEnvironment(childEnv), encoding: "utf8" });
       assert.equal(viewed.status, 0, viewed.stderr);
       assert.equal((format === "json" ? JSON.parse(viewed.stdout) : decode(viewed.stdout) as { original: string }).original, "Active early");
     }
   }
-  const generated = spawnSync(process.execPath, [resolve("dist/cli.js"), "--pm-root", root, "--milestones", "--stdout"], { cwd, env: childEnv, encoding: "utf8" });
+  const generated = spawnSync(process.execPath, [resolve("dist/cli.js"), "--pm-root", root, "--milestones", "--stdout"], { cwd, env: childEnvironment(childEnv), encoding: "utf8" });
   assert.equal(generated.status, 0, generated.stderr); assert.match(generated.stdout, /Active custom/); assert.doesNotMatch(generated.stdout, /Edited after publication/);
-  const filtered = spawnSync(process.execPath, [resolve("dist/cli.js"), "--pm-root", root, "--milestones", "--stdout", "--status", "open"], { cwd, env: childEnv, encoding: "utf8" });
+  const filtered = spawnSync(process.execPath, [resolve("dist/cli.js"), "--pm-root", root, "--milestones", "--stdout", "--status", "open"], { cwd, env: childEnvironment(childEnv), encoding: "utf8" });
   assert.equal(filtered.status, 0, filtered.stderr); assert.match(filtered.stdout, /Active never/); assert.doesNotMatch(filtered.stdout, /Active custom/);
   const host = await runRegisteredCommandForTest(activation.commands, { command: "changelog generate", pmRoot: root, options: { milestones: true, stdout: true } });
   assert.ok(host.result && typeof host.result === "object" && "changelog" in host.result); assert.match(String(host.result.changelog), /Active custom/);

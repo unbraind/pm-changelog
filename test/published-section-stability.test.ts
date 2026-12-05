@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
+import { childEnvironment } from "./support/child-environment.ts";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -40,10 +41,10 @@ function publishedFixture(t: { after: (fn: () => void) => void }) {
     GIT_AUTHOR_NAME: "Fixture", GIT_COMMITTER_NAME: "Fixture",
     GIT_AUTHOR_EMAIL: "fixture@example.invalid", GIT_COMMITTER_EMAIL: "fixture@example.invalid",
   };
-  const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, env, encoding: "utf8", stdio: "pipe" }).trim();
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, env: childEnvironment(env), encoding: "utf8", stdio: "pipe" }).trim();
   const commit = (subject: string, date: string) => {
     execFileSync("git", ["-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", subject], {
-      cwd: dir, env: { ...env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date }, stdio: "pipe",
+      cwd: dir, env: childEnvironment({ ...env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date }), stdio: "pipe",
     });
   };
   const writePackage = (version: string) => writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "fixture", version }));
@@ -65,7 +66,7 @@ function publishedFixture(t: { after: (fn: () => void) => void }) {
     resolve("src/cli.ts"), "--input", "items.json", "--all-release-tags",
     "--release-version-from-package", "--date-from-version", "--respect-item-release",
     ...flags,
-  ], { cwd: dir, env, encoding: "utf8" });
+  ], { cwd: dir, env: childEnvironment(env), encoding: "utf8" });
   const read = () => readFileSync(join(dir, "CHANGELOG.md"), "utf8");
   /** The published section's bytes exactly as committed at the tag. */
   const publishedSection = () => `## 2026.11.11 - 2026-11-11\n\n### Dependencies\n\n${PUBLISHED_DEPENDENCY_BULLETS.join("\n")}\n`;

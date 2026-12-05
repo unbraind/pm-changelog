@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { childEnvironment } from "./support/child-environment.ts";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
@@ -43,7 +44,7 @@ test("every standalone projection follows forwarded tracker identity and SDK pat
   // Explicit cwd lookup needs no ambient PM_PATH; forwarded selections must override it.
   for (const selector of selectors) {
     const run = (args: string[]): string => {
-      const result = spawnSync(process.execPath, [resolve("dist/cli.js"), ...selector, ...args], { cwd: local, env: { ...childEnv, ...(selector[0] === "--pm-cwd" ? { PM_PATH: "" } : {}) }, encoding: "utf8" });
+      const result = spawnSync(process.execPath, [resolve("dist/cli.js"), ...selector, ...args], { cwd: local, env: childEnvironment({ ...childEnv, ...(selector[0] === "--pm-cwd" ? { PM_PATH: "" } : {}) }), encoding: "utf8" });
       assert.equal(result.status, 0, result.stderr); return result.stdout;
     };
     const doc = JSON.parse(run(["--changelog-json", "--explain"]));

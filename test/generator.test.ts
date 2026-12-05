@@ -4,6 +4,7 @@ import { initGitFixture, cloneGitFixture, removeGitFixture } from "./git-fixture
 import assert from "node:assert/strict";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { execFileSync, spawnSync } from "node:child_process";
+import { childEnvironment } from "./support/child-environment.ts";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -519,11 +520,11 @@ test("resolveReleaseTagWindows derives newest-first git tag windows", (t) => {
   execFileSync("git", ["commit", "-m", "one"], {
     cwd: dir,
     encoding: "utf-8",
-    env: {
+    env: childEnvironment({
       ...process.env,
       GIT_AUTHOR_DATE: "2026-05-10T12:00:00Z",
       GIT_COMMITTER_DATE: "2026-05-10T12:00:00Z",
-    },
+    }),
   });
   execFileSync("git", ["tag", "v1.1.0"], { cwd: dir, encoding: "utf-8" });
 
@@ -533,11 +534,11 @@ test("resolveReleaseTagWindows derives newest-first git tag windows", (t) => {
   execFileSync("git", ["commit", "-m", "side"], {
     cwd: dir,
     encoding: "utf-8",
-    env: {
+    env: childEnvironment({
       ...process.env,
       GIT_AUTHOR_DATE: "2026-05-30T12:00:00Z",
       GIT_COMMITTER_DATE: "2026-05-30T12:00:00Z",
-    },
+    }),
   });
   execFileSync("git", ["tag", "v9.9.9"], { cwd: dir, encoding: "utf-8" });
   execFileSync("git", ["switch", defaultBranch], { cwd: dir, encoding: "utf-8" });
@@ -547,19 +548,19 @@ test("resolveReleaseTagWindows derives newest-first git tag windows", (t) => {
   execFileSync("git", ["commit", "-m", "two"], {
     cwd: dir,
     encoding: "utf-8",
-    env: {
+    env: childEnvironment({
       ...process.env,
       GIT_AUTHOR_DATE: "2026-05-17T12:00:00Z",
       GIT_COMMITTER_DATE: "2026-05-17T12:00:00Z",
-    },
+    }),
   });
   execFileSync("git", ["tag", "-a", "v1.2.0", "-m", "two"], {
     cwd: dir,
     encoding: "utf-8",
-    env: {
+    env: childEnvironment({
       ...process.env,
       GIT_COMMITTER_DATE: "2026-05-20T12:00:00Z",
-    },
+    }),
   });
 
   const windows = resolveReleaseTagWindows({
@@ -593,7 +594,7 @@ test("resolveReleaseTagWindows includes orphaned tags only when opted in", (t) =
   execFileSync("git", ["commit", "-m", "main"], {
     cwd: dir,
     encoding: "utf-8",
-    env: { ...process.env, GIT_AUTHOR_DATE: "2026-06-01T12:00:00Z", GIT_COMMITTER_DATE: "2026-06-01T12:00:00Z" },
+    env: childEnvironment({ ...process.env, GIT_AUTHOR_DATE: "2026-06-01T12:00:00Z", GIT_COMMITTER_DATE: "2026-06-01T12:00:00Z" }),
   });
   execFileSync("git", ["tag", "v2026.6.1"], { cwd: dir, encoding: "utf-8" });
 
@@ -604,7 +605,7 @@ test("resolveReleaseTagWindows includes orphaned tags only when opted in", (t) =
   execFileSync("git", ["commit", "-m", "old"], {
     cwd: dir,
     encoding: "utf-8",
-    env: { ...process.env, GIT_AUTHOR_DATE: "2026-05-15T12:00:00Z", GIT_COMMITTER_DATE: "2026-05-15T12:00:00Z" },
+    env: childEnvironment({ ...process.env, GIT_AUTHOR_DATE: "2026-05-15T12:00:00Z", GIT_COMMITTER_DATE: "2026-05-15T12:00:00Z" }),
   });
   execFileSync("git", ["tag", "v2026.5.15"], { cwd: dir, encoding: "utf-8" });
 
@@ -631,7 +632,7 @@ test("resolveReleaseTagWindows keeps a merged tag when no tag contains HEAD", (t
   execFileSync("git", ["commit", "-m", "tagged"], {
     cwd: dir,
     encoding: "utf-8",
-    env: { ...process.env, GIT_AUTHOR_DATE: "2026-06-01T12:00:00Z", GIT_COMMITTER_DATE: "2026-06-01T12:00:00Z" },
+    env: childEnvironment({ ...process.env, GIT_AUTHOR_DATE: "2026-06-01T12:00:00Z", GIT_COMMITTER_DATE: "2026-06-01T12:00:00Z" }),
   });
   execFileSync("git", ["tag", "v2026.6.1"], { cwd: dir, encoding: "utf-8" });
   writeFileSync(join(dir, "file.txt"), "later\n");
@@ -639,7 +640,7 @@ test("resolveReleaseTagWindows keeps a merged tag when no tag contains HEAD", (t
   execFileSync("git", ["commit", "-m", "later"], {
     cwd: dir,
     encoding: "utf-8",
-    env: { ...process.env, GIT_AUTHOR_DATE: "2026-06-02T12:00:00Z", GIT_COMMITTER_DATE: "2026-06-02T12:00:00Z" },
+    env: childEnvironment({ ...process.env, GIT_AUTHOR_DATE: "2026-06-02T12:00:00Z", GIT_COMMITTER_DATE: "2026-06-02T12:00:00Z" }),
   });
 
   const windows = resolveReleaseTagWindows({ cwd: dir, includeOrphaned: true });
@@ -659,7 +660,7 @@ test("resolveReleaseTagWindows ignores a descendant release when recovering orph
   execFileSync("git", ["commit", "-m", "reachable"], {
     cwd: dir,
     encoding: "utf-8",
-    env: { ...process.env, GIT_AUTHOR_DATE: "2026-06-01T12:00:00Z", GIT_COMMITTER_DATE: "2026-06-01T12:00:00Z" },
+    env: childEnvironment({ ...process.env, GIT_AUTHOR_DATE: "2026-06-01T12:00:00Z", GIT_COMMITTER_DATE: "2026-06-01T12:00:00Z" }),
   });
   execFileSync("git", ["tag", "v2026.6.1"], { cwd: dir, encoding: "utf-8" });
   const older = execFileSync("git", ["rev-parse", "HEAD"], { cwd: dir, encoding: "utf-8" }).trim();
@@ -670,7 +671,7 @@ test("resolveReleaseTagWindows ignores a descendant release when recovering orph
   execFileSync("git", ["commit", "-m", "old"], {
     cwd: dir,
     encoding: "utf-8",
-    env: { ...process.env, GIT_AUTHOR_DATE: "2026-05-15T12:00:00Z", GIT_COMMITTER_DATE: "2026-05-15T12:00:00Z" },
+    env: childEnvironment({ ...process.env, GIT_AUTHOR_DATE: "2026-05-15T12:00:00Z", GIT_COMMITTER_DATE: "2026-05-15T12:00:00Z" }),
   });
   execFileSync("git", ["tag", "v2026.5.15"], { cwd: dir, encoding: "utf-8" });
   execFileSync("git", ["switch", defaultBranch], { cwd: dir, encoding: "utf-8" });
@@ -680,7 +681,7 @@ test("resolveReleaseTagWindows ignores a descendant release when recovering orph
   execFileSync("git", ["commit", "-m", "later release"], {
     cwd: dir,
     encoding: "utf-8",
-    env: { ...process.env, GIT_AUTHOR_DATE: "2026-06-02T12:00:00Z", GIT_COMMITTER_DATE: "2026-06-02T12:00:00Z" },
+    env: childEnvironment({ ...process.env, GIT_AUTHOR_DATE: "2026-06-02T12:00:00Z", GIT_COMMITTER_DATE: "2026-06-02T12:00:00Z" }),
   });
   execFileSync("git", ["tag", "v2026.6.2"], { cwd: dir, encoding: "utf-8" });
   execFileSync("git", ["checkout", "--detach", older], { cwd: dir, encoding: "utf-8" });
@@ -707,7 +708,7 @@ test("resolveReleaseTagWindows keeps unpadded calendar pending headings", (t) =>
   execFileSync("git", ["commit", "-m", "one"], {
     cwd: dir,
     encoding: "utf-8",
-    env: { ...process.env, GIT_AUTHOR_DATE: "2026-05-24T12:00:00Z", GIT_COMMITTER_DATE: "2026-05-24T12:00:00Z" },
+    env: childEnvironment({ ...process.env, GIT_AUTHOR_DATE: "2026-05-24T12:00:00Z", GIT_COMMITTER_DATE: "2026-05-24T12:00:00Z" }),
   });
   // Legacy zero-padded tag, as published before the unpadded convention.
   execFileSync("git", ["tag", "v2026.05.24"], { cwd: dir, encoding: "utf-8" });
@@ -743,7 +744,7 @@ test("resolveReleaseTagWindows dedupes a pending version against a padded tag", 
   execFileSync("git", ["commit", "-m", "one"], {
     cwd: dir,
     encoding: "utf-8",
-    env: { ...process.env, GIT_AUTHOR_DATE: "2026-05-24T12:00:00Z", GIT_COMMITTER_DATE: "2026-05-24T12:00:00Z" },
+    env: childEnvironment({ ...process.env, GIT_AUTHOR_DATE: "2026-05-24T12:00:00Z", GIT_COMMITTER_DATE: "2026-05-24T12:00:00Z" }),
   });
   execFileSync("git", ["tag", "v2026.05.24"], { cwd: dir, encoding: "utf-8" });
 
@@ -776,7 +777,7 @@ test("resolveReleaseTagWindows renders a padded calendar tag with an unpadded he
   execFileSync("git", ["commit", "-m", "one"], {
     cwd: dir,
     encoding: "utf-8",
-    env: { ...process.env, GIT_AUTHOR_DATE: "2026-06-09T12:00:00Z", GIT_COMMITTER_DATE: "2026-06-09T12:00:00Z" },
+    env: childEnvironment({ ...process.env, GIT_AUTHOR_DATE: "2026-06-09T12:00:00Z", GIT_COMMITTER_DATE: "2026-06-09T12:00:00Z" }),
   });
   execFileSync("git", ["tag", "v2026.06.09"], { cwd: dir, encoding: "utf-8" });
 
@@ -801,7 +802,7 @@ test("resolveReleaseTagWindows preserves a pre-release suffix while unpadding", 
   execFileSync("git", ["commit", "-m", "one"], {
     cwd: dir,
     encoding: "utf-8",
-    env: { ...process.env, GIT_AUTHOR_DATE: "2026-06-09T12:00:00Z", GIT_COMMITTER_DATE: "2026-06-09T12:00:00Z" },
+    env: childEnvironment({ ...process.env, GIT_AUTHOR_DATE: "2026-06-09T12:00:00Z", GIT_COMMITTER_DATE: "2026-06-09T12:00:00Z" }),
   });
   execFileSync("git", ["tag", "v2026.06.09-1"], { cwd: dir, encoding: "utf-8" });
 
@@ -2071,7 +2072,7 @@ test("CLI writes GitHub Actions outputs", () => {
     ],
     {
       cwd: process.cwd(),
-      env: { ...process.env, GITHUB_OUTPUT: githubOutput },
+      env: childEnvironment({ ...process.env, GITHUB_OUTPUT: githubOutput }),
       encoding: "utf-8",
     }
   );
@@ -2106,7 +2107,7 @@ test("CLI can append generated markdown to GitHub step summary", () => {
     ],
     {
       cwd: process.cwd(),
-      env: { ...process.env, GITHUB_STEP_SUMMARY: stepSummary },
+      env: childEnvironment({ ...process.env, GITHUB_STEP_SUMMARY: stepSummary }),
       encoding: "utf-8",
     }
   );
@@ -2163,22 +2164,22 @@ test("CLI can derive package release version and git tag range", (t) => {
   execFileSync("git", ["add", "."], { cwd: dir, encoding: "utf-8" });
   execFileSync("git", ["commit", "-m", "one"], {
     cwd: dir,
-    env: {
+    env: childEnvironment({
       ...process.env,
       GIT_AUTHOR_DATE: "2026-05-01T00:00:00Z",
       GIT_COMMITTER_DATE: "2026-05-01T00:00:00Z",
-    },
+    }),
     encoding: "utf-8",
   });
   execFileSync("git", ["tag", "v1.1.0"], { cwd: dir, encoding: "utf-8" });
   writeFileSync(join(dir, "file.txt"), "two\n", "utf-8");
   execFileSync("git", ["commit", "-am", "two"], {
     cwd: dir,
-    env: {
+    env: childEnvironment({
       ...process.env,
       GIT_AUTHOR_DATE: "2026-05-10T00:00:00Z",
       GIT_COMMITTER_DATE: "2026-05-10T00:00:00Z",
-    },
+    }),
     encoding: "utf-8",
   });
   execFileSync("git", ["tag", "v1.2.0"], { cwd: dir, encoding: "utf-8" });
@@ -2245,22 +2246,22 @@ test("CLI derives release heading date from existing package tag without limitin
   execFileSync("git", ["add", "."], { cwd: dir, encoding: "utf-8" });
   execFileSync("git", ["commit", "-m", "one"], {
     cwd: dir,
-    env: {
+    env: childEnvironment({
       ...process.env,
       GIT_AUTHOR_DATE: "2026-05-03T00:00:00Z",
       GIT_COMMITTER_DATE: "2026-05-03 14:00:00 +0000",
-    },
+    }),
     encoding: "utf-8",
   });
   execFileSync("git", ["tag", "v1.2.0"], { cwd: dir, encoding: "utf-8" });
   writeFileSync(join(dir, "file.txt"), "two\n", "utf-8");
   execFileSync("git", ["commit", "-am", "two"], {
     cwd: dir,
-    env: {
+    env: childEnvironment({
       ...process.env,
       GIT_AUTHOR_DATE: "2026-05-11T00:00:00Z",
       GIT_COMMITTER_DATE: "2026-05-11 14:00:00 +0000",
-    },
+    }),
     encoding: "utf-8",
   });
   execFileSync("git", ["tag", "v1.3.0"], { cwd: dir, encoding: "utf-8" });
@@ -2316,14 +2317,14 @@ function createTagHistorySourceRepo(dir: string): void {
   execFileSync("git", ["add", "."], { cwd: dir, encoding: "utf-8" });
   execFileSync("git", ["commit", "-m", "one"], {
     cwd: dir,
-    env: { ...process.env, GIT_AUTHOR_DATE: "2026-05-01T00:00:00Z", GIT_COMMITTER_DATE: "2026-05-01T00:00:00Z" },
+    env: childEnvironment({ ...process.env, GIT_AUTHOR_DATE: "2026-05-01T00:00:00Z", GIT_COMMITTER_DATE: "2026-05-01T00:00:00Z" }),
     encoding: "utf-8",
   });
   execFileSync("git", ["tag", "v1.1.0"], { cwd: dir, encoding: "utf-8" });
   writeFileSync(join(dir, "file.txt"), "two\n", "utf-8");
   execFileSync("git", ["commit", "-am", "two"], {
     cwd: dir,
-    env: { ...process.env, GIT_AUTHOR_DATE: "2026-05-10T00:00:00Z", GIT_COMMITTER_DATE: "2026-05-10T00:00:00Z" },
+    env: childEnvironment({ ...process.env, GIT_AUTHOR_DATE: "2026-05-10T00:00:00Z", GIT_COMMITTER_DATE: "2026-05-10T00:00:00Z" }),
     encoding: "utf-8",
   });
   execFileSync("git", ["tag", "v1.2.0"], { cwd: dir, encoding: "utf-8" });
@@ -2495,11 +2496,11 @@ test("resolveReleaseContext keeps full-clone and zero-tag first-release behavior
   writeFileSync(join(firstDir, "file.txt"), "two\n", "utf-8");
   execFileSync("git", ["commit", "-am", "release"], {
     cwd: firstDir,
-    env: {
+    env: childEnvironment({
       ...process.env,
       GIT_AUTHOR_DATE: "2026-08-12T23:30:00+02:00",
       GIT_COMMITTER_DATE: "2026-08-12T23:30:00+02:00",
-    },
+    }),
     encoding: "utf-8",
   });
   execFileSync("git", ["tag", "v2026.8.8"], {
@@ -2604,11 +2605,11 @@ test("pending all-release-tags output is byte-identical after tagging the releas
   execFileSync("git", ["commit", "-m", "release"], {
     cwd: directory,
     encoding: "utf-8",
-    env: {
+    env: childEnvironment({
       ...process.env,
       GIT_AUTHOR_DATE: "2026-08-30T12:00:00Z",
       GIT_COMMITTER_DATE: "2026-08-30T12:00:00Z",
-    },
+    }),
   });
 
   const input = join(directory, "items.json");
@@ -2631,7 +2632,7 @@ test("pending all-release-tags output is byte-identical after tagging the releas
   const generate = (): string => execFileSync(process.execPath, command, {
     cwd: directory,
     encoding: "utf-8",
-    env: { ...process.env, TZ: "UTC" },
+    env: childEnvironment({ ...process.env, TZ: "UTC" }),
   });
 
   const beforeTag = generate();
@@ -2661,11 +2662,11 @@ test("--no-pending-release keeps a never-released package version out of the hea
   execFileSync("git", ["commit", "-m", "work"], {
     cwd: directory,
     encoding: "utf-8",
-    env: {
+    env: childEnvironment({
       ...process.env,
       GIT_AUTHOR_DATE: "2026-07-30T12:00:00Z",
       GIT_COMMITTER_DATE: "2026-07-30T12:00:00Z",
-    },
+    }),
   });
   // Placeholder version that has never been released: no tag exists for it.
   writeFileSync(
@@ -2694,7 +2695,7 @@ test("--no-pending-release keeps a never-released package version out of the hea
   ], {
     cwd: directory,
     encoding: "utf-8",
-    env: { ...process.env, TZ: "UTC" },
+    env: childEnvironment({ ...process.env, TZ: "UTC" }),
   });
 
   // Default behaviour is unchanged: the pending window still leads (the
@@ -2804,11 +2805,11 @@ test("CLI derives release heading date from explicit version tag", (t) => {
   execFileSync("git", ["add", "."], { cwd: dir, encoding: "utf-8" });
   execFileSync("git", ["commit", "-m", "release"], {
     cwd: dir,
-    env: {
+    env: childEnvironment({
       ...process.env,
       GIT_AUTHOR_DATE: "2026-05-15T00:00:00Z",
       GIT_COMMITTER_DATE: "2026-05-15T16:30:00Z",
-    },
+    }),
     encoding: "utf-8",
   });
   execFileSync("git", ["tag", "v2.0.0"], { cwd: dir, encoding: "utf-8" });
@@ -2848,22 +2849,22 @@ test("CLI matches zero-padded calendar release tags for npm versions", (t) => {
   execFileSync("git", ["add", "."], { cwd: dir, encoding: "utf-8" });
   execFileSync("git", ["commit", "-m", "one"], {
     cwd: dir,
-    env: {
+    env: childEnvironment({
       ...process.env,
       GIT_AUTHOR_DATE: "2026-05-20T00:00:00Z",
       GIT_COMMITTER_DATE: "2026-05-20T00:00:00Z",
-    },
+    }),
     encoding: "utf-8",
   });
   execFileSync("git", ["tag", "v2026.05.24-11"], { cwd: dir, encoding: "utf-8" });
   writeFileSync(join(dir, "file.txt"), "two\n", "utf-8");
   execFileSync("git", ["commit", "-am", "two"], {
     cwd: dir,
-    env: {
+    env: childEnvironment({
       ...process.env,
       GIT_AUTHOR_DATE: "2026-05-24T12:00:00Z",
       GIT_COMMITTER_DATE: "2026-05-24T12:00:00Z",
-    },
+    }),
     encoding: "utf-8",
   });
   execFileSync("git", ["tag", "v2026.05.24-12"], { cwd: dir, encoding: "utf-8" });
@@ -2952,7 +2953,7 @@ process.stdout.write(readFileSync(resolve(process.cwd(), "fixture.json"), "utf-8
     pmArgs: ["--profile", "ci"],
     pmRoot: ".agents/pm",
     cwd: dir,
-    env: { ...process.env, PM_CHANGELOG_TEST: "1" },
+    env: childEnvironment({ ...process.env, PM_CHANGELOG_TEST: "1" }),
   });
 
   assert.equal(result.length, 3);
@@ -2973,7 +2974,7 @@ process.stdout.write(JSON.stringify({ items: [{ id: "pm-large", title: "Large tr
   );
   chmodSync(wrapper, 0o755);
 
-  const result = readPmItems({ pmBin: wrapper });
+  const result = readPmItems({ env: childEnvironment(), pmBin: wrapper });
 
   assert.equal(result.length, 1);
   assert.equal(result[0].id, "pm-large");
@@ -3027,7 +3028,7 @@ test("readPmItems resolves the installed pm-cli executable without PATH", () => 
   }
   const result = readPmItems({
     pmRoot: join(process.cwd(), ".agents", "pm"),
-    env,
+    env: childEnvironment(env),
   });
 
   assert.ok(result.length > 0, "expected pm items to be returned without PATH");
@@ -3099,6 +3100,7 @@ function captureRealListAllEnvelope(): Record<string, unknown> {
 
 test("readPmItems host controls override bounded caller output controls", () => {
   const rows = readPmItems({
+    env: childEnvironment(),
     pmRoot: join(process.cwd(), ".agents", "pm"),
     pmArgs: ["--output-budget", "1", "--output-limit", "1"],
   });
@@ -3315,7 +3317,7 @@ process.stdout.write(${JSON.stringify(realEnvelopeWith({ truncated: true }))});
   chmodSync(wrapper, 0o755);
   try {
     assert.throws(
-      () => readPmItems({ pmBin: wrapper }),
+      () => readPmItems({ env: childEnvironment(), pmBin: wrapper }),
       (error: unknown) => error instanceof IncompleteListAllError && error.message.includes("page_incomplete"),
     );
   } finally {
@@ -3421,7 +3423,7 @@ function packExtension(directory: string, environment: NodeJS.ProcessEnv): strin
     "pack", "--ignore-scripts", "--pack-destination", directory,
   ], {
     cwd: process.cwd(),
-    env: packEnvironment,
+    env: childEnvironment(packEnvironment),
     stdio: ["ignore", "ignore", "pipe"],
     shell: process.platform === "win32",
   });
@@ -3458,8 +3460,10 @@ test("pm package install activates changelog command", (t) => {
     NODE_OPTIONS: "--require=must-not-reach-child-processes",
     PM_GLOBAL_PATH: join(dir, "inherited-global-pm"),
     PM_PATH: join(dir, "inherited-project-pm"),
+    PM_TELEMETRY_DISABLED: "0",
+    PM_SENTRY_DISABLED: "0",
   };
-  const pmEnv: NodeJS.ProcessEnv = {};
+  const allowed: NodeJS.ProcessEnv = {};
   // Only executable discovery, platform bootstrapping, and locale inputs may
   // be inherited. Code-loading, credential, network, user-config, and terminal
   // variables must remain excluded or be replaced with fixture-owned roots.
@@ -3475,17 +3479,16 @@ test("pm package install activates changelog command", (t) => {
     "LC_CTYPE",
   ] as const) {
     const value = readEnvironmentValue(inheritedEnv, key);
-    if (value !== undefined) pmEnv[key] = value;
+    if (value !== undefined) allowed[key] = value;
   }
-  Object.assign(pmEnv, {
+  const pmEnv = childEnvironment({
+    ...allowed,
     APPDATA: appData,
     HOME: home,
     LOCALAPPDATA: localAppData,
     USERPROFILE: home,
     PM_GLOBAL_PATH: globalPmPath,
     PM_PATH: projectPmPath,
-    PM_TELEMETRY_DISABLED: "1",
-    PM_SENTRY_DISABLED: "1",
     TEMP: dir,
     TMP: dir,
     TMPDIR: dir,
@@ -3501,6 +3504,8 @@ test("pm package install activates changelog command", (t) => {
   assert.equal(pmEnv.NODE_OPTIONS, undefined);
   assert.equal(pmEnv.APPDATA, appData);
   assert.equal(pmEnv.LOCALAPPDATA, localAppData);
+  assert.equal(pmEnv.PM_TELEMETRY_DISABLED, "1");
+  assert.equal(pmEnv.PM_SENTRY_DISABLED, "1");
   // Windows treats environment keys case-insensitively, so emitting both PATH
   // and Path would create duplicate logical entries even though Object.keys()
   // reports distinct strings on the parent platform.
@@ -3515,18 +3520,18 @@ test("pm package install activates changelog command", (t) => {
 
   execFileSync(pmBin, ["init", "--json"], {
     cwd: dir,
-    env: pmEnv,
+    env: childEnvironment(pmEnv),
     encoding: "utf-8",
   });
   execFileSync(pmBin, ["package", "install", packExtension(dir, pmEnv), "--project", "--json"], {
     cwd: dir,
-    env: pmEnv,
+    env: childEnvironment(pmEnv),
     encoding: "utf-8",
   });
 
   const doctor = JSON.parse(execFileSync(pmBin, ["package", "doctor", "--project", "--isolated", "--json", "--detail", "deep"], {
     cwd: dir,
-    env: pmEnv,
+    env: childEnvironment(pmEnv),
     encoding: "utf-8",
   }));
   // Scoped renderer ownership proves that only changelog command marker results
@@ -3572,7 +3577,7 @@ test("pm package install activates changelog command", (t) => {
     ],
     {
       cwd: dir,
-    env: pmEnv,
+    env: childEnvironment(pmEnv),
       encoding: "utf-8",
     }
   );
@@ -3594,7 +3599,7 @@ test("pm package install activates changelog command", (t) => {
     ],
     {
       cwd: dir,
-    env: pmEnv,
+    env: childEnvironment(pmEnv),
       encoding: "utf-8",
     }
   ));
@@ -3622,7 +3627,7 @@ test("pm package install activates changelog command", (t) => {
     ],
     {
       cwd: dir,
-    env: pmEnv,
+    env: childEnvironment(pmEnv),
       encoding: "utf-8",
     }
   ));
@@ -3648,7 +3653,7 @@ test("pm package install activates changelog command", (t) => {
       ],
       {
         cwd: dir,
-    env: pmEnv,
+    env: childEnvironment(pmEnv),
         encoding: "utf-8",
       }
     ),
@@ -3658,20 +3663,16 @@ test("pm package install activates changelog command", (t) => {
     // extension_command_handler_failed fallback that re-invoked the handler.
     /Changelog is out of date/
   );
+  assert.equal(existsSync(join(globalPmPath, "runtime", "telemetry")), false);
 });
 
 /** Keep fixture telemetry from spawning writers that outlive synchronous CLI calls. */
 function nodeEntrypointEnvironment(dir: string, inherited: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  return {
+  return childEnvironment({
     ...inherited,
     PM_GLOBAL_PATH: join(dir, "global-pm"),
     PM_PATH: join(dir, ".agents", "pm"),
-    // PM's telemetry flush uses a detached, unreferenced child. execFileSync
-    // waits only for the foreground CLI, so even a successful rmSync can be
-    // followed by that worker recreating the fixture's global PM root.
-    PM_TELEMETRY_DISABLED: "1",
-    PM_SENTRY_DISABLED: "1",
-  };
+  });
 }
 
 test("node-entrypoint fixture suppresses delayed telemetry workers even with test-event opt-in", (t) => {
@@ -3750,7 +3751,7 @@ if (process.env.PM_TELEMETRY_FLUSH_CHILD === "1") {
   const pmCli = join(process.cwd(), "node_modules", "@unbrained", "pm-cli", "dist", "cli.js");
   const initialized = JSON.parse(execFileSync(process.execPath, [pmCli, "init", "fixture", "--json"], {
     cwd: dir,
-    env: pmEnv,
+    env: childEnvironment(pmEnv),
     encoding: "utf-8",
   }));
   assert.equal(initialized.ok, true);
@@ -3773,12 +3774,12 @@ test("pm extension command works when only node cli entrypoint is available", (t
 
   execFileSync(pmBin, ["init", "pm-cli-website", "--json"], {
     cwd: dir,
-    env: pmEnv,
+    env: childEnvironment(pmEnv),
     encoding: "utf-8",
   });
   execFileSync(pmBin, ["package", "install", packExtension(dir, pmEnv), "--project", "--json"], {
     cwd: dir,
-    env: pmEnv,
+    env: childEnvironment(pmEnv),
     encoding: "utf-8",
   });
   execFileSync(
@@ -3809,7 +3810,7 @@ test("pm extension command works when only node cli entrypoint is available", (t
     ],
     {
       cwd: dir,
-      env: pmEnv,
+      env: childEnvironment(pmEnv),
       encoding: "utf-8",
     }
   );
@@ -3833,7 +3834,7 @@ test("pm extension command works when only node cli entrypoint is available", (t
     {
       cwd: dir,
       encoding: "utf-8",
-      env: { ...pmEnv, PATH: dirname(process.execPath) },
+      env: childEnvironment({ ...pmEnv, PATH: dirname(process.execPath) }),
     }
   ));
 
@@ -4081,7 +4082,7 @@ test("resolveReleaseTagWindows keeps an invalid-timestamp pending release leadin
   execFileSync("git", ["commit", "-m", "one"], {
     cwd: dir,
     encoding: "utf-8",
-    env: { ...process.env, GIT_AUTHOR_DATE: "2026-07-01T12:00:00Z", GIT_COMMITTER_DATE: "2026-07-01T12:00:00Z" },
+    env: childEnvironment({ ...process.env, GIT_AUTHOR_DATE: "2026-07-01T12:00:00Z", GIT_COMMITTER_DATE: "2026-07-01T12:00:00Z" }),
   });
   execFileSync("git", ["tag", "v2026.7.1"], { cwd: dir, encoding: "utf-8" });
 
@@ -4125,7 +4126,7 @@ test("resolveReleaseTagWindows keeps a stale pending display timestamp open and 
   execFileSync("git", ["commit", "-m", "one"], {
     cwd: dir,
     encoding: "utf-8",
-    env: { ...process.env, GIT_AUTHOR_DATE: "2026-07-01T12:00:00Z", GIT_COMMITTER_DATE: "2026-07-01T12:00:00Z" },
+    env: childEnvironment({ ...process.env, GIT_AUTHOR_DATE: "2026-07-01T12:00:00Z", GIT_COMMITTER_DATE: "2026-07-01T12:00:00Z" }),
   });
   execFileSync("git", ["tag", "v2026.7.1"], { cwd: dir, encoding: "utf-8" });
 
@@ -4164,7 +4165,7 @@ test("resolveReleaseTagWindows uses locale-independent tag-name tie-breaks", (t)
   execFileSync("git", ["commit", "-m", "same timestamp"], {
     cwd: dir,
     encoding: "utf-8",
-    env: { ...process.env, GIT_AUTHOR_DATE: "2026-07-01T12:00:00Z", GIT_COMMITTER_DATE: "2026-07-01T12:00:00Z" },
+    env: childEnvironment({ ...process.env, GIT_AUTHOR_DATE: "2026-07-01T12:00:00Z", GIT_COMMITTER_DATE: "2026-07-01T12:00:00Z" }),
   });
   execFileSync("git", ["tag", "vZeta"], { cwd: dir, encoding: "utf-8" });
   execFileSync("git", ["tag", "vAlpha"], { cwd: dir, encoding: "utf-8" });
@@ -5334,11 +5335,11 @@ test("--no-pending-release routes items declaring the suppressed version to Unre
     execFileSync("git", ["commit", "-m", message], {
       cwd: directory,
       encoding: "utf-8",
-      env: {
+      env: childEnvironment({
         ...process.env,
         GIT_AUTHOR_DATE: date,
         GIT_COMMITTER_DATE: date,
-      },
+      }),
     });
   };
   commit("one", "2026-05-01T12:00:00Z");
@@ -5383,7 +5384,7 @@ test("--no-pending-release routes items declaring the suppressed version to Unre
   ], {
     cwd: directory,
     encoding: "utf-8",
-    env: { ...process.env, TZ: "UTC" },
+    env: childEnvironment({ ...process.env, TZ: "UTC" }),
   });
 
   // With the flag: the declared placeholder item lands under Unreleased
@@ -5420,11 +5421,11 @@ test("--all-release-tags with zero tags and no version keeps the Unreleased fall
   execFileSync("git", ["commit", "-m", "work"], {
     cwd: directory,
     encoding: "utf-8",
-    env: {
+    env: childEnvironment({
       ...process.env,
       GIT_AUTHOR_DATE: "2026-08-01T12:00:00Z",
       GIT_COMMITTER_DATE: "2026-08-01T12:00:00Z",
-    },
+    }),
   });
 
   const input = join(directory, "items.json");
@@ -5444,7 +5445,7 @@ test("--all-release-tags with zero tags and no version keeps the Unreleased fall
   ], {
     cwd: directory,
     encoding: "utf-8",
-    env: { ...process.env, TZ: "UTC" },
+    env: childEnvironment({ ...process.env, TZ: "UTC" }),
   });
   assert.match(output, /^# Changelog\n\n## Unreleased\n/m);
   assert.match(output, /pm-pre-first-release/);

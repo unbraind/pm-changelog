@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { childEnvironment } from "./support/child-environment.ts";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -20,7 +21,7 @@ test("generation and export enumerate configured and extension types alongside b
       ["create", "--title", "Custom story release", "--type", "Story", "--create-mode", "progressive"],
       ["create", "--title", "Built-in task release", "--type", "Task", "--create-mode", "progressive"],
     ]) {
-      execFileSync(process.execPath, [cli, ...args], { cwd: directory, env, stdio: "pipe" });
+      execFileSync(process.execPath, [cli, ...args], { cwd: directory, env: childEnvironment(env), stdio: "pipe" });
     }
     const extensionRoot = join(pmRoot, "extensions", "release-types");
     mkdirSync(extensionRoot, { recursive: true });

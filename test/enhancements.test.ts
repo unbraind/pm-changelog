@@ -1,3 +1,4 @@
+import { childEnvironment } from "./support/child-environment.ts";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -476,9 +477,9 @@ test("readPmItems requests --include-body only when includeBody is set (GH #27)"
       "utf-8"
     );
     const node = process.execPath;
-    const withBody = readPmItems({ pmBin: node, pmArgs: [fakePm], includeBody: true });
+    const withBody = readPmItems({ env: childEnvironment(), pmBin: node, pmArgs: [fakePm], includeBody: true });
     assert.equal(withBody[0].body, "REAL BODY CONTENT");
-    const without = readPmItems({ pmBin: node, pmArgs: [fakePm] });
+    const without = readPmItems({ env: childEnvironment(), pmBin: node, pmArgs: [fakePm] });
     assert.equal(without[0].body, undefined);
   } finally {
     rmSync(dir, { recursive: true, force: true });

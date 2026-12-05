@@ -12,13 +12,14 @@ try {
   cpSync(resolve("package.json"), join(scratch, "package.json"));
   symlinkSync(resolve("node_modules"), join(scratch, "node_modules"), "junction");
   mkdirSync(join(scratch, "test"));
+  cpSync(resolve("test/support"), join(scratch, "test/support"), { recursive: true });
   for (const name of ["include-empty-tracker.test.ts", "git-fixture.ts"]) cpSync(resolve("test", name), join(scratch, "test", name));
   const file = join(scratch, "src/generator.ts");
   const fixed = readFileSync(file, "utf8");
   /** Run the same source tests before, during and after the single-function revert. */
   const run = () => spawnSync(process.execPath, ["--test", "--test-concurrency=2", "--test-reporter=tap", "test/include-empty-tracker.test.ts"], {
     cwd: scratch, encoding: "utf8", timeout: 240000,
-    env: { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", DO_NOT_TRACK: "1" },
+    env: { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", DO_NOT_TRACK: "1", PM_TELEMETRY_DISABLED: "1", PM_SENTRY_DISABLED: "1" },
   });
   const baseline = run();
   assert.equal(baseline.status, 0, baseline.stdout + baseline.stderr);

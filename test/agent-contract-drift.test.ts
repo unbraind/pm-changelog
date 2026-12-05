@@ -1,6 +1,7 @@
 import { testDepth } from "./support/depth.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { childEnvironment } from "./support/child-environment.ts";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -195,11 +196,11 @@ test("real host, standalone and SDK agree without git and reject unusable guards
   for (const flags of [[], ["--json"], ["--format", "json"], ["--format", "toon"]]) for (const command of [
     [resolve("dist/cli.js"), "drift", "--pm-root", root], [resolve("node_modules/@unbrained/pm-cli/dist/cli.js"), "--path", root, "changelog", "drift"],
   ]) {
-    const result = spawnSync(process.execPath, [...command, ...args, ...flags], { cwd, env, encoding: "utf8" });
+    const result = spawnSync(process.execPath, [...command, ...args, ...flags], { cwd, env: childEnvironment(env), encoding: "utf8" });
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(flags.includes("json") || flags.includes("--json") ? JSON.parse(result.stdout) : decodeToon(result.stdout), expected);
   }
-  const invalid = spawnSync(process.execPath, [resolve("dist/cli.js"), "drift", "--pm-root", root, ...args, "--format", "xml"], { cwd, env, encoding: "utf8" });
+  const invalid = spawnSync(process.execPath, [resolve("dist/cli.js"), "drift", "--pm-root", root, ...args, "--format", "xml"], { cwd, env: childEnvironment(env), encoding: "utf8" });
   assert.notEqual(invalid.status, 0); assert.match(invalid.stderr, /invalid_drift_options/);
   const activation = await activateExtensionForTest(extension, { name: "pm-changelog", capabilities: ["commands", "schema", "importers", "renderers"] });
   for (const json of [true, false]) {

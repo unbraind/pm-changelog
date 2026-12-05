@@ -1,6 +1,7 @@
 /** Exercise complete-list certification and fresh history verification on a real non-git tracker. */
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
+import { childEnvironment } from "./support/child-environment.ts";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -15,13 +16,13 @@ test("SDK whole-corpus certification rejects contradictory receipts before chang
   const pm = join(process.cwd(), "node_modules", "@unbrained", "pm-cli", "dist", "cli.js");
   const env = { ...process.env, PM_PATH: pmRoot, PM_GLOBAL_PATH: join(directory, "global-pm"),
     DO_NOT_TRACK: "1", PM_AUTHOR: "fixture-agent", GIT_CEILING_DIRECTORIES: dirname(directory) };
-  execFileSync(process.execPath, [pm, "init", "--id-prefix", "fixture", "--no-merge-fence"], { cwd: directory, env });
+  execFileSync(process.execPath, [pm, "init", "--id-prefix", "fixture", "--no-merge-fence"], { cwd: directory, env: childEnvironment(env) });
   execFileSync(process.execPath, [pm, "create", "--id", "retained", "--type", "Feature",
-    "--title", "Synthetic retained change", "--create-mode", "progressive"], { cwd: directory, env });
+    "--title", "Synthetic retained change", "--create-mode", "progressive"], { cwd: directory, env: childEnvironment(env) });
   const complete = await listAllComplete({}, { cwd: directory, pmRoot, noExtensions: true });
   const raw = JSON.stringify(complete);
   assert.deepEqual(parseListAllItemsJson(raw), complete.items);
-  assert.deepEqual(readPmItems({ cwd: directory, pmRoot, env: { ...env, PATH: "" } }), complete.items);
+  assert.deepEqual(readPmItems({ cwd: directory, pmRoot, env: childEnvironment({ ...env, PATH: "" }) }), complete.items);
   assert.deepEqual(parseListAllItemsJson(JSON.stringify({ ...complete, read_output: undefined })), complete.items);
 
   const cases: ReadonlyArray<readonly [string, Record<string, unknown>, string]> = [
@@ -58,7 +59,7 @@ test("SDK whole-corpus certification rejects contradictory receipts before chang
         writeFileSync(input, candidate);
         writeFileSync(output, "# Retained release history\n");
         const result = spawnSync(process.execPath, [cli, "--input", input, "--output", output],
-          { cwd: directory, env, encoding: "utf8" });
+          { cwd: directory, env: childEnvironment(env), encoding: "utf8" });
         assert.equal(result.status, 1, result.stderr);
         assert.match(result.stderr, /incomplete and was refused/);
         assert.equal(readFileSync(output, "utf8"), "# Retained release history\n");

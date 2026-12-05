@@ -17,6 +17,7 @@ import { initGitFixture, removeGitFixture } from "./git-fixture.ts";
 import { describe, it } from "node:test";
 import { deepEqual, equal, ok, throws } from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { childEnvironment } from "./support/child-environment.ts";
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -76,7 +77,7 @@ function commitDated(dir: string, date: string): void {
     cwd: dir,
     encoding: "utf-8",
     stdio: ["ignore", "ignore", "ignore"],
-    env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date },
+    env: childEnvironment({ ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date }),
   });
 }
 

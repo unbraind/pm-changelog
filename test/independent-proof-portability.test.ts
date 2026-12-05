@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { childEnvironment } from "./support/child-environment.ts";
 import { createHash } from "node:crypto";
 import { cpSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -25,7 +26,7 @@ test("proof subprocesses use a regular empty Git config inside their workspace",
   assert.equal(dirname(env.GIT_CONFIG_GLOBAL), home);
   assert.ok(statSync(env.GIT_CONFIG_GLOBAL).isFile());
   assert.equal(readFileSync(env.GIT_CONFIG_GLOBAL, "utf8"), "");
-  const git = spawnSync("git", ["init", "--quiet"], { cwd: home, env, encoding: "utf8" });
+  const git = spawnSync("git", ["init", "--quiet"], { cwd: home, env: childEnvironment(env), encoding: "utf8" });
   assert.equal(git.status, 0, git.error?.message ?? git.stderr);
 });
 
@@ -79,7 +80,7 @@ for (const { script, rule, target, identity } of cases) {
     writeFileSync(file, crlf);
     const result = spawnSync(process.execPath, [`scripts/${script}`, rule], {
       cwd: scratch, encoding: "utf8", timeout: scaledBudget(900_000), maxBuffer: 8 * 1024 * 1024,
-      env: { ...process.env, PM_TELEMETRY_DISABLED: "1", PM_SENTRY_DISABLED: "1" },
+      env: childEnvironment({ ...process.env }),
     });
     assert.equal(result.status, 0, result.error?.message ?? result.stdout + result.stderr);
     const records = result.stdout.trim().split(/\r?\n/).map((line) => JSON.parse(line) as Record<string, unknown>);

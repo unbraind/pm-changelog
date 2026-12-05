@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { childEnvironment } from "./support/child-environment.ts";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -19,7 +20,7 @@ try {
   mkdirSync(noGit);
   symlinkSync(process.execPath, join(noGit, "node"));
   const cli = spawnSync(process.execPath, [resolve("dist/cli.js"), "--milestones", "--pm-root", pmRoot, "--stdout"], {
-    cwd: root, encoding: "utf8", env: { ...process.env, PATH: noGit, GIT_CEILING_DIRECTORIES: dirname(root), DO_NOT_TRACK: "1" },
+    cwd: root, encoding: "utf8", env: childEnvironment({ ...process.env, PATH: noGit, GIT_CEILING_DIRECTORIES: dirname(root), DO_NOT_TRACK: "1" }),
   });
   assert.equal(cli.status, 0, cli.stderr);
   assert.equal(cli.stdout, sdk.markdown);

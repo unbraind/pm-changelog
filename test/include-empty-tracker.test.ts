@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
+import { childEnvironment } from "./support/child-environment.ts";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -40,9 +41,9 @@ for (const window of ["empty", "dependency-only", "item-bearing"]) {
     test(`native tracker: ${window}, include-empty=${includeEmpty}, full/commit/tag/check bytes`, async (t) => {
       const { dir, client, env, args, read, deliver } = await tracker(t);
       initGitFixture(dir);
-      const git = (...flags: string[]) => execFileSync("git", flags, { cwd: dir, env, stdio: "pipe" });
+      const git = (...flags: string[]) => execFileSync("git", flags, { cwd: dir, env: childEnvironment(env), stdio: "pipe" });
       const commit = (subject: string, date: string) => execFileSync("git", ["-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", subject],
-        { cwd: dir, env: { ...env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date }, stdio: "pipe" });
+        { cwd: dir, env: childEnvironment({ ...env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date }), stdio: "pipe" });
       const manifest = (version: string) => writeFileSync(join(dir, "package.json"), JSON.stringify({ version, scripts: {
         "changelog:full": [process.execPath, ...args, "--all-release-tags", "--release-version-from-package", "--date-from-version"].map((arg) => JSON.stringify(arg)).join(" "),
         "changelog:check": "npm run changelog:full -- --check",
@@ -63,7 +64,7 @@ for (const window of ["empty", "dependency-only", "item-bearing"]) {
       }
       const run = (script: string) => {
         // Windows resolves npm to the npm.cmd shim, which spawnSync can only run through a shell (as generator.test.ts does).
-        const result = spawnSync(process.platform === "win32" ? "npm.cmd" : "npm", ["run", script, "--", ...(includeEmpty ? ["--include-empty"] : [])], { cwd: dir, env, encoding: "utf8", shell: process.platform === "win32" });
+        const result = spawnSync(process.platform === "win32" ? "npm.cmd" : "npm", ["run", script, "--", ...(includeEmpty ? ["--include-empty"] : [])], { cwd: dir, env: childEnvironment(env), encoding: "utf8", shell: process.platform === "win32" });
         assert.equal(result.status, 0, result.stdout + result.stderr);
         return result;
       };
@@ -100,7 +101,7 @@ for (const populated of [false, true]) {
       if (process.platform === "win32") copyFileSync(process.execPath, join(noGit, "node.exe")); else symlinkSync(process.execPath, join(noGit, "node"));
       const flags = [...args, "--group-by", "release", "--no-dependency-updates", ...(includeEmpty ? ["--include-empty"] : [])];
       const run = (...extra: string[]) => {
-        const result = spawnSync(process.execPath, [...flags, ...extra], { cwd: dir, env: { ...env, PATH: noGit }, encoding: "utf8" });
+        const result = spawnSync(process.execPath, [...flags, ...extra], { cwd: dir, env: childEnvironment({ ...env, PATH: noGit }), encoding: "utf8" });
         assert.equal(result.status, 0, result.stderr);
         return result;
       };

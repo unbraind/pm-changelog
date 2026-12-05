@@ -4,6 +4,7 @@ import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } fr
 import { join, resolve, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
+import { childEnvironment } from "./support/child-environment.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { PmCliError, runInit, runCreate, runWithActiveExtensions, listAllComplete } from "@unbrained/pm-cli/sdk";
@@ -197,7 +198,7 @@ test("Unicode native: non-git SDK and real JSON/TOON CLIs preserve siblings and 
   for (const command of ["drift", "contracts", "upgrades"]) for (const format of ["json", "toon"] as const) for (const host of [false, true]) {
     const prefix = host ? [resolve("node_modules/@unbrained/pm-cli/dist/cli.js"), "--path", root, "changelog", command] : [resolve("dist/cli.js"), command, "--pm-root", root];
     const flags = command === "contracts" ? ["--group-by", "release"] : ["--from", range.from, "--to", range.to, ...(command === "upgrades" ? ["--audience", "agent-behavior"] : [])];
-    const result = spawnSync(process.execPath, [...prefix, ...flags, "--format", format], { cwd, env: childEnv, encoding: "utf8" });
+    const result = spawnSync(process.execPath, [...prefix, ...flags, "--format", format], { cwd, env: childEnvironment(childEnv), encoding: "utf8" });
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(format === "json" ? JSON.parse(result.stdout) : decodeToon(result.stdout), command === "drift" ? drift : command === "contracts" ? audience : upgrades);
   }

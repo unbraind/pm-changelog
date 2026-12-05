@@ -5,6 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { childEnvironment } from "./support/child-environment.ts";
 import { createHash } from "node:crypto";
 import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -42,7 +43,7 @@ const subset = parsePmItemsJson(JSON.stringify({ ...envelope, filters: { status:
 const generated = createChangelog({ items, version: "2026.10.25", date: "2026-10-25" });
 console.log(JSON.stringify({items, parsed, subset, generated}));`;
   return execFileSync(process.execPath, ["--input-type=module", "--eval", program],
-    { cwd: directory, env: { ...env, PM_PATH: pmRoot }, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+    { cwd: directory, env: childEnvironment({ ...env, PM_PATH: pmRoot }), encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
 }
 
 const [baselineArgument, ...snapshots] = process.argv.slice(2);
@@ -68,7 +69,7 @@ try {
     for (const format of [[], ["--format", "json"], ["--summary", "--format", "json"]]) {
       const args = ["--pm-root", pmRoot, "--stdout", "--version", "2026.10.25", "--date", "2026-10-25", ...format];
       const run = (build: string): string => execFileSync(process.execPath, [join(build, "dist", "cli.js"), ...args],
-        { cwd: directory, env, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+        { cwd: directory, env: childEnvironment(env), encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
       const oldOutput = run(baseline);
       assert.equal(run(current), oldOutput, "SDK CLI output must remain byte-identical");
       results.push(createHash("sha256").update(oldOutput).digest("hex"));

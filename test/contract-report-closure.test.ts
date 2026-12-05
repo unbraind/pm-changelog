@@ -1,6 +1,7 @@
 import { testDepth } from "./support/depth.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { childEnvironment } from "./support/child-environment.ts";
 import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -214,7 +215,7 @@ test("baseline replay native: SDK read-back and both non-git CLIs retain baselin
     for (const format of ["json", "toon"] as const) for (const prefix of [
       [resolve("dist/cli.js"), "drift", "--pm-root", root], [resolve("node_modules/@unbrained/pm-cli/dist/cli.js"), "--path", root, "changelog", "drift"],
     ]) {
-      const result = spawnSync(process.execPath, [...prefix, "--from", from, "--to", "2.0.0", "--format", format], { cwd, env: childEnv, encoding: "utf8" });
+      const result = spawnSync(process.execPath, [...prefix, "--from", from, "--to", "2.0.0", "--format", format], { cwd, env: childEnvironment(childEnv), encoding: "utf8" });
       assert.equal(result.status, 0, result.stderr);
       assert.deepEqual(format === "json" ? JSON.parse(result.stdout) : decodeToon(result.stdout), report);
       assert.deepEqual((await listAllComplete({ includeBody: true }, { pmRoot: root })).items, before);
@@ -410,7 +411,7 @@ test("release scope and producer closure: SDK and both real CLIs agree in a non-
     [resolve("dist/cli.js"), command, "--pm-root", root], [resolve("node_modules/@unbrained/pm-cli/dist/cli.js"), "--path", root, "changelog", command],
   ]) {
     const args = [...prefix, "--from", interval.from, "--to", interval.to, "--format", format, ...(command === "upgrades" ? ["--audience", "operator"] : [])];
-    const result = spawnSync(process.execPath, args, { cwd, env: childEnv, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+    const result = spawnSync(process.execPath, args, { cwd, env: childEnvironment(childEnv), encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(format === "json" ? JSON.parse(result.stdout) : decodeToon(result.stdout), command === "drift" ? drift : upgrades);
   }
@@ -452,7 +453,7 @@ test("release padding native: SDK and both CLIs retain calendar obligations and 
     [resolve("dist/cli.js"), command, "--pm-root", root], [resolve("node_modules/@unbrained/pm-cli/dist/cli.js"), "--path", root, "changelog", command],
   ]) {
     const args = [...prefix, "--from", range.from, "--to", range.to, "--format", format, ...(command === "upgrades" ? ["--audience", "agent-behavior"] : [])];
-    const result = spawnSync(process.execPath, args, { cwd, env: childEnv, encoding: "utf8", maxBuffer: 8 * 1024 * 1024 });
+    const result = spawnSync(process.execPath, args, { cwd, env: childEnvironment(childEnv), encoding: "utf8", maxBuffer: 8 * 1024 * 1024 });
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(format === "json" ? JSON.parse(result.stdout) : decodeToon(result.stdout), command === "drift" ? drift : upgrades);
   }

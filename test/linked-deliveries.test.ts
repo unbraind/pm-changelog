@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { childEnvironment } from "./support/child-environment.ts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -397,7 +398,7 @@ test("nonprimitive GitHub identifiers and tags are inert in SDK and stdin export
   assert.equal(createChangelog(opts).itemCount, records.length + 1);
   const args = [resolve("dist/cli.js"), "--stdin", "--changelog-json", "--exclude-tag", "skip", "--item-ref-style", "github"];
   const output = execFileSync(process.execPath, args, {
-    input: JSON.stringify(opts.items), encoding: "utf8", env: { ...process.env, PM_TELEMETRY_DISABLED: "1", PM_SENTRY_DISABLED: "1" },
+    input: JSON.stringify(opts.items), encoding: "utf8", env: childEnvironment({ ...process.env }),
   });
   assert.equal(JSON.parse(output).item_count, records.length + 1);
 });
@@ -412,8 +413,8 @@ test("a native non-Git tracker renders the same pair through the CLI, extension,
   const env = { ...process.env, PM_PATH: root, PM_GLOBAL_PATH: join(cwd, "global"), PM_TELEMETRY_DISABLED: "1", PM_SENTRY_DISABLED: "1" };
   execFileSync(process.execPath, [resolve("node_modules/@unbrained/pm-cli/dist/cli.js"), "--pm-path", root,
     "create", "--id", mirror.id!, "--type", "Issue", "--title", "Breaking upstream input", "--status", "closed", "--close-reason", "Fixed input handling",
-    "--create-mode", "progressive", "--github-url", url + "?view=source", "--dep", `id=${delivery.id},kind=related`], { cwd, env: { ...env, PM_AUTHOR: "pm-github" } });
-  const cli = (flags: string[]) => execFileSync(process.execPath, [resolve("dist/cli.js"), "--pm-root", root, ...flags], { cwd, encoding: "utf8", env });
+    "--create-mode", "progressive", "--github-url", url + "?view=source", "--dep", `id=${delivery.id},kind=related`], { cwd, env: childEnvironment({ ...env, PM_AUTHOR: "pm-github" }) });
+  const cli = (flags: string[]) => execFileSync(process.execPath, [resolve("dist/cli.js"), "--pm-root", root, ...flags], { cwd, encoding: "utf8", env: childEnvironment(env) });
   const doc = JSON.parse(cli(["--changelog-json"]));
   assert.equal(doc.item_count, 1, JSON.stringify((await readTrackerReleaseSnapshot(root)).items));
   assert.deepEqual(doc.releases[0].sections[0].items[0].linked_issue, linked);

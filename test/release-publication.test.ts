@@ -1,6 +1,7 @@
 import { testDepth } from "./support/depth.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { childEnvironment } from "./support/child-environment.ts";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -176,10 +177,10 @@ test("standalone and host JSON/TOON views and generation survive registry edits 
   assert.deepEqual(activation.failed, []);
   for (const format of ["json", "toon"] as const) {
     for (const command of [[resolve("dist/cli.js"), "corrections", "--pm-root", root], [resolve("node_modules/@unbrained/pm-cli/dist/cli.js"), "--path", root, "changelog", "corrections"]]) {
-      const view = spawnSync(process.execPath, [...command, "view", "--release", "v2", "--item", "freeze-claim", "--format", format], { cwd, env, encoding: "utf8" });
+      const view = spawnSync(process.execPath, [...command, "view", "--release", "v2", "--item", "freeze-claim", "--format", format], { cwd, env: childEnvironment(env), encoding: "utf8" });
       assert.equal(view.status, 0, view.stderr);
       assert.deepEqual(format === "json" ? JSON.parse(view.stdout) : decode(view.stdout), before);
-      const replay = spawnSync(process.execPath, [...command, "append", "--input", file, "--format", format], { cwd, env, encoding: "utf8" });
+      const replay = spawnSync(process.execPath, [...command, "append", "--input", file, "--format", format], { cwd, env: childEnvironment(env), encoding: "utf8" });
       assert.equal(replay.status, 0, replay.stderr);
       assert.equal((format === "json" ? JSON.parse(replay.stdout) : decode(replay.stdout) as { changed: boolean }).changed, false);
     }
@@ -187,7 +188,7 @@ test("standalone and host JSON/TOON views and generation survive registry edits 
     assert.ok(host.result && typeof host.result === "object" && "output" in host.result && typeof host.result.output === "string");
     assert.deepEqual(format === "json" ? JSON.parse(host.result.output) : decode(host.result.output), before);
   }
-  const output = spawnSync(process.execPath, [resolve("dist/cli.js"), "--milestones", "--pm-root", root, "--stdout"], { cwd, env, encoding: "utf8" });
+  const output = spawnSync(process.execPath, [resolve("dist/cli.js"), "--milestones", "--pm-root", root, "--stdout"], { cwd, env: childEnvironment(env), encoding: "utf8" });
   assert.equal(output.status, 0, output.stderr); assert.match(output.stdout, /Published v2 wording/); assert.doesNotMatch(output.stdout, /Unpublished draft/);
   const host = await runRegisteredCommandForTest(activation.commands, { command: "changelog generate", pmRoot: root, options: { milestones: true, stdout: true } });
   assert.ok(host.result && typeof host.result === "object" && "changelog" in host.result); assert.equal(host.result.changelog, output.stdout);

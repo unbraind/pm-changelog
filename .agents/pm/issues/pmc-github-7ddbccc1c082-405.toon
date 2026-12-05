@@ -1,0 +1,109 @@
+id: pmc-github-7ddbccc1c082-405
+title: Package-install smoke teardown can fail in the fixture telemetry directory on Node 22
+description: "GH issue #405: https://github.com/unbraind/pm-changelog/issues/405 · author @unbraind · created 2026-11-30T21:51:33Z · updated 2026-11-30T21:51:33Z"
+type: Issue
+pm_format_version: 4
+status: open
+priority: 2
+tags[2]: "gh:unbraind/pm-changelog#405","github_author:unbraind"
+created_at: "2026-11-30T21:51:33Z"
+updated_at: "2026-12-04T23:57:36.492Z"
+author: pm-github
+deferred_fields[3]{field,reason}:
+  acceptance_criteria,Imported from GitHub issue #405. Required fields can be filled after triage.
+  deadline,Imported from GitHub issue #405. Required fields can be filled after triage.
+  estimated_minutes,Imported from GitHub issue #405. Required fields can be filled after triage.
+comments[10]{created_at,author,text}:
+  "2026-12-04T23:29:25.990Z",codex-sol,Reused the issue mirror and its birth history from gated sync PR #392. Main already sets both opt-outs in the package-install allowlist and uses the retrying removeGitFixture helper. Auditing every other test subprocess environment and adding deterministic coverage for the shared opt-out policy and package-install isolation.
+  "2026-12-04T23:35:28.310Z",codex-sol,"Package-install keeps its allowlist and uses removeGitFixture (rmSync with maxRetries 5). It checks both opt-outs against a simulated telemetry-enabled parent and checks for absence of global runtime telemetry artifacts after all package commands. Standard test launchers apply both flags after env construction, including mixed-case overrides on Windows. The standalone packed probe forwards the isolated launcher environment."
+  "2026-12-04T23:35:29.429Z",codex-sol,"Node 22.23.4 linked named-file batch passed 394/394 with zero skips via pm test --run --progress. Node 26.13.0 passed the two child-process checks, package-install smoke and delayed-worker regression (4/4). npm run build and npm run build:test passed. Replacing only childEnvironment with identity-copy made test/child-process.test.ts fail on the opt-out assertion. Restoring only the raw child_process import in test/ci-deep.test.ts made its structural test fail and identify that file. Both controls were restored. The CI-equivalent tracker health filter passed with an isolated global tracker and the existing advisory baseline."
+  "2026-12-04T23:40:26.302Z",codex-sol,"CodeQL thread 4807320472 on 62afb93b1ea8bf612f67b2f03ddb7f0fd5d6e47f reported environment-derived shell paths at the centralized spawnSync sink. Keep native subprocess calls and their existing options at the original call sites. Apply only the shared childEnvironment helper to explicit subprocess environments, with a structural assertion on those options. No shell command or argument selection changes."
+  "2026-12-04T23:43:00.216Z",codex-sol,"Review threads 4807332184, 4807334004 and 4807334022. Selective proof workspaces now copy test/support alongside fixture tests. Calls to readPmItems in fixtures use the shared opt-out environment, preserving the production reader contract. The source assertion checks named, namespace, require and dynamic import subprocess calls; synthetic AST controls verify recognition."
+  "2026-12-04T23:49:17.643Z",codex-sol,"Revised test typecheck passed. Node 22 reproduced both controls: helper-only identity copy failed the opt-out assertion, and removing the helper from one explicit env option in test/ci-deep.test.ts failed the structural test at that call site. Restored controls passed. Node 26 passed 5/5 focused tests including the installed-package smoke, mixed-case opt-outs and the delayed-worker probe. A linked Node 22 batch for the original native-call-site revision passed 394/394. The expanded 12-file confirmation is linked separately."
+  "2026-12-04T23:49:22.033Z",codex-sol,"Selective-copy confirmation: scripts/prove-empty-unreleased-revert.ts reached the expected mutation failures, scripts/prove-itemless-pending-revert.ts reached the expected fixture mutations, and scripts/prove-include-empty-tracker-revert.ts ran eight passing cases before its existing 240-second child budget expired under concurrent load. A fresh copied workspace reran the named native no-Git case and passed 1/1. This verifies helper resolution in the selective copies."
+  "2026-12-04T23:56:15.948Z",codex-sol,"DeepScan surfaced unused readFileSync in test/closure-status-roles.test.ts after the helper import moved its position. Removed the unused binding. On 24386e0ba995ea5278776c25e67864c28846388e, Greptile passed and CodeQL marked the original shared-launcher alert fixed."
+  "2026-12-04T23:56:20.852Z",codex-sol,"The expanded Node 22 batch passed 515/516. The backfill case hit its watchdog, then passed as a named retry with PM_TEST_TIME_SCALE=8. The base case passed with PM_TEST_TIME_SCALE=3. The empty-Unreleased proof passed all six checks and the itemless-pending proof exited successfully."
+  "2026-12-04T23:57:34.211Z",codex-sol,The Node 22 structural and closure-role tests passed 6/6 after the unused import cleanup. The native tracker proof retry reached all expected reverted failures and exposed an existing diagnostic assertion mismatch. Confirmed pending_only on origin/main with the same mutation and named test. Tracked separately as pmc-native-proof-pending-drift.
+files[65]{path,scope}:
+  scripts/prove-empty-unreleased-revert.ts,project
+  scripts/prove-include-empty-tracker-revert.ts,project
+  scripts/prove-itemless-pending-revert.ts,project
+  scripts/prove-stable-itemless-check-revert.ts,project
+  scripts/prove-stable-review-revert.ts,project
+  test/agent-contract-drift.test.ts,project
+  test/audience-contracts.test.ts,project
+  test/bun-milestones-smoke.ts,project
+  test/check-generator-drift.test.ts,project
+  test/check-line-endings.test.ts,project
+  test/check-pending.test.ts,project
+  test/child-process.test.ts,project
+  test/ci-deep.test.ts,project
+  test/ci-docs.test.ts,project
+  test/ci-health-filter.test.ts,project
+  test/ci-routing.test.ts,project
+  test/claim-audit.test.ts,project
+  test/cli-tracker-target.test.ts,project
+  test/closure-evidence.test.ts,project
+  test/closure-status-roles.test.ts,project
+  test/consumer-upgrades.test.ts,project
+  test/contract-changes.test.ts,project
+  test/contract-projections.test.ts,project
+  test/contract-report-closure.test.ts,project
+  test/custom-types.test.ts,project
+  test/dependabot-squash-check.test.ts,project
+  test/dependency-updates.test.ts,project
+  test/empty-unreleased.test.ts,project
+  test/enhancements.test.ts,project
+  test/entry-from.test.ts,project
+  test/extension.test.ts,project
+  test/full-projection.test.ts,project
+  test/generator-coverage.test.ts,project
+  test/generator.test.ts,project
+  test/git-fixture.test.ts,project
+  test/git-fixture.ts,project
+  test/include-empty-tracker.test.ts,project
+  test/independent-proof-portability.test.ts,project
+  test/input-completeness.test.ts,project
+  test/item-links.test.ts,project
+  test/itemless-pending.test.ts,project
+  test/linked-deliveries.test.ts,project
+  test/markdown-retention.test.ts,project
+  test/milestones.test.ts,project
+  test/pending-version.test.ts,project
+  test/prepare-merge-driver.test.ts,project
+  test/proof-baseline.test.ts,project
+  test/published-section-stability.test.ts,project
+  test/release-backlog.test.ts,project
+  test/release-boundary-round9.test.ts,project
+  test/release-context.test.ts,project
+  test/release-corrections.test.ts,project
+  test/release-lifecycles.test.ts,project
+  test/release-membership.test.ts,project
+  test/release-ownership.test.ts,project
+  test/release-publication.test.ts,project
+  test/release-rendering-attribution.test.ts,project
+  test/rendering-release-boundary.test.ts,project
+  test/rendering-release-registry.test.ts,project
+  test/sdk-adoption-differential.ts,project
+  test/sdk-completeness.test.ts,project
+  test/stable-itemless-check.test.ts,project
+  test/stable-section-order.test.ts,project
+  test/support/child-environment.ts,project
+  test/unicode-contract-output.test.ts,project
+tests[3]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-concurrency=2 test/child-process.test.ts test/generator.test.ts test/git-fixture.test.ts test/acceptance-process.test.ts test/contract-projections.test.ts test/entry-from.test.ts test/item-links.test.ts test/sdk-completeness.test.ts test/closure-evidence.test.ts,project,600,codex-sol,"2026-12-04T23:31:59.430Z",local_mutation,fix/package-install-telemetry-405
+  node --test --test-concurrency=3 test/child-process.test.ts test/generator.test.ts test/git-fixture.test.ts test/contract-projections.test.ts test/entry-from.test.ts test/item-links.test.ts test/sdk-completeness.test.ts test/closure-evidence.test.ts test/full-projection.test.ts test/enhancements.test.ts test/generator-coverage.test.ts test/stable-section-order.test.ts,project,600,codex-sol,"2026-12-04T23:42:13.087Z",local_mutation,fix/package-install-telemetry-405
+  node --test --test-concurrency=2 test/child-process.test.ts test/closure-status-roles.test.ts,project,300,codex-sol,"2026-12-04T23:56:18.814Z",local_mutation,fix/package-install-telemetry-405
+docs[1]{path,scope,note}:
+  docs/development.md,project,Existing fixture and verification guidance
+github_close_reason: ""
+github_closed_at: ""
+github_created_at: "2026-11-30T21:51:33Z"
+github_link_only: false
+github_number: 405
+github_release: ""
+github_state: open
+github_state_reason: unspecified
+github_updated_at: "2026-11-30T21:51:33Z"
+github_url: "https://github.com/unbraind/pm-changelog/issues/405"
+body: "## Hosted failure\n\n[PR #404, Linux Node 22 job 142192837305](https://github.com/unbraind/pm-changelog/actions/runs/46516336673/job/142192837305), head `6906732052dfef508b2f09244ec3d36fc1635a37`, failed the Engines floor tests on November 30. The TAP result for `pm package install activates changelog command` is `hookFailed`: `ENOTEMPTY` while recursively removing the fixture's `global-pm/runtime/telemetry` directory. The Windows portability and Node 26 jobs in that run passed. This is a package-install fixture teardown failure, not evidence that the Windows portability change broke runtime behavior or that a published package is broken.\n\n## Exact source evidence\n\nThe [test installs and invokes the package with a constructed child environment](https://github.com/unbraind/pm-changelog/blob/6906732052dfef508b2f09244ec3d36fc1635a37/test/generator.test.ts#L2734-L2829), isolating PM_GLOBAL_PATH but not explicitly setting PM_TELEMETRY_DISABLED or PM_SENTRY_DISABLED. Parent opt-outs do not pass through this allowlist. The lockfile uses @unbrained/pm-cli 2026.11.27. A concurrent telemetry writer is a plausible explanation; the current hosted log establishes the cleanup error and directory, not the writer. No local race rate or new upstream regression has been measured.\n\nHistorical ownership: [#70 / pmc-70yk](https://github.com/unbraind/pm-changelog/pull/70) added retries to this package-install fixture. [#226 / #227](https://github.com/unbraind/pm-changelog/issues/226) covered a different node-entrypoint fixture and established why explicit fixture telemetry opt-out mattered there. These are closed predecessors, not active owners for this observed recurrence.\n\n## Acceptance\n\n- Keep the installed-package assertions, restricted child environment, and strict teardown. Make disposable package-install commands explicitly telemetry-free, without forwarding sensitive parent environment.\n- Add a deterministic check that even with telemetry enabled in the parent, this fixture's child environment opts out and does not create telemetry runtime artifacts or leave workers behind. Keep any negative-control delivery local to the fixture.\n- Run the named acceptance and the full engines-floor job. Do not paper over persistent errors by swallowing cleanup failure or adding retries alone."

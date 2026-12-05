@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { readPublicationState } from "../scripts/rendering-release-boundary.ts";
 import { execFileSync } from "node:child_process";
+import { childEnvironment } from "./support/child-environment.ts";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -81,9 +82,9 @@ test("published recovery freezes the prepared item set and published section aft
   /** Commit native fixture state with explicit release preparation dates. */
   const commit = (date: string): string => {
     const env = { ...fixtureEnvironment(), GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date };
-    execFileSync("git", ["add", "package.json", ".agents/pm"], { cwd, env });
-    execFileSync("git", ["-c", "user.name=unbrained", "-c", "user.email=1153461+unbraind@users.noreply.github.com", "commit", "-m", "Release fixture state"], { cwd, env, stdio: "pipe" });
-    return execFileSync("git", ["rev-parse", "HEAD"], { cwd, env, encoding: "utf8" }).trim();
+    execFileSync("git", ["add", "package.json", ".agents/pm"], { cwd, env: childEnvironment(env) });
+    execFileSync("git", ["-c", "user.name=unbrained", "-c", "user.email=1153461+unbraind@users.noreply.github.com", "commit", "-m", "Release fixture state"], { cwd, env: childEnvironment(env), stdio: "pipe" });
+    return execFileSync("git", ["rev-parse", "HEAD"], { cwd, env: childEnvironment(env), encoding: "utf8" }).trim();
   };
   const prepared = commit("2026-11-02T00:00:00Z");
   const before = createChangelog({ items: (await listAllComplete({}, { pmRoot })).items, groupBy: "release" }).markdown;
@@ -122,9 +123,9 @@ test("frozen delivery facts reject relabelled non-changes and later edits while 
   }
   writeFileSync(join(cwd, "package.json"), JSON.stringify({ name: "fixture", version: "2.0.0" }));
   const env = { ...fixtureEnvironment(), GIT_AUTHOR_DATE: "2026-11-03T00:00:00Z", GIT_COMMITTER_DATE: "2026-11-03T00:00:00Z" };
-  execFileSync("git", ["add", "package.json", ".agents/pm"], { cwd, env });
-  execFileSync("git", ["-c", "user.name=unbrained", "-c", "user.email=1153461+unbraind@users.noreply.github.com", "commit", "-m", "Frozen delivery fixture"], { cwd, env, stdio: "pipe" });
-  const published = execFileSync("git", ["rev-parse", "HEAD"], { cwd, env, encoding: "utf8" }).trim();
+  execFileSync("git", ["add", "package.json", ".agents/pm"], { cwd, env: childEnvironment(env) });
+  execFileSync("git", ["-c", "user.name=unbrained", "-c", "user.email=1153461+unbraind@users.noreply.github.com", "commit", "-m", "Frozen delivery fixture"], { cwd, env: childEnvironment(env), stdio: "pipe" });
+  const published = execFileSync("git", ["rev-parse", "HEAD"], { cwd, env: childEnvironment(env), encoding: "utf8" }).trim();
   await runUpdate("release-frozen-duplicate", { closeReason: "Implemented" }, { path: pmRoot });
   await runUpdate("release-frozen-resolution", { resolution: "Implemented" }, { path: pmRoot });
   for (const id of ["release-frozen-active", "release-frozen-canceled"]) await runUpdate(id, { status: "closed", force: id === "release-frozen-canceled", closeReason: "Implemented", completedAt: "2026-11-01T00:00:00Z" }, { path: pmRoot });
@@ -157,9 +158,9 @@ test("neutral issue closures cannot publish live or frozen upgrade obligations; 
     changeFacets: JSON.stringify([{ audience: "operator", text: "Regenerate once", breaking: true, upgrade_actions: [{ id: `regenerate-${id}`, title: "Regenerate once", requires: [] }] }]) }, { path: pmRoot });
   writeFileSync(join(cwd, "package.json"), JSON.stringify({ name: "fixture", version: "2.0.0" }));
   const env = { ...fixtureEnvironment(), GIT_AUTHOR_DATE: "2026-11-03T00:00:00Z", GIT_COMMITTER_DATE: "2026-11-03T00:00:00Z" };
-  execFileSync("git", ["add", "package.json", ".agents/pm"], { cwd, env });
-  execFileSync("git", ["-c", "user.name=unbrained", "-c", "user.email=1153461+unbraind@users.noreply.github.com", "commit", "-m", "Frozen neutral and repaired issues"], { cwd, env, stdio: "pipe" });
-  const published = execFileSync("git", ["rev-parse", "HEAD"], { cwd, env, encoding: "utf8" }).trim();
+  execFileSync("git", ["add", "package.json", ".agents/pm"], { cwd, env: childEnvironment(env) });
+  execFileSync("git", ["-c", "user.name=unbrained", "-c", "user.email=1153461+unbraind@users.noreply.github.com", "commit", "-m", "Frozen neutral and repaired issues"], { cwd, env: childEnvironment(env), stdio: "pipe" });
+  const published = execFileSync("git", ["rev-parse", "HEAD"], { cwd, env: childEnvironment(env), encoding: "utf8" }).trim();
   await runUpdate("release-neutral-live", { closeReason: neutral }, { path: pmRoot });
   await runUpdate("release-neutral-frozen", { closeReason: repaired }, { path: pmRoot });
   const before = (await listAllComplete({}, { pmRoot })).items;

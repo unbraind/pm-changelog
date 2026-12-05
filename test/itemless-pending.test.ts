@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
+import { childEnvironment } from "./support/child-environment.ts";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -15,8 +16,8 @@ function fixture(t: { after: (fn: () => void) => void }) {
   t.after(() => removeGitFixture(dir));
   initGitFixture(dir);
   const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "Fixture", GIT_COMMITTER_NAME: "Fixture", GIT_AUTHOR_EMAIL: "fixture@example.invalid", GIT_COMMITTER_EMAIL: "fixture@example.invalid", GIT_AUTHOR_DATE: "2026-11-01T10:00:00Z", GIT_COMMITTER_DATE: "2026-11-01T10:00:00Z" };
-  const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, env, encoding: "utf8", stdio: "pipe" }).trim();
-  const commit = (subject: string, date = "2026-11-01T10:00:00Z") => execFileSync("git", ["-c", "commit.gpgsign=false", "commit", "--allow-empty", "--allow-empty-message", "-m", subject], { cwd: dir, env: { ...env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date }, stdio: "pipe" });
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, env: childEnvironment(env), encoding: "utf8", stdio: "pipe" }).trim();
+  const commit = (subject: string, date = "2026-11-01T10:00:00Z") => execFileSync("git", ["-c", "commit.gpgsign=false", "commit", "--allow-empty", "--allow-empty-message", "-m", subject], { cwd: dir, env: childEnvironment({ ...env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date }), stdio: "pipe" });
   commit("initial", "2026-10-30T10:00:00Z"); git("tag", "v2026.10.30");
   commit("chore(deps): bump historical action (#10)", "2026-10-31T10:00:00Z"); git("tag", "v2026.10.31");
   const options: GenerateChangelogOptions = {
@@ -30,7 +31,7 @@ function fixture(t: { after: (fn: () => void) => void }) {
   };
   const input = join(dir, "items.json");
   writeFileSync(input, JSON.stringify({ items: options.items }));
-  const cli = (args: string[]) => spawnSync(process.execPath, [resolve("src/cli.ts"), "--input", input, "--version", "2026.11.1", "--date-from-version", "--stdout", "--limit", "1", "--respect-item-release", ...args], { cwd: dir, env, encoding: "utf8" });
+  const cli = (args: string[]) => spawnSync(process.execPath, [resolve("src/cli.ts"), "--input", input, "--version", "2026.11.1", "--date-from-version", "--stdout", "--limit", "1", "--respect-item-release", ...args], { cwd: dir, env: childEnvironment(env), encoding: "utf8" });
   return { dir, commit, options, cli, git, env, input };
 }
 
@@ -53,7 +54,7 @@ function capitalizedBumpFixture(t: { after: (fn: () => void) => void }) {
   commit("Bump excluded-unscoped from 1 to 2");
   commit("chore(deps)!: Bump excluded-breaking from 1 to 2");
   const run = (args: string[]) => spawnSync(process.execPath, [resolve("src/cli.ts"), "--input", input,
-    "--release-version-from-package", "--respect-item-release", "--date-from-version", ...args], { cwd: dir, env, encoding: "utf8" });
+    "--release-version-from-package", "--respect-item-release", "--date-from-version", ...args], { cwd: dir, env: childEnvironment(env), encoding: "utf8" });
   return { ...context, run };
 }
 
@@ -219,7 +220,7 @@ for (const shape of ["squash", "merge"]) {
     commit("chore(deps): bump example from 1 to 2 (#5)");
     commit("docs: describe the release");
     const run = (args: string[]) => spawnSync(process.execPath, [resolve("src/cli.ts"), "--input", input,
-      "--all-release-tags", "--date-from-version", "--mode", "replace", "--output", "CHANGELOG.md", ...args], { cwd: dir, env, encoding: "utf8" });
+      "--all-release-tags", "--date-from-version", "--mode", "replace", "--output", "CHANGELOG.md", ...args], { cwd: dir, env: childEnvironment(env), encoding: "utf8" });
     const pending = run(["--version", "v2026.11.01"]);
     assert.equal(pending.status, 0, pending.stderr);
     const before = readFileSync(join(dir, "CHANGELOG.md"), "utf8");
@@ -340,7 +341,7 @@ test("CLI uses custom output from a nested git cwd; stdout always reads CHANGELO
   const output = join(context.dir, "notes/RELEASES.md");
   writeFileSync(output, "# Changelog\n");
   const args = [resolve("src/cli.ts"), "--input", context.input, "--all-release-tags", "--version", "2026.11.1", "--date-from-version", "--output", "RELEASES.md", "--limit", "1"];
-  const run = (extra: string[]) => spawnSync(process.execPath, [...args, ...extra], { cwd: join(context.dir, "notes"), env: context.env, encoding: "utf8" });
+  const run = (extra: string[]) => spawnSync(process.execPath, [...args, ...extra], { cwd: join(context.dir, "notes"), env: childEnvironment(context.env), encoding: "utf8" });
   const rendered = run(["--mode", "replace"]);
   assert.equal(rendered.status, 0, rendered.stderr);
   assert.match(readFileSync(output, "utf8"), /Bump preserved/);
@@ -357,7 +358,7 @@ test("CLI resolves --output from the process cwd even when --pm-cwd names anothe
   const output = join(context.dir, "notes/RELEASES.md");
   writeFileSync(output, "# Changelog\n");
   const args = [resolve("src/cli.ts"), "--input", context.input, "--pm-cwd", context.dir, "--all-release-tags", "--version", "2026.11.1", "--date-from-version", "--output", "RELEASES.md", "--limit", "1", "--mode", "replace"];
-  const rendered = spawnSync(process.execPath, args, { cwd: join(context.dir, "notes"), env: context.env, encoding: "utf8" });
+  const rendered = spawnSync(process.execPath, args, { cwd: join(context.dir, "notes"), env: childEnvironment(context.env), encoding: "utf8" });
   assert.equal(rendered.status, 0, rendered.stderr);
   assert.match(readFileSync(output, "utf8"), /Bump preserved/);
 });
@@ -370,7 +371,7 @@ for (const state of ["pending", "tagged"]) {
     const expected = createChangelog({ ...options, limit: undefined, dependencyUpdates: false }).markdown;
     writeFileSync(join(context.dir, "CHANGELOG.md"), expected);
     const args = [resolve("src/cli.ts"), "--input", context.input, "--version", "2026.11.1", "--all-release-tags", "--date-from-version", "--mode", "replace", "--output", "CHANGELOG.md"];
-    const run = (extra: string[]) => spawnSync(process.execPath, [...args, ...extra], { cwd: context.dir, env: context.env, encoding: "utf8" });
+    const run = (extra: string[]) => spawnSync(process.execPath, [...args, ...extra], { cwd: context.dir, env: childEnvironment(context.env), encoding: "utf8" });
     const checked = run(["--check"]);
     assert.equal(checked.status, 0, checked.stderr);
     assert.match(checked.stderr, /Changelog is up to date/);
@@ -393,7 +394,7 @@ test("check-preview still validates the requested release in non-Markdown projec
   writeFileSync(output, before);
   const args = [resolve("src/cli.ts"), "--input", input, "--all-release-tags", "--stdout",
     "--version", "2026.11.1", "--check-preview", "--no-dependency-updates", "--output", output];
-  const run = (...extra: string[]) => spawnSync(process.execPath, [...args, ...extra], { cwd: dir, env, encoding: "utf8" });
+  const run = (...extra: string[]) => spawnSync(process.execPath, [...args, ...extra], { cwd: dir, env: childEnvironment(env), encoding: "utf8" });
   const preview = run();
   assert.equal(preview.status, 0, preview.stderr);
   assert.match(preview.stdout, /Historical delivery/);

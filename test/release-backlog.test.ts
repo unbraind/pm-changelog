@@ -1,6 +1,7 @@
 import { initGitFixture, removeGitFixture } from "./git-fixture.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { childEnvironment } from "./support/child-environment.ts";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -24,7 +25,7 @@ test("self-generation scripts preserve a same-day suffix and check the version d
   const env = { ...process.env, PM_PATH: pmRoot, PM_GLOBAL_PATH: join(cwd, "global"), PM_AUTHOR: "test-agent", PM_TELEMETRY_DISABLED: "1", GITHUB_STEP_SUMMARY: join(cwd, "summary.md") };
   const cli = resolve("dist/cli.js");
   const pmCli = resolve("node_modules/@unbrained/pm-cli/dist/cli.js");
-  const initialized = spawnSync(process.execPath, [pmCli, "init", "--yes", "--agent-guidance", "skip"], { cwd, env, encoding: "utf8" });
+  const initialized = spawnSync(process.execPath, [pmCli, "init", "--yes", "--agent-guidance", "skip"], { cwd, env: childEnvironment(env), encoding: "utf8" });
   assert.equal(initialized.status, 0, initialized.stderr);
   initGitFixture(cwd, ["--quiet"]);
   writeFileSync(join(cwd, "package.json"), JSON.stringify({ name: "release-fixture", version: "2001.2.3-2" }));
@@ -48,13 +49,13 @@ test("self-generation scripts preserve a same-day suffix and check the version d
       assert.notEqual(pmBinIndex, -1);
       args[pmBinIndex + 1] = resolve("node_modules/.bin/pm");
     }
-    const generated = spawnSync(process.execPath, [executable, ...args], { cwd, env, encoding: "utf8" });
+    const generated = spawnSync(process.execPath, [executable, ...args], { cwd, env: childEnvironment(env), encoding: "utf8" });
     assert.equal(generated.status, 0, generated.stderr);
     const markdown = script === "changelog:full" ? readFileSync(join(cwd, "CHANGELOG.md"), "utf8") : generated.stdout;
     assert.match(markdown, /^## 2001\.2\.3-2 - 2001-02-03$/m);
     assert.ok(releaseSection(markdown, "2001.2.3-2 - 2001-02-03").includes(String(created.item.id)), "issue must occur inside the expected release section");
     if (script === "changelog:full") {
-      const checked = spawnSync(process.execPath, [executable, ...args, "--check", "--check-links"], { cwd, env, encoding: "utf8" });
+      const checked = spawnSync(process.execPath, [executable, ...args, "--check", "--check-links"], { cwd, env: childEnvironment(env), encoding: "utf8" });
       assert.equal(checked.status, 0, checked.stderr);
     }
   }

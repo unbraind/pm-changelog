@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
+import { childEnvironment } from "./support/child-environment.ts";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
@@ -66,7 +67,7 @@ function runCopiedCommand(command: string, shell: RegenerationGuidance["shell"],
     writeFileSync(script, shell === "powershell"
       ? `$ErrorActionPreference = 'Stop'\n${preamble}${command}\nexit $LASTEXITCODE\n`
       : command + "\n");
-    return spawnSync(executable, args, { cwd, env, encoding: "utf8" });
+    return spawnSync(executable, args, { cwd, env: childEnvironment(env), encoding: "utf8" });
   } finally { rmSync(scratch, { recursive: true, force: true, maxRetries: 5 }); }
 }
 
@@ -740,7 +741,7 @@ test("documented drift proof isolates the host-argv and Windows quoting mutation
     await proveGeneratorDrift(/^(host-argv-replay|posix-only-windows-command)$/);`;
   const result = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
     encoding: "utf8", timeout: 240_000,
-    env: { ...process.env, PM_TELEMETRY_DISABLED: "1", PM_SENTRY_DISABLED: "1" },
+    env: childEnvironment({ ...process.env }),
   });
   assert.equal(result.status, 0, result.error?.message ?? result.stdout + result.stderr);
   const receipts = result.stdout.trim().split(/\r?\n/).map((line) => JSON.parse(line) as Record<string, unknown>);
@@ -938,10 +939,10 @@ test("historical dependency profiles reproduce published subject-matcher bytes i
   const env = { ...fixtureEnvironment(), GIT_AUTHOR_DATE: "2026-11-01T00:00:00Z", GIT_COMMITTER_DATE: "2026-11-01T00:00:00Z" };
   for (const subject of ["CHORE(deps): bump lower fixture (#1)", "chore(deps): Bump upper fixture (#2)", "build(DePs-DeV): bump mixed fixture (#3)"]) {
     writeFileSync(join(cwd, "fixture.txt"), subject);
-    execFileSync("git", ["add", "fixture.txt"], { cwd, env });
-    execFileSync("git", ["-c", "user.name=unbrained", "-c", "user.email=1153461+unbraind@users.noreply.github.com", "commit", "-m", subject], { cwd, env, stdio: "pipe" });
+    execFileSync("git", ["add", "fixture.txt"], { cwd, env: childEnvironment(env) });
+    execFileSync("git", ["-c", "user.name=unbrained", "-c", "user.email=1153461+unbraind@users.noreply.github.com", "commit", "-m", subject], { cwd, env: childEnvironment(env), stdio: "pipe" });
   }
-  execFileSync("git", ["tag", "v1.0.0"], { cwd, env });
+  execFileSync("git", ["tag", "v1.0.0"], { cwd, env: childEnvironment(env) });
   const items = (await listAllComplete({}, { pmRoot })).items;
   const published = "# Changelog\n\n## 1.0.0\n\n### Dependencies\n\n- Bump lower fixture (#1)\n";
   const modern = published.replace("- Bump lower fixture", "- Bump mixed fixture (#3)\n- Bump upper fixture (#2)\n- Bump lower fixture");
@@ -1010,7 +1011,7 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
   const hostArgs = ["--path", f.pmRoot, "changelog", "generate", "--release-version=1.2.0", "--date=2026-11-01", "--output=CHANGELOG.md", "--mode=prepend", "--check"];
   const installedHost = resolveInstalledPmCommand();
   const runHost = (args: string[]) => spawnSync(installedHost.bin, [...installedHost.argsPrefix, ...args],
-    { cwd: f.cwd, env: { ...process.env, PM_TELEMETRY_DISABLED: "1", PM_SENTRY_DISABLED: "1" }, encoding: "utf8" });
+    { cwd: f.cwd, env: childEnvironment({ ...process.env }), encoding: "utf8" });
   assert.equal(runHost(hostArgs.slice(0, -1)).status, 0, "create the plain destination once");
   const plainCurrent = readFileSync(plainOutput, "utf8");
   const plainEntries = plainCurrent.split("\n").filter((line) => line.startsWith("- "));
@@ -1135,12 +1136,12 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
   const childEnv = { ...process.env, PATH: dirname(PM) + delimiter + process.env.PATH, PM_TELEMETRY_DISABLED: "1", PM_SENTRY_DISABLED: "1" };
   const host = resolveInstalledPmCommand();
   const receipts = [{ runtime: host.bin, json: false }, { runtime: host.bin, json: true }];
-  if (spawnSync("bun", ["--version"], { env: childEnv }).status === 0) receipts.push({ runtime: "bun", json: true });
+  if (spawnSync("bun", ["--version"], { env: childEnvironment(childEnv) }).status === 0) receipts.push({ runtime: "bun", json: true });
   for (const { runtime, json } of receipts) {
     writeFileSync(f.output, legacy);
     const model = { "release-version": "1.2.0", date: "2026-11-01", output: f.output, title: quotedTitle, "check-pending": true, mode: "prepend" };
     const check = spawnSync(runtime, [...host.argsPrefix, "--path", f.pmRoot, ...(json ? ["--json"] : []),
-      "changelog", "generate", ...Object.entries(model).map(([name, value]) => value === true ? `--${name}` : `--${name}=${value}`)], { cwd: f.cwd, env: childEnv, encoding: "utf8" });
+      "changelog", "generate", ...Object.entries(model).map(([name, value]) => value === true ? `--${name}` : `--${name}=${value}`)], { cwd: f.cwd, env: childEnvironment(childEnv), encoding: "utf8" });
     assert.equal(check.status, 1, check.error?.message ?? check.stderr);
     const raw = check.stdout.trim() || check.stderr.trim();
     const shell = regenerationCommand({}, []).shell;
@@ -1158,7 +1159,7 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
         rmSync(f.output);
         const executable = shell === "powershell" ? host.bin : "pm";
         assert.equal(argv[0], executable);
-        const replay = spawnSync(executable, argv.slice(1), { cwd: f.cwd, env: childEnv, encoding: "utf8" });
+        const replay = spawnSync(executable, argv.slice(1), { cwd: f.cwd, env: childEnvironment(childEnv), encoding: "utf8" });
         assert.equal(replay.status, 0, replay.error?.message ?? replay.stderr);
         assert.equal(readFileSync(f.output, "utf8"), current);
         writeFileSync(f.output, legacy);
@@ -1207,7 +1208,7 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
     const checked = spawnSync(host.bin, [...host.argsPrefix, "--path", f.pmRoot, ...flags,
       "changelog", "generate", "--release-version=1.2.0", "--date=2026-11-01", `--output=${f.output}`, `--title=${quotedTitle}`,
       `--item-url-base=${itemUrlBase}`, "--check-pending", "--mode=prepend"],
-      { cwd: f.cwd, env: childEnv, encoding: "utf8" });
+      { cwd: f.cwd, env: childEnvironment(childEnv), encoding: "utf8" });
     assert.equal(checked.status, 1, checked.error?.message ?? checked.stderr);
     const raw = checked.stdout.trim() || checked.stderr.trim();
     assert.match(raw, /credentials supplied privately/);
@@ -1232,7 +1233,7 @@ test("registered generate checks share diagnoses, remedies and nonzero typed rec
   const trackDrift = spawnSync(host.bin, [...host.argsPrefix, "--path", f.pmRoot, "--json",
     "changelog", "generate", "--release-version=1.2.0", "--date=2026-11-01", `--output=${f.output}`, `--title=${quotedTitle}`,
     `--item-url-base=${itemUrlBase}`, "--check"],
-    { cwd: f.cwd, env: childEnv, encoding: "utf8" });
+    { cwd: f.cwd, env: childEnvironment(childEnv), encoding: "utf8" });
   assert.equal(trackDrift.status, 1, trackDrift.error?.message ?? trackDrift.stderr);
   assert.ok(!trackDrift.stdout.includes(token) && !trackDrift.stderr.includes(token));
   assert.equal(JSON.parse(trackDrift.stdout.trim() || trackDrift.stderr.trim()).code, "tracker_changed");
@@ -1278,7 +1279,7 @@ test("file-check preview uses the custom output for itemless tagged dependency n
   writeFileSync(join(cwd, output), published);
   const env = { ...fixtureEnvironment(), GIT_AUTHOR_DATE: "2026-11-01T00:00:00Z", GIT_COMMITTER_DATE: "2026-11-01T00:00:00Z" };
   for (const args of [["add", output], ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "-m", "chore(deps): bump fixture from 1.0.0 to 1.1.0 (#1)"], ["tag", "v1.0.0"]]) {
-    execFileSync("git", args, { cwd, env, stdio: "pipe" });
+    execFileSync("git", args, { cwd, env: childEnvironment(env), stdio: "pipe" });
   }
   const run = (flag: string) => spawnSync(process.execPath,
     [CLI, "--pm-root", pmRoot, "--all-release-tags", "--output", output, flag], { cwd, encoding: "utf8" });
@@ -1308,7 +1309,7 @@ test("registered generate checks keep long replay receipts inside the pinned hos
     const output = join(f.cwd, scope, "notes.md");
     mkdirSync(dirname(output));
     const flags = [...prefix, `--output=${output}`, `--title=${title}`];
-    const run = (extra: string[] = []) => spawnSync(host.bin, [...host.argsPrefix, ...flags, ...extra], { cwd: f.cwd, env, encoding: "utf8" });
+    const run = (extra: string[] = []) => spawnSync(host.bin, [...host.argsPrefix, ...flags, ...extra], { cwd: f.cwd, env: childEnvironment(env), encoding: "utf8" });
     assert.equal(run().status, 0);
     const current = readFileSync(output, "utf8");
     const heading = `# ${title}\n`;
@@ -1350,7 +1351,7 @@ test("registered generate checks preserve scoped Windows words through host reda
   const flags = ["--path", f.pmRoot, "--json", "changelog", "generate", "--release-version=1.2.0", "--date=2026-11-01",
     "--mode=prepend", `--output=${f.output}`, `--title=${entry}`];
   const run = (check: string[] = []) => spawnSync(host.bin, [...host.argsPrefix, ...flags, ...check],
-    { cwd: f.cwd, encoding: "utf8", env: { ...process.env, PM_TELEMETRY_DISABLED: "1", PM_SENTRY_DISABLED: "1" } });
+    { cwd: f.cwd, encoding: "utf8", env: childEnvironment({ ...process.env }) });
   rmSync(f.output);
   assert.equal(run().status, 0);
   const current = readFileSync(f.output, "utf8");
@@ -1392,7 +1393,7 @@ test("registered generate checks budget the structured receipt for both JSON fla
   const flags = ["--path", f.pmRoot, "changelog", "generate", "--release-version=1.2.0", "--date=2026-11-01",
     "--mode=prepend", "--output=CHANGELOG.md", `--title=${title}`];
   const run = (format: string[] = [], check: string[] = []) => spawnSync(host.bin, [...host.argsPrefix, ...format, ...flags, ...check],
-    { cwd: f.cwd, encoding: "utf8", env: { ...process.env, PM_TELEMETRY_DISABLED: "1", PM_SENTRY_DISABLED: "1" } });
+    { cwd: f.cwd, encoding: "utf8", env: childEnvironment({ ...process.env }) });
   rmSync(f.output);
   assert.equal(run().status, 0);
   const current = readFileSync(f.output, "utf8");
@@ -1419,7 +1420,7 @@ test("registered generate checks budget the structured receipt for both JSON fla
   const longTitle = title.padEnd(5500, "x");
   writeFileSync(f.output, current.replace(title, longTitle).replace("Delivered check-alpha", "Changed published entry"));
   const manual = spawnSync(host.bin, [...host.argsPrefix, "--json", ...flags.slice(0, -1), `--title=${longTitle}`, "--check-pending"],
-    { cwd: f.cwd, encoding: "utf8", env: { ...process.env, PM_TELEMETRY_DISABLED: "1", PM_SENTRY_DISABLED: "1" } });
+    { cwd: f.cwd, encoding: "utf8", env: childEnvironment({ ...process.env }) });
   assert.equal(manual.status, 1, manual.stderr);
   const manualReceipt = JSON.parse(manual.stdout || manual.stderr);
   assert.equal(manualReceipt.code, "tracker_changed");
@@ -1465,7 +1466,7 @@ test("registered generate checks withhold oversized replay atomically in text an
   for (const title of cases) {
     rmSync(output, { force: true });
     const flags = ["changelog", "generate", "--release-version=1.2.0", "--date=2026-11-01", "--mode=prepend", `--output=${output}`, `--title=${title}`];
-    const run = (json: boolean, extra: string[] = []) => spawnSync(host.bin, [...host.argsPrefix, ...prefix, ...(json ? ["--json"] : []), ...flags, ...extra], { cwd: f.cwd, env, encoding: "utf8" });
+    const run = (json: boolean, extra: string[] = []) => spawnSync(host.bin, [...host.argsPrefix, ...prefix, ...(json ? ["--json"] : []), ...flags, ...extra], { cwd: f.cwd, env: childEnvironment(env), encoding: "utf8" });
     assert.equal(run(false).status, 0);
     const current = readFileSync(output, "utf8");
     const heading = `# ${title}\n`;
@@ -1511,7 +1512,7 @@ test("previous dependency selection uses previous heading rules on the same real
   writeFileSync(output, "# Changelog\n\n```md\n## 1.0.0\n```\n");
   const env = { ...fixtureEnvironment(), GIT_AUTHOR_DATE: "2026-11-01T00:00:00Z", GIT_COMMITTER_DATE: "2026-11-01T00:00:00Z" };
   for (const args of [["add", "CHANGELOG.md"], ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "-m", "chore(deps): bump fixture from 1.0.0 to 1.1.0 (#1)"], ["tag", "v1.0.0"]]) {
-    execFileSync("git", args, { cwd, env, stdio: "pipe" });
+    execFileSync("git", args, { cwd, env: childEnvironment(env), stdio: "pipe" });
   }
   const options = { items: (await listAllComplete({}, { pmRoot })).items, gitCwd: cwd, output, check: true,
     releaseWindows: [{ heading: "1.0.0 - 2026-11-01", releaseTag: "v1.0.0", pending: true as const, until: "2026-11-01T23:59:59Z" }] };
