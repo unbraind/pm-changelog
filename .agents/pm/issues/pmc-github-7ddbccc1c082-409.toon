@@ -1,18 +1,21 @@
 id: pmc-github-7ddbccc1c082-409
 title: "Treat untagged prepared release sections as pending in changelog:check"
-description: "GH issue #409: https://github.com/unbraind/pm-changelog/issues/409 · author @unbraind · created 2026-12-02T07:00:20Z · updated 2026-12-02T07:00:20Z"
+description: "GH issue #409: https://github.com/unbraind/pm-changelog/issues/409 · author @unbraind · state reason completed · created 2026-12-02T07:00:20Z · updated 2026-12-02T08:52:58Z"
 type: Issue
 pm_format_version: 4
-status: open
+status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#409","github_author:unbraind"
 created_at: "2026-12-02T07:00:20Z"
-updated_at: "2026-12-02T08:03:32.202Z"
+updated_at: "2026-12-05T13:29:37.889Z"
+closed_at: "2026-12-02T08:52:58Z"
+completed_at: "2026-12-02T08:52:58Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #409. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #409. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #409. Required fields can be filled after triage.
+release: v2026.12.03
 comments[5]{created_at,author,text}:
   "2026-12-02T07:07:31.443Z",codex-agent,"Reproduced on main in a real scratch repository: tag v2026.11.28, package 2026.11.30, and a committed prepared section with No changes. A single dependency commit caused exit 1 and tracker_changed. The diff changed only the prepared section. Plan: reuse the existing tag-window resolution in the file check and keep prepared heading identity and tagged history strict."
   "2026-12-02T07:12:30.752Z",codex-agent,"The synthetic window carries a pending marker from the existing tag resolver, so milestone and tagged histories stay strict. The check omits only the prepared section body, retains its heading and effective references, and reports the version through both frontends. The tagged control uses an accepted bare tag and a pattern that excludes it."
@@ -34,14 +37,15 @@ docs[3]{path,scope}:
   CHANGELOG.md,project
   docs/usage.md,project
   README.md,project
-github_close_reason: ""
-github_closed_at: ""
+close_reason: "Closed on GitHub as completed on 2026-12-02T08:52:58Z; closing PR https://github.com/unbraind/pm-changelog/pull/410 (\"Treat untagged prepared release sections as pending in changelog:check\")"
+github_close_reason: "Closed on GitHub as completed on 2026-12-02T08:52:58Z; closing PR https://github.com/unbraind/pm-changelog/pull/410 (\"Treat untagged prepared release sections as pending in changelog:check\")"
+github_closed_at: "2026-12-02T08:52:58Z"
 github_created_at: "2026-12-02T07:00:20Z"
 github_link_only: false
 github_number: 409
-github_release: ""
-github_state: open
-github_state_reason: unspecified
-github_updated_at: "2026-12-02T07:00:20Z"
+github_release: v2026.12.03
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-12-02T08:52:58Z"
 github_url: "https://github.com/unbraind/pm-changelog/issues/409"
 body: "## What happens\n\n`changelog:check` treats only a `## Unreleased` section as pending (since #384/#386). Callers that generate with `--release-version-from-package` get a dated heading for the prepared version instead: after a release PR bumps `package.json` but before the tag `v<version>` exists, the not-yet-released work renders as `## 2026.11.30 - 2026-11-30`. That section is compared byte for byte, so every later PR that adds a pending entry (a Dependabot update, a closed item) fails the check with `tracker_changed`.\n\n## Evidence (2026-12-02)\n\n- pm-rl: `package.json` is `2026.11.30`, the newest tag is `v2026.11.28`, and the committed section reads `## 2026.11.30 - 2026-11-30` / `No changes.`. The pm-toolchain Dependabot PR unbraind/pm-rl#222 (which already carries pm-changelog 2026.11.27) fails `release-checks (26)` on exactly this diff: the generator adds `### Dependencies` / `- Bump the pm-toolchain group across 1 directory with 3 updates` under the untagged `2026.11.30` heading.\n- pm-ado#153 fails its own regression `changelog:check keeps a prepared empty dated release stable after tagging and detects a real pending item` on the same class.\n- 18 fleet repositories currently have a `package.json` version without a matching tag (stranded releases, tracked in unbraind/pm-ops#334), so the class is fleet-wide right now; it also appears briefly after every normal release merge.\n\n## Expected\n\nA release section whose version has no release tag in the repository is not released history yet. `--check` treats it like `Unreleased`: differences confined to untagged sections classify as `pending_only` and pass; `--check-pending` keeps the strict comparison. Tagged sections stay byte-compared exactly as today, and regeneration output is unchanged.\n\n## Acceptance\n\n- A regression test with a prepared untagged dated section: adding a pending item or dependency entry under it passes `--check`, and fails under `--check-pending`.\n- Once the tag exists, the same difference fails `--check` (tagged history stays strict).\n- Determine \"tagged\" from the same tag source the generator already uses (`--all-release-tags` and its prefix rules), never from heading text alone, so a mistyped heading cannot hide drift.\n- Docs: README check semantics and the drift classification table name the rule."

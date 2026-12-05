@@ -8,8 +8,15 @@
 
 ## Unreleased
 
+### Fixed
+
+- Package-install smoke teardown can fail in the fixture telemetry directory on Node 22 ([pmc-github-7ddbccc1c082-405](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-405.toon))
+- A merged Dependabot update leaves changelog:check red on main: the dependency entry changes text after its merge ([pmc-github-7ddbccc1c082-382](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-382.toon))
+
 ### Dependencies
 
+- Bump unbraind/pm-ops/.github/workflows/daily-release.yml ([#421](https://github.com/unbraind/pm-changelog/pull/421))
+- Bump the pm-github-workflows group with 2 updates ([#420](https://github.com/unbraind/pm-changelog/pull/420))
 - Bump @unbrained/pm-cli to 2026.12.3 (tar 8) ([#417](https://github.com/unbraind/pm-changelog/pull/417))
 - Bump unbraind/pm-ops/.github/workflows/daily-release.yml from 2026.11.14 to 2026.11.22 ([#380](https://github.com/unbraind/pm-changelog/pull/380))
 - Bump marked ([#416](https://github.com/unbraind/pm-changelog/pull/416))
