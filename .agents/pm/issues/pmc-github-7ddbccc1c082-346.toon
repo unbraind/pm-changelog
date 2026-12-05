@@ -1,18 +1,21 @@
 id: pmc-github-7ddbccc1c082-346
 title: "Follow-up to #341: normalize line endings before the drift revert proof matches multiline seams"
-description: "GH issue #346: https://github.com/unbraind/pm-changelog/issues/346 · author @unbraind · created 2026-11-12T06:43:58Z · updated 2026-11-13T06:07:19Z"
+description: "GH issue #346: https://github.com/unbraind/pm-changelog/issues/346 · author @unbraind · state reason completed · created 2026-11-12T06:43:58Z · updated 2026-11-29T16:21:26Z"
 type: Issue
 pm_format_version: 4
-status: open
+status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#346","github_author:unbraind"
 created_at: "2026-11-12T06:43:58Z"
-updated_at: "2026-11-29T15:39:43.182Z"
+updated_at: "2026-12-05T13:29:34.680Z"
+closed_at: "2026-11-29T16:21:26Z"
+completed_at: "2026-11-29T16:21:26Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #346. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #346. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #346. Required fields can be filled after triage.
+release: v2026.11.30
 comments[7]{created_at,author,text}:
   "2026-11-29T15:06:29.577Z",codex-agent,"Confirmed on main 56c68c6: the remove-failure-exit seam matches LF src/cli.ts and misses its CRLF copy. The existing fixed/restored controls always run the default drift suite, including for alternate-file mutations. Will exercise both failures through the disposable proof. Published PowerShell command rendering belongs to a separate issue."
   "2026-11-29T15:13:17.022Z",codex-agent,"Unmodified proof reproduction in a disposable package: remove-failure-exit failed its seam on CRLF src/cli.ts; misstate-recorded-second-boundary counted an already-failing alternate assertion as a detected mutation. Three regression controls now pass. Other proof commands, published Windows regeneration and existing engine issue #363 are enumerated in follow-up #395."
@@ -29,14 +32,15 @@ tests[1]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,
   node --test --test-concurrency=1 test/proof-baseline.test.ts,project,1200,codex-agent,"2026-11-29T15:13:44.712Z",local_mutation,fix/normalize-line-endings-before-revert-proof
 docs[1]{path,scope}:
   docs/development.md,project
-github_close_reason: ""
-github_closed_at: ""
+close_reason: "Closed on GitHub as completed on 2026-11-29T16:21:26Z; closing PR https://github.com/unbraind/pm-changelog/pull/396 (\"Normalize drift proof inputs and verify each mutation target\")"
+github_close_reason: "Closed on GitHub as completed on 2026-11-29T16:21:26Z; closing PR https://github.com/unbraind/pm-changelog/pull/396 (\"Normalize drift proof inputs and verify each mutation target\")"
+github_closed_at: "2026-11-29T16:21:26Z"
 github_created_at: "2026-11-12T06:43:58Z"
 github_link_only: false
 github_number: 346
-github_release: ""
-github_state: open
-github_state_reason: unspecified
-github_updated_at: "2026-11-13T06:07:19Z"
+github_release: v2026.11.30
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-11-29T16:21:26Z"
 github_url: "https://github.com/unbraind/pm-changelog/issues/346"
 body: "Follow-up to #341. CodeRabbit's review of 354c0e9 left one non-blocking finding: [scripts/prove-check-generator-drift-revert.ts:71](https://github.com/unbraind/pm-changelog/pull/341#discussion_r4536757507). Normalize CRLF to LF before the multiline mutation seams are matched, so the revert proof also works on a Windows checkout with `core.autocrlf=true`. Add a test that feeds a CRLF copy of the source and fails on revert.\n\n---\n\n### GitHub comments (1)\n\n> **@unbraind** (2026-11-13T06:07:18Z)\n>\n> Two Minor findings from the final review of pm-changelog#341 (head 37cc0bb), deferred here under that PR's last-full-round rule:\n> - **PRRT_kwDOSfkApc62-Tap**, `scripts/prove-check-generator-drift-revert.ts:256`. For mutation cases that select another test file, the fixed and restored controls run only `test/check-generator-drift.test.ts`. A target that already fails would count as a detected mutation. Each case must require its own test file and pattern to pass before the mutation and after restoration.\n> - **PRRT_kwDOSfkApc62-Tat**, `src/check-drift.ts:136`. The PowerShell copy of the regeneration command single-quotes each argument, and Windows PowerShell 5.1's legacy native-argument passing then drops embedded double quotes (for example `title: 'Notes \"quoted\"'`). Either escape for that interpreter or require PowerShell 7.3+ with `$PSNativeCommandArgumentPassing = 'Standard'`. The copied-command test must check the exact reproduced option, not only `/Notes/`."

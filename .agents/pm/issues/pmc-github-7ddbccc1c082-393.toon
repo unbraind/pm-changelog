@@ -1,18 +1,21 @@
 id: pmc-github-7ddbccc1c082-393
 title: "changelog --check names the drifted sections, a bounded sample of moved rows and an explicit membership verdict"
-description: "GH issue #393: https://github.com/unbraind/pm-changelog/issues/393 · author @unbraind · created 2026-11-29T09:32:37Z · updated 2026-11-29T09:35:31Z"
+description: "GH issue #393: https://github.com/unbraind/pm-changelog/issues/393 · author @unbraind · state reason completed · created 2026-11-29T09:32:37Z · updated 2026-12-01T11:51:43Z"
 type: Issue
 pm_format_version: 4
-status: open
+status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#393","github_author:unbraind"
 created_at: "2026-11-29T09:32:37Z"
-updated_at: "2026-12-01T09:35:36.737Z"
+updated_at: "2026-12-05T13:29:36.130Z"
+closed_at: "2026-12-01T11:51:43Z"
+completed_at: "2026-12-01T11:51:43Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #393. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #393. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #393. Required fields can be filled after triage.
+release: v2026.12.03
 expected_result: "A failing changelog check reports confirmed item additions and removals, affected release names, bounded move samples, and one replayable command for order-only drift. Identify historical ambiguity explicitly and carry the structured receipt through standalone and pm-host output."
 actual_result: "File-check receipts use explicit TOON IDs, show unidentified row text and coordinates, preserve prose outside Unreleased, and keep the legacy host JSON verification_errors array. Both check modes validate effective link definitions before calling a difference order-only, and split rows keep each explicit ID movement. Fourteen regressions failed under their matching reverts. The distinct writer classification candidate is tracked in pmc-l2cb."
 comments[60]{created_at,author,text}:
@@ -103,14 +106,15 @@ tests[6]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
 docs[2]{path,scope}:
   docs/usage.md,project
   README.md,project
-github_close_reason: ""
-github_closed_at: ""
+close_reason: "Closed on GitHub as completed on 2026-12-01T11:51:43Z; closing PR https://github.com/unbraind/pm-changelog/pull/402 (\"Explain section and item drift in changelog checks\")"
+github_close_reason: "Closed on GitHub as completed on 2026-12-01T11:51:43Z; closing PR https://github.com/unbraind/pm-changelog/pull/402 (\"Explain section and item drift in changelog checks\")"
+github_closed_at: "2026-12-01T11:51:43Z"
 github_created_at: "2026-11-29T09:32:37Z"
 github_link_only: false
 github_number: 393
-github_release: ""
-github_state: open
-github_state_reason: unspecified
-github_updated_at: "2026-11-29T09:35:31Z"
+github_release: v2026.12.03
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-12-01T11:51:43Z"
 github_url: "https://github.com/unbraind/pm-changelog/issues/393"
-body: "`changelog generate --check` now classifies drift (`pending_only`, `tracker_changed`), but a refusal still does not say **what** drifted. A consumer therefore cannot tell an order-only difference from a release-attribution defect without regenerating the file and diffing it by hand.\n\n**Reproduction (pm-changelog 2026.11.27, rendering_version 2026.11.12).** In the downstream repository unbraind/pm-cli, copy `CHANGELOG.md`, swap the first two entries of the released `## 2026.11.27` section, and run the pm-cli check command against the copy:\n\n```\npm changelog generate --output <copy> --title Changelog --mode replace --all-release-tags --status closed --exclude-tag changelog-exclude --item-url-base <base> --check\n```\n\nIt exits 1 with:\n\n```\nDrift classification: tracker_changed. Entry order differs without proof of a rendering-version upgrade; a completed_at edit or manual reorder can cause this.\n```\n\nThe refusal names neither the section (`2026.11.27`) nor the two moved rows, and gives no membership verdict. The same message would cover an item that silently moved between releases, which needs the opposite response.\n\n**Acceptance criteria** (from pm-cli's tracker item pm-2f80fn):\n1. The refusal states, as an explicit boolean, whether any item entered or left the changelog. It is computed, not inferred from counts.\n2. It names the affected release sections and gives a bounded sample of moved rows with their before and after positions (and section, when an item changed release).\n3. Counts come first and the sample is capped, so the diagnostic stays within the host's output budget.\n4. A regeneration whose only difference is intra-section row order is reported as order-only in the refusal text and in a structured field.\n\nDownstream tracker: [pm-2f80fn](https://github.com/unbraind/pm-cli/blob/main/.agents/pm/issues/pm-2f80fn.toon).\n\n**Related output defect (same refusal):** `dist/extension.js` passes `rendering_version=…`, `previous_rendering_version=…`, `rendering_changed_in=…` and `regeneration_argv=…` as `verification_errors`, so the pm host prints facts under a **Verification errors:** heading. These are context, not failed verifications. Report them as structured details (or a dedicated drift object) so the only entries under that heading are real findings, such as the moved rows above."
+body: "`changelog generate --check` now classifies drift (`pending_only`, `tracker_changed`), but a refusal still does not say **what** drifted. A consumer therefore cannot tell an order-only difference from a release-attribution defect without regenerating the file and diffing it by hand.\n\n**Reproduction (pm-changelog 2026.11.27, rendering_version 2026.11.12).** In the downstream repository unbraind/pm-cli, copy `CHANGELOG.md`, swap the first two entries of the released `## 2026.11.27` section, and run the pm-cli check command against the copy:\n\n```\npm changelog generate --output <copy> --title Changelog --mode replace --all-release-tags --status closed --exclude-tag changelog-exclude --item-url-base <base> --check\n```\n\nIt exits 1 with:\n\n```\nDrift classification: tracker_changed. Entry order differs without proof of a rendering-version upgrade; a completed_at edit or manual reorder can cause this.\n```\n\nThe refusal names neither the section (`2026.11.27`) nor the two moved rows, and gives no membership verdict. The same message would cover an item that silently moved between releases, which needs the opposite response.\n\n**Acceptance criteria** (from pm-cli's tracker item pm-2f80fn):\n1. The refusal states, as an explicit boolean, whether any item entered or left the changelog. It is computed, not inferred from counts.\n2. It names the affected release sections and gives a bounded sample of moved rows with their before and after positions (and section, when an item changed release).\n3. Counts come first and the sample is capped, so the diagnostic stays within the host's output budget.\n4. A regeneration whose only difference is intra-section row order is reported as order-only in the refusal text and in a structured field.\n\nDownstream tracker: [pm-2f80fn](https://github.com/unbraind/pm-cli/blob/main/.agents/pm/issues/pm-2f80fn.toon).\n\n**Related output defect (same refusal):** `dist/extension.js` passes `rendering_version=…`, `previous_rendering_version=…`, `rendering_changed_in=…` and `regeneration_argv=…` as `verification_errors`, so the pm host prints facts under a **Verification errors:** heading. These are context, not failed verifications. Report them as structured details (or a dedicated drift object) so the only entries under that heading are real findings, such as the moved rows above.\n\n---\n\n### GitHub comments (1)\n\n> **@coderabbitai[bot]** (2026-11-29T09:33:05Z)\n>\n> <!-- coderabbit-ai-generated:v1 -->\n> \n> <!-- This is an auto-generated issue plan by CodeRabbit -->\n> <details>\n> <summary>🔗 Related PRs</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> unbraind/pm-changelog#341 - Explain generator upgrades separately from tracker drift in --check [closed]\n> </dd>\n> </dl>\n> </details>\n> \n> ---\n> <details>\n> <summary>📝 Issue Planner</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> <sub>Check the box below or use the `@coderabbitai plan` command to generate an implementation plan and prompts that you can use with your favorite coding assistant.</sub>\n> \n> - [ ] <!-- {\"checkboxId\":\"8d4f2b9c-3e1a-4f7c-a9b2-d5e8f1c4a7b9\"} --> Create Plan\n> </dd>\n> </dl>\n> </details>\n> \n> \n> ---\n> <details>\n> <summary> 🧪 Issue enrichment is currently in open beta.</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> \n> You can configure auto-planning by selecting labels in the issue_enrichment configuration.\n> \n> To disable automatic issue enrichment, add the following to your `.coderabbit.yaml`:\n> ```yaml\n> issue_enrichment:\n>   auto_enrich:\n>     enabled: false\n> ```\n> </dd>\n> </dl>\n> </details>\n> \n> 💬 Have feedback or questions? Drop into our [discord](https://discord.gg/coderabbit)!"

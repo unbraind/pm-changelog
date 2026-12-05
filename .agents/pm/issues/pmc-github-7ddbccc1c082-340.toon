@@ -1,18 +1,21 @@
 id: pmc-github-7ddbccc1c082-340
 title: "classifyItem lets a title keyword (security, deprecated) outrank type and tags, so a title that names a doc file misfiles the entry under Security"
-description: "GH issue #340: https://github.com/unbraind/pm-changelog/issues/340 · author @unbraind · created 2026-11-11T08:05:31Z · updated 2026-11-11T08:05:31Z"
+description: "GH issue #340: https://github.com/unbraind/pm-changelog/issues/340 · author @unbraind · state reason completed · created 2026-11-11T08:05:31Z · updated 2026-12-03T20:26:00Z"
 type: Issue
 pm_format_version: 4
-status: open
+status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#340","github_author:unbraind"
 created_at: "2026-11-11T08:05:31Z"
-updated_at: "2026-12-03T19:24:57.517Z"
+updated_at: "2026-12-05T13:29:34.370Z"
+closed_at: "2026-12-03T20:26:00Z"
+completed_at: "2026-12-03T20:26:00Z"
 author: pm-github
 acceptance_criteria: "Regeneration keeps every released section byte for byte across the classifier upgrade and applies the new precedence to Unreleased.; Repaired Issue, Bug, Bugfix and Defect items default to Fixed before title-only CVE or deprecation signals.; Markdown, structured sections, summaries and claim categories agree on release-specific grouping.; Document the five supported filename extensions and the category for the PDF control in Unreleased.; Warn once per item with a qualifying Fixed occurrence across visible release windows even when an earlier occurrence is Added."
 deferred_fields[2]{field,reason}:
   deadline,Imported from GitHub issue #340. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #340. Required fields can be filled after triage.
+release: v2026.12.04
 expected_result: "Unreleased entries use explicit type and tags, then the repaired bug-type default, then title prose. A changelog update preserves every released section byte for byte, including trailing blank lines, and writes newly inserted versions in the file line-ending style."
 actual_result: "Full regeneration matched all 55,802 bytes and 133 released sections in the 2026.11.30 tag (SHA-256 cadfc2e6df6b3f6447044eb57afbe8dd97e17b610bb1dfb72a51f47e9535d134). The 2026.10.23 entry pmc-txk1 is Fixed. In the mixed-release fixture the pending Feature changed from Fixed to Added while both release bodies retained their published bytes in replace and prepend. Markdown, JSON, summaries, claim categories, lint and semver agree. All four repaired bug types retained Fixed for title-only CVE and deprecation, with explicit security tag and Task controls. Five named files passed 116/116 locally. After extending the byte checks to missing and extra terminal newlines, the five linked regressions passed through pm, four writer compatibility cases passed, and all six isolated regressions passed after undoing their respective reverts. The writer now retains the original CRLF bytes on a no-op and preserves an equivalent preamble during a pending change. The linked two-regression run passed and independent preamble, no-op, first-newline and whole-section fixture reverts each failed. The README lists .md, .mdx, .rst, .adoc and .txt as the filename exclusions and gives PDF as a title-keyword control. The linked regression passed for bare and quoted paths, and the category-precedence file passed 51/51. Defect-title lint emits one warning when an item appears as Added in Unreleased and Fixed in two named releases at a shared inclusive boundary. The linked regression passed and the category-precedence file passed 52/52."
 comments[179]{created_at,author,text}:
@@ -570,6 +573,7 @@ docs[3]{path,scope,note}:
   docs/consumer-upgrades.md,project,Scopes regeneration to Unreleased.
   docs/usage.md,project,Describe verified regeneration and read-only previews for manual check repairs.; Document the historical rendering exception and the separate manual-repair rule.
   README.md,project,"Names all four repaired types and documents the title-only CVE case and supported filename extensions.; Describes byte-preserving release blocks and backfill line endings in both file modes.; Describes when order-only drift can use regeneration.; Documents query and fragment exclusion in document-link destinations.; Document the remedies for tracker changes, order drift, rendering upgrades, stdin and pending-only checks.; Limits the byte-preservation guarantee to published releases and documents both refresh exceptions.; Published bytes and prepared draft behavior; Describes the quoted-prose exception to filename filtering."
+close_reason: "Closed on GitHub as completed on 2026-12-03T20:26:00Z; closing PR https://github.com/unbraind/pm-changelog/pull/398 (\"Prefer changelog type and tags over title keywords\")"
 change_facets[1]:
   - audience: operator
     text: Unreleased category grouping now uses type and tags before title prose and excludes document filenames. Regenerate affected Unreleased entries once after upgrading. Versioned sections retain their published grouping.
@@ -579,14 +583,14 @@ change_facets[1]:
         title: Regenerate Unreleased entries affected by category precedence and document names
         body: "Regenerate Unreleased when a title keyword conflicts with explicit type or tags, or when a document name such as dependency-security.md or the quoted filename security guide.md supplied the category. Standalone command flags such as --security were already ignored."
         requires: []
-github_close_reason: ""
-github_closed_at: ""
+github_close_reason: "Closed on GitHub as completed on 2026-12-03T20:26:00Z; closing PR https://github.com/unbraind/pm-changelog/pull/398 (\"Prefer changelog type and tags over title keywords\")"
+github_closed_at: "2026-12-03T20:26:00Z"
 github_created_at: "2026-11-11T08:05:31Z"
 github_link_only: false
 github_number: 340
-github_release: ""
-github_state: open
-github_state_reason: unspecified
-github_updated_at: "2026-11-11T08:05:31Z"
+github_release: v2026.12.04
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-12-03T20:26:00Z"
 github_url: "https://github.com/unbraind/pm-changelog/issues/340"
 body: "## Observed\n\n`classifyItem` (src/generator.ts, shipped in 2026.11.10) is documented as a two-tier classifier. Type and tags are trusted; the title is consulted only as a fallback, because descriptive prose collides with command and file names. The `Security` and `Deprecated` checks break that rule. Both run first, against `allValues` (type + tags + title), so any title that merely names something containing `security` lands under **Security**, ahead of every strong-tier signal.\n\nReproduced in unbraind/pm-cli while regenerating the changelog on 2026-11-11. A `Task` tagged `artifact,npm,package-size,release` and titled *\"Exclude the repository-specific dependency-security and algorithm-portfolio docs from the npm tarball to restore publication headroom\"* renders under `### Security`. The title only names a doc file (`DEVELOPMENT_DEPENDENCY_SECURITY.md`). Its sibling task with the same type and tags, without the word, correctly renders under `### Other`.\n\n## Expected\n\nA title keyword never outranks the strong tier. `Security` and `Deprecated` should come from type or tags first. The title should be consulted only after the strong-tier categories and the bug-like type default, as the function's own comment and the existing `Fixed`/`Changed` handling already do for other categories.\n\n## Minimal repro\n\n```ts\nclassifyItem({ type: \"Task\", tags: [\"release\"], title: \"Exclude the dependency-security doc from the tarball\", status: \"closed\" }, context)\n// -> \"Security\"; expected \"Other\"\nclassifyItem({ type: \"Task\", tags: [\"security\"], title: \"Rotate the signing key\", status: \"closed\" }, context)\n// -> \"Security\" (correct, strong tier)\n```\n\n## Suggested fix\n\nEvaluate `security|cve|vulnerability` and `deprecated|deprecation` against `strongValues` first, then fall back to the sanitized title in the same weak-tier position as the other title-only checks. Add a regression test that pairs a title-only mention with a strong-tier non-security signal, and keep a negative control showing that an explicit `security` tag still wins."

@@ -1,18 +1,21 @@
 id: pmc-github-7ddbccc1c082-390
 title: Render a linked GitHub issue mirror and local delivery once per release
-description: "GH issue #390: https://github.com/unbraind/pm-changelog/issues/390 · author @unbraind · created 2026-11-27T22:32:52Z · updated 2026-11-27T22:32:52Z"
+description: "GH issue #390: https://github.com/unbraind/pm-changelog/issues/390 · author @unbraind · state reason completed · created 2026-11-27T22:32:52Z · updated 2026-11-29T14:11:36Z"
 type: Issue
 pm_format_version: 4
-status: open
+status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#390","github_author:unbraind"
 created_at: "2026-11-27T22:32:52Z"
-updated_at: "2026-11-29T13:45:37.729Z"
+updated_at: "2026-12-05T13:29:35.796Z"
+closed_at: "2026-11-29T14:11:36Z"
+completed_at: "2026-11-29T14:11:36Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #390. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #390. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #390. Required fields can be filled after triage.
+release: v2026.11.30
 comments[20]{created_at,author,text}:
   "2026-11-29T09:35:12.729Z",codex-agent,"Reproduced on c905b0e through the shipped CLI with two closed records in 1.0.0, matching GitHub citation and an explicit related dependency: Added showed the delivery while Closed also showed the mirror. Preserve release assignment and collapse only a proven one-to-one pair in the shared rendering path."
   "2026-11-29T09:49:09.806Z",codex-agent,Declared the operator regeneration action in change_facets. The catalog requires items tagged rendering-change to be eligible for publication. This item stays open for review; apply rendering-change at verified closure so the release job can attribute the action. The former rendering profile retains separate entries.
@@ -52,6 +55,7 @@ tests[2]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,
 docs[2]{path,scope}:
   docs/usage.md,project
   README.md,project
+close_reason: "Closed on GitHub as completed on 2026-11-29T14:11:36Z; closing PR https://github.com/unbraind/pm-changelog/pull/394 (\"Render linked GitHub mirrors and deliveries once per release\")"
 change_facets[1]:
   - audience: operator
     text: Regenerate changelogs containing same-release GitHub mirrors and linked deliveries.
@@ -60,14 +64,14 @@ change_facets[1]:
       - id: regenerate-linked-deliveries-390
         title: Regenerate changelogs containing linked GitHub deliveries
         requires: []
-github_close_reason: ""
-github_closed_at: ""
+github_close_reason: "Closed on GitHub as completed on 2026-11-29T14:11:36Z; closing PR https://github.com/unbraind/pm-changelog/pull/394 (\"Render linked GitHub mirrors and deliveries once per release\")"
+github_closed_at: "2026-11-29T14:11:36Z"
 github_created_at: "2026-11-27T22:32:52Z"
 github_link_only: false
 github_number: 390
-github_release: ""
-github_state: open
-github_state_reason: unspecified
-github_updated_at: "2026-11-27T22:32:52Z"
+github_release: v2026.11.30
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-11-29T14:11:36Z"
 github_url: "https://github.com/unbraind/pm-changelog/issues/390"
 body: "A GitHub issue mirror and a locally curated delivery item can both be eligible for the same release. The issue mirror preserves GitHub source history, and the delivery item preserves the curated description of what shipped. pm-github is adding a native `related` edge between them in unbraind/pm-github#296.\n\nWhen both records are closed and selected for the same release, render one changelog entry using the curated delivery where possible and retaining the upstream issue and tracker references. Keep each record's original attribution when they fall in different releases. Shared `gh:` tags, unrelated `related` edges, and ambiguous groups should never collapse entries on their own.\n\nCover a same-release linked pair, a pair split across releases, unrelated items carrying the same tag, and multiple curated items linked to one mirror. Keep text and structured release output consistent."
