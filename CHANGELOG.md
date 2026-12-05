@@ -6,10 +6,12 @@
 
 > Release note (issue 384): file checks now accept changes confined to Unreleased and report pending_only. Versioned sections are compared after normalizing CRLF to LF. Use --check-pending for a strict check including Unreleased.
 
-## Unreleased
+## 2026.12.5 - 2026-12-05
 
 ### Dependencies
 
+- Bump unbraind/pm-ops/.github/workflows/daily-release.yml ([#421](https://github.com/unbraind/pm-changelog/pull/421))
+- Bump the pm-github-workflows group with 2 updates ([#420](https://github.com/unbraind/pm-changelog/pull/420))
 - Bump @unbrained/pm-cli to 2026.12.3 (tar 8) ([#417](https://github.com/unbraind/pm-changelog/pull/417))
 - Bump unbraind/pm-ops/.github/workflows/daily-release.yml from 2026.11.14 to 2026.11.22 ([#380](https://github.com/unbraind/pm-changelog/pull/380))
 - Bump marked ([#416](https://github.com/unbraind/pm-changelog/pull/416))
