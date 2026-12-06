@@ -2,7 +2,7 @@ import { testDepth } from "./support/depth.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { childEnvironment } from "./support/child-environment.ts";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
@@ -38,6 +38,62 @@ function input(milestone: string, item = "fix-claim0", id = "c1"): ReleaseCorrec
 function refusal(code: string): (error: unknown) => boolean {
   return (error) => { assert.ok(error instanceof ReleaseCorrectionError); assert.equal(error.code, code); assert.ok(error.remedy); return true; };
 }
+
+test("correction reads reuse byte-identical verified milestones but never stale annotations or tampered bytes", async (t) => {
+  const { root, milestone } = await fixture(t);
+  const path = join(new DirectoryReleaseMilestoneStore(root).directory, "v1.json");
+  const original = readFileSync(path, "utf8");
+  const parse = JSON.parse;
+  let parses = 0;
+  t.mock.method(JSON, "parse", (text: string) => {
+    if (text === original) parses++;
+    return parse(text);
+  });
+  assert.equal((await readReleaseCorrectionView(root, "v1", "fix-claim0")).current, "Published claim 0");
+  await appendReleaseCorrection(root, input(milestone));
+  assert.equal((await readReleaseCorrectionView(root, "v1", "fix-claim0")).current, input(milestone).wording);
+  assert.equal(parses, 1, "unchanged milestone bytes need just one decode across transaction checks");
+
+  const tampered = original.replace("Published claim 0", "Published claim 9");
+  assert.notEqual(tampered, original);
+  assert.equal(tampered.length, original.length);
+  writeFileSync(path, tampered);
+  await assert.rejects(readReleaseCorrectionView(root, "v1", "fix-claim0"), { code: "milestone_invalid" });
+  writeFileSync(path, original);
+  assert.equal((await readReleaseCorrectionView(root, "v1", "fix-claim0")).current, input(milestone).wording);
+});
+
+test("correction reads revalidate catalog membership and mutable adapter responses", async (t) => {
+  const { root } = await fixture(t);
+  const id = "fix-claim0";
+  const store = new DirectoryReleaseMilestoneStore(root);
+  assert.equal((await readReleaseCorrectionView(root, "v1", id)).original, "Published claim 0");
+  const snapshot = await readTrackerReleaseSnapshot(root);
+  const later = await createReleaseMilestone(store, "v2", {
+    ...snapshot, capturedAt: new Date(Date.parse(snapshot.capturedAt) + 60_000).toISOString(),
+  });
+  assert.equal((await readReleaseCorrectionView(root, "v1", id)).original, "Published claim 0");
+  await assert.rejects(readReleaseCorrectionView(root, "missing", id), refusal("correction_missing"));
+  const existing = join(store.directory, "v2.json");
+  const wrongKey = join(store.directory, "v3.json");
+  renameSync(existing, wrongKey);
+  await assert.rejects(readReleaseCorrectionView(root, "v1", id), { code: "milestone_invalid", message: /backend key/ });
+  renameSync(wrongKey, existing);
+  const names = t.mock.method(DirectoryReleaseMilestoneStore.prototype, "names", async () => ["v1", "v2", "absent"]);
+  try {
+    await assert.rejects(readReleaseCorrectionView(root, "v1", id), { code: "milestone_invalid", message: /disappeared/ });
+  } finally { names.mock.restore(); }
+
+  const options = { milestones: store };
+  await assert.rejects(readReleaseCorrectionView(root, "missing", id, options), refusal("correction_missing"));
+  await assert.rejects(readReleaseCorrectionView(root, "v2", id, options), refusal("correction_missing"));
+  await assert.rejects(readReleaseCorrectionView(root, "v1", "fix-absent", options), refusal("correction_missing"));
+  const read = store.read.bind(store);
+  const moving = t.mock.method(store, "read", async (name: string) => name === "v1" ? later : read(name), { times: 1 });
+  await assert.rejects(readReleaseCorrectionView(root, "v1", id, options), refusal("correction_missing"));
+  moving.mock.restore();
+  assert.equal((await readReleaseCorrectionView(root, "v1", id, options)).original, "Published claim 0");
+});
 
 test("append/replay/chain preserve historical bytes and refuse cycles or stale revisions", async (t) => {
   const { root, milestone } = await fixture(t);

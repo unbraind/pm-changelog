@@ -92,6 +92,11 @@ malformed envelopes are counted and skipped independently, without hiding other
 valid corrections. A view is bounded to 256 corrections and 10000 annotations per
 claim; publish a new claim when those bounds are reached.
 
+Directory-backed correction reads reuse the most recently verified claim index
+only while the catalog names and every snapshot's bytes match exactly. A
+changed file must pass full validation again. Native annotations are read fresh
+on every view and at every correction transaction check.
+
 An identical replay, including an older correction after later appends, returns
 `changed: false`. A reused ID with different facts refuses
 `correction_conflict`; an ancestor superseding itself or a descendant refuses

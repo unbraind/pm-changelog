@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { encodeUnicodeOutput as encode, stringifyUnicodeOutput } from "./output-unicode.js";
 import { EXIT_CODE, PmCliError, PmClient, commitWorkspaceTransaction, deriveMutationTransactionId } from "@unbrained/pm-cli/sdk";
-import { DirectoryReleaseMilestoneStore, parseReleaseMilestone, readReleaseMilestones, resolveTrackerReleaseLedger } from "./milestones.js";
+import { parseReleaseMilestone, readDirectoryCorrectionClaim, readReleaseMilestones, resolveTrackerReleaseLedger } from "./milestones.js";
 /** Expected failures retain stable codes and safe recovery instructions. */
 export class ReleaseCorrectionError extends PmCliError {
     /** Public-safe corrective action for a refused operation. */
@@ -49,22 +49,31 @@ export function formatReleaseCorrection(value, format = "toon") {
 export async function readReleaseCorrectionView(pmRoot, release, item, options = {}) {
     // Validate selectors with the same schema before touching a backend.
     parseReleaseCorrection({ schema: 1, release, item, milestone: "0".repeat(64), id: "selector", supersedes: "", expectedRevision: "0".repeat(64), wording: "selector", evidence: ["selector"] });
-    const store = options.milestones ?? new DirectoryReleaseMilestoneStore(pmRoot);
+    const claim = options.milestones === undefined
+        ? await readDirectoryCorrectionClaim(pmRoot, release, item)
+        : await readAdapterClaim(options.milestones, release, item);
+    if (!claim) {
+        throw new ReleaseCorrectionError("correction_missing", "Use the item's first published claim, not an omitted capture or later snapshot; inspect the milestone history to select the original published claim.");
+    }
+    const { fingerprint, title } = claim;
+    parseReleaseCorrection({ schema: 1, release, item, milestone: fingerprint, id: "selector", supersedes: "", expectedRevision: fingerprint, wording: title, evidence: ["selector"] });
+    const result = await new PmClient({ pmRoot }).notes(item, { limit: "10001", includeMeta: true, outputBudget: "unbounded", outputLimit: "unbounded" });
+    const notes = requireCompleteNotes(result);
+    const view = { schema: 1, release, item, milestone: fingerprint, original: title, current: title,
+        revision: fingerprint, chain: [], skipped: { foreign: 0, invalid: 0, unrelated: 0 } };
+    return projectCorrectionNotes(view, notes);
+}
+/** Adapter records are not byte-addressable, so verify their complete catalog on every read. */
+async function readAdapterClaim(store, release, item) {
     const stored = await store.read(release);
     if (stored === undefined)
         throw new ReleaseCorrectionError("correction_missing", "Capture the named published milestone before correcting a claim.");
     const requested = parseReleaseMilestone(stored);
     const claim = resolveTrackerReleaseLedger(await readReleaseMilestones(store)).claims.get(item);
-    if (requested.name !== release || !claim || claim.milestone.name !== release || claim.milestone.fingerprint !== requested.fingerprint) {
-        throw new ReleaseCorrectionError("correction_missing", "Use the item's first published claim, not an omitted capture or later snapshot; inspect the milestone history to select the original published claim.");
+    if (claim?.milestone.name === release && claim.milestone.fingerprint === requested.fingerprint) {
+        return { fingerprint: claim.milestone.fingerprint, title: claim.item.title };
     }
-    const { milestone, item: frozen } = claim;
-    parseReleaseCorrection({ schema: 1, release, item, milestone: milestone.fingerprint, id: "selector", supersedes: "", expectedRevision: milestone.fingerprint, wording: frozen.title, evidence: ["selector"] });
-    const result = await new PmClient({ pmRoot }).notes(item, { limit: "10001", includeMeta: true, outputBudget: "unbounded", outputLimit: "unbounded" });
-    const notes = requireCompleteNotes(result);
-    const view = { schema: 1, release, item, milestone: milestone.fingerprint, original: frozen.title, current: frozen.title,
-        revision: milestone.fingerprint, chain: [], skipped: { foreign: 0, invalid: 0, unrelated: 0 } };
-    return projectCorrectionNotes(view, notes);
+    return undefined;
 }
 /** Consume an SDK completeness receipt before any row can influence a chain. */
 function requireCompleteNotes(result) {

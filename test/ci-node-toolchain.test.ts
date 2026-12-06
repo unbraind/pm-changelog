@@ -1,0 +1,44 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join, resolve } from "node:path";
+import test from "node:test";
+import { parse } from "yaml";
+
+test("Deep isolates the shared npm toolchain and gives the serial lifecycle model its own runner", () => {
+  const workflow = parse(readFileSync(".github/workflows/ci-deep.yml", "utf8")) as {
+    jobs: Record<string, { "runs-on": string; steps: Array<{ uses?: string; if?: string; run?: string }> }>;
+  };
+  const { deep, lifecycle } = workflow.jobs;
+  assert.equal(lifecycle["runs-on"], "ubuntu-latest");
+  assert.ok(lifecycle.steps.some(step => step.run?.includes('"--timeout", "1200"')));
+  const setup = deep.steps.findIndex(step => step.uses?.startsWith("actions/setup-node@"));
+  assert.ok(setup >= 0);
+  assert.equal(deep.steps[setup + 1].if, "runner.environment == 'self-hosted'");
+  assert.equal(deep.steps[setup + 1].run, "bash scripts/isolate-ci-node.sh");
+});
+
+test("self-hosted Deep steps keep nested npm working after replacement of the shared tool tree", (t) => {
+  const fixture = mkdtempSync(join(tmpdir(), "pm-ci-node-"));
+  t.after(() => rmSync(fixture, { recursive: true, force: true }));
+  const bin = join(fixture, "shared", "bin");
+  const runnerTemp = join(fixture, "job");
+  const githubPath = join(fixture, "path");
+  mkdirSync(bin, { recursive: true });
+  mkdirSync(runnerTemp);
+  writeFileSync(join(bin, "node"), "#!/bin/sh\nprintf 'v22.23.5\\n'\n", { mode: 0o755 });
+  writeFileSync(join(bin, "npm"), "#!/bin/sh\ncase \"$1\" in --version) printf '10.9.9\\n';; run) shift; if [ \"$1\" = coverage ]; then npm run build:test; else printf 'nested build\\n'; fi;; esac\n", { mode: 0o755 });
+  const isolated = spawnSync("bash", [resolve("scripts/isolate-ci-node.sh")], {
+    env: { PATH: bin + delimiter + process.env.PATH, RUNNER_TEMP: runnerTemp, GITHUB_PATH: githubPath }, encoding: "utf8",
+  });
+  assert.equal(isolated.status, 0, isolated.stderr);
+  const isolatedBin = readFileSync(githubPath, "utf8").trim();
+  rmSync(join(bin, "npm"));
+  const sharedOnly = spawnSync("/bin/sh", ["-c", "npm run coverage"], { env: { PATH: bin }, encoding: "utf8" });
+  assert.equal(sharedOnly.status, 127);
+  assert.match(sharedOnly.stderr, /npm: not found/);
+  const nested = spawnSync("/bin/sh", ["-c", "npm run coverage"], { env: { PATH: isolatedBin }, encoding: "utf8" });
+  assert.equal(nested.status, 0, nested.stderr);
+  assert.equal(nested.stdout.trim(), "nested build");
+});

@@ -329,21 +329,30 @@ export async function readTrackerReleaseSnapshot(pmRoot: string): Promise<Tracke
   return { capturedAt: new Date().toISOString(), items, doneItemIds: doneIds(items, registry) };
 }
 
+/** Read committed bytes without converting missing records into empty releases. */
+async function readMilestoneBytes(directory: string, name: string): Promise<Buffer | undefined> {
+  checkName(name);
+  try { return await readFile(join(directory, `${name}.json`)); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw new ReleaseMilestoneError("milestone_storage", "Cannot read release milestone storage.", "Check storage access and recover valid JSON records before retrying.");
+  }
+}
+
+/** Parse committed bytes with the same storage diagnostic as an unreadable file. */
+function decodeMilestoneBytes(bytes: Buffer): unknown {
+  try { return JSON.parse(bytes.toString("utf8")); }
+  catch {
+    throw new ReleaseMilestoneError("milestone_storage", "Cannot read release milestone storage.", "Check storage access and recover valid JSON records before retrying.");
+  }
+}
+
 /** Filesystem implementation with atomic no-replace publication for concurrent writers. */
 export class DirectoryReleaseMilestoneStore implements ReleaseMilestoneStore {
   /** Tracker-relative release records resolved against the supplied root. */
   readonly directory: string;
   /** Scope release records to a tracker-owned, portable directory. */
   constructor(pmRoot: string) { this.directory = join(pmRoot, "changelog", "milestones"); }
-  /** Load one snapshot without converting missing records into empty releases. */
-  async read(name: string): Promise<unknown | undefined> {
-    checkName(name);
-    try { return JSON.parse(await readFile(join(this.directory, `${name}.json`), "utf8")); }
-    catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-      throw new ReleaseMilestoneError("milestone_storage", "Cannot read release milestone storage.", "Check storage access and recover valid JSON records before retrying.");
-    }
-  }
   /** Flush file data before no-replace publication, then flush the directory entry. */
   async publish(name: string, milestone: ReleaseMilestone): Promise<boolean> {
     checkName(name);
@@ -379,6 +388,12 @@ export class DirectoryReleaseMilestoneStore implements ReleaseMilestoneStore {
     }
   }
 
+  /** Load one snapshot without converting missing records into empty releases. */
+  async read(name: string): Promise<unknown | undefined> {
+    const bytes = await readMilestoneBytes(this.directory, name);
+    return bytes === undefined ? undefined : decodeMilestoneBytes(bytes);
+  }
+
   /** Enumerate committed JSON records; incomplete temporary files are invisible. */
   async names(): Promise<string[]> {
     try { return (await readdir(this.directory)).filter((name) => name.endsWith(".json")).map((name) => name.slice(0, -5)).sort(); }
@@ -387,4 +402,41 @@ export class DirectoryReleaseMilestoneStore implements ReleaseMilestoneStore {
       throw new ReleaseMilestoneError("milestone_storage", "Cannot list release milestone storage.", "Check tracker storage access before retrying.");
     }
   }
+}
+
+/** Retain only the last directory's verified catalog, never mutable tracker annotations. */
+let directoryCorrectionLedger: {
+  directory: string;
+  rows: { name: string; bytes: Buffer }[];
+  catalog: ReturnType<typeof resolveTrackerReleaseLedger>;
+} | undefined;
+
+/** Reuse one verified first-claim index only while every named source remains byte-identical. */
+export async function readDirectoryCorrectionClaim(pmRoot: string, release: string, id: string): Promise<{ fingerprint: string; title: string } | undefined> {
+  const store = new DirectoryReleaseMilestoneStore(pmRoot);
+  const { directory } = store;
+  const requested = await readMilestoneBytes(directory, release);
+  if (requested === undefined) return undefined;
+  const names = await store.names();
+  const rows = await Promise.all(names.map(async name => {
+    const bytes = name === release ? requested : await readMilestoneBytes(directory, name);
+    if (bytes === undefined) throw new ReleaseMilestoneError("milestone_invalid", "A named milestone disappeared during the catalog read.", "Read the complete milestone catalog again before correcting a claim.");
+    return { name, bytes };
+  }));
+  const previous = directoryCorrectionLedger;
+  const catalog = previous?.directory === directory && rows.length === previous.rows.length
+    && rows.every(({ name, bytes }, index) => {
+      const old = previous.rows[index];
+      return name === old.name && bytes.equals(old.bytes);
+    })
+    ? previous.catalog
+    : resolveTrackerReleaseLedger(rows.map(({ name, bytes }) => {
+      const milestone = parseReleaseMilestone(decodeMilestoneBytes(bytes));
+      if (milestone.name !== name) throw new ReleaseMilestoneError("milestone_invalid", "Milestone name does not match its backend key.", "Recover the original named snapshot from the backend.");
+      return milestone;
+    }));
+  directoryCorrectionLedger = { directory, rows, catalog };
+  const claim = catalog.claims.get(id);
+  if (claim?.milestone.name === release) return { fingerprint: claim.milestone.fingerprint, title: claim.item.title };
+  return undefined;
 }

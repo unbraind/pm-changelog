@@ -70,11 +70,16 @@ export declare class DirectoryReleaseMilestoneStore implements ReleaseMilestoneS
     readonly directory: string;
     /** Scope release records to a tracker-owned, portable directory. */
     constructor(pmRoot: string);
-    /** Load one snapshot without converting missing records into empty releases. */
-    read(name: string): Promise<unknown | undefined>;
     /** Flush file data before no-replace publication, then flush the directory entry. */
     publish(name: string, milestone: ReleaseMilestone): Promise<boolean>;
+    /** Load one snapshot without converting missing records into empty releases. */
+    read(name: string): Promise<unknown | undefined>;
     /** Enumerate committed JSON records; incomplete temporary files are invisible. */
     names(): Promise<string[]>;
 }
+/** Reuse one verified first-claim index only while every named source remains byte-identical. */
+export declare function readDirectoryCorrectionClaim(pmRoot: string, release: string, id: string): Promise<{
+    fingerprint: string;
+    title: string;
+} | undefined>;
 //# sourceMappingURL=milestones.d.ts.map
