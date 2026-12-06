@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import test from "node:test";
 import { parse } from "yaml";
+import { childEnvironment } from "./support/child-environment.ts";
 
 test("Deep isolates the shared npm toolchain and gives the serial lifecycle model its own runner", () => {
   const workflow = parse(readFileSync(".github/workflows/ci-deep.yml", "utf8")) as {
@@ -34,16 +35,16 @@ test("self-hosted Deep steps keep nested npm working after replacement of the sh
   writeFileSync(join(bin, npmEntry), "#!/bin/sh\ncase \"$1\" in --version) printf '10.9.9\\n';; run) shift; if [ \"$1\" = coverage ]; then npm run build:test; else printf 'nested build\\n'; fi;; esac\n", { mode: 0o755 });
   symlinkSync(npmEntry, join(bin, "npm"));
   const isolated = spawnSync("bash", [resolve("scripts/isolate-ci-node.sh")], {
-    env: { PATH: bin + delimiter + process.env.PATH, RUNNER_TEMP: runnerTemp, GITHUB_PATH: githubPath }, encoding: "utf8",
+    env: childEnvironment({ PATH: bin + delimiter + process.env.PATH, RUNNER_TEMP: runnerTemp, GITHUB_PATH: githubPath }), encoding: "utf8",
   });
   assert.equal(isolated.status, 0, isolated.stderr);
   const isolatedBin = readFileSync(githubPath, "utf8").trim();
   assert.equal(readlinkSync(join(isolatedBin, "npm")), npmEntry);
   rmSync(shared, { recursive: true });
-  const sharedOnly = spawnSync("/bin/sh", ["-c", "npm run coverage"], { env: { PATH: bin }, encoding: "utf8" });
+  const sharedOnly = spawnSync("/bin/sh", ["-c", "npm run coverage"], { env: childEnvironment({ PATH: bin }), encoding: "utf8" });
   assert.equal(sharedOnly.status, 127);
   assert.match(sharedOnly.stderr, /npm: not found/);
-  const nested = spawnSync("/bin/sh", ["-c", "npm run coverage"], { env: { PATH: isolatedBin }, encoding: "utf8" });
+  const nested = spawnSync("/bin/sh", ["-c", "npm run coverage"], { env: childEnvironment({ PATH: isolatedBin }), encoding: "utf8" });
   assert.equal(nested.status, 0, nested.stderr);
   assert.equal(nested.stdout.trim(), "nested build");
 });
