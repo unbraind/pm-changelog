@@ -1,0 +1,70 @@
+id: pmc-deep-1206
+title: Repair CI Deep lifecycle runtime and nested npm execution
+description: Investigate the lifecycle linked-test deadline and nested npm failure in scheduled CI Deep run 47506307405. Keep the existing full model and gate contracts.
+type: Issue
+status: open
+priority: 2
+tags: []
+created_at: "2026-12-06T14:30:50.600Z"
+updated_at: "2026-12-06T15:25:30.802Z"
+author: codex-sol
+comments[7]{created_at,author,text}:
+  "2026-12-06T14:31:15.332Z",codex-sol,The hosted lifecycle step reached the 1200-second linked-test deadline after the first native scenario. The Node 22 npm release gate stopped after the coverage build with a shell npm lookup failure. Reproducing the two paths separately.
+  "2026-12-06T14:41:30.750Z",codex-sol,"Node 22 fails after a nested build when npm vanishes from PATH. The self-hosted tool cache can replace the selected distribution; both Deep jobs now copy and verify the selected Node/npm runtime before entering the gates. The fixture reproduces exit 127 after cache removal and verifies the isolated nested build. The lifecycle model repeatedly decoded and hashed the same complete milestone catalog; the directory lookup now reuses the verified index only for identical catalog names and bytes, and never caches native notes. Updated the two behavioral mutants to use the current membership expression. Both regression tests pass together and fail independently on the baseline, including the repeated-decode assertion. The full linked step and its two model mutants are still being verified."
+  "2026-12-06T14:48:14.561Z",codex-sol,"The serial full native model spends significant time in SDK tracker writes before the first capture under shared CPU load. CI now runs the credential-free lifecycle job on a dedicated standard Ubuntu runner, with the original 500 cases, 1200-second linked-test deadline and both behavioral mutants. The remaining self-hosted Deep matrix snapshots the setup-node toolchain."
+  "2026-12-06T14:52:43.246Z",codex-sol,"The original credential-free Node 26 workflow command reproduced the linked-test timeout at 1200 seconds locally. A real npm coverage prefix also reproduced the nested shell npm not found error after a simulated shared-cache replacement, then ran build:test through the job-local copy. Four focused final regressions passed, including fail-closed handling of vanished/renamed milestones and inconsistent injected adapter reads."
+  "2026-12-06T14:59:15.164Z",codex-sol,"Review exposed a gap in the npm recovery fixture: real npm is a relative symlink into the Node distribution. The test now verifies that link, retires the whole shared tree, and runs the nested command from the copy. Both named tests passed. A copy-only-the-bin mutation fails the recovery test while the routing control still passes."
+  "2026-12-06T15:11:53.674Z",codex-sol,"The exact-head Node 22 PR job found that the new toolchain fixture bypassed the existing opt-out contract on three child environments. Before the fix, the unchanged structural audit failed locally as well. All three environments now use the shared helper without expanding their allowlists. Both toolchain tests and all three subprocess policy tests passed through the linked PM test."
+  "2026-12-06T15:25:30.801Z",codex-sol,"Node 26 exact-head quick CI passed its tests but found the non-ENOENT file-read branch uncovered. A deterministic EIO fixture exercises that branch under coverage and rejects conversion to a missing snapshot in the negative control. The original 100 percent thresholds are unchanged. The restored native model passed 500 cases after both behavioral mutants failed, and the credential-free local rerun passed the original 1200-second linked step in 294 seconds."
+files[9]{path,scope}:
+  .github/workflows/ci-deep.yml,project
+  scripts/isolate-ci-node.sh,project
+  scripts/verify-release-lifecycles.ts,project
+  src/milestones.ts,project
+  src/release-corrections.ts,project
+  test/child-process.test.ts,project
+  test/ci-node-toolchain.test.ts,project
+  test/milestones.test.ts,project
+  test/release-corrections.test.ts,project
+tests[5]:
+  - command: node --test --test-concurrency=2 test/ci-node-toolchain.test.ts test/release-corrections.test.ts
+    scope: project
+    timeout_seconds: 1200
+    provenance:
+      author: codex-sol
+      created_at: "2026-12-06T14:40:12.495Z"
+      source_kind: local_mutation
+      source_ref: fix/ci-deep-1206
+  - command: node --test --test-concurrency=2 test/release-lifecycles.test.ts
+    scope: project
+    timeout_seconds: 1200
+    provenance:
+      author: codex-sol
+      created_at: "2026-12-06T14:41:10.184Z"
+      source_kind: local_mutation
+      source_ref: fix/ci-deep-1206
+  - command: node scripts/verify-release-lifecycles.ts
+    scope: project
+    timeout_seconds: 2400
+    provenance:
+      author: codex-sol
+      created_at: "2026-12-06T14:41:19.308Z"
+      source_kind: local_mutation
+      source_ref: fix/ci-deep-1206
+  - command: node --test test/child-process.test.ts test/ci-node-toolchain.test.ts
+    scope: project
+    provenance:
+      author: codex-sol
+      created_at: "2026-12-06T15:11:43.883Z"
+      source_kind: local_mutation
+      source_ref: fix/ci-deep-1206
+  - command: node --test --test-name-pattern=directory.storage.reports.recoverable.read test/milestones.test.ts
+    scope: project
+    provenance:
+      author: codex-sol
+      created_at: "2026-12-06T15:25:26.234Z"
+      source_kind: local_mutation
+      source_ref: fix/ci-deep-1206
+docs[1]{path,scope}:
+  docs/release-corrections.md,project
+body: ""

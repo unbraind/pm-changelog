@@ -15,12 +15,21 @@ try {
   symlinkSync(join(repository, "node_modules"), join(scratch, "node_modules"), "junction");
   const path = join(scratch, "src/milestones.ts");
   const original = readFileSync(path, "utf8");
-  const admission = 'const published = new Set(visibleChangelogItems({ items: [...milestone.items], ...context }).map((item) => item.id!));';
-  const eligibility = original.split("\n").find((line) => line.trim().startsWith("const eligible = new Set(milestone.schema === 2"));
-  assert.ok(eligibility); assert.ok(original.includes(admission));
+  const start = original.indexOf("export function resolveTrackerReleaseLedger(");
+  const end = original.indexOf("export function resolveTrackerReleaseHistory(");
+  assert.ok(start >= 0 && end > start, "locate the release ledger before applying mutants");
+  const ledger = original.slice(start, end);
+  /** Locate a unique ledger binding without depending on its implementation expression. */
+  const binding = (name: string): string => {
+    const matches = ledger.split("\n").filter(line => line.trimStart().startsWith(`const ${name} = `));
+    assert.equal(matches.length, 1, `expected one ledger binding for ${name}`);
+    return matches[0];
+  };
+  const mutate = (name: string, value: string): string =>
+    original.slice(0, start) + ledger.replace(binding(name), `    const ${name} = ${value};`) + original.slice(end);
   const mutants = [
-    { name: "omitted captures reserve ownership", source: original.replace(admission, "const published = new Set(eligible);") },
-    { name: "mutable current roles reinterpret history", source: original.replace(eligibility, "    const eligible = new Set(doneIds(milestone.items, _registry ?? resolveRuntimeStatusRegistry(SETTINGS_DEFAULTS.schema)));") },
+    { name: "omitted captures reserve ownership", source: mutate("published", "new Set(eligible)") },
+    { name: "mutable current roles reinterpret history", source: mutate("eligible", "new Set(doneIds(milestone.items, _registry ?? resolveRuntimeStatusRegistry(SETTINGS_DEFAULTS.schema)))") },
   ];
   for (const mutant of mutants) {
     try {

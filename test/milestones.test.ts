@@ -388,7 +388,7 @@ test("queries, content verification, idempotence and concurrent publication fail
   } finally { sql.db.close(); rmSync(root, { recursive: true, force: true }); }
 });
 
-test("directory storage reports recoverable read, list and publication faults", async () => {
+test("directory storage reports recoverable read, list and publication faults", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "pm-release-storage-"));
   const store = new DirectoryReleaseMilestoneStore(root);
   try {
@@ -397,6 +397,12 @@ test("directory storage reports recoverable read, list and publication faults", 
     await assert.rejects(store.read("broken"), refusal("milestone_storage"));
     await assert.rejects(store.read("../escape"), refusal("milestone_invalid"));
     rmSync(join(store.directory, "broken.json"));
+    const readFault = t.mock.method(fsPromises, "readFile", async () => {
+      throw Object.assign(new Error("fixture I/O failure"), { code: "EIO" });
+    });
+    syncBuiltinESMExports();
+    try { await assert.rejects(store.read("unreadable"), refusal("milestone_storage")); }
+    finally { readFault.mock.restore(); syncBuiltinESMExports(); }
     const milestone = await createReleaseMilestone(store, "valid", initial);
     const blocked = new DirectoryReleaseMilestoneStore(join(root, "blocked"));
     mkdirSync(join(root, "blocked"));
