@@ -6,13 +6,14 @@ status: open
 priority: 2
 tags: []
 created_at: "2026-12-06T14:30:50.600Z"
-updated_at: "2026-12-06T14:52:43.249Z"
+updated_at: "2026-12-06T14:59:15.164Z"
 author: codex-sol
-comments[4]{created_at,author,text}:
+comments[5]{created_at,author,text}:
   "2026-12-06T14:31:15.332Z",codex-sol,The hosted lifecycle step reached the 1200-second linked-test deadline after the first native scenario. The Node 22 npm release gate stopped after the coverage build with a shell npm lookup failure. Reproducing the two paths separately.
   "2026-12-06T14:41:30.750Z",codex-sol,"Node 22 fails after a nested build when npm vanishes from PATH. The self-hosted tool cache can replace the selected distribution; both Deep jobs now copy and verify the selected Node/npm runtime before entering the gates. The fixture reproduces exit 127 after cache removal and verifies the isolated nested build. The lifecycle model repeatedly decoded and hashed the same complete milestone catalog; the directory lookup now reuses the verified index only for identical catalog names and bytes, and never caches native notes. Updated the two behavioral mutants to use the current membership expression. Both regression tests pass together and fail independently on the baseline, including the repeated-decode assertion. The full linked step and its two model mutants are still being verified."
   "2026-12-06T14:48:14.561Z",codex-sol,"The serial full native model spends significant time in SDK tracker writes before the first capture under shared CPU load. CI now runs the credential-free lifecycle job on a dedicated standard Ubuntu runner, with the original 500 cases, 1200-second linked-test deadline and both behavioral mutants. The remaining self-hosted Deep matrix snapshots the setup-node toolchain."
   "2026-12-06T14:52:43.246Z",codex-sol,"The original credential-free Node 26 workflow command reproduced the linked-test timeout at 1200 seconds locally. A real npm coverage prefix also reproduced the nested shell npm not found error after a simulated shared-cache replacement, then ran build:test through the job-local copy. Four focused final regressions passed, including fail-closed handling of vanished/renamed milestones and inconsistent injected adapter reads."
+  "2026-12-06T14:59:15.164Z",codex-sol,"Review exposed a gap in the npm recovery fixture: real npm is a relative symlink into the Node distribution. The test now verifies that link, retires the whole shared tree, and runs the nested command from the copy. Both named tests passed. A copy-only-the-bin mutation fails the recovery test while the routing control still passes."
 files[7]{path,scope}:
   .github/workflows/ci-deep.yml,project
   scripts/isolate-ci-node.sh,project
