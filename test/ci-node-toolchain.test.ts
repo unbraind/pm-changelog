@@ -20,7 +20,7 @@ test("Deep isolates the shared npm toolchain and gives the serial lifecycle mode
   assert.equal(deep.steps[setup + 1].run, "bash scripts/isolate-ci-node.sh");
 });
 
-test("self-hosted Deep steps keep nested npm working after replacement of the shared tool tree", (t) => {
+test("self-hosted Deep steps keep nested npm working after replacement of the shared tool tree", { skip: process.platform === "win32" && "The recovery fixture runs POSIX Bash and /bin/sh" }, (t) => {
   const fixture = mkdtempSync(join(tmpdir(), "pm-ci-node-"));
   t.after(() => rmSync(fixture, { recursive: true, force: true }));
   const shared = join(fixture, "shared");
