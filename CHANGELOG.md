@@ -6,6 +6,10 @@
 
 > Release note (issue 384): file checks now accept changes confined to Unreleased and report pending_only. Versioned sections are compared after normalizing CRLF to LF. Use --check-pending for a strict check including Unreleased.
 
+## 2026.12.7 - 2026-12-07
+
+No changes.
+
 ## 2026.12.5 - 2026-12-05
 
 ### Dependencies
