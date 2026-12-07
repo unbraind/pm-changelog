@@ -7,6 +7,7 @@ import test from "node:test";
 import { runCreate, runInit } from "@unbrained/pm-cli/sdk";
 import { createChangelog, writeChangelog, type ChangelogReleaseWindow } from "../src/index.ts";
 import { fixtureEnvironment, initGitFixture, removeGitFixture } from "./git-fixture.ts";
+import { childEnvironment } from "./support/child-environment.ts";
 
 test("tag-based file checks verify released bytes without checking pending notes by default", async (t) => {
   const cwd = mkdtempSync(join(tmpdir(), "pm-check-tagged-"));
@@ -24,19 +25,19 @@ test("tag-based file checks verify released bytes without checking pending notes
   await runCreate({ id: "tagged-delivery", title: "Delivered the change", type: "Task", status: "closed",
     closeReason: "Shipped the change", completedAt: "2026-12-03T09:00:00Z", createMode: "progressive" }, { path: pmRoot });
   initGitFixture(cwd, ["-b", "main"]);
-  const git = (...args: string[]) => execFileSync("git", args, { cwd, env, stdio: "pipe" });
+  const git = (...args: string[]) => execFileSync("git", args, { cwd, env: childEnvironment(env), stdio: "pipe" });
   writeFileSync(manifest, JSON.stringify({ version }));
   git("add", ".agents/pm", "package.json");
   const timestamp = "2026-12-04T12:00:00Z";
   execFileSync("git", ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false",
-    "commit", "-m", "Prepare release"], { cwd, env: { ...env, GIT_AUTHOR_DATE: timestamp, GIT_COMMITTER_DATE: timestamp }, stdio: "pipe" });
+    "commit", "-m", "Prepare release"], { cwd, env: childEnvironment({ ...env, GIT_AUTHOR_DATE: timestamp, GIT_COMMITTER_DATE: timestamp }), stdio: "pipe" });
 
   const cli = (flags: string[], dateFromVersion = true, includeEmpty = true) => spawnSync(process.execPath, [resolve("dist/cli.js"),
     "--pm-root", ".agents/pm", "--mode=replace", "--output=CHANGELOG.md", "--all-release-tags",
     "--release-version-from-package", "--respect-item-release", "--dependency-updates",
     "--item-ref-style=toon", "--item-url-base", linkBase, ...(dateFromVersion ? ["--date-from-version"] : []),
     ...(includeEmpty ? ["--include-empty"] : []), ...flags,
-  ], { cwd, env, encoding: "utf8" });
+  ], { cwd, env: childEnvironment(env), encoding: "utf8" });
   const full = (flags: string[] = []) => {
     const written = cli(flags);
     assert.equal(written.status, 0, written.stderr);
