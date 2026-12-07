@@ -4,7 +4,9 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
-import { runCreate, runInit } from "@unbrained/pm-cli/sdk";
+import { PmCliError, runCreate, runInit } from "@unbrained/pm-cli/sdk";
+import { activateExtensionForTest, runRegisteredCommandForTest } from "@unbrained/pm-cli/sdk/testing";
+import extension from "../src/extension.ts";
 import { createChangelog, writeChangelog, type ChangelogReleaseWindow } from "../src/index.ts";
 import { fixtureEnvironment, initGitFixture, removeGitFixture } from "./git-fixture.ts";
 import { childEnvironment } from "./support/child-environment.ts";
@@ -44,12 +46,33 @@ test("tag-based file checks verify released bytes without checking pending notes
     return readFileSync(output, "utf8");
   };
 
+  const activation = await activateExtensionForTest(extension, {
+    name: "pm-changelog", capabilities: ["commands", "schema", "importers", "renderers"],
+  });
+  const host = async (until: string, options: Record<string, boolean>) => {
+    const { result } = await runRegisteredCommandForTest(activation.commands, {
+      command: "changelog generate", pmRoot, options: {
+        mode: "replace", output, until, "all-release-tags": true, "release-version-from-package": true,
+        "date-from-version": true, "respect-item-release": true, "include-empty": true, "dependency-updates": true,
+        "item-url-base": linkBase, "item-ref-style": "toon", ...options,
+      },
+    });
+    return result as { changelog?: string; changed?: boolean; classification?: string };
+  };
   const withoutTag = full();
   assert.ok(withoutTag.includes(versionHeading));
-  const untilFlag = "--until=2026-12-02";
+  const differentDayBound = "2026-12-02";
+  // This timestamp normalizes to December 3, despite its local date prefix.
+  const sameDayBound = "2026-12-02T20:00:00-05:00";
   rmSync(output);
-  assert.match(full([untilFlag]), /^## 2026\.12\.3 - 2026-12-02$/mu,
-    "an explicit upper bound replaces the version date in the no-tag render");
+  const boundedWithoutTag = full([`--until=${sameDayBound}`]);
+  assert.equal(boundedWithoutTag, withoutTag, "the normalized bound preserves the generated version date");
+  assert.equal((await host(sameDayBound, { stdout: true })).changelog, boundedWithoutTag);
+  rmSync(output);
+  const differentDayMarkdown = full([`--until=${differentDayBound}`]);
+  assert.match(differentDayMarkdown, /^## 2026\.12\.3 - 2026-12-02$/mu,
+    "an explicit upper bound can replace the version date in the no-tag render");
+  assert.equal((await host(differentDayBound, { stdout: true })).changelog, differentDayMarkdown);
   git("-c", "tag.gpgsign=false", "tag", "v" + version);
   rmSync(output);
   const published = full();
@@ -90,7 +113,11 @@ test("tag-based file checks verify released bytes without checking pending notes
     { edit: "tag-date heading", markdown: published, check: clean, strict: clean },
     { edit: "version-date heading", markdown: withoutTag, check: clean, strict: clean },
     { edit: "version-date heading without the fallback option", markdown: withoutTag, dateFromVersion: false, check: failure, strict: failure },
-    { edit: "version-date heading with a different explicit no-tag date", markdown: withoutTag, flags: [untilFlag],
+    { edit: "version-date heading with a same-day upper bound", markdown: boundedWithoutTag, until: sameDayBound,
+      check: clean, strict: clean },
+    { edit: "arbitrary date with a same-day upper bound", markdown: boundedWithoutTag.replace("2026-12-03", "2026-12-01"),
+      until: sameDayBound, check: failure, strict: failure },
+    { edit: "version-date heading with a different explicit no-tag date", markdown: withoutTag, until: differentDayBound,
       check: failure, strict: failure },
     { edit: "tag now renders no section", markdown: published, flags: ["--status=open"], includeEmpty: false, check: failure, strict: failure },
     { edit: "version-date heading with edited notes", markdown: withoutTag.replace("Delivered the change", "Edited released bullet"),
@@ -101,11 +128,27 @@ test("tag-based file checks verify released bytes without checking pending notes
       writeFileSync(manifest, JSON.stringify({ version: row.version ?? version }));
       writeFileSync(output, row.markdown);
       for (const [flag, expected] of [["--check", row.check], ["--check-pending", row.strict]] as const) {
-        const result = cli([flag, "--json", ...row.flags ?? []], row.dateFromVersion, row.includeEmpty);
+        const flags = row.until === undefined ? row.flags ?? [] : [`--until=${row.until}`];
+        const result = cli([flag, "--json", ...flags], row.dateFromVersion, row.includeEmpty);
         assert.equal(result.status, expected[0], `${flag}\n${result.stderr}`);
         const receipt = JSON.parse(result.stdout);
         assert.equal(receipt.classification, expected[1], flag);
         assert.equal(receipt.changed, expected[0] !== 0, flag);
+        assert.equal(readFileSync(output, "utf8"), row.markdown, `${flag} is read-only`);
+      }
+    });
+    const until = row.until;
+    if (until !== undefined) await t.test(`pm host: ${row.edit}`, async () => {
+      for (const [flag, expected] of [["check", row.check], ["check-pending", row.strict]] as const) {
+        const run = (): ReturnType<typeof host> => host(until, { [flag]: true });
+        if (expected[0] === 0) {
+          const result = await run();
+          assert.equal(result.changed, false, flag);
+          assert.equal(result.classification, expected[1], flag);
+        } else {
+          await assert.rejects(run, (error: unknown) =>
+            error instanceof PmCliError && error.exitCode === expected[0] && error.code === expected[1]);
+        }
         assert.equal(readFileSync(output, "utf8"), row.markdown, `${flag} is read-only`);
       }
     });

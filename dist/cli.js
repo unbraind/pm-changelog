@@ -212,8 +212,7 @@ async function main(args = process.argv.slice(2)) {
         return runConsumerUpgradesCli(args.slice(1));
     const options = parseArgs(args[0] === "audit" ? ["--audit-evidence", ...args.slice(1)] : args);
     const regenerationOptions = cliRegenerationOptions(options);
-    const dateFromVersion = options.dateFromVersion && options.date === undefined
-        && (!options.allReleaseTags || options.until === undefined);
+    const dateFromVersion = options.dateFromVersion && options.date === undefined;
     if (options.milestones)
         assertTrackerMilestoneOptions([
             options.allReleaseTags, options.sincePreviousTag, options.untilReleaseTag, options.versionFromPackage,
@@ -228,7 +227,11 @@ async function main(args = process.argv.slice(2)) {
     const milestoneRoot = options.milestones ? trackerRoot : undefined;
     const items = milestoneRoot ? [...(await readTrackerReleaseSnapshot(milestoneRoot)).items] : await loadItems(options);
     const outputPath = resolve(options.output);
-    const generationOptions = { ...buildGenerationOptions(options, items), dateFromVersion };
+    const generationOptions = {
+        ...buildGenerationOptions(options, items),
+        dateFromVersion,
+        versionDateHeadingTimestamp: options.allReleaseTags ? options.until : undefined,
+    };
     if ((!options.input && !options.stdin) || options.pmRoot) {
         generationOptions.statusRegistry = resolveRuntimeStatusRegistry((await readSettings(trackerRoot)).schema);
     }

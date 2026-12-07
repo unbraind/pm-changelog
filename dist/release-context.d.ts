@@ -264,6 +264,8 @@ export declare function formatDate(timestamp: string): string;
  * @returns A `YYYY-MM-DD` heading date.
  */
 export declare function formatLocalTimestampDate(timestamp: string): string;
+/** Format an explicit timestamp the same way a prepared release window does. */
+export declare function formatPendingReleaseHeadingDate(timestamp: string): string;
 /**
  * Rewrite a UTC-equivalent timestamp to the canonical ISO `Z` form without
  * altering its instant or its UTC date.

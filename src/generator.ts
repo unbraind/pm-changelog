@@ -2,7 +2,7 @@ import { fromMarkdown, type Options as MarkdownOptions } from "mdast-util-from-m
 import { linkedMirror, linkedIssueFields, projectLinkedDeliveries, type DeliveryEntry } from "./linked-deliveries.ts";
 import { comparePendingDrift, copyDisplacedReferenceDefinitions, preparedReleaseHeading, retainedReferenceDefinitions, type PendingDriftProjection } from "./check-drift.ts";
 import { isLineTerminator, isMarkdownWhitespace, sameChangelogText, trimMarkdownBlankLinesAtEnd } from "./line-endings.ts";
-import { tryCalendarDateFromVersion } from "./release-context.ts";
+import { formatPendingReleaseHeadingDate, tryCalendarDateFromVersion } from "./release-context.ts";
 import { normalizeUnicodeText } from "./output-unicode.ts";
 import { readContractChange } from "./contract-changes.ts";
 import type { ChangelogClaimSource } from "./types.ts";
@@ -1103,10 +1103,13 @@ function taggedReleaseCheck(sections: ChangelogSection[], options: WriteChangelo
   const tagged = isInReleaseWindowMode(options)
     ? options.releaseWindows!.filter(window => window.releaseTag && !window.pending && !window.trackerMilestone).map(window => window.heading)
     : options.dependencyUntilRef && options.version ? [buildVersionHeading(options.version, options.date)] : [];
+  const pendingDate = options.versionDateHeadingTimestamp === undefined
+    ? undefined : formatPendingReleaseHeadingDate(options.versionDateHeadingTimestamp);
   const headings = new Map(tagged.map(heading => {
     const version = releaseHeadingLabel(heading);
     const date = options.dateFromVersion ? tryCalendarDateFromVersion(version) : undefined;
-    return [heading, date ? `## ${buildVersionHeading(version, date)}` : undefined] as const;
+    const matchesPendingDate = pendingDate === undefined || pendingDate === date;
+    return [heading, date && matchesPendingDate ? `## ${buildVersionHeading(version, date)}` : undefined] as const;
   }));
   const omittedKeys = new Set<string>();
   if (headings.size) {

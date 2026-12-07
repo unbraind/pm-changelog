@@ -629,6 +629,10 @@ export function formatLocalTimestampDate(timestamp) {
         return match[1];
     return formatDate(timestamp);
 }
+/** Format an explicit timestamp the same way a prepared release window does. */
+export function formatPendingReleaseHeadingDate(timestamp) {
+    return formatLocalTimestampDate(normalizeTimestamp(timestamp));
+}
 function normalizeTimestamp(value) {
     const date = new Date(value);
     if (Number.isNaN(date.getTime()))
