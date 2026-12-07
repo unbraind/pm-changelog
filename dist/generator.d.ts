@@ -222,8 +222,8 @@ export declare function preservesPublishedBlocks(options: GenerateChangelogOptio
 /** Test whether normal regeneration can produce the expected check output. */
 export declare function regenerationClearsCheck(existing: string, expected: string, options: WriteChangelogOptions): boolean;
 /** Update Unreleased and insert new releases while preserving published blocks.
- * File checks use the writer plan. Prepend checks also compare the published
- * note bodies selected by that plan against fresh renders. */
+ * File checks verify selected tagged sections against fresh renders. Prepend
+ * checks also compare selected note bodies without tag evidence. */
 export declare function writeChangelog(options: WriteChangelogOptions, renderingVersion?: RenderingVersion): WriteChangelogResult;
 /** Parse caller-supplied pm JSON, preserving receipt-free intentional subsets.
  * Envelopes with explicit read metadata are inspected by the public SDK before

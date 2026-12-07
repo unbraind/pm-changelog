@@ -299,6 +299,8 @@ export default defineExtension({
                     title: titleOption,
                     version: releaseContext.version,
                     date: dateOption ?? releaseContext.date,
+                    dateFromVersion: dateFromVersion && dateOption === undefined,
+                    versionDateHeadingTimestamp: allReleaseTags ? untilOption : undefined,
                     since: releaseContext.since,
                     until: releaseContext.until,
                     releaseWindows,

@@ -130,6 +130,8 @@ export interface ChangelogReleaseWindow {
    * timestamps, eliminating duplicates from `pm update --release` bumping
    * `updated_at` after the tag was created. */
   releaseTag?: string;
+  /** A tracker milestone reuses the release tag field for attribution, not Git. */
+  trackerMilestone?: true;
   /** This window represents a prepared release without a matching Git tag. */
   pending?: true;
   since?: string;
@@ -256,6 +258,12 @@ export interface GenerateChangelogOptions extends ChangelogStatusContext {
    * and tagged itemless windows whose changelog at the tag already contains the
    * version heading. Windows with items are unchanged. Requires gitCwd. */
   dependencyUpdates?: boolean;
+  /** Allow the exact calendar-version heading generated before a release tag
+   * exists, when a file check can also render the tag-based heading. */
+  dateFromVersion?: boolean;
+  /** Explicit all-tags pending timestamp, such as `--until`. The calendar
+   * heading is eligible only when this timestamp would render the same date. */
+  versionDateHeadingTimestamp?: string;
   /** Single-window context has verified that the requested release tag is pending.
    * History mode derives pending windows from a releaseTag with no until bound. */
   pendingRelease?: boolean;

@@ -93,7 +93,11 @@ generator's tag selection, including `--release-tag-pattern` and supported versi
 tag spellings. The prepared heading itself must match. The advisory names the
 untagged version when its notes differ. Reference links and images in retained
 Markdown still check their resolved destinations and titles, including definitions
-placed in pending notes.
+placed in pending notes. Both check modes compare the full selected tagged
+heading and notes with tag-based generation. With `--date-from-version`, the
+exact pre-tag calendar heading also passes when the notes match. With
+`--all-release-tags --until`, the bound must render that same calendar date
+before tagging. An arbitrary date or extra heading text is still drift.
 Both the standalone JSON receipt and pm host JSON/TOON receipt report
 `classification: pending_only` and `changed: false`. The SDK returns the same
 fields from `writeChangelog({ check: true, ...options })`. Its `markdown` and

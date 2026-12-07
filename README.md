@@ -155,8 +155,12 @@ release-window mode is active. Replace mode inserts new release windows in the
 supplied order and removes selected prepared blocks when they become empty,
 unless `--include-empty` is set. New blocks beside retained releases and full
 milestone replacements use the file's first line ending.
-Replace checks compare against the same writer's planned output. Prepend checks
-compare the selected release notes with a fresh render.
+Both file checks compare the heading, notes and links of selected tagged
+releases with a fresh render. Stale notes also fail when the selected tag now
+renders no section. With `--date-from-version`, a calendar release
+may keep the exact version-date heading generated before its tag existed. That
+allowance applies only to the heading. Prepend checks also compare selected
+note bodies when no tag is available.
 
 ### Requested release notes
 
@@ -191,7 +195,7 @@ File checks accept missing or stale Unreleased notes. With `--all-release-tags`,
 `--check` also accepts stale notes under the prepared release heading while its
 version is untagged. The generator's tag selection and `--release-tag-pattern`
 determine when a version becomes published. The preamble, prepared heading and
-new release blocks must match the planned output. The `pending_only` advisory
+selected tagged release blocks must match the checked output. The `pending_only` advisory
 names the untagged version when its notes differ. Use `--check-pending` to
 include pending notes in the comparison. Both checks accept CRLF and LF line endings, including files checked out
 with `core.autocrlf=true`.

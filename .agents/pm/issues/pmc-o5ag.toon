@@ -1,0 +1,45 @@
+id: pmc-o5ag
+title: Verify tagged sections in changelog file checks
+description: Restore released changelog verification while preserving pending-only tolerance and deterministic release dates.
+type: Issue
+status: open
+priority: 1
+tags[1]: "gh:unbraind/pm-changelog#427"
+created_at: "2026-12-07T17:05:35.569Z"
+updated_at: "2026-12-07T20:10:57.497Z"
+author: codex-sol
+comments[13]{created_at,author,text}:
+  "2026-12-07T17:05:50.644Z",codex-sol,"Reproduce the pm-review tagged-release edits, bisect the release boundary, then restore exact rendered section checks without expanding pending allowances. Verify the regression with a reverted build and the packed consumer."
+  "2026-12-07T17:12:19.934Z",codex-sol,"The December 4 release range points to the classifier PR that made regeneration preserve published blocks and made replace checks use that writer plan without comparing tagged bytes. The December 6 date mismatch is a separate compatibility case. Compare the selected tagged render while preserving normal writes, and allow only the computed pre-tag heading under the calendar-date option."
+  "2026-12-07T17:17:04.621Z",codex-sol,"The real Git table passed 13 tests including its 12 edit and control rows. With the new test retained and the package reverted to origin/main, seven rows failed as intended and five controls passed. Shell-visible pm-review automation passed 3/3 with the installed archive. Tagged pm-web passed unchanged; tagged pm-graph passed as pending_only for its Unreleased dependency subject."
+  "2026-12-07T17:17:16.814Z",codex-sol,"PR 398 commit 50913104d5e96915e96cafc9d978edb7bce6f7d1 switched replace checks into the byte-preserving writer path, to keep prepared block removal and release insertion order consistent with ordinary writes. This predates the December 6 date mismatch. The fix keeps normal write behavior and compares selected tagged headings and bodies only on checks."
+  "2026-12-07T17:22:05.794Z",codex-sol,"The linked real Git table passed through pm test --run --progress, 13/13. Typecheck, build, build:test, docstring lint and the project changelog check passed. Oxlint reported no errors and five existing warnings. The final candidate runtime archive SHA-256 is 104c4b66ef8fe2cb57d4d861d971483ffb8af13460fb795493b2629e00e10a9e. Its pm-review automation passed 3/3, pm-graph passed with pending_only and pm-web was up to date. Consumer probes were removed."
+  "2026-12-07T17:24:04.705Z",codex-sol,Git bisect from v2026.12.03 to v2026.12.04 identified first bad 749d95d746079a3a992a115033eec0ef960be4a8 (PR 398). The scratch pm-review full render used its single real v2026.12.3 tag dated December 7. A heading suffix failed at f10ec1ad3e343f1f49ae488f954f345f31d5aae8 and passed at 749d95d and 19d667b. The focused changed check and publication cases passed 13/13.
+  "2026-12-07T17:28:53.550Z",codex-sol,The named suite exposed two old squash assertions that expected a deliberate edit to the finalized tagged bullet to pass replace checks. Both check-mode assertions now require the finalized subject. The Dependabot merge-history fixture now starts with a genuinely generated tagged dependency section so its pending-only test also exercises a verified released neighbor.
+  "2026-12-07T17:36:04.858Z",codex-sol,"Exact-head review showed that a selected tagged window could evade verification when rendering omitted it, and that SDK windows without an until bound or with an accidentally empty history array could bypass tag checks. The check plan now handles all three cases and distinguishes tracker milestones from Git tags. The reference regression edits only a rendered definition destination. The preservation control asserts actual preview bytes. The explicit until finding is not an allowed calendar variant: a real no-tag render with the same bound emits the bound date instead of the version date, which the added test demonstrates."
+  "2026-12-07T17:40:48.711Z",codex-sol,"Reviewed candidate verification: the expanded table passed 16/16 and the reverted origin/main package failed ten subtests plus their parent while five controls passed. The two corrected squash assertions passed 2/2, the canonical Dependabot merge-history fixture passed 30/30, and the publication preview control passed. The packed runtime archive SHA-256 is e434aa60997139ea245cefb56b72828489fbf9442de7a275e19a84d60ea741b7. pm-review passed 3/3 again. With tags fetched, pm-graph daaf3bd and pm-web ad88a4b each passed with only an Unreleased advisory. All consumer probe worktrees were removed."
+  "2026-12-07T18:00:05.100Z",codex-sol,"The final named check suite passed 205/205 and the linked expanded table passed 16/16. Exact-head Node 26 on ba2238e reported 1,479 passing tests and 100 percent lines, branches and functions in its coverage report, but failed the one fixture telemetry audit. The three subprocess environments now visibly use the project helper. The Node 26 audit passed 3/3 locally and build:test passed. This last fix changes test code only and does not change the packed runtime."
+  "2026-12-07T19:53:05.457Z",codex-sol,"Reopened the investigation of the Sourcery upper-bound finding. The follow-up will distinguish a bound that preserves the actual no-tag calendar date from a bound that replaces it, and verify both standalone and registered host checks."
+  "2026-12-07T19:58:32.527Z",codex-sol,"Red controls before implementation: deleting both until exclusions makes the existing different-day case accept December 3 although its no-tag render emits December 2. With the previous code unchanged, the new same-day bound cases fail independently in the standalone CLI and registered pm host. Both surfaces now forward the bound into the shared comparison so only a calendar heading matching its rendered date can pass."
+  "2026-12-07T20:10:54.266Z",codex-sol,"The follow-up real-Git table passed 21/21 through pm test --run --progress. Both check modes accepted the exact version-date heading with the same-day bound and rejected an arbitrary date on the CLI and pm host. The counterexample still rejects the version date when the bound changes tagless output. Named checks passed 205/205, the subprocess audit passed 3/3, typecheck and both builds passed, and docstring lint passed. Oxlint reported no errors and four existing warnings in the touched scope."
+files[10]{path,scope}:
+  src/cli.ts,project
+  src/extension.ts,project
+  src/generator.ts,project
+  src/milestones.ts,project
+  src/release-context.ts,project
+  src/types.ts,project
+  test/check-pending.test.ts,project
+  test/check-tagged-release.test.ts,project
+  test/dependabot-squash-check.test.ts,project
+  test/published-section-stability.test.ts,project
+tests[3]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  node --test test/check-tagged-release.test.ts,project,codex-sol,"2026-12-07T17:14:14.791Z",local_mutation,fix/released-check-427
+  NPM_CONFIG_USERCONFIG=/dev/null node --test --test-concurrency=2 test/check-diagnostics.test.ts test/check-diff.test.ts test/check-generator-drift.test.ts test/check-line-endings.test.ts test/check-pending.test.ts test/dependabot-squash-check.test.ts test/stable-itemless-check.test.ts test/published-section-stability.test.ts,project,codex-sol,"2026-12-07T17:21:56.046Z",local_mutation,fix/released-check-427
+  "npm run changelog:check",project,codex-sol,"2026-12-07T17:22:00.521Z",local_mutation,fix/released-check-427
+docs[2]{path,scope}:
+  docs/usage.md,project
+  README.md,project
+github_number: 427
+github_url: "https://github.com/unbraind/pm-changelog/issues/427"
+body: ""

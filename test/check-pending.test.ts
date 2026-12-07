@@ -107,7 +107,9 @@ test("prepared release notes are advisory until a matching tag publishes the ver
   assert.equal(check().status, 1, "an unknown heading cannot hide drift");
   writeFileSync(f.output, prepared.replace("- pending-shipped", "- Edited tagged entry"));
   const mixed = check();
-  acceptsPending(mixed);
+  assert.equal(mixed.status, 1, mixed.stderr);
+  assert.equal(JSON.parse(mixed.stdout).classification, "tracker_changed");
+  assert.deepEqual(JSON.parse(mixed.stdout).drift.affected_sections, ["2026.11.11 - 2026-11-11"]);
   const prepend = f.cli("--check", "--mode=prepend", "--json");
   assert.equal(prepend.status, 1, prepend.stderr);
   assert.deepEqual(JSON.parse(prepend.stdout).drift.affected_sections, ["2026.11.11 - 2026-11-11"]);
@@ -115,8 +117,9 @@ test("prepared release notes are advisory until a matching tag publishes the ver
 
   f.git("tag", "2026.11.30");
   const tagged = check();
-  assert.equal(tagged.status, 0, tagged.stderr);
-  assert.equal(JSON.parse(tagged.stdout).classification, undefined);
+  assert.equal(tagged.status, 1, tagged.stderr);
+  assert.equal(JSON.parse(tagged.stdout).classification, "tracker_changed");
+  assert.deepEqual(JSON.parse(tagged.stdout).drift.affected_sections, [heading.slice(3)]);
   const taggedPrepend = f.cli("--check", "--mode=prepend", "--json");
   assert.equal(taggedPrepend.status, 1, taggedPrepend.stderr);
   assert.deepEqual(JSON.parse(taggedPrepend.stdout).drift.affected_sections, [heading.slice(3)]);
@@ -126,7 +129,7 @@ test("prepared release notes are advisory until a matching tag publishes the ver
   assert.equal(f.read(), prepared);
 });
 
-test("replace writes and both file checks converge on the same bytes across release histories", async (t) => {
+test("replace writes preserve legacy history while both checks verify selected tags", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "pm-replace-parity-"));
   t.after(() => removeGitFixture(dir));
   initGitFixture(dir, ["-b", "main"]);
@@ -188,11 +191,11 @@ test("replace writes and both file checks converge on the same bytes across rele
       if (fixture.before.includes(fencedTail)) assert.ok(markdown.includes(fencedTail + "\n~~~\n\n"));
       for (const flag of ["--check", "--check-pending"]) {
         const check = run(flag, "--json");
-        assert.equal(check.status, 0, check.stderr);
-        assert.equal(JSON.parse(check.stdout).action, "unchanged");
+        assert.equal(check.status, 1, check.stderr);
+        assert.equal(JSON.parse(check.stdout).classification, "tracker_changed");
         assert.deepEqual(readFileSync(output), first);
       }
-      assert.equal(preview.stdout, markdown);
+      assert.notEqual(preview.stdout, markdown);
       const repeat = run("--json");
       assert.equal(repeat.status, 0, repeat.stderr);
       assert.equal(JSON.parse(repeat.stdout).action, "unchanged");
@@ -395,12 +398,8 @@ test("replace checks protect the preamble and accept pending edits beside retain
     assert.notEqual(changed, stale);
     writeFileSync(f.output, changed);
     const result = f.cli("--check", "--json");
-    if (from === "# Changelog" || from === "2026.11.10 -") {
-      assert.equal(result.status, 1, result.stderr);
-      assert.equal(JSON.parse(result.stdout).classification, "tracker_changed");
-    } else {
-      acceptsPending(result);
-    }
+    assert.equal(result.status, 1, result.stderr);
+    assert.equal(JSON.parse(result.stdout).classification, "tracker_changed");
     assert.equal(f.read(), changed);
   }
 });
@@ -439,7 +438,7 @@ for (const [before, after] of [
     f.git("tag", "v2026.11.15");
     assert.equal(f.cli("--check").status, 0, "the release is stable after tagging");
     writeFileSync(f.output, released.replace(entry, "- Stale release entry"));
-    assert.equal(f.cli("--check").status, 0, "replace checks retain published text");
+    assert.equal(f.cli("--check").status, 1, "replace compares the finalized entry");
     assert.equal(f.cli("--check", "--mode=prepend").status, 1, "prepend compares the finalized entry");
   });
 }

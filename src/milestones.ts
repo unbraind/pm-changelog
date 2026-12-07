@@ -292,7 +292,7 @@ export function resolveTrackerReleaseHistory(milestones: readonly ReleaseMilesto
   const statusSelection = new Map<string, boolean>();
   for (const milestone of ordered) {
     const heading = `${milestone.name} - ${new Date(milestone.capturedAt).toISOString().slice(0, 10)}`;
-    windows.unshift({ heading, releaseTag: milestone.name });
+    windows.unshift({ heading, releaseTag: milestone.name, trackerMilestone: true });
     for (const frozen of milestone.items) {
       if (claims.get(frozen.id!)?.milestone !== milestone) continue;
       const item: PairingItem = { ...frozen, release: undefined, metadata: { ...frozen.metadata, release: undefined },

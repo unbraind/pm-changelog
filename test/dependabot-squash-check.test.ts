@@ -14,7 +14,6 @@ const githubRepo = "https://github.com/example/project";
 const packageFlags = ["--release-version-from-package", "--dependency-updates",
   "--item-url-base", `${githubRepo}/blob/main/.agents/pm`];
 const replaceFlags = ["--mode", "replace", "--all-release-tags", ...packageFlags];
-const publishedBlock = "## 2026.11.25 - 2026-11-25\n\n### Dependencies\n\n- Published dependency note  \n";
 
 const updates = [
   {
@@ -64,11 +63,16 @@ function consumerFixture(t: TestContext, version: string, previousPins: readonly
     { cwd, env: childEnvironment(env), stdio: "pipe" });
 
   manifest("2026.11.25");
-  write("CHANGELOG.md", "# Changelog\n\n" + publishedBlock);
   write("pins.json", JSON.stringify(previousPins) + "\n");
-  git("add", ".agents/pm", "package.json", "CHANGELOG.md", "pins.json", ".gitignore");
-  git("commit", "-m", "Publish first release");
+  git("add", ".agents/pm", "package.json", "pins.json", ".gitignore");
+  git("commit", "-m", "chore(deps): bump published-fixture from 1 to 2");
   git("tag", "v2026.11.25");
+  const released = cli(...replaceFlags);
+  assert.equal(released.status, 0, released.stderr);
+  const publishedBlock = readChangelog().slice("# Changelog\n\n".length);
+  assert.match(publishedBlock, /^## 2026\.11\.25 - 2026-11-25\n\n### Dependencies\n\n- Bump published-fixture from 1 to 2\n$/u);
+  git("add", "CHANGELOG.md");
+  git("commit", "-m", "Record the generated first release");
   env.GIT_AUTHOR_DATE = env.GIT_COMMITTER_DATE = "2026-11-26T12:00:00Z";
   if (version !== "2026.11.25") {
     manifest(version);
@@ -81,7 +85,7 @@ function consumerFixture(t: TestContext, version: string, previousPins: readonly
   git("add", "README.md");
   git("commit", "-m", "Update consumer documentation");
   git("checkout", "-b", "dependabot", "main");
-  return { git, manifest, write, readChangelog, cli };
+  return { git, manifest, write, readChangelog, cli, publishedBlock };
 }
 
 for (const update of updates) {
@@ -116,7 +120,7 @@ for (const update of updates) {
           const preview = fixture.cli(...replaceFlags, "--check-preview");
           assert.equal(preview.status, 0, preview.stderr);
           assert.ok(preview.stdout.includes(`${window.heading}\n\n### Dependencies\n\n${bullet}\n`), preview.stdout);
-          assert.ok(preview.stdout.endsWith(publishedBlock), preview.stdout);
+          assert.ok(preview.stdout.endsWith(fixture.publishedBlock), preview.stdout);
           assert.equal(fixture.readChangelog(), committed);
         });
       }
@@ -149,7 +153,7 @@ for (const update of updates) {
       assert.equal(full.status, 0, full.stderr);
       const regenerated = fixture.readChangelog();
       assert.ok(regenerated.includes(`${completed}\n`), regenerated);
-      assert.ok(regenerated.endsWith(publishedBlock), regenerated);
+      assert.ok(regenerated.endsWith(fixture.publishedBlock), regenerated);
       fixture.git("add", "CHANGELOG.md", "package.json");
       fixture.git("commit", "-m", "Publish the dependency updates");
       fixture.git("tag", "v2026.11.26");

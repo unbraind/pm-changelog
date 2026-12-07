@@ -169,10 +169,17 @@ export function resolveReleaseContext(options) {
  * values such as February 30, which would turn a typo into a different release
  * day. */
 function calendarDateFromVersion(version) {
+    const date = tryCalendarDateFromVersion(version);
+    if (!date) {
+        throw new Error(`--date-from-version requires a calendar version in YYYY.M.D form, optionally with a same-day -N suffix; received ${JSON.stringify(version ?? "")}`);
+    }
+    return date;
+}
+/** Resolve the same no-tag date without throwing for a non-calendar release. */
+export function tryCalendarDateFromVersion(version) {
     const match = version?.trim().replace(/^v/i, "").match(/^(\d{4})\.(\d{1,2})\.(\d{1,2})(?:-(\d+))?$/);
-    const message = `--date-from-version requires a calendar version in YYYY.M.D form, optionally with a same-day -N suffix; received ${JSON.stringify(version ?? "")}`;
     if (!match)
-        throw new Error(message);
+        return undefined;
     const [, yearText, monthText, dayText] = match;
     const year = Number(yearText);
     const month = Number(monthText);
@@ -181,7 +188,7 @@ function calendarDateFromVersion(version) {
     if (candidate.getUTCFullYear() !== year
         || candidate.getUTCMonth() !== month - 1
         || candidate.getUTCDate() !== day) {
-        throw new Error(message);
+        return undefined;
     }
     return `${yearText}-${monthText.padStart(2, "0")}-${dayText.padStart(2, "0")}`;
 }
@@ -621,6 +628,10 @@ export function formatLocalTimestampDate(timestamp) {
     if (match)
         return match[1];
     return formatDate(timestamp);
+}
+/** Format an explicit timestamp the same way a prepared release window does. */
+export function formatPendingReleaseHeadingDate(timestamp) {
+    return formatLocalTimestampDate(normalizeTimestamp(timestamp));
 }
 function normalizeTimestamp(value) {
     const date = new Date(value);
