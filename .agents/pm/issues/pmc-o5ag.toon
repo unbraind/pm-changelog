@@ -1,0 +1,36 @@
+id: pmc-o5ag
+title: Verify tagged sections in changelog file checks
+description: Restore released changelog verification while preserving pending-only tolerance and deterministic release dates.
+type: Issue
+status: open
+priority: 1
+tags[1]: "gh:unbraind/pm-changelog#427"
+created_at: "2026-12-07T17:05:35.569Z"
+updated_at: "2026-12-07T17:24:09.450Z"
+author: codex-sol
+comments[6]{created_at,author,text}:
+  "2026-12-07T17:05:50.644Z",codex-sol,"Reproduce the pm-review tagged-release edits, bisect the release boundary, then restore exact rendered section checks without expanding pending allowances. Verify the regression with a reverted build and the packed consumer."
+  "2026-12-07T17:12:19.934Z",codex-sol,"The December 4 release range points to the classifier PR that made regeneration preserve published blocks and made replace checks use that writer plan without comparing tagged bytes. The December 6 date mismatch is a separate compatibility case. Compare the selected tagged render while preserving normal writes, and allow only the computed pre-tag heading under the calendar-date option."
+  "2026-12-07T17:17:04.621Z",codex-sol,"The real Git table passed 13 tests including its 12 edit and control rows. With the new test retained and the package reverted to origin/main, seven rows failed as intended and five controls passed. Shell-visible pm-review automation passed 3/3 with the installed archive. Tagged pm-web passed unchanged; tagged pm-graph passed as pending_only for its Unreleased dependency subject."
+  "2026-12-07T17:17:16.814Z",codex-sol,"PR 398 commit 50913104d5e96915e96cafc9d978edb7bce6f7d1 switched replace checks into the byte-preserving writer path, to keep prepared block removal and release insertion order consistent with ordinary writes. This predates the December 6 date mismatch. The fix keeps normal write behavior and compares selected tagged headings and bodies only on checks."
+  "2026-12-07T17:22:05.794Z",codex-sol,"The linked real Git table passed through pm test --run --progress, 13/13. Typecheck, build, build:test, docstring lint and the project changelog check passed. Oxlint reported no errors and five existing warnings. The final candidate runtime archive SHA-256 is 104c4b66ef8fe2cb57d4d861d971483ffb8af13460fb795493b2629e00e10a9e. Its pm-review automation passed 3/3, pm-graph passed with pending_only and pm-web was up to date. Consumer probes were removed."
+  "2026-12-07T17:24:04.705Z",codex-sol,Git bisect from v2026.12.03 to v2026.12.04 identified first bad 749d95d746079a3a992a115033eec0ef960be4a8 (PR 398). The scratch pm-review full render used its single real v2026.12.3 tag dated December 7. A heading suffix failed at f10ec1ad3e343f1f49ae488f954f345f31d5aae8 and passed at 749d95d and 19d667b. The focused changed check and publication cases passed 13/13.
+files[8]{path,scope}:
+  src/cli.ts,project
+  src/extension.ts,project
+  src/generator.ts,project
+  src/release-context.ts,project
+  src/types.ts,project
+  test/check-pending.test.ts,project
+  test/check-tagged-release.test.ts,project
+  test/published-section-stability.test.ts,project
+tests[3]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  node --test test/check-tagged-release.test.ts,project,codex-sol,"2026-12-07T17:14:14.791Z",local_mutation,fix/released-check-427
+  NPM_CONFIG_USERCONFIG=/dev/null node --test --test-concurrency=2 test/check-diagnostics.test.ts test/check-diff.test.ts test/check-generator-drift.test.ts test/check-line-endings.test.ts test/check-pending.test.ts test/dependabot-squash-check.test.ts test/stable-itemless-check.test.ts test/published-section-stability.test.ts,project,codex-sol,"2026-12-07T17:21:56.046Z",local_mutation,fix/released-check-427
+  "npm run changelog:check",project,codex-sol,"2026-12-07T17:22:00.521Z",local_mutation,fix/released-check-427
+docs[2]{path,scope}:
+  docs/usage.md,project
+  README.md,project
+github_number: 427
+github_url: "https://github.com/unbraind/pm-changelog/issues/427"
+body: ""

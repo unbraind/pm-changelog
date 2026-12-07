@@ -256,6 +256,9 @@ export interface GenerateChangelogOptions extends ChangelogStatusContext {
    * and tagged itemless windows whose changelog at the tag already contains the
    * version heading. Windows with items are unchanged. Requires gitCwd. */
   dependencyUpdates?: boolean;
+  /** Allow the exact calendar-version heading generated before a release tag
+   * exists, when a file check can also render the tag-based heading. */
+  dateFromVersion?: boolean;
   /** Single-window context has verified that the requested release tag is pending.
    * History mode derives pending windows from a releaseTag with no until bound. */
   pendingRelease?: boolean;

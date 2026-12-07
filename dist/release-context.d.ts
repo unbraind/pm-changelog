@@ -147,6 +147,8 @@ export interface ReleaseContext {
  * because a shallow clone would otherwise silently widen the window.
  */
 export declare function resolveReleaseContext(options: ReleaseContextOptions): ReleaseContext;
+/** Resolve the same no-tag date without throwing for a non-calendar release. */
+export declare function tryCalendarDateFromVersion(version: string | undefined): string | undefined;
 /**
  * Turn a repo's release tags into contiguous, newest-first release windows.
  *

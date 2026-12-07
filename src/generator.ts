@@ -2,6 +2,7 @@ import { fromMarkdown, type Options as MarkdownOptions } from "mdast-util-from-m
 import { linkedMirror, linkedIssueFields, projectLinkedDeliveries, type DeliveryEntry } from "./linked-deliveries.ts";
 import { comparePendingDrift, copyDisplacedReferenceDefinitions, preparedReleaseHeading, retainedReferenceDefinitions, type PendingDriftProjection } from "./check-drift.ts";
 import { isLineTerminator, isMarkdownWhitespace, sameChangelogText, trimMarkdownBlankLinesAtEnd } from "./line-endings.ts";
+import { tryCalendarDateFromVersion } from "./release-context.ts";
 import { normalizeUnicodeText } from "./output-unicode.ts";
 import { readContractChange } from "./contract-changes.ts";
 import type { ChangelogClaimSource } from "./types.ts";
@@ -1077,7 +1078,8 @@ function planChangelogMerge(
         && limitSections(selectCandidateSections(generated.sections, options, renderingVersion, prepared.heading), options).includes(prepared),
     };
     result = updateChangelogBlocks(existing, generated.markdown, mode, options.title, renderingVersion, preparedBlock,
-      mode === "replace" ? options.releaseWindows : undefined, checking && mode === "prepend");
+      mode === "replace" ? options.releaseWindows : undefined,
+      checking ? taggedCheckHeadings(options) : undefined);
   } else {
     result = mode === "prepend"
       ? mergeChangelogContent(existing, generated.markdown, { title: options.title }, renderingVersion)
@@ -1087,6 +1089,19 @@ function planChangelogMerge(
     verifyGeneratedReleaseHeadings(result.markdown, generated.sections, options, renderingVersion);
   }
   return result;
+}
+
+/** Index tagged renders and, when requested, compute their exact pre-tag
+ * calendar headings. Pending windows and tracker-only labels are not tags. */
+function taggedCheckHeadings(options: WriteChangelogOptions): ReadonlyMap<string, string | undefined> {
+  const headings = options.releaseWindows
+    ? options.releaseWindows.filter(window => window.releaseTag && window.until && !window.pending).map(window => window.heading)
+    : options.dependencyUntilRef && options.version ? [buildVersionHeading(options.version, options.date)] : [];
+  return new Map(headings.map(heading => {
+    const version = /^(.+) - \d{4}-\d{2}-\d{2}$/u.exec(heading)?.[1];
+    const date = options.dateFromVersion ? tryCalendarDateFromVersion(version) : undefined;
+    return [heading, date ? `## ${buildVersionHeading(version, date)}` : undefined];
+  }));
 }
 
 /** Confirm the intended rendered releases survived the plan, including when
@@ -1134,8 +1149,8 @@ export function regenerationClearsCheck(existing: string, expected: string, opti
 }
 
 /** Update Unreleased and insert new releases while preserving published blocks.
- * File checks use the writer plan. Prepend checks also compare the published
- * note bodies selected by that plan against fresh renders. */
+ * File checks verify selected tagged sections against fresh renders. Prepend
+ * checks also compare selected note bodies without tag evidence. */
 export function writeChangelog(options: WriteChangelogOptions, renderingVersion: RenderingVersion = RENDERING_VERSION): WriteChangelogResult {
   const output = resolve(options.output ?? "CHANGELOG.md");
   const generated = createChangelog(options, undefined, renderingVersion);
@@ -1999,7 +2014,7 @@ function updateChangelogBlocks(
   version: RenderingVersion,
   preparedBlock: { heading: string; selectedEmpty: boolean } | undefined,
   orderedWindows: readonly ChangelogReleaseWindow[] | undefined,
-  verifyPublished: boolean,
+  taggedHeadings: ReadonlyMap<string, string | undefined> | undefined,
 ): MergeChangelogResult {
   const ending = existing.match(/\r\n|[\n\r]/u)?.[0] ?? "\n";
   const withFileEnding = (markdown: string): string => markdown.replace(/\r\n|[\n\r]/gu, ending);
@@ -2094,20 +2109,30 @@ function updateChangelogBlocks(
     if (section.key !== undefined) {
       while (index < additions.length && precedes(additions[index]!.key!, section.key)) insert(true);
     }
-    if (section.key !== undefined) planned.set(parts.length, { heading: section.heading, offset: 0 });
-    // Prepend checks also diagnose changes to published note bodies. Reuse
-    // the writer's matched block and preserve the original heading syntax.
-    const expected = verifyPublished ? incomingByKey.get(section.key) : undefined;
-    const body = existing.slice(section.headingEnd, section.end);
-    const expectedBody = expected?.markdown.slice(expected.headingEnd - expected.index);
-    if (expectedBody !== undefined && !sameChangelogText(
-      trimMarkdownBlankLinesAtEnd(body), trimMarkdownBlankLinesAtEnd(expectedBody))) {
-      action = "replaced";
-      parts.push(existing.slice(section.index, section.headingEnd)
-        + withFileEnding(trimMarkdownBlankLinesAtEnd(expectedBody))
-        + ending.repeat(section.end === existing.length && index === additions.length ? 1 : 2));
-    } else {
+    const expected = incomingByKey.get(section.key);
+    const tagged = expected && taggedHeadings?.has(expected.heading);
+    if (!expected || !(tagged || (taggedHeadings && mode === "prepend"))) {
+      if (section.key !== undefined) planned.set(parts.length, { heading: section.heading, offset: 0 });
       parts.push(section.markdown);
+      continue;
+    }
+    const existingHeading = existing.slice(section.index, section.headingEnd);
+    const headingLength = expected.headingEnd - expected.index;
+    const generatedHeading = expected.markdown.slice(0, headingLength);
+    const headingMatches = !tagged || sameChangelogText(existingHeading, generatedHeading)
+      || existingHeading === taggedHeadings?.get(expected.heading);
+    // Compare the body without its block separator, preserving hard-break bytes.
+    const body = existing.slice(section.headingEnd, section.end);
+    const expectedBody = trimMarkdownBlankLinesAtEnd(expected.markdown.slice(headingLength));
+    const bodyMatches = sameChangelogText(trimMarkdownBlankLinesAtEnd(body), expectedBody);
+    planned.set(parts.length, { heading: headingMatches ? section.heading : expected.heading, offset: 0 });
+    if (headingMatches && bodyMatches) {
+      parts.push(section.markdown);
+    } else {
+      action = "replaced";
+      const heading = headingMatches ? existingHeading : withFileEnding(generatedHeading);
+      parts.push(heading + (bodyMatches ? body
+        : withFileEnding(expectedBody) + ending.repeat(section.end === existing.length && index === additions.length ? 1 : 2)));
     }
   }
   if (index < additions.length) {
