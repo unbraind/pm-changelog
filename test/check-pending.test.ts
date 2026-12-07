@@ -438,7 +438,7 @@ for (const [before, after] of [
     f.git("tag", "v2026.11.15");
     assert.equal(f.cli("--check").status, 0, "the release is stable after tagging");
     writeFileSync(f.output, released.replace(entry, "- Stale release entry"));
-    assert.equal(f.cli("--check").status, 0, "replace checks retain published text");
+    assert.equal(f.cli("--check").status, 1, "replace compares the finalized entry");
     assert.equal(f.cli("--check", "--mode=prepend").status, 1, "prepend compares the finalized entry");
   });
 }

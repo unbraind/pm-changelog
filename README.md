@@ -156,7 +156,8 @@ supplied order and removes selected prepared blocks when they become empty,
 unless `--include-empty` is set. New blocks beside retained releases and full
 milestone replacements use the file's first line ending.
 Both file checks compare the heading, notes and links of selected tagged
-releases with a fresh render. With `--date-from-version`, a calendar release
+releases with a fresh render. Stale notes also fail when the selected tag now
+renders no section. With `--date-from-version`, a calendar release
 may keep the exact version-date heading generated before its tag existed. That
 allowance applies only to the heading. Prepend checks also compare selected
 note bodies when no tag is available.

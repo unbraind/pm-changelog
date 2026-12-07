@@ -1079,7 +1079,7 @@ function planChangelogMerge(
     };
     result = updateChangelogBlocks(existing, generated.markdown, mode, options.title, renderingVersion, preparedBlock,
       mode === "replace" ? options.releaseWindows : undefined,
-      checking ? taggedCheckHeadings(options) : undefined);
+      checking ? taggedReleaseCheck(generated.sections, options, renderingVersion) : undefined);
   } else {
     result = mode === "prepend"
       ? mergeChangelogContent(existing, generated.markdown, { title: options.title }, renderingVersion)
@@ -1091,17 +1091,31 @@ function planChangelogMerge(
   return result;
 }
 
-/** Index tagged renders and, when requested, compute their exact pre-tag
- * calendar headings. Pending windows and tracker-only labels are not tags. */
-function taggedCheckHeadings(options: WriteChangelogOptions): ReadonlyMap<string, string | undefined> {
-  const headings = options.releaseWindows
-    ? options.releaseWindows.filter(window => window.releaseTag && window.until && !window.pending).map(window => window.heading)
+interface TaggedReleaseCheck {
+  headings: ReadonlyMap<string, string | undefined>;
+  omittedKeys: ReadonlySet<string>;
+}
+
+/** Compute the exact pre-tag calendar headings and identify selected tagged
+ * windows no longer rendered. Use the same fallback as generation when an
+ * SDK caller passes an accidentally empty history array. */
+function taggedReleaseCheck(sections: ChangelogSection[], options: WriteChangelogOptions, renderingVersion: RenderingVersion): TaggedReleaseCheck {
+  const tagged = isInReleaseWindowMode(options)
+    ? options.releaseWindows!.filter(window => window.releaseTag && !window.pending && !window.trackerMilestone).map(window => window.heading)
     : options.dependencyUntilRef && options.version ? [buildVersionHeading(options.version, options.date)] : [];
-  return new Map(headings.map(heading => {
-    const version = /^(.+) - \d{4}-\d{2}-\d{2}$/u.exec(heading)?.[1];
+  const headings = new Map(tagged.map(heading => {
+    const version = releaseHeadingLabel(heading);
     const date = options.dateFromVersion ? tryCalendarDateFromVersion(version) : undefined;
-    return [heading, date ? `## ${buildVersionHeading(version, date)}` : undefined];
+    return [heading, date ? `## ${buildVersionHeading(version, date)}` : undefined] as const;
   }));
+  const omittedKeys = new Set<string>();
+  if (headings.size) {
+    const rendered = new Set(limitSections(selectCandidateSections(sections, options, renderingVersion), options).map(section => section.heading));
+    for (const { heading } of limitSections(sections, options)) {
+      if (headings.has(heading) && !rendered.has(heading)) omittedKeys.add(normalizeReleaseHeadingKey(heading));
+    }
+  }
+  return { headings, omittedKeys };
 }
 
 /** Confirm the intended rendered releases survived the plan, including when
@@ -2014,7 +2028,7 @@ function updateChangelogBlocks(
   version: RenderingVersion,
   preparedBlock: { heading: string; selectedEmpty: boolean } | undefined,
   orderedWindows: readonly ChangelogReleaseWindow[] | undefined,
-  taggedHeadings: ReadonlyMap<string, string | undefined> | undefined,
+  releaseCheck: TaggedReleaseCheck | undefined,
 ): MergeChangelogResult {
   const ending = existing.match(/\r\n|[\n\r]/u)?.[0] ?? "\n";
   const withFileEnding = (markdown: string): string => markdown.replace(/\r\n|[\n\r]/gu, ending);
@@ -2046,6 +2060,7 @@ function updateChangelogBlocks(
   const omittedPending = titlePending && (replacePending
     || isEmptyUnreleasedBody(existing.slice(titlePending.headingEnd, titlePending.end))) ? titlePending : undefined;
   const retained = previous.filter(section => {
+    if (section.key !== undefined && releaseCheck?.omittedKeys.has(section.key)) return false;
     // Match the prepared version even when its existing heading has a stale date.
     if (draftKey !== undefined && section.key === draftKey) return false;
     if (section.key !== UNRELEASED_HEADING_KEY) return true;
@@ -2110,8 +2125,8 @@ function updateChangelogBlocks(
       while (index < additions.length && precedes(additions[index]!.key!, section.key)) insert(true);
     }
     const expected = incomingByKey.get(section.key);
-    const tagged = expected && taggedHeadings?.has(expected.heading);
-    if (!expected || !(tagged || (taggedHeadings && mode === "prepend"))) {
+    const tagged = expected && releaseCheck?.headings.has(expected.heading);
+    if (!expected || !(tagged || (releaseCheck && mode === "prepend"))) {
       if (section.key !== undefined) planned.set(parts.length, { heading: section.heading, offset: 0 });
       parts.push(section.markdown);
       continue;
@@ -2120,7 +2135,7 @@ function updateChangelogBlocks(
     const headingLength = expected.headingEnd - expected.index;
     const generatedHeading = expected.markdown.slice(0, headingLength);
     const headingMatches = !tagged || sameChangelogText(existingHeading, generatedHeading)
-      || existingHeading === taggedHeadings?.get(expected.heading);
+      || existingHeading === releaseCheck?.headings.get(expected.heading);
     // Compare the body without its block separator, preserving hard-break bytes.
     const body = existing.slice(section.headingEnd, section.end);
     const expectedBody = trimMarkdownBlankLinesAtEnd(expected.markdown.slice(headingLength));

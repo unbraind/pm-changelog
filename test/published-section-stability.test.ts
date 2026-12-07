@@ -95,7 +95,9 @@ test("a late-closed item appears in the render and leaves the published file int
   const checked = f.cli("--mode", "replace", "--output", "CHANGELOG.md", "--check");
   assert.equal(checked.status, 1, checked.stderr);
   assert.match(checked.stderr, /Changelog is out of date/);
-  assert.doesNotMatch(checked.stderr, /^-Bump dep[1-5] from 1 to 2 \(#10[1-5]\)$/m);
+  const preview = f.cli("--mode", "replace", "--output", "CHANGELOG.md", "--check-preview");
+  assert.equal(preview.status, 0, preview.stderr);
+  for (const bullet of DEPENDENCY_BULLETS) assert.ok(preview.stdout.includes(bullet), `kept ${bullet}`);
   assert.equal(f.read(), committed);
 });
 

@@ -130,6 +130,8 @@ export interface ChangelogReleaseWindow {
    * timestamps, eliminating duplicates from `pm update --release` bumping
    * `updated_at` after the tag was created. */
   releaseTag?: string;
+  /** A tracker milestone reuses the release tag field for attribution, not Git. */
+  trackerMilestone?: true;
   /** This window represents a prepared release without a matching Git tag. */
   pending?: true;
   since?: string;
