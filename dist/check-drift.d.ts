@@ -18,11 +18,29 @@ export interface PendingDriftProjection {
 export declare function comparePendingDrift(committed: string | undefined, generated: string, withoutPending: (markdown: string) => PendingDriftProjection): {
     preparedChanged: boolean;
 } | undefined;
+/** Effective destinations and whether their winning definitions come before the first release. */
+export type ReleaseReferenceTargets = ReadonlyMap<string, {
+    url: string;
+    preamble: boolean;
+}>;
+/** Index reference destinations by section offset using the full document's
+ * first definitions, not an isolated parse of the section or a write preview. */
+export declare function releaseReferenceTargets(markdown: string, sections: readonly {
+    index: number;
+    end: number;
+}[]): ReadonlyMap<number, ReleaseReferenceTargets>;
+/** Only a winning preamble definition can cause preamble-induced drift. */
+export declare function preambleReferenceChanged(actual?: ReleaseReferenceTargets, expected?: ReleaseReferenceTargets): boolean;
 /** Compare the effective definitions independently of layout or shadowed definitions. */
 export declare function retainedReferenceDefinitions(markdown: string, pending: readonly (readonly [number, number])[]): string | undefined;
 /** Copy original winners when a replace would remove or shadow a definition
- * used by retained Markdown. Install these ahead of new definitions. */
-export declare function copyDisplacedReferenceDefinitions(markdown: string, skipped: readonly (readonly [number, number])[], candidate: string): string[] | undefined;
+ * used by retained Markdown. Install these ahead of new definitions. An
+ * already verified preamble winner may also be retained in a check preview
+ * when its equivalent candidate is inside a release. */
+export declare function copyDisplacedReferenceDefinitions(markdown: string, skipped: readonly (readonly [number, number])[], candidate: string, equivalentPreamble: {
+    labels: ReadonlySet<string>;
+    candidateEnd: number;
+}): string[] | undefined;
 /** Rendering revisions belonging to the two renderings being compared. */
 export interface RenderingRevisions {
     current: string;

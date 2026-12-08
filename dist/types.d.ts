@@ -323,6 +323,8 @@ export interface MergeChangelogOptions {
 /** Merged markdown plus what the merge did, where `changed` is the signal a
  * drift check acts on. */
 export interface MergeChangelogResult {
+    /** Tagged sections whose effective link destinations differ due to preamble definitions. */
+    referenceDrift?: readonly string[];
     markdown: string;
     action: ChangelogMergeAction;
     changed: boolean;
@@ -358,6 +360,8 @@ export interface WriteChangelogOptions extends GenerateChangelogOptions {
 /** What a write produced: the destination, the markdown, and whether anything
  * actually differed from what was already on disk. */
 export interface WriteChangelogResult {
+    /** Tagged sections whose effective link destinations differ due to preamble definitions. */
+    referenceDrift?: readonly string[];
     /** Advisory when a check accepts a difference confined to pending notes. */
     classification?: "pending_only";
     /** Advisory naming the prepared version when its notes differed. */

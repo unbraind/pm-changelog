@@ -1,6 +1,7 @@
 import { fromMarkdown, type Options as MarkdownOptions } from "mdast-util-from-markdown";
 import { linkedMirror, linkedIssueFields, projectLinkedDeliveries, type DeliveryEntry } from "./linked-deliveries.ts";
-import { comparePendingDrift, copyDisplacedReferenceDefinitions, preparedReleaseHeading, retainedReferenceDefinitions, type PendingDriftProjection } from "./check-drift.ts";
+import { comparePendingDrift, copyDisplacedReferenceDefinitions, preambleReferenceChanged, preparedReleaseHeading, releaseReferenceTargets,
+  retainedReferenceDefinitions, type PendingDriftProjection, type ReleaseReferenceTargets } from "./check-drift.ts";
 import { isLineTerminator, isMarkdownWhitespace, sameChangelogText, trimMarkdownBlankLinesAtEnd } from "./line-endings.ts";
 import { formatPendingReleaseHeadingDate, tryCalendarDateFromVersion } from "./release-context.ts";
 import { normalizeUnicodeText } from "./output-unicode.ts";
@@ -1086,7 +1087,7 @@ function planChangelogMerge(
   const mode = options.mode ?? "replace";
   let result: MergeChangelogResult;
   const preserve = preservesPublishedBlocks(options, renderingVersion);
-  const releases = preserve ? taggedReleaseCheck(generated.sections, options, renderingVersion) : undefined;
+  const releases = preserve ? taggedReleaseCheck(generated.sections, options, renderingVersion, checking) : undefined;
   if (releases && (existing !== undefined || releases.published.size)) {
     const namedDraft = options.pendingRelease && options.version?.trim() && !isInReleaseWindowMode(options);
     const heading = namedDraft ? buildVersionHeading(options.version, options.date) : preparedReleaseHeading(options.releaseWindows);
@@ -1113,14 +1114,15 @@ function planChangelogMerge(
 type ChangelogBlock = ReturnType<typeof changelogBlocks>[number];
 
 interface TaggedReleaseCheck {
-  published: ReadonlyMap<string, ChangelogBlock>;
+  published: ReadonlyMap<string, ChangelogBlock & { referenceTargets?: ReleaseReferenceTargets }>;
   headings: ReadonlyMap<string, string | undefined>;
   omittedKeys: ReadonlySet<string>;
 }
 
 /** Verify published blocks from committed bytes. Only releases without a
  * recorded block fall back to the fresh render and pre-tag calendar heading. */
-function taggedReleaseCheck(sections: ChangelogSection[], options: WriteChangelogOptions, renderingVersion: RenderingVersion): TaggedReleaseCheck {
+function taggedReleaseCheck(sections: ChangelogSection[], options: WriteChangelogOptions,
+  renderingVersion: RenderingVersion, checking: boolean): TaggedReleaseCheck {
   const tagged = isInReleaseWindowMode(options)
     ? options.releaseWindows!.filter(window => window.releaseTag && !window.pending
       && (!window.trackerMilestone || options.statusSelection !== undefined))
@@ -1128,6 +1130,8 @@ function taggedReleaseCheck(sections: ChangelogSection[], options: WriteChangelo
       ? [{ heading: buildVersionHeading(options.version, options.date), releaseTag: options.dependencyUntilRef }] : [];
   const pendingDate = options.versionDateHeadingTimestamp === undefined
     ? undefined : formatPendingReleaseHeadingDate(options.versionDateHeadingTimestamp);
+  // Classify by the same normalized key as changelogBlocks, including SDK
+  // window whitespace. Compare the original heading bytes separately below.
   const headings = new Map(tagged.map(({ heading }) => {
     const version = releaseHeadingLabel(heading);
     const date = options.dateFromVersion ? tryCalendarDateFromVersion(version) : undefined;
@@ -1135,15 +1139,19 @@ function taggedReleaseCheck(sections: ChangelogSection[], options: WriteChangelo
     return [normalizeReleaseHeadingKey(heading), date && matchesPendingDate ? `## ${buildVersionHeading(version, date)}` : undefined] as const;
   }));
   const planned = limitSections(sections, options);
-  const published = new Map<string, ChangelogBlock>();
+  const published = new Map<string, ChangelogBlock & { referenceTargets?: ReleaseReferenceTargets }>();
   const gitTagged = tagged.filter(window => !window.trackerMilestone);
   if (options.gitCwd && gitTagged.length) {
     const keys = new Set(headings.keys());
     const path = options.changelogPath ?? options.output;
     /** Read version blocks from a committed file without recomputing dates or prose. */
-    const committed = (revision: string): ChangelogBlock[] => {
+    const committed = (revision: string) => {
       const markdown = readCommittedChangelog(options.gitCwd!, revision, path);
-      return markdown === undefined ? [] : changelogBlocks(markdown, renderingVersion, configuredTitleEnd(markdown, options.title, renderingVersion), keys);
+      if (markdown === undefined) return [];
+      const blocks = changelogBlocks(markdown, renderingVersion, configuredTitleEnd(markdown, options.title, renderingVersion), keys);
+      if (!checking) return blocks;
+      const targets = releaseReferenceTargets(markdown, blocks);
+      return blocks.map(block => ({ ...block, referenceTargets: targets.get(block.index) }));
     };
     // Retain already-committed historical corrections. For a version missing
     // from the checkout, its own tag can still supply the published bytes.
@@ -1223,7 +1231,7 @@ export function writeChangelog(options: WriteChangelogOptions, renderingVersion:
   const checking = Boolean(options.check || options.checkPending);
   const currentFile = RENDERING_PROFILES[renderingVersion].metadataFirst && existing !== undefined;
   const merged = planChangelogMerge(existing, generated, options, renderingVersion, checking);
-  const pendingOnly = options.check && !options.checkPending && merged.changed
+  const pendingOnly = options.check && !options.checkPending && merged.changed && !merged.referenceDrift
     && acceptedPendingDrift(existing, merged, options, renderingVersion);
   const markdown = bom + (currentFile && !merged.changed ? existing : merged.markdown);
   if (!checking) {
@@ -1235,6 +1243,7 @@ export function writeChangelog(options: WriteChangelogOptions, renderingVersion:
     markdown,
     action: merged.action,
     changed: merged.changed && !pendingOnly,
+    ...(merged.referenceDrift && { referenceDrift: merged.referenceDrift }),
     ...(pendingOnly ? { classification: "pending_only" } as const : {}),
     ...(pendingOnly && pendingOnly.preparedChanged ? {
       message: `Drift classification: pending_only. Ignored pending notes for untagged version ${releaseHeadingLabel(preparedReleaseHeading(options.releaseWindows)!)}.`,
@@ -2247,6 +2256,10 @@ function updateChangelogBlocks(
   let action: MergeChangelogResult["action"] = mode === "prepend" && !omittedPending
     && retained.length === previous.length ? "inserted" : "replaced";
   const incomingByKey = new Map(incoming.map(section => [section.key, section]));
+  const actualTargets = releaseCheck?.headings.size ? releaseReferenceTargets(existing, previous) : undefined;
+  const generatedTargets = actualTargets && releaseReferenceTargets(generated, incoming);
+  const referenceDrift: string[] = [];
+  const verifiedPreambleLabels = new Set<string>();
   const trailingAppendix = previous.findIndex(section => section.key === undefined);
   let index = 0;
   /** Attach one new block and its separator while keeping preceding parts intact. */
@@ -2291,6 +2304,16 @@ function updateChangelogBlocks(
     const bodyMatches = sameChangelogText(trimMarkdownBlankLinesAtEnd(body), expectedBody);
     planned.set(parts.length, { heading: headingMatches ? section.heading : expected.heading, offset: 0 });
     if (headingMatches && bodyMatches) {
+      // Evaluate the checked file against the authoritative document before
+      // any write-side preservation can restore a shadowing definition.
+      if (tagged) {
+        const actual = actualTargets!.get(section.index);
+        const expectedTargets = published ? published.referenceTargets : generatedTargets!.get(expected.index);
+        if (preambleReferenceChanged(actual, expectedTargets)) referenceDrift.push(section.heading);
+        for (const [label, target] of actual ?? []) {
+          if (target.preamble) verifiedPreambleLabels.add(label);
+        }
+      }
       parts.push(section.markdown);
     } else {
       action = "replaced";
@@ -2311,7 +2334,9 @@ function updateChangelogBlocks(
   }
   while (index < additions.length) insert(index + 1 < additions.length);
   if (mode === "replace" || skipped.length > 0) {
-    const definitions = copyDisplacedReferenceDefinitions(existing, skipped, parts.join(""));
+    const definitions = copyDisplacedReferenceDefinitions(existing, skipped, parts.join(""), {
+      labels: verifiedPreambleLabels, candidateEnd: preamble.length,
+    });
     if (definitions === undefined && preamble !== retainedPreamble) {
       // Preserve definitions in place when case-folding protection is unavailable.
       const priorTitle = findMarkdownHeadings(retainedPreamble, "#", version)[0];
@@ -2338,8 +2363,9 @@ function updateChangelogBlocks(
     }
     offset += text.length;
   }
-  const changed = markdown !== existing;
-  return { markdown, changed, action: changed ? action : "unchanged" };
+  const changed = markdown !== existing || referenceDrift.length > 0;
+  return { markdown, changed, action: changed ? action : "unchanged",
+    ...(referenceDrift.length && { referenceDrift }) };
 }
 
 /** Omit pending notes using the selected writer's heading boundaries.
