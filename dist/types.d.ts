@@ -372,6 +372,7 @@ export interface MergeChangelogResult {
  * merge semantics stay authoritative. */
 export interface ReadPmItemsOptions {
     pmRoot?: string;
+    /** Native executable or JavaScript entry (.js, .mjs, .cjs) launched through Node. */
     pmBin?: string;
     pmArgs?: string[];
     cwd?: string;
