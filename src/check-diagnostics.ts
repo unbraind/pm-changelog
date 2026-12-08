@@ -240,7 +240,9 @@ function releaseLabels(sections: Section[]) {
 }
 
 /** Compare confirmed identities and independently report anonymous physical differences. */
-export function observeCheckDrift(committed: string, generated: string, sameDefinitions = true, hideRowLinks = false) {
+export function observeCheckDrift(committed: string, generated: string, sameDefinitions = true, hideRowLinks = false,
+  referenceDrift: readonly string[] = [],
+) {
   const { sections: before, outside: beforeOutside } = readSections(normalizeLineEndings(committed));
   const { sections: after, outside: afterOutside } = readSections(normalizeLineEndings(generated));
   const oldRows = [...before.values()].flatMap(({ rows }) => rows);
@@ -297,7 +299,10 @@ export function observeCheckDrift(committed: string, generated: string, sameDefi
   for (const key of new Set([...before.keys(), ...after.keys()])) {
     const old = before.get(key);
     const next = after.get(key);
-    if (old?.text !== next?.text || reorderedSections.has(key)) affectedSections.push(displaySection((next ?? old)!));
+    const section = (next ?? old)!;
+    if (old?.text !== next?.text || reorderedSections.has(key) || referenceDrift.includes(section.name)) {
+      affectedSections.push(displaySection(section));
+    }
     const oldItems = rowsByKey(old?.rows ?? []);
     const newItems = rowsByKey(next?.rows ?? []);
     for (const rowKey of new Set([...oldItems.keys(), ...newItems.keys()])) {
@@ -390,27 +395,32 @@ function manualCheckRemedy(parsed: RegenerationOptions, invocation: readonly str
 /** Build the same classification, diagnostic and recovery receipt for both file-check commands. */
 export function describeCheckDrift(
   committed: string, generated: string, options: WriteChangelogOptions,
-  parsed: RegenerationOptions, invocation: readonly string[], hostPreview?: readonly string[],
+  parsed: RegenerationOptions, invocation: readonly string[], hostPreview?: readonly string[], referenceDrift: readonly string[] = [],
 ) {
   const preparedHeading = preparedReleaseHeading(options.releaseWindows);
   const before = checkProjection(committed, options.checkPending === true, preparedHeading);
   const after = checkProjection(generated, options.checkPending === true, preparedHeading);
-  const sameDefinitions = before.definitions !== undefined && before.definitions === after.definitions;
-  const drift = observeCheckDrift(before.markdown, after.markdown, sameDefinitions, parsed["no-check-diff"] === true);
-  const { classification, changedIn, comparedVersion } = diagnoseCheckDrift(committed, generated, RENDERING_VERSION,
-    HISTORICAL_RENDERING_VERSIONS.map((version) => ({
-      version, changedIn: RENDERING_PROFILES[version].changedIn,
-      render: () => writeChangelog({ ...options, check: true }, version).markdown,
-    })), options.mode ?? "replace");
+  const sameDefinitions = !referenceDrift.length && before.definitions !== undefined && before.definitions === after.definitions;
+  const drift = observeCheckDrift(before.markdown, after.markdown, sameDefinitions, parsed["no-check-diff"] === true, referenceDrift);
+  const { classification, changedIn, comparedVersion } = referenceDrift.length
+    ? { classification: "tracker_changed" as const }
+    : diagnoseCheckDrift(committed, generated, RENDERING_VERSION,
+      HISTORICAL_RENDERING_VERSIONS.map((version) => ({
+        version, changedIn: RENDERING_PROFILES[version].changedIn,
+        render: () => writeChangelog({ ...options, check: true }, version).markdown,
+      })), options.mode ?? "replace");
   const upgrade = classification === "rendering_changed";
-  const guidance = regenerationClearsCheck(committed, generated, options) ? regenerationCommand(parsed, invocation) : undefined;
+  const guidance = !referenceDrift.length && regenerationClearsCheck(committed, generated, options) ? regenerationCommand(parsed, invocation) : undefined;
   const remedy = guidance ? `Remedy: ${guidance.message} Then rerun the original check.`
-    : manualCheckRemedy(parsed, invocation, hostPreview);
+    : referenceDrift.length
+      ? "Remedy: Manual repair required. Restore the published link destinations by correcting the effective preamble definitions, then rerun the check."
+      : manualCheckRemedy(parsed, invocation, hostPreview);
   const cause = upgrade
     ? ` The generator's rendering changed in ${changedIn} (matches rendering profile ${comparedVersion})`
       + (guidance ? ", so this is a one-time regeneration after a pm-changelog upgrade." : ".")
     : drift.order_only ? " Entry order differs without proof of a rendering-version upgrade; a completed_at edit or manual reorder can cause this." : "";
-  const explanation = `${formatObservation(drift)}\nDrift classification: ${classification}.${cause}`;
+  const referenceExplanation = referenceDrift.length ? "\nPreamble reference definitions change tagged link destinations." : "";
+  const explanation = `${formatObservation(drift)}${referenceExplanation}\nDrift classification: ${classification}.${cause}`;
   const message = `${explanation}\n${remedy}`;
   const details = {
     drift,

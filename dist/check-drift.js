@@ -41,7 +41,7 @@ function dotlessIMarker(markdown) {
  * Parse the whole input so definitions in pending, nested, or later blocks can
  * still resolve retained text. Walk in source order so the skip cursor only
  * advances. */
-function referenceDefinitionsInUse(markdown, skipped) {
+function referenceDefinitionsInUse(markdown, skipped, recordUse) {
     const marker = markdown.includes("ı") ? dotlessIMarker(markdown) : "";
     if (marker === undefined)
         return undefined;
@@ -69,6 +69,7 @@ function referenceDefinitionsInUse(markdown, skipped) {
                 skipIndex++;
             if (!skipped[skipIndex] || offset < skipped[skipIndex][0])
                 retainedLabels.add(node.identifier);
+            recordUse?.(node.identifier, offset);
         }
         if ("children" in node) {
             for (let index = node.children.length - 1; index >= 0; index--)
@@ -78,6 +79,48 @@ function referenceDefinitionsInUse(markdown, skipped) {
     /** Undo the case-folding protection in parsed values. */
     const restore = (value) => marker ? value.replaceAll(marker, "ı") : value;
     return { definitions: [...retainedLabels].map(label => firstDefinitions.get(label)), restore, topLevel, sourceLabels, firstDefinitions };
+}
+/** Index reference destinations by section offset using the full document's
+ * first definitions, not an isolated parse of the section or a write preview. */
+export function releaseReferenceTargets(markdown, sections) {
+    const targets = new Map();
+    if (!markdown.includes("]:") || !sections.length)
+        return targets;
+    const uses = new Map();
+    const preambleEnd = sections[0].index;
+    const shift = Number(markdown.startsWith("\uFEFF"));
+    let index = 0;
+    const parsed = referenceDefinitionsInUse(markdown.slice(shift), [], (label, offset) => {
+        const position = offset + shift;
+        while (sections[index] && position >= sections[index].end)
+            index++;
+        const section = sections[index];
+        if (!section || position < section.index)
+            return;
+        const labels = uses.get(section.index) ?? new Set();
+        labels.add(label);
+        uses.set(section.index, labels);
+    });
+    if (!parsed)
+        return targets;
+    for (const [section, labels] of uses) {
+        targets.set(section, new Map([...labels].map(label => {
+            const definition = parsed.firstDefinitions.get(label);
+            return [parsed.restore(label), { url: parsed.restore(definition.url),
+                    preamble: definition.position.start.offset + shift < preambleEnd }];
+        })));
+    }
+    return targets;
+}
+/** Only a winning preamble definition can cause preamble-induced drift. */
+export function preambleReferenceChanged(actual = new Map(), expected = new Map()) {
+    for (const label of new Set([...actual.keys(), ...expected.keys()])) {
+        const before = actual.get(label);
+        const after = expected.get(label);
+        if ((before?.preamble || after?.preamble) && before?.url !== after?.url)
+            return true;
+    }
+    return false;
 }
 /** Compare the effective definitions independently of layout or shadowed definitions. */
 export function retainedReferenceDefinitions(markdown, pending) {
@@ -91,8 +134,10 @@ function escapeDefinitionValue(value) {
     return value.replace(/[&<>"\\\t\r\n]/gu, character => `&#${character.charCodeAt(0)};`);
 }
 /** Copy original winners when a replace would remove or shadow a definition
- * used by retained Markdown. Install these ahead of new definitions. */
-export function copyDisplacedReferenceDefinitions(markdown, skipped, candidate) {
+ * used by retained Markdown. Install these ahead of new definitions. An
+ * already verified preamble winner may also be retained in a check preview
+ * when its equivalent candidate is inside a release. */
+export function copyDisplacedReferenceDefinitions(markdown, skipped, candidate, equivalentPreamble) {
     if (markdown === candidate || !markdown.includes("]:"))
         return [];
     const references = referenceDefinitionsInUse(markdown, skipped);
@@ -107,7 +152,11 @@ export function copyDisplacedReferenceDefinitions(markdown, skipped, candidate) 
         .filter(node => {
         const other = candidates.get(restore(node.identifier));
         return other === undefined || next.restore(other.url) !== restore(node.url)
-            || (other.title == null ? null : next.restore(other.title)) !== (node.title == null ? null : restore(node.title));
+            || (other.title == null ? null : next.restore(other.title)) !== (node.title == null ? null : restore(node.title))
+            // In a check, moving an equivalent winning definition out of the
+            // preamble is not a required repair for a verified release.
+            || (equivalentPreamble.labels.has(restore(node.identifier))
+                && other.position.start.offset >= equivalentPreamble.candidateEnd);
     })
         .sort((left, right) => left.position.start.offset - right.position.start.offset)
         .map(node => {

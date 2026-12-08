@@ -142,6 +142,10 @@ Both modes use the writer's release matching and planned output. For tagged
 releases with a committed changelog block, the check compares the stored heading
 and body, including the date prepared for release even if the tag landed later.
 Fresh rendering is only a fallback when a tagged block was never recorded.
+A preamble definition that changes a tagged link's effective destination also
+fails the check and names the release, even if the release block itself is
+unchanged. Markdown uses the first definition for each label. Ordinary writes
+still preserve the effective definitions used by retained releases.
 Use `--check-pending` (SDK `checkPending: true`) to include pending notes in the
 same read-only check. `--stdout` takes precedence:
 even with `--check`, it prints the generated output without comparing or writing
@@ -150,8 +154,9 @@ the file and exits **0** when generation succeeds.
 The remedy is based on whether the writer can clear the check. When it can,
 the receipt includes a regeneration invocation built from parsed options with
 canonical flag names. When it preserves bytes that still fail the check, the
-receipt gives a read-only `--check-preview` command and asks the maintainer to apply the
-reviewed changes by hand. In the pm extension the preview is the JSON
+receipt asks the maintainer to repair the file. For preamble link drift, correct
+the winning definition by hand. For byte drift, the receipt gives a read-only
+`--check-preview` command. In the pm extension the preview is the JSON
 `changelog` field. Recheck the file after applying the remedy. `--check`, `--check-pending`, `--github-output` and
 `--github-step-summary` are omitted so local regeneration needs no CI output files. Repeated `--pm-arg` values use
 `--pm-arg=value` spelling so leading dashes remain values. The tool never infers

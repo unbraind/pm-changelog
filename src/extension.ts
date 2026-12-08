@@ -528,7 +528,9 @@ export default defineExtension({
           const committed = existsSync(result.output) ? readFileSync(result.output, "utf-8") : "";
           const parsed = canonicalRegenerationOptions(ctx.options, generateCommand.flags ?? []);
           const { classification, explanation: driftExplanation, details, guidance } = describeCheckDrift(committed, result.markdown,
-            { ...generationOptions, output, mode, checkPending }, parsed, extensionRegenerationInvocation(ctx.pm_root, ctx.global.json), extensionRegenerationInvocation(ctx.pm_root, true));
+            { ...generationOptions, output, mode, checkPending }, parsed,
+            extensionRegenerationInvocation(ctx.pm_root, ctx.global.json),
+            extensionRegenerationInvocation(ctx.pm_root, true), result.referenceDrift);
           // Keep the host from echoing a second, unbounded copy of the input.
           const privateReplay = guidance
             ? guidance.omission_reason === "credentials"

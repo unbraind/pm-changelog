@@ -19,7 +19,7 @@ type UnidentifiedRow = RowPosition & {
     text: string;
 };
 /** Compare confirmed identities and independently report anonymous physical differences. */
-export declare function observeCheckDrift(committed: string, generated: string, sameDefinitions?: boolean, hideRowLinks?: boolean): {
+export declare function observeCheckDrift(committed: string, generated: string, sameDefinitions?: boolean, hideRowLinks?: boolean, referenceDrift?: readonly string[]): {
     items_added: number;
     items_removed: number;
     sections_changed: number;
@@ -34,7 +34,7 @@ export declare function observeCheckDrift(committed: string, generated: string, 
     unidentified_rows?: UnidentifiedRow[] | undefined;
 };
 /** Build the same classification, diagnostic and recovery receipt for both file-check commands. */
-export declare function describeCheckDrift(committed: string, generated: string, options: WriteChangelogOptions, parsed: RegenerationOptions, invocation: readonly string[], hostPreview?: readonly string[]): {
+export declare function describeCheckDrift(committed: string, generated: string, options: WriteChangelogOptions, parsed: RegenerationOptions, invocation: readonly string[], hostPreview?: readonly string[], referenceDrift?: readonly string[]): {
     classification: import("./check-drift.ts").CheckDriftClassification;
     explanation: string;
     message: string;

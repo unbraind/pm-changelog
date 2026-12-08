@@ -1,0 +1,33 @@
+id: pmc-released-check-429
+title: Detect tagged changelog drift in SDK headings and preamble links
+description: ""
+type: Issue
+status: open
+priority: 2
+tags[1]: "gh:unbraind/pm-changelog#429"
+created_at: "2026-12-08T17:46:28.657Z"
+updated_at: "2026-12-08T17:59:15.714Z"
+author: codex-sol
+comments[4]{created_at,author,text}:
+  "2026-12-08T17:46:32.238Z",codex-sol,"Read issue #429 and both findings in #428. Add real-Git regressions for SDK window heading whitespace and first-definition-wins preamble link drift, then verify both independent behavioral reverts."
+  "2026-12-08T17:51:39.474Z",codex-sol,"Current main already shares canonical tagged heading keys via #432. The new SDK rows exercise both flag equivalents and assert exact repaired bytes. The preamble check compares effective destinations with the authoritative full document before merge preservation, using committed release content when available and a fresh render otherwise. The check names affected releases even when their bytes do not change."
+  "2026-12-08T17:59:12.078Z",codex-sol,"Independent behavioral reversions both rebuilt dist with npm run build and ran node --test --test-concurrency=2 --test-skip-pattern=\"heading suffix|date changed|date removed|body bullet replaced|link definition changed|version changed|Unreleased only|prepared untagged section|tag-date heading|version-date heading|arbitrary date|tag now renders no section|SDK tag evidence\" test/check-tagged-release.test.ts. Raw key only for whitespace-padded headings: exit 1, 17 passing and 4 failing including parent tests. Both edited SDK checks missed drift, while both untouched SDK controls and the preamble cases passed. Suppressing only the preamble verdict: exit 1, 11 passing and 10 failing including parent tests. Both edited CLI preamble checks, the SDK prepend check and the committed CLI and host drift checks missed the destination change. The unchanged preamble and SDK heading rows still passed. Restored source and rebuilt dist after each variant."
+  "2026-12-08T17:59:13.224Z",codex-sol,"Restored linked node --test --test-concurrency=2 test/check-tagged-release.test.ts passed 73/73 with zero skips, via pm test --run --progress. The real-Git checks name the affected release and do not write. The ordinary replacement control preserves the effective preamble definition. npm run build, npm run build:test, npm run typecheck and npm run docstring passed. Oxlint on the changed TypeScript files reported zero errors and five existing warnings. Linked-test evidence persistence is disabled by the existing project setting, so the results are recorded here. Releasing without closing, then regenerating and checking the changelog for the review head."
+files[7]{path,scope}:
+  src/check-diagnostics.ts,project
+  src/check-drift.ts,project
+  src/cli.ts,project
+  src/extension.ts,project
+  src/generator.ts,project
+  src/types.ts,project
+  test/check-tagged-release.test.ts,project
+tests[4]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-concurrency=2 test/check-tagged-release.test.ts,project,codex-sol,"2026-12-08T17:51:38.357Z",local_mutation,fix/released-check-headings-preamble-429
+  npm run typecheck,project,codex-sol,"2026-12-08T17:55:30.072Z",local_mutation,fix/released-check-headings-preamble-429
+  npm run docstring,project,codex-sol,"2026-12-08T17:55:30.072Z",local_mutation,fix/released-check-headings-preamble-429
+  "npm run changelog:check",project,codex-sol,"2026-12-08T17:55:30.072Z",local_mutation,fix/released-check-headings-preamble-429
+docs[1]{path,scope}:
+  docs/usage.md,project
+github_number: 429
+github_url: "https://github.com/unbraind/pm-changelog/issues/429"
+body: ""
