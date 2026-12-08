@@ -6,9 +6,9 @@ status: open
 priority: 2
 tags[1]: "gh:unbraind/pm-changelog#431"
 created_at: "2026-12-08T11:47:32.393Z"
-updated_at: "2026-12-08T12:28:55.992Z"
+updated_at: "2026-12-08T12:31:24.616Z"
 author: codex-sol
-comments[9]{created_at,author,text}:
+comments[10]{created_at,author,text}:
   "2026-12-08T11:49:29.895Z",codex-sol,The writer already retains release blocks; the tagged checker still re-renders from mutable state and tag dates. Reuse that checker with independently committed release bytes and carry verified tracker close-transition timestamps through the shared release window selector. Keep tracker milestone captures authoritative in non-Git mode.
   "2026-12-08T12:01:07.554Z",codex-sol,"Replay of the pinned gated GitHub import against a disposable copy of pm-beads origin/main b184924 updated #192, #204 and #220 with backdated dates and stale release declarations. The pinned generator reproduced all three historical insertions. The fixed generator put all three exclusively under Unreleased, preserved every one of the 88 released sections byte-for-byte, and passed the caller changelog:check. No changes were made to pm-beads."
   "2026-12-08T12:05:53.904Z",codex-sol,"Behavioral mutation proof in a disposable copy: disabling only resolveLateRecordedClosures made the existing-close, already-closed import, and non-Git history-order fixtures fail. Disabling only the committed-block lookup made the date-only fixture fail, with no row changes and a proposed rewrite from the prepared date to the following tag date. The package worktree kept both implementations intact."
@@ -18,6 +18,7 @@ comments[9]{created_at,author,text}:
   "2026-12-08T12:23:35.952Z",codex-sol,"The revised fixtures passed through the pinned linked-test runner. The same three pm-beads sync updates still appear exclusively under Unreleased, all 88 released sections are byte-identical, and the caller changelog:check passes."
   "2026-12-08T12:25:35.451Z",codex-sol,Self-hosted regeneration exposed a restore event replaying an already-shipped closed state for the empty-Unreleased item. A restore is not a new close. Added a real replay regression before pushing the review fixes; the published release and regenerated package changelog must not acquire a duplicate.
   "2026-12-08T12:28:10.024Z",codex-sol,"First-head CI exposed three affected fixture assumptions. Use the shared child environment, keep the exact prepared bytes after a tag (with tamper rejections in both modes), and exercise custom-path dependency recovery with actual published bytes. The restore-only behavioral revert duplicates the previously published fixture occurrence; restoring the guard passes it. Coverage thresholds remain unchanged."
+  "2026-12-08T12:31:24.615Z",codex-sol,The custom-path fixture now starts the check from the published bytes after testing the standalone export projection. Package regeneration removes the restore-only duplicate and leaves the changelog identical to the base.
 files[12]{path,scope}:
   src/cli.ts,project
   src/extension.ts,project

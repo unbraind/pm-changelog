@@ -888,6 +888,8 @@ test("generate and export retain itemless Dependabot notes at the output path af
       if (command === "changelog generate") assert.equal(markdown, published);
     }
   }
+  // Export is a fresh projection. Start the file check from the published bytes.
+  writeFileSync(output, published);
   git("-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "docs: another sectionless release");
   git("tag", "v2026.11.02");
   const history = { output, "release-version": "2026.11.2", "all-release-tags": true, "date-from-version": true, mode: "replace" };
