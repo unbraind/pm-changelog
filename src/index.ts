@@ -22,6 +22,7 @@ export {
   suggestSemver,
   writeChangelog,
 } from "./generator.ts";
+export { describeChangelogDrift, formatChangelogDrift } from "./check-diagnostics.ts";
 export {
   assertReleaseTagHistory,
   MISSING_TAG_HISTORY_ERROR_CODE,
@@ -46,6 +47,11 @@ export type {
   ChangelogDocumentItem,
   ChangelogDocumentRelease,
   ChangelogDocumentSection,
+  ChangelogDriftOptions,
+  ChangelogDriftPosition,
+  ChangelogDriftResult,
+  ChangelogDriftRow,
+  ChangelogDriftVerdict,
   ChangelogGroupBy,
   ChangelogReleaseWindow,
   ChangelogSelectionReport,

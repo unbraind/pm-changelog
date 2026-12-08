@@ -644,6 +644,64 @@ Item links are omitted by default so public CI jobs do not accidentally publish 
 
 Pass `--item-url-base` or `itemUrlBase` to make item IDs themselves clickable links pointing directly to the `.toon` files in the repository. The tool derives the correct type subdirectory (`issues/`, `tasks/`, `chores/`, `features/`, `epics/`) from each item's type automatically — no configuration per type is needed.
 
+### Changelog drift for wrapper checks
+
+```ts
+describeChangelogDrift(committed: string, generated: string, options?: ChangelogDriftOptions): ChangelogDriftResult
+formatChangelogDrift(committed: string, generated: string, options?: ChangelogDriftOptions): string
+```
+
+Pass the same Markdown strings your wrapper compares. The functions do not
+read files, regenerate content, or decide the check's exit status. By default
+they ignore `Unreleased` bodies, like ordinary `--check`. Set
+`pendingReleaseHeading` to the exact heading text (without `## `) to apply the
+same scope to a prepared release. Use `checkPending: true` to include pending
+notes, or `hideRowLinks: true` to withhold anonymous excerpts containing links
+as in `--no-check-diff`.
+
+```ts
+import { describeChangelogDrift, formatChangelogDrift } from "pm-changelog";
+
+if (committed !== generated) {
+  const drift = describeChangelogDrift(committed, generated);
+  console.error(formatChangelogDrift(committed, generated));
+  if (drift.membership_changed) console.error("Review the item selection.");
+}
+```
+
+The result is plain JSON. For a swap of two linked bullets it can look like this.
+
+```json
+{
+  "verdict": "order_only",
+  "membership_changed": false,
+  "changed_releases": ["1.2.0"],
+  "rows": [
+    { "item": "pm-beta", "before": { "section": "1.2.0", "row": 1 }, "after": { "section": "1.2.0", "row": 2 } },
+    { "item": "pm-alpha", "before": { "section": "1.2.0", "row": 2 }, "after": { "section": "1.2.0", "row": 1 } }
+  ]
+}
+```
+
+- `membership_changed` is true for a confirmed addition or removal, even when
+  the two inputs have the same number of bullets. The verdict is
+  `membership_changed` if confirmed, `membership_uncertain` if unmatched rows
+  do not establish identity, `order_only` for a pure row reorder, and `other`
+  otherwise. `other` includes identical inputs or differences outside the check scope.
+- `changed_releases` and `rows` are bounded samples of up to five entries each.
+  Rows describe moves, not unmatched additions or removals. Row positions
+  are one-based within a release. A move without an explicit ID has
+  `item: null` and a bounded `text` excerpt. A move identified by multiple IDs
+  also has an `items` array.
+- The formatter returns the exact `Drift:` diagnostic block from the built-in
+  check for the same Markdown and scope, with no trailing newline. File
+  status, classification, recovery advice, unified diffs, and checks that
+  require tag-writer metadata are outside this Markdown-only API.
+
+The package-root functions, options, and JSON shape are public API. Consume
+the JSON fields in programs and use the formatter for humans. Display wording
+can evolve with the built-in check. Internal check helpers are not public API.
+
 ## Declared SDK and CLI contract changes
 
 An item can explicitly declare an observable caller contract change in its

@@ -353,6 +353,30 @@ export function observeCheckDrift(committed, generated, sameDefinitions = true, 
         ...(unidentifiedCount ? { unidentified_rows_count: unidentifiedCount, unidentified_rows: unidentifiedRows } : {}),
     };
 }
+/** Apply the same Markdown projection to public observations and file-check receipts. */
+function observeProjectedDrift(committed, generated, options, referenceDrift = []) {
+    const before = checkProjection(committed, options.checkPending === true, options.pendingReleaseHeading);
+    const after = checkProjection(generated, options.checkPending === true, options.pendingReleaseHeading);
+    const sameDefinitions = !referenceDrift.length && before.definitions !== undefined && before.definitions === after.definitions;
+    return observeCheckDrift(before.markdown, after.markdown, sameDefinitions, options.hideRowLinks === true, referenceDrift);
+}
+/** Describe observable drift in rendered Markdown without rerendering or reading files. */
+export function describeChangelogDrift(committed, generated, options = {}) {
+    const drift = observeProjectedDrift(committed, generated, options);
+    const verdict = drift.membership_changed ? "membership_changed"
+        : drift.membership_uncertain ? "membership_uncertain"
+            : drift.order_only ? "order_only" : "other";
+    return {
+        verdict,
+        membership_changed: drift.membership_changed,
+        changed_releases: drift.affected_sections,
+        rows: drift.moved_rows,
+    };
+}
+/** Return the built-in check's drift diagnostic block without a trailing newline. */
+export function formatChangelogDrift(committed, generated, options = {}) {
+    return formatObservation(observeProjectedDrift(committed, generated, options));
+}
 /** Format exact counts before the smaller text samples. */
 function formatObservation(drift) {
     const sections = drift.affected_sections.slice(0, TEXT_LIMIT).join(", ");
@@ -386,11 +410,11 @@ function manualCheckRemedy(parsed, invocation, hostPreview) {
 }
 /** Build the same classification, diagnostic and recovery receipt for both file-check commands. */
 export function describeCheckDrift(committed, generated, options, parsed, invocation, hostPreview, referenceDrift = []) {
-    const preparedHeading = preparedReleaseHeading(options.releaseWindows);
-    const before = checkProjection(committed, options.checkPending === true, preparedHeading);
-    const after = checkProjection(generated, options.checkPending === true, preparedHeading);
-    const sameDefinitions = !referenceDrift.length && before.definitions !== undefined && before.definitions === after.definitions;
-    const drift = observeCheckDrift(before.markdown, after.markdown, sameDefinitions, parsed["no-check-diff"] === true, referenceDrift);
+    const drift = observeProjectedDrift(committed, generated, {
+        checkPending: options.checkPending,
+        pendingReleaseHeading: preparedReleaseHeading(options.releaseWindows),
+        hideRowLinks: parsed["no-check-diff"] === true,
+    }, referenceDrift);
     const { classification, changedIn, comparedVersion } = referenceDrift.length
         ? { classification: "tracker_changed" }
         : diagnoseCheckDrift(committed, generated, RENDERING_VERSION, HISTORICAL_RENDERING_VERSIONS.map((version) => ({

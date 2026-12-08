@@ -4,7 +4,7 @@ import { diagnoseCheckDrift, isEntryReorder, preparedReleaseHeading, regeneratio
 import { findMarkdownHeadings, HISTORICAL_RENDERING_VERSIONS, normalizeReleaseHeadingKey, regenerationClearsCheck, PREVIOUS_RENDERING_VERSION, RENDERING_PROFILES, RENDERING_VERSION, writeChangelog } from "./generator.ts";
 import { normalizeLineEndings } from "./line-endings.ts";
 import { normalizeUnicodeText } from "./output-unicode.ts";
-import type { WriteChangelogOptions } from "./types.ts";
+import type { ChangelogDriftOptions, ChangelogDriftPosition, ChangelogDriftResult, ChangelogDriftRow, WriteChangelogOptions } from "./types.ts";
 
 /** Maximum number of sampled sections, moves and unidentified rows in the structured receipt. */
 const SAMPLE_LIMIT = 5;
@@ -13,16 +13,12 @@ const TEXT_LIMIT = 3;
 /** Display labels and sample text have a UTF-8 ceiling even with wide characters. */
 const LABEL_BYTES = 80;
 
-/** A one-based bullet position within a release, across all its groups. */
-type RowPosition = { section: string; row: number };
 /** A physical bullet can carry more than one explicit TOON reference. */
-type Row = { ids: string[]; position: RowPosition; text: string; releaseKey: string; group: string };
+type Row = { ids: string[]; position: ChangelogDriftPosition; text: string; releaseKey: string; group: string };
 /** Index each physical movement by origin and destination, with all the IDs that took it. */
 type RowTransitions = Map<Row, Map<Row, string[]>>;
-/** Keep the text of a moved bullet whose physical position is all we can identify. */
-type RowMove = { item: string | null; items?: string[]; text?: string; before: RowPosition; after: RowPosition };
 /** Scope an unmatched anonymous occurrence to one document. */
-type UnidentifiedRow = RowPosition & { side: "committed" | "generated"; text: string };
+type UnidentifiedRow = ChangelogDriftPosition & { side: "committed" | "generated"; text: string };
 /** Distinct section occurrences preserve duplicate headings in existing Markdown. */
 type Section = { name: string; key: string; text: string; rows: Row[] };
 
@@ -259,7 +255,7 @@ export function observeCheckDrift(committed: string, generated: string, sameDefi
   /** Retrieve the sample for a specific release occurrence. */
   const displaySection = (section: Section): string => labels.get(sampleLabel(section.name))!.get(section.key)!;
   /** Copy a coordinate into the bounded receipt. */
-  const position = (row: Row): RowPosition => ({
+  const position = (row: Row): ChangelogDriftPosition => ({
     ...row.position, section: labels.get(sampleLabel(row.position.section))!.get(row.releaseKey)!,
   });
   /** Withhold a link-bearing excerpt before truncation can expose a partial target. */
@@ -270,7 +266,7 @@ export function observeCheckDrift(committed: string, generated: string, sameDefi
       ? "[text withheld]" : sampleLabel(text);
   };
   const affectedSections: string[] = [];
-  const movedRows: RowMove[] = [];
+  const movedRows: ChangelogDriftRow[] = [];
   const unidentifiedRows: UnidentifiedRow[] = [];
   const unmatchedBefore = new Map<string, Row[]>();
   const unmatchedAfter = new Map<string, Row[]>();
@@ -360,6 +356,39 @@ export function observeCheckDrift(committed: string, generated: string, sameDefi
   };
 }
 
+/** Apply the same Markdown projection to public observations and file-check receipts. */
+function observeProjectedDrift(
+  committed: string, generated: string, options: ChangelogDriftOptions, referenceDrift: readonly string[] = [],
+) {
+  const before = checkProjection(committed, options.checkPending === true, options.pendingReleaseHeading);
+  const after = checkProjection(generated, options.checkPending === true, options.pendingReleaseHeading);
+  const sameDefinitions = !referenceDrift.length && before.definitions !== undefined && before.definitions === after.definitions;
+  return observeCheckDrift(before.markdown, after.markdown, sameDefinitions, options.hideRowLinks === true, referenceDrift);
+}
+
+/** Describe observable drift in rendered Markdown without rerendering or reading files. */
+export function describeChangelogDrift(
+  committed: string, generated: string, options: ChangelogDriftOptions = {},
+): ChangelogDriftResult {
+  const drift = observeProjectedDrift(committed, generated, options);
+  const verdict = drift.membership_changed ? "membership_changed"
+    : drift.membership_uncertain ? "membership_uncertain"
+      : drift.order_only ? "order_only" : "other";
+  return {
+    verdict,
+    membership_changed: drift.membership_changed,
+    changed_releases: drift.affected_sections,
+    rows: drift.moved_rows,
+  };
+}
+
+/** Return the built-in check's drift diagnostic block without a trailing newline. */
+export function formatChangelogDrift(
+  committed: string, generated: string, options: ChangelogDriftOptions = {},
+): string {
+  return formatObservation(observeProjectedDrift(committed, generated, options));
+}
+
 /** Format exact counts before the smaller text samples. */
 function formatObservation(drift: ReturnType<typeof observeCheckDrift>): string {
   const sections = drift.affected_sections.slice(0, TEXT_LIMIT).join(", ");
@@ -397,11 +426,11 @@ export function describeCheckDrift(
   committed: string, generated: string, options: WriteChangelogOptions,
   parsed: RegenerationOptions, invocation: readonly string[], hostPreview?: readonly string[], referenceDrift: readonly string[] = [],
 ) {
-  const preparedHeading = preparedReleaseHeading(options.releaseWindows);
-  const before = checkProjection(committed, options.checkPending === true, preparedHeading);
-  const after = checkProjection(generated, options.checkPending === true, preparedHeading);
-  const sameDefinitions = !referenceDrift.length && before.definitions !== undefined && before.definitions === after.definitions;
-  const drift = observeCheckDrift(before.markdown, after.markdown, sameDefinitions, parsed["no-check-diff"] === true, referenceDrift);
+  const drift = observeProjectedDrift(committed, generated, {
+    checkPending: options.checkPending,
+    pendingReleaseHeading: preparedReleaseHeading(options.releaseWindows),
+    hideRowLinks: parsed["no-check-diff"] === true,
+  }, referenceDrift);
   const { classification, changedIn, comparedVersion } = referenceDrift.length
     ? { classification: "tracker_changed" as const }
     : diagnoseCheckDrift(committed, generated, RENDERING_VERSION,
