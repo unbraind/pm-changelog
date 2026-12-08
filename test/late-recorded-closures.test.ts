@@ -15,7 +15,7 @@ const firstTag = "2021-12-02T10:00:00Z";
 const secondTag = "2021-12-05T10:00:00Z";
 const recordedAt = "2021-12-06T10:00:00Z";
 const latestNote = "2021-12-07T10:00:00Z";
-const releaseOne = "## 2021.12.2 - 2021-12-02\n\n### Other\n\n- First shipped entry (late-shipped)\n";
+const releaseOne = "## 2021.12.2 - 2021-12-02\n\n### Other\n\n- First shipped entry (late-shipped)\n- Original shipped occurrence (late-reopened)\n";
 const releaseTwo = "## 2021.12.4 - 2021-12-04\n\n### Other\n\n- Second shipped entry (late-second)  \n\n";
 const published = "# Changelog\n\n" + releaseTwo + releaseOne;
 
@@ -59,6 +59,7 @@ for (const kind of ["close an existing item", "import a closed item"] as const) 
     await runInit("late", { path: pmRoot }, { defaults: true, agentGuidance: "skip" });
     t.mock.timers.enable({ apis: ["Date"], now: new Date(oldClose) });
     await importItem(pmRoot, "late-shipped", "First shipped entry", false, "v2021.12.2");
+    await importItem(pmRoot, "late-reopened", "Reopened and closed again", true, "v2021.12.2");
     if (kind === "close an existing item") await importItem(pmRoot, "late-existing", "Closed after both releases");
     initGitFixture(cwd, ["-b", "main"]);
     writeFileSync(output, "# Changelog\n\n" + releaseOne);
@@ -77,12 +78,18 @@ for (const kind of ["close an existing item", "import a closed item"] as const) 
     commitAt(cwd, secondTag);
     git("-c", "tag.gpgsign=false", "tag", "v2021.12.4");
 
+    if (kind === "close an existing item") {
+      t.mock.timers.setTime(Date.parse("2021-12-06T09:30:00Z"));
+      await runUpdate("late-reopened", { status: "open" }, { path: pmRoot, author: "fixture" });
+    }
     t.mock.timers.setTime(Date.parse(recordedAt));
     const id = kind === "close an existing item" ? "late-existing" : "late-imported";
     if (kind === "import a closed item") await importItem(pmRoot, id, "Imported after both releases", true, "v2021.12.2");
     else await new PmClient({ pmRoot, author: "fixture", noExtensions: true }).commitItemMutations({
       transactionId: "late-close",
-      mutations: [{ op: "finalize", id, set: { status: "closed", closed_at: oldClose, completed_at: oldClose, release: "v2021.12.2" } }],
+      mutations: [id, "late-reopened"].map(id => ({
+        op: "finalize", id, set: { status: "closed", closed_at: oldClose, completed_at: oldClose, release: "v2021.12.2" },
+      })),
     });
     await new PmClient({ pmRoot, author: "fixture", noExtensions: true }).commitItemMutations({
       transactionId: "already-shipped", mutations: [{ op: "finalize", id: "late-shipped",
@@ -114,6 +121,13 @@ for (const kind of ["close an existing item", "import a closed item"] as const) 
     if (kind === "close an existing item") {
       assert.match(pending, /late-backlog/u);
       assert.match(proposed.stdout, /late-backlog/u);
+      assert.match(pending, /Reopened and closed again \(late-reopened\)/u);
+      assert.match(proposed.stdout, /Reopened and closed again \(late-reopened\)/u);
+      const bounded = cli("--stdout", "--since-previous-tag", "--since=2021-12-06T09:00:00Z",
+        "--until=2021-12-06T10:01:00Z", "--release-version=2021.12.6");
+      assert.equal(bounded.status, 0, bounded.stderr);
+      assert.match(bounded.stdout, /late-existing/u);
+      assert.doesNotMatch(bounded.stdout, /late-backlog/u);
       const prepared = cli("--all-release-tags", "--stdout", "--release-version=2021.12.6");
       assert.equal(prepared.status, 0, prepared.stderr);
       const draft = prepared.stdout.split(/\n## 2021\.12\.4(?: |$)/u)[0]!;
@@ -235,7 +249,7 @@ test("published references come from released list entries, not drafts or code",
     ({ id, title: id, tags: id === "github" ? ["gh:example/project#4"] : [] })) ];
   const publication = publishedChangelogItems({ items, changelogPath: output, version: "2021.12.5", pendingRelease: true });
   assert.equal(publication.newestDate, "2021-12-04");
-  assert.deepEqual([...publication.items].map(item => item.id), ["linked", "labeled", "github"]);
+  assert.deepEqual([...publication.items.keys()].map(item => item.id), ["linked", "labeled", "github"]);
   assert.equal(publishedChangelogItems({ items }).items.size, 0);
 });
 
@@ -256,4 +270,21 @@ test("late attribution respects callers that omit a mutable window", async (t) =
   assert.equal(createChangelog({ ...options, lateRecordedClosures: recorded }).itemCount, 0);
   assert.equal((await resolveLateRecordedClosures({ items: [item], since: secondTag }, pmRoot)).size, 1);
   assert.equal((await resolveLateRecordedClosures({ items: [], gitCwd: cwd, dependencySinceRef: "v2021.12.4" }, pmRoot)).size, 0);
+
+  t.mock.timers.enable({ apis: ["Date"], now: new Date(latestNote) });
+  await runUpdate(item.id, { status: "open" }, { path: pmRoot, author: "fixture" });
+  await new PmClient({ pmRoot, author: "fixture", noExtensions: true }).commitItemMutations({
+    transactionId: "already-published-reclose", mutations: [{ op: "finalize", id: item.id,
+      set: { status: "closed", closed_at: oldClose, completed_at: oldClose } }],
+  });
+  t.mock.timers.reset();
+
+  const changelogPath = join(cwd, "CHANGELOG.md");
+  const early = "# Changelog\n\n## 2021.12.4 - 2021-12-04\n\n- Original close (late-imported)\n";
+  const evidence = { ...options, changelogPath, releaseWindows: [...windows,
+    { heading: "2021.12.7 - 2021-12-07", releaseTag: "v2021.12.7", until: "2021-12-07T18:00:00Z" }] };
+  writeFileSync(changelogPath, early);
+  assert.equal((await resolveLateRecordedClosures(evidence, pmRoot)).size, 1);
+  writeFileSync(changelogPath, early + "\n## 2021.12.7 - 2021-12-07\n\n- Reopened close (late-imported)\n");
+  assert.equal((await resolveLateRecordedClosures(evidence, pmRoot)).size, 0, "the newer release already contains the second close");
 });

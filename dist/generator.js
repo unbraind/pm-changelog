@@ -1244,6 +1244,7 @@ function filterItems(options, renderingVersion = RENDERING_VERSION) {
     const withinWindow = filterItemsByTime(items, {
         since: options.since,
         until: options.until,
+        admitLateBacklog: options.admitLateBacklog,
     }, options.lateRecordedClosures);
     return applyItemReleaseAttribution(items, withinWindow, options);
 }
@@ -1523,7 +1524,7 @@ function filterItemsByTime(items, window, lateRecordedClosures) {
             return false;
         // Unpublished backdated work can have missed an earlier release. Do not
         // lose it to the latest tag's lower bound, but honor the requested cutoff.
-        return timestampFallsInWindow(value, recorded ? { until: window.until } : window);
+        return timestampFallsInWindow(value, recorded && window.admitLateBacklog ? { until: window.until } : window);
     });
 }
 /** Group items by their `release` or `milestone` field, collecting the unset
@@ -1796,30 +1797,41 @@ function changelogBlocks(markdown, version, preamblePrefix = 0, knownKeys = new 
         };
     });
 }
-/** Recognize published item references without treating body prose or a
- * prepared release as publication. With no tags, use the dated file headings
- * and tracker milestone ownership, if available. */
-export function publishedChangelogItems(options) {
-    const items = new Set();
+/** Find the latest released occurrence of each item mentioned in release
+ * bullets. Tag or milestone cutoffs take precedence over a display date. */
+export function publishedChangelogItems(options, windows = options.releaseWindows ?? []) {
+    const items = new Map();
     const path = options.changelogPath && resolve(options.gitCwd ?? process.cwd(), options.changelogPath);
     if (!path)
         return { items, newestDate: undefined };
     const existing = existsSync(path) ? readFileSync(path, "utf8") : undefined;
-    const tagHistory = options.releaseWindows?.some(window => window.releaseTag && !window.pending && !window.trackerMilestone)
-        || options.dependencySinceRef || options.dependencyUntilRef;
+    const releases = windows.filter(window => window.releaseTag && !window.pending);
+    const tagHistory = releases.some(window => !window.trackerMilestone) || options.dependencySinceRef || options.dependencyUntilRef;
     const committed = options.gitCwd && tagHistory ? readCommittedChangelog(options.gitCwd, "HEAD", path) : undefined;
     const sources = new Set([existing, committed].filter(markdown => markdown !== undefined));
     const pending = preparedReleaseHeading(options.releaseWindows)
         ?? (options.pendingRelease && options.version ? options.version : undefined);
     const pendingKey = pending && normalizeReleaseHeadingKey(pending);
-    const keys = new Set(options.releaseWindows?.filter(window => !window.pending && window.releaseTag)
-        .map(window => normalizeReleaseHeadingKey(window.heading)));
+    const cutoffs = new Map(releases.map(window => [normalizeReleaseHeadingKey(window.heading), Date.parse(window.until ?? "")]));
+    const keys = new Set(cutoffs.keys());
     const released = [...sources].flatMap(markdown => changelogBlocks(markdown, RENDERING_VERSION, configuredTitleEnd(markdown, options.title, RENDERING_VERSION), keys)).filter(block => block.key && block.key !== pendingKey
         && (keys.has(block.key) || /^\d+(?:\.\d+)+(?:[-+][\w.+-]+)?$/u.test(block.key)));
-    const dates = released.map(block => / - (\d{4}-\d{2}-\d{2})$/u.exec(block.heading)?.[1]).filter(date => date !== undefined);
-    const newestDate = dates.sort().at(-1);
-    const references = new Set();
+    const dates = [];
+    const references = new Map();
     for (const block of released) {
+        const date = / - (\d{4}-\d{2}-\d{2})$/u.exec(block.heading)?.[1];
+        if (date)
+            dates.push(date);
+        const bound = cutoffs.get(block.key);
+        // Without a release clock, a date denotes a whole day. An undated
+        // published entry is still evidence, but cannot prove a later occurrence.
+        const cutoff = bound !== undefined && Number.isFinite(bound)
+            ? bound : Date.parse(date ? `${date}T23:59:59.999Z` : "");
+        const committedAt = Number.isFinite(cutoff) ? cutoff : Infinity;
+        /** Keep the newest release that cites this reference. */
+        const remember = (reference) => {
+            references.set(reference, Math.max(references.get(reference) ?? -Infinity, committedAt));
+        };
         for (const node of parseMarkdownBlocks(block.markdown).blocks) {
             if (node.type !== "list")
                 continue;
@@ -1830,14 +1842,11 @@ export function publishedChangelogItems(options) {
                 for (const part of paragraph.children) {
                     if (part.type === "link") {
                         const id = /\/([^/]+)\.toon$/u.exec(part.url)?.[1];
-                        if (id)
-                            references.add(`toon:${id}`);
-                        else
-                            references.add(part.url);
+                        remember(id ? `toon:${id}` : part.url);
                     }
                     if (part.type === "text") {
                         for (const [, id] of part.value.matchAll(/ \(([^()]+)\)/gu))
-                            references.add(`label:${id}`);
+                            remember(`label:${id}`);
                     }
                 }
             }
@@ -1847,11 +1856,12 @@ export function publishedChangelogItems(options) {
         if (!item.id)
             continue;
         const source = parseGithubProvenance(item.tags);
-        if (references.has(`label:${item.id}`) || references.has(`toon:${encodeItemPathSegment(item.id)}`)
-            || (source && references.has(`https://github.com/${source.owner}/${source.repo}/issues/${source.number}`)))
-            items.add(item);
+        const githubRef = source && `https://github.com/${source.owner}/${source.repo}/issues/${source.number}`;
+        const latest = Math.max(references.get(`label:${item.id}`) ?? -Infinity, references.get(`toon:${encodeItemPathSegment(item.id)}`) ?? -Infinity, references.get(githubRef ?? "") ?? -Infinity);
+        if (latest > -Infinity)
+            items.set(item, latest);
     }
-    return { items, newestDate };
+    return { items, newestDate: dates.sort().at(-1) };
 }
 /** Extract generated release blocks for the legacy prepend planner. */
 function extractReleaseSections(markdown, version, preamblePrefix) {
@@ -3263,6 +3273,7 @@ export function explainChangelogSelection(options) {
         : filterItemsByTime(afterStatus, {
             since: options.since,
             until: options.until,
+            admitLateBacklog: options.admitLateBacklog,
         }, options.lateRecordedClosures);
     const afterTimeRefs = new Set(afterTime);
     const excludedByTime = hasReleaseWindows

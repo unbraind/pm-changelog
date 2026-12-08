@@ -1,5 +1,5 @@
 import type { ChangelogClaimSource } from "./types.ts";
-import type { ChangelogStatusContext, ChangelogDocument, ChangelogEntryFrom, ChangelogSelectionReport, ChangelogSection, ChangelogSummaryEntry, DependencyCommit, GeneratedChangelog, GenerateChangelogOptions, MergeChangelogOptions, MergeChangelogResult, PmItem, ReadPmItemsOptions, SemverSuggestion, WriteChangelogOptions, WriteChangelogResult } from "./types.ts";
+import type { ChangelogStatusContext, ChangelogDocument, ChangelogEntryFrom, ChangelogReleaseWindow, ChangelogSelectionReport, ChangelogSection, ChangelogSummaryEntry, DependencyCommit, GeneratedChangelog, GenerateChangelogOptions, MergeChangelogOptions, MergeChangelogResult, PmItem, ReadPmItemsOptions, SemverSuggestion, WriteChangelogOptions, WriteChangelogResult } from "./types.ts";
 /** Rendering contract revision. Bump on every output-affecting change and retain
  * the preceding rules in this shared pipeline for exact check diagnostics. */
 export declare const RENDERING_VERSION = "2026.12.4";
@@ -283,11 +283,10 @@ interface MarkdownHeadingMatch {
 /** Read top-level ATX and setext headings with their original source bounds.
  * Historical profiles retain their original unindented ATX spelling. */
 export declare function findMarkdownHeadings(markdown: string, marker: "#" | "##" | "both", renderingVersion?: RenderingVersion): MarkdownHeadingMatch[];
-/** Recognize published item references without treating body prose or a
- * prepared release as publication. With no tags, use the dated file headings
- * and tracker milestone ownership, if available. */
-export declare function publishedChangelogItems(options: GenerateChangelogOptions): {
-    items: ReadonlySet<PmItem>;
+/** Find the latest released occurrence of each item mentioned in release
+ * bullets. Tag or milestone cutoffs take precedence over a display date. */
+export declare function publishedChangelogItems(options: GenerateChangelogOptions, windows?: readonly ChangelogReleaseWindow[]): {
+    items: ReadonlyMap<PmItem, number>;
     newestDate: string | undefined;
 };
 /** Extract heading identity and reuse release placement's zero-padding normalization,

@@ -518,8 +518,9 @@ An unpublished close recorded after the release window containing its backdated
 `closed_at` is an exception. It belongs in Unreleased (or the next release
 being prepared), even if an importer declared the old release. The placement
 clock is the tracker history's close transition, not the item's last edit.
-Published entries and their heading dates stay put. Tracker milestones
-provide frozen release boundaries without Git.
+A reopened item can have a new close while its earlier entry stays published.
+An explicit `--since` still limits the notes by the recorded time. Tracker
+milestones provide frozen release boundaries without Git.
 
 `completed_at` is the **authoritative** completion time (recorded by pm-cli ≥ 2026.7.29 separately
 from tracker close time); `closed_at`, `updated_at`, and `created_at` are **inferred fallbacks** used

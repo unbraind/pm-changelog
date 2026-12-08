@@ -213,6 +213,7 @@ async function main(args = process.argv.slice(2)) {
     const options = parseArgs(args[0] === "audit" ? ["--audit-evidence", ...args.slice(1)] : args);
     const regenerationOptions = cliRegenerationOptions(options);
     const dateFromVersion = options.dateFromVersion && options.date === undefined;
+    const explicitSince = options.since !== undefined;
     if (options.milestones)
         assertTrackerMilestoneOptions([
             options.allReleaseTags, options.sincePreviousTag, options.untilReleaseTag, options.versionFromPackage,
@@ -230,6 +231,7 @@ async function main(args = process.argv.slice(2)) {
     const generationOptions = {
         ...buildGenerationOptions(options, items),
         dateFromVersion,
+        admitLateBacklog: !explicitSince && Boolean(options.dependencySinceRef),
         versionDateHeadingTimestamp: options.allReleaseTags ? options.until : undefined,
     };
     if ((!options.input && !options.stdin) || options.pmRoot) {

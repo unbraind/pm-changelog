@@ -10,13 +10,13 @@ import { resolveReleaseTagWindows } from "./release-context.js";
  * comment, repair note or later import that leaves status unchanged is not a
  * new close. This read needs a tracker, not a Git repository. */
 export async function resolveLateRecordedClosures(options, pmRoot) {
-    const { items: published, newestDate } = publishedChangelogItems(options);
-    // For a single release, look only at tags up to its lower bound. A newer
-    // tag must not change the selection of notes for an older requested version.
-    const priorTag = options.dependencySinceRef && options.gitCwd
-        ? Date.parse(options.since ?? "") : NaN;
-    const windows = options.releaseWindows ?? (Number.isFinite(priorTag)
+    // For a single release, look only at tags up to the actual preceding tag.
+    // An explicit --since filters the result; it is not a published boundary.
+    const windows = options.releaseWindows ?? (options.dependencySinceRef && options.gitCwd && options.since
         ? resolveReleaseTagWindows({ cwd: options.gitCwd, includeUnreleased: false }) : []);
+    const prior = options.dependencySinceRef && windows.find(window => window.releaseTag === options.dependencySinceRef);
+    const priorTag = Date.parse((prior && prior.until) || "");
+    const { items: published, newestDate } = publishedChangelogItems(options, windows);
     const bounds = windows.map(window => Date.parse(window.until ?? ""))
         .filter(bound => Number.isFinite(bound) && (!Number.isFinite(priorTag) || bound <= priorTag))
         .sort((left, right) => left - right);
@@ -25,7 +25,7 @@ export async function resolveLateRecordedClosures(options, pmRoot) {
     const recorded = new Map();
     const doneStatuses = new Set(defaultDoneStatuses(options));
     for (const item of options.items) {
-        if (!item.id || !item.closed_at || !isDoneStatus(item, options) || published.has(item))
+        if (!item.id || !item.closed_at || !isDoneStatus(item, options))
             continue;
         const external = Date.parse(item.closed_at);
         const boundary = bounds.find(bound => external <= bound);
@@ -36,18 +36,29 @@ export async function resolveLateRecordedClosures(options, pmRoot) {
             continue;
         const { entries } = await readHistorySnapshot(getHistoryPath(pmRoot, item.id), item.id);
         let done = false;
+        let reopened = false;
         let timestamp;
         for (const entry of entries) {
             for (const patch of entry.patch) {
                 if (patch.path !== "/metadata/status")
                     continue;
                 const nextDone = doneStatuses.has(normalizeChangelogStatus(patch.value, options));
-                if (nextDone && !done)
+                if (nextDone && !done) {
+                    reopened ||= timestamp !== undefined;
                     timestamp = entry.ts;
+                }
                 done = nextDone;
             }
         }
-        if (done && timestamp && Date.parse(timestamp) > boundary)
+        if (!done || !timestamp)
+            continue;
+        const closeTime = Date.parse(timestamp);
+        const publishedAt = published.get(item);
+        // A first close can already be represented by a published delivery. A
+        // subsequent close is new only if the release could not have contained it.
+        if (publishedAt !== undefined && (!reopened || closeTime <= publishedAt))
+            continue;
+        if (closeTime > boundary)
             recorded.set(item, timestamp);
     }
     return recorded;
