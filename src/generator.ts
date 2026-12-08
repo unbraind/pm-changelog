@@ -1136,7 +1136,8 @@ function taggedReleaseCheck(sections: ChangelogSection[], options: WriteChangelo
   }));
   const planned = limitSections(sections, options);
   const published = new Map<string, ChangelogBlock>();
-  if (options.gitCwd && tagged.some(window => !window.trackerMilestone)) {
+  const gitTagged = tagged.filter(window => !window.trackerMilestone);
+  if (options.gitCwd && gitTagged.length) {
     const keys = new Set(headings.keys());
     const path = options.changelogPath ?? options.output;
     /** Read version blocks from a committed file without recomputing dates or prose. */
@@ -1147,11 +1148,11 @@ function taggedReleaseCheck(sections: ChangelogSection[], options: WriteChangelo
     // Retain already-committed historical corrections. For a version missing
     // from the checkout, its own tag can still supply the published bytes.
     const base = new Map(committed(committedChangelogBase(options.gitCwd)).map(block => [block.key, block]));
-    const taggedByKey = new Map(tagged.map(window => [normalizeReleaseHeadingKey(window.heading), window]));
+    const taggedByKey = new Map(gitTagged.map(window => [normalizeReleaseHeadingKey(window.heading), window]));
     for (const { heading } of planned) {
       const key = normalizeReleaseHeadingKey(heading);
       const tag = taggedByKey.get(key);
-      if (!tag || tag.trackerMilestone) continue;
+      if (!tag) continue;
       const block = base.get(key) ?? committed(tag.releaseTag!).find(block => block.key === key);
       if (block) published.set(key, block);
     }
@@ -2055,13 +2056,13 @@ export function publishedChangelogItems(options: GenerateChangelogOptions,
   const references = new Map<string, number>();
   for (const block of released) {
     const date = / - (\d{4}-\d{2}-\d{2})$/u.exec(block.heading)?.[1];
-    if (date) dates.push(date);
+    const endOfDay = Date.parse(`${date ?? ""}T23:59:59.999Z`);
+    if (Number.isFinite(endOfDay)) dates.push(date!);
     const bound = cutoffs.get(block.key!);
     // Without a release clock, a date denotes a whole day. An undated
     // published entry is still evidence, but cannot prove a later occurrence.
-    const cutoff = bound !== undefined && Number.isFinite(bound)
-      ? bound : Date.parse(date ? `${date}T23:59:59.999Z` : "");
-    const committedAt = Number.isFinite(cutoff) ? cutoff : Infinity;
+    const committedAt = bound !== undefined && Number.isFinite(bound) ? bound
+      : Number.isFinite(endOfDay) ? endOfDay : Infinity;
     /** Keep the newest release that cites this reference. */
     const remember = (reference: string): void => {
       references.set(reference, Math.max(references.get(reference) ?? -Infinity, committedAt));

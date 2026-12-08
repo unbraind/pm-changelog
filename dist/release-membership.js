@@ -43,7 +43,9 @@ export async function resolveLateRecordedClosures(options, pmRoot) {
                 if (patch.path !== "/metadata/status")
                     continue;
                 const nextDone = doneStatuses.has(normalizeChangelogStatus(patch.value, options));
-                if (nextDone && !done) {
+                // Restoring a saved closed state replays an earlier occurrence. It is
+                // not a newly recorded close, even after an intervening reopen.
+                if (nextDone && !done && entry.op !== "restore") {
                     reopened ||= timestamp !== undefined;
                     timestamp = entry.ts;
                 }

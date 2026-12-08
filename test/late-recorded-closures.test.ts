@@ -4,18 +4,19 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
-import { commitImportedItem, getHistoryPath, readHistorySnapshot, PmClient, readSettings, runInit, runUpdate } from "@unbrained/pm-cli/sdk";
+import { commitImportedItem, getHistoryPath, readHistorySnapshot, PmClient, readSettings, runInit, runRestore, runUpdate } from "@unbrained/pm-cli/sdk";
 import { createReleaseMilestone, DirectoryReleaseMilestoneStore } from "../src/index.ts";
 import { createChangelog, publishedChangelogItems, writeChangelog } from "../src/generator.ts";
 import { resolveLateRecordedClosures } from "../src/release-membership.ts";
 import { fixtureEnvironment, initGitFixture, removeGitFixture } from "./git-fixture.ts";
+import { childEnvironment } from "./support/child-environment.ts";
 
 const oldClose = "2021-12-01T10:00:00Z";
 const firstTag = "2021-12-02T10:00:00Z";
 const secondTag = "2021-12-05T10:00:00Z";
 const recordedAt = "2021-12-06T10:00:00Z";
 const latestNote = "2021-12-07T10:00:00Z";
-const releaseOne = "## 2021.12.2 - 2021-12-02\n\n### Other\n\n- First shipped entry (late-shipped)\n- Original shipped occurrence (late-reopened)\n";
+const releaseOne = "## 2021.12.2 - 2021-12-02\n\n### Other\n\n- First shipped entry (late-shipped)\n- Original shipped occurrence (late-reopened)\n- Restored shipped occurrence (late-restored)\n";
 const releaseTwo = "## 2021.12.4 - 2021-12-04\n\n### Other\n\n- Second shipped entry (late-second)  \n\n";
 const published = "# Changelog\n\n" + releaseTwo + releaseOne;
 
@@ -23,7 +24,7 @@ const published = "# Changelog\n\n" + releaseTwo + releaseOne;
 function commitAt(cwd: string, timestamp: string): void {
   execFileSync("git", ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
     "-c", "commit.gpgsign=false", "commit", "-m", "Record fixture release"], {
-    cwd, env: { ...fixtureEnvironment(), GIT_AUTHOR_DATE: timestamp, GIT_COMMITTER_DATE: timestamp }, stdio: "pipe",
+    cwd, env: childEnvironment({ ...fixtureEnvironment(), GIT_AUTHOR_DATE: timestamp, GIT_COMMITTER_DATE: timestamp }), stdio: "pipe",
   });
 }
 
@@ -52,14 +53,15 @@ for (const kind of ["close an existing item", "import a closed item"] as const) 
     const env = fixtureEnvironment();
     const pmRoot = join(cwd, ".agents/pm");
     const output = join(cwd, "CHANGELOG.md");
-    const git = (...args: string[]) => execFileSync("git", args, { cwd, env, stdio: "pipe" });
+    const git = (...args: string[]) => execFileSync("git", args, { cwd, env: childEnvironment(env), stdio: "pipe" });
     const cli = (...args: string[]) => spawnSync(process.execPath, [resolve("src/cli.ts"),
-      "--pm-root=.agents/pm", "--respect-item-release", ...args], { cwd, env, encoding: "utf8" });
+      "--pm-root=.agents/pm", "--respect-item-release", ...args], { cwd, env: childEnvironment(env), encoding: "utf8" });
     const full = (...flags: string[]) => cli("--all-release-tags", "--include-empty", "--release-version=2021.12.4", ...flags);
     await runInit("late", { path: pmRoot }, { defaults: true, agentGuidance: "skip" });
     t.mock.timers.enable({ apis: ["Date"], now: new Date(oldClose) });
     await importItem(pmRoot, "late-shipped", "First shipped entry", false, "v2021.12.2");
     await importItem(pmRoot, "late-reopened", "Reopened and closed again", true, "v2021.12.2");
+    await importItem(pmRoot, "late-restored", "Restored shipped occurrence", true, "v2021.12.2");
     if (kind === "close an existing item") await importItem(pmRoot, "late-existing", "Closed after both releases");
     initGitFixture(cwd, ["-b", "main"]);
     writeFileSync(output, "# Changelog\n\n" + releaseOne);
@@ -81,6 +83,8 @@ for (const kind of ["close an existing item", "import a closed item"] as const) 
     if (kind === "close an existing item") {
       t.mock.timers.setTime(Date.parse("2021-12-06T09:30:00Z"));
       await runUpdate("late-reopened", { status: "open" }, { path: pmRoot, author: "fixture" });
+      await runUpdate("late-restored", { status: "open" }, { path: pmRoot, author: "fixture" });
+      await runRestore("late-restored", "1", { author: "fixture" }, { path: pmRoot });
     }
     t.mock.timers.setTime(Date.parse(recordedAt));
     const id = kind === "close an existing item" ? "late-existing" : "late-imported";
@@ -112,12 +116,12 @@ for (const kind of ["close an existing item", "import a closed item"] as const) 
     const pending = after.slice(0, after.length - released.length);
     assert.match(pending, /## Unreleased/u);
     assert.ok(pending.includes(`(${id})`), pending);
-    assert.doesNotMatch(pending, /late-shipped|late-second/u);
+    assert.doesNotMatch(pending, /late-shipped|late-second|late-restored/u);
 
     const proposed = cli("--stdout", "--since-previous-tag", "--until=2021-12-06T10:01:00Z", "--release-version=2021.12.6");
     assert.equal(proposed.status, 0, proposed.stderr);
     assert.ok(proposed.stdout.includes(`(${id})`), proposed.stdout);
-    assert.doesNotMatch(proposed.stdout, /late-shipped|late-second/u);
+    assert.doesNotMatch(proposed.stdout, /late-shipped|late-second|late-restored/u);
     if (kind === "close an existing item") {
       assert.match(pending, /late-backlog/u);
       assert.match(proposed.stdout, /late-backlog/u);
@@ -214,13 +218,13 @@ test("the published header date wins even when only the tag date differs", async
   const draftHeading = "## 2021.12.4 - 2021-12-04";
   const content = "# Changelog\n\n" + draftHeading + "\n\nNo changes.\n";
   const cli = (...args: string[]) => spawnSync(process.execPath, [resolve("src/cli.ts"), "--pm-root=.agents/pm",
-    "--all-release-tags", "--include-empty", "--release-version=2021.12.4", ...args], { cwd, env, encoding: "utf8" });
+    "--all-release-tags", "--include-empty", "--release-version=2021.12.4", ...args], { cwd, env: childEnvironment(env), encoding: "utf8" });
   await runInit("late", { path: pmRoot }, { defaults: true, agentGuidance: "skip" });
   writeFileSync(output, content);
   initGitFixture(cwd, ["-b", "main"]);
-  execFileSync("git", ["add", "CHANGELOG.md"], { cwd, env, stdio: "pipe" });
+  execFileSync("git", ["add", "CHANGELOG.md"], { cwd, env: childEnvironment(env), stdio: "pipe" });
   commitAt(cwd, secondTag);
-  execFileSync("git", ["-c", "tag.gpgsign=false", "tag", "v2021.12.4"], { cwd, env, stdio: "pipe" });
+  execFileSync("git", ["-c", "tag.gpgsign=false", "tag", "v2021.12.4"], { cwd, env: childEnvironment(env), stdio: "pipe" });
   const result = cli("--check");
   assert.equal(result.status, 0, result.stderr);
   assert.equal(readFileSync(output, "utf8"), content);
@@ -244,12 +248,16 @@ test("published references come from released list entries, not drafts or code",
     "- GitHub ref ([#4](https://github.com/example/project/issues/4))",
     "- > Nested example (example)", "",
     "```markdown", "- Example (example)", "```", "",
+    "## 2021.12.3 - 2021-99-99", "", "- Legacy date (legacy)", "",
+    "## 2021.12.2", "", "- Undated release (undated)", "",
   ].join("\n"));
-  const items = [ { title: "No id" }, ...["pending", "draft", "linked", "labeled", "github", "example"].map(id =>
+  const items = [ { title: "No id" }, ...["pending", "draft", "linked", "labeled", "github", "example", "legacy", "undated"].map(id =>
     ({ id, title: id, tags: id === "github" ? ["gh:example/project#4"] : [] })) ];
-  const publication = publishedChangelogItems({ items, changelogPath: output, version: "2021.12.5", pendingRelease: true });
+  const publication = publishedChangelogItems({ items, changelogPath: output, version: "2021.12.5", pendingRelease: true },
+    [{ heading: "2021.12.2", releaseTag: "2021.12.2" }]);
   assert.equal(publication.newestDate, "2021-12-04");
-  assert.deepEqual([...publication.items.keys()].map(item => item.id), ["linked", "labeled", "github"]);
+  assert.deepEqual([...publication.items.keys()].map(item => item.id), ["linked", "labeled", "github", "legacy", "undated"]);
+  assert.deepEqual([...publication.items.values()].slice(-2), [Infinity, Infinity]);
   assert.equal(publishedChangelogItems({ items }).items.size, 0);
 });
 

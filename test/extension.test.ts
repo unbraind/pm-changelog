@@ -868,7 +868,9 @@ test("generate and export retain itemless Dependabot notes at the output path af
     }
   }
   const output = join(scratch, "RELEASES.md");
-  writeFileSync(output, "# Changelog\n\n## 2026.11.1 - 2026-11-01\n");
+  const published = "# Changelog\n\n## 2026.11.1 - 2026-11-01\n\n### Dependencies\n\n"
+    + "- Bump unbraind/pm-github/.github/workflows/pm-github-sync.yml from 2026.10.19 to 2026.10.28 (#205)\n";
+  writeFileSync(output, published);
   git("add", "RELEASES.md");
   git("-c", "commit.gpgsign=false", "commit", "-m", "Release pm-fixture v2026.11.01");
   git("tag", "v2026.11.01");
@@ -883,6 +885,7 @@ test("generate and export retain itemless Dependabot notes at the output path af
       const markdown = readFileSync(output, "utf8");
       assert.match(markdown, /Bump unbraind\/pm-github\/.* from 2026\.10\.19 to 2026\.10\.28/);
       assert.doesNotMatch(markdown, /docs:|Release pm-fixture/);
+      if (command === "changelog generate") assert.equal(markdown, published);
     }
   }
   git("-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "docs: another sectionless release");

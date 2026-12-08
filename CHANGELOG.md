@@ -6,12 +6,6 @@
 
 > Release note (issue 384): file checks now accept changes confined to Unreleased and report pending_only. Versioned sections are compared after normalizing CRLF to LF. Use --check-pending for a strict check including Unreleased.
 
-## Unreleased
-
-### Changed
-
-- Verify and complete empty Unreleased suppression for issue 337 ([pmc-no-empty-unreleased-337](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-no-empty-unreleased-337.toon))
-
 ## 2026.12.7 - 2026-12-07
 
 No changes.
