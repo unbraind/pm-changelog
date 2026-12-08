@@ -22,7 +22,7 @@ import { PENDING_ONLY_MESSAGE, PENDING_ONLY_REMEDY } from "./check-drift.js";
 import { describeCheckDrift } from "./check-diagnostics.js";
 import { RENDERING_VERSION, PREVIOUS_RENDERING_VERSION, assertRequestedRelease, requestedReleaseSuppressed, MissingRequestedReleaseError, buildChangelogDocument, buildPmListArgs, createChangelog, createChangelogSummary, explainChangelogSelection, formatInferredSources, formatSummaryLine, lintChangelogEntries, parseChangelogEntryFrom, mergeChangelog, parsePmItemsJson, readPmItems, suggestSemver, writeChangelog, } from "./generator.js";
 import { resolveGenerationReleaseWindows, resolveReleaseContext, resolveReleaseTagWindowResolution, } from "./release-context.js";
-import { resolveGitReleaseHistory } from "./release-membership.js";
+import { resolveGitReleaseHistory, resolveLateRecordedClosures } from "./release-membership.js";
 // Compatibility aliases for value-taking options. Kept intentionally small and
 // explicit so default behavior remains stable.
 const OPTION_ALIASES = {
@@ -213,6 +213,7 @@ async function main(args = process.argv.slice(2)) {
     const options = parseArgs(args[0] === "audit" ? ["--audit-evidence", ...args.slice(1)] : args);
     const regenerationOptions = cliRegenerationOptions(options);
     const dateFromVersion = options.dateFromVersion && options.date === undefined;
+    const explicitSince = options.since !== undefined;
     if (options.milestones)
         assertTrackerMilestoneOptions([
             options.allReleaseTags, options.sincePreviousTag, options.untilReleaseTag, options.versionFromPackage,
@@ -230,6 +231,7 @@ async function main(args = process.argv.slice(2)) {
     const generationOptions = {
         ...buildGenerationOptions(options, items),
         dateFromVersion,
+        admitLateBacklog: !explicitSince && Boolean(options.dependencySinceRef),
         versionDateHeadingTimestamp: options.allReleaseTags ? options.until : undefined,
     };
     if ((!options.input && !options.stdin) || options.pmRoot) {
@@ -238,6 +240,9 @@ async function main(args = process.argv.slice(2)) {
     if (milestoneRoot) {
         const history = resolveTrackerReleaseHistory(await readReleaseMilestones(new DirectoryReleaseMilestoneStore(milestoneRoot)), items, generationOptions.statusRegistry);
         Object.assign(generationOptions, history);
+    }
+    if (!options.input && !options.stdin) {
+        generationOptions.lateRecordedClosures = await resolveLateRecordedClosures(generationOptions, trackerRoot);
     }
     if (options.allReleaseTags && !options.input && !options.stdin) {
         Object.assign(generationOptions, await resolveGitReleaseHistory(generationOptions, trackerRoot));

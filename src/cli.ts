@@ -53,7 +53,7 @@ import {
   resolveReleaseContext,
   resolveReleaseTagWindowResolution,
 } from "./release-context.ts";
-import { resolveGitReleaseHistory } from "./release-membership.ts";
+import { resolveGitReleaseHistory, resolveLateRecordedClosures } from "./release-membership.ts";
 import type {
   ChangelogEntryFrom,
   ChangelogGroupBy,
@@ -320,6 +320,7 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
   const options = parseArgs(args[0] === "audit" ? ["--audit-evidence", ...args.slice(1)] : args);
   const regenerationOptions = cliRegenerationOptions(options);
   const dateFromVersion = options.dateFromVersion && options.date === undefined;
+  const explicitSince = options.since !== undefined;
   if (options.milestones) assertTrackerMilestoneOptions([
     options.allReleaseTags, options.sincePreviousTag, options.untilReleaseTag, options.versionFromPackage,
     options.version, options.date, options.dateFallback, options.dateFromVersion, options.since, options.until,
@@ -335,6 +336,7 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
   const generationOptions: GenerateChangelogOptions = {
     ...buildGenerationOptions(options, items),
     dateFromVersion,
+    admitLateBacklog: !explicitSince && Boolean(options.dependencySinceRef),
     versionDateHeadingTimestamp: options.allReleaseTags ? options.until : undefined,
   };
   if ((!options.input && !options.stdin) || options.pmRoot) {
@@ -343,6 +345,9 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
   if (milestoneRoot) {
     const history = resolveTrackerReleaseHistory(await readReleaseMilestones(new DirectoryReleaseMilestoneStore(milestoneRoot)), items, generationOptions.statusRegistry);
     Object.assign(generationOptions, history);
+  }
+  if (!options.input && !options.stdin) {
+    generationOptions.lateRecordedClosures = await resolveLateRecordedClosures(generationOptions, trackerRoot);
   }
   if (options.allReleaseTags && !options.input && !options.stdin) {
     Object.assign(generationOptions, await resolveGitReleaseHistory(

@@ -261,7 +261,7 @@ export function resolveTrackerReleaseHistory(milestones, currentItems, registry 
     const statusSelection = new Map();
     for (const milestone of ordered) {
         const heading = `${milestone.name} - ${new Date(milestone.capturedAt).toISOString().slice(0, 10)}`;
-        windows.unshift({ heading, releaseTag: milestone.name, trackerMilestone: true });
+        windows.unshift({ heading, releaseTag: milestone.name, trackerMilestone: true, until: milestone.capturedAt });
         for (const frozen of milestone.items) {
             if (claims.get(frozen.id)?.milestone !== milestone)
                 continue;

@@ -1,0 +1,95 @@
+id: pmc-late-closes-431
+title: Keep late-recorded closures out of published changelog sections
+description: "Use the tracker transition time for late-recorded closures and preserve published section bytes, including release headings."
+type: Issue
+status: open
+priority: 2
+tags[1]: "gh:unbraind/pm-changelog#431"
+created_at: "2026-12-08T11:47:32.393Z"
+updated_at: "2026-12-08T12:48:43.921Z"
+author: codex-sol
+comments[12]{created_at,author,text}:
+  "2026-12-08T11:49:29.895Z",codex-sol,The writer already retains release blocks; the tagged checker still re-renders from mutable state and tag dates. Reuse that checker with independently committed release bytes and carry verified tracker close-transition timestamps through the shared release window selector. Keep tracker milestone captures authoritative in non-Git mode.
+  "2026-12-08T12:01:07.554Z",codex-sol,"Replay of the pinned gated GitHub import against a disposable copy of pm-beads origin/main b184924 updated #192, #204 and #220 with backdated dates and stale release declarations. The pinned generator reproduced all three historical insertions. The fixed generator put all three exclusively under Unreleased, preserved every one of the 88 released sections byte-for-byte, and passed the caller changelog:check. No changes were made to pm-beads."
+  "2026-12-08T12:05:53.904Z",codex-sol,"Behavioral mutation proof in a disposable copy: disabling only resolveLateRecordedClosures made the existing-close, already-closed import, and non-Git history-order fixtures fail. Disabling only the committed-block lookup made the date-only fixture fail, with no row changes and a proposed rewrite from the prepared date to the following tag date. The package worktree kept both implementations intact."
+  "2026-12-08T12:05:58.479Z",codex-sol,Linked fixture execution passed through the pinned pm CLI. The checker uses the tracked commit base or tag bytes and rereads frozen tracker milestone content without Git; the item is left open for orchestrator verification.
+  "2026-12-08T12:18:49.812Z",codex-sol,"Pushed-head review identified two valid cases: a reopened item must be matched to the published close occurrence rather than only its id, and an explicit since cutoff must still apply to the tracker-recorded timestamp. Address both on the same PR with focused regressions."
+  "2026-12-08T12:22:56.324Z",codex-sol,Review regressions verified independently. Reinstating id-only publication matching loses the reopened occurrence while its earlier release bytes remain intact. Reinstating blanket lower-bound bypass wrongly includes between-release backlog in the bounded notes. The fix checks the latest citing release against the reclose transition and admits backlog past a lower bound only when that bound came from a tag.
+  "2026-12-08T12:23:35.952Z",codex-sol,"The revised fixtures passed through the pinned linked-test runner. The same three pm-beads sync updates still appear exclusively under Unreleased, all 88 released sections are byte-identical, and the caller changelog:check passes."
+  "2026-12-08T12:25:35.451Z",codex-sol,Self-hosted regeneration exposed a restore event replaying an already-shipped closed state for the empty-Unreleased item. A restore is not a new close. Added a real replay regression before pushing the review fixes; the published release and regenerated package changelog must not acquire a duplicate.
+  "2026-12-08T12:28:10.024Z",codex-sol,"First-head CI exposed three affected fixture assumptions. Use the shared child environment, keep the exact prepared bytes after a tag (with tamper rejections in both modes), and exercise custom-path dependency recovery with actual published bytes. The restore-only behavioral revert duplicates the previously published fixture occurrence; restoring the guard passes it. Coverage thresholds remain unchanged."
+  "2026-12-08T12:31:24.615Z",codex-sol,The custom-path fixture now starts the check from the published bytes after testing the standalone export projection. Package regeneration removes the restore-only duplicate and leaves the changelog identical to the base.
+  "2026-12-08T12:45:57.318Z",codex-sol,The revised hosted Node 26 run passed 1491 tests but stopped at 99.95 percent generator branch coverage (99.98 percent aggregate). Keep the 100 percent gate and exercise recovery ordering when the newest published snapshot is absent from the fresh render.
+  "2026-12-08T12:48:40.157Z",codex-sol,"The focused Node 26 coverage run now executes both recovery-sort outcomes, one with an empty release included in the fresh render and one with the snapshot added after the older survivor. Disabling sorting for restored snapshots alone makes the newer published section appear after the older release and fails the fixture. The coverage threshold was not changed."
+files[12]{path,scope}:
+  src/cli.ts,project
+  src/extension.ts,project
+  src/generator.ts,project
+  src/milestones.ts,project
+  src/release-membership.ts,project
+  src/types.ts,project
+  test/check-pending.test.ts,project
+  test/check-tagged-release.test.ts,project
+  test/child-process.test.ts,project
+  test/extension.test.ts,project
+  test/late-recorded-closures.test.ts,project
+  test/published-section-stability.test.ts,project
+tests[7]:
+  - command: PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=2 test/late-recorded-closures.test.ts test/check-tagged-release.test.ts test/release-membership.test.ts test/milestones.test.ts test/published-section-stability.test.ts test/check-generator-drift.test.ts
+    scope: project
+    timeout_seconds: 900
+    provenance:
+      author: codex-sol
+      created_at: "2026-12-08T12:01:01.785Z"
+      source_kind: local_mutation
+      source_ref: fix/late-closes-stay-unreleased-431
+  - command: npm run typecheck
+    scope: project
+    provenance:
+      author: codex-sol
+      created_at: "2026-12-08T12:01:05.347Z"
+      source_kind: local_mutation
+      source_ref: fix/late-closes-stay-unreleased-431
+  - command: npm run docstring
+    scope: project
+    provenance:
+      author: codex-sol
+      created_at: "2026-12-08T12:01:05.347Z"
+      source_kind: local_mutation
+      source_ref: fix/late-closes-stay-unreleased-431
+  - command: "npm run changelog:check"
+    scope: project
+    provenance:
+      author: codex-sol
+      created_at: "2026-12-08T12:01:05.347Z"
+      source_kind: local_mutation
+      source_ref: fix/late-closes-stay-unreleased-431
+  - command: PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=2 test/late-recorded-closures.test.ts
+    scope: project
+    timeout_seconds: 300
+    provenance:
+      author: codex-sol
+      created_at: "2026-12-08T12:02:25.859Z"
+      source_kind: local_mutation
+      source_ref: fix/late-closes-stay-unreleased-431
+  - command: PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=2 test/check-pending.test.ts test/child-process.test.ts test/extension.test.ts test/late-recorded-closures.test.ts
+    scope: project
+    timeout_seconds: 900
+    provenance:
+      author: codex-sol
+      created_at: "2026-12-08T12:28:07.612Z"
+      source_kind: local_mutation
+      source_ref: fix/late-closes-stay-unreleased-431
+  - command: PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=1 --test-name-pattern='the published header date wins' test/late-recorded-closures.test.ts
+    scope: project
+    timeout_seconds: 120
+    provenance:
+      author: codex-sol
+      created_at: "2026-12-08T12:48:29.475Z"
+      source_kind: local_mutation
+      source_ref: fix/late-closes-stay-unreleased-431
+docs[1]{path,scope}:
+  docs/usage.md,project
+github_number: 431
+github_url: "https://github.com/unbraind/pm-changelog/issues/431"
+body: ""

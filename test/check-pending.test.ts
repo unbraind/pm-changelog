@@ -117,12 +117,18 @@ test("prepared release notes are advisory until a matching tag publishes the ver
 
   f.git("tag", "2026.11.30");
   const tagged = check();
-  assert.equal(tagged.status, 1, tagged.stderr);
-  assert.equal(JSON.parse(tagged.stdout).classification, "tracker_changed");
-  assert.deepEqual(JSON.parse(tagged.stdout).drift.affected_sections, [heading.slice(3)]);
-  const taggedPrepend = f.cli("--check", "--mode=prepend", "--json");
-  assert.equal(taggedPrepend.status, 1, taggedPrepend.stderr);
-  assert.deepEqual(JSON.parse(taggedPrepend.stdout).drift.affected_sections, [heading.slice(3)]);
+  assert.equal(tagged.status, 0, tagged.stderr);
+  assert.equal(JSON.parse(tagged.stdout).classification, undefined);
+  const tampered = prepared.replace(heading + "\n\nNo changes.", heading + "\n\nEdited published notes.");
+  writeFileSync(f.output, tampered);
+  for (const mode of ["replace", "prepend"]) {
+    const changed = f.cli("--check", `--mode=${mode}`, "--json");
+    assert.equal(changed.status, 1, changed.stderr);
+    assert.equal(JSON.parse(changed.stdout).classification, "tracker_changed");
+    assert.deepEqual(JSON.parse(changed.stdout).drift.affected_sections, [heading.slice(3)]);
+    assert.equal(f.read(), tampered);
+  }
+  writeFileSync(f.output, prepared);
   const filtered = f.cli("--check", "--json", "--release-tag-pattern", "v*");
   acceptsPending(filtered);
   assert.match(filtered.stderr, /untagged version 2026\.11\.30\./);

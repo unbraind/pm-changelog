@@ -138,9 +138,12 @@ Unreleased and prepared untagged rows. `--check-pending` includes them.
 
 File-output checks (`--check` with `--output`, including its default
 `CHANGELOG.md`) exit **1** for a missing file or required changes to the file.
-Both modes use the writer's release matching and planned output. Prepend checks
-also compare the selected published note bodies with a fresh render. Use `--check-pending` (SDK `checkPending: true`) to include
-pending notes in the same read-only check. `--stdout` takes precedence:
+Both modes use the writer's release matching and planned output. For tagged
+releases with a committed changelog block, the check compares the stored heading
+and body, including the date prepared for release even if the tag landed later.
+Fresh rendering is only a fallback when a tagged block was never recorded.
+Use `--check-pending` (SDK `checkPending: true`) to include pending notes in the
+same read-only check. `--stdout` takes precedence:
 even with `--check`, it prints the generated output without comparing or writing
 the file and exits **0** when generation succeeds.
 
@@ -510,6 +513,14 @@ shipped-but-unclosed items accumulate. `--respect-item-release` pins any item th
 say) and dropped otherwise, including from an unversioned `Unreleased` window. `--all-release-tags`
 already honors this field, so the flag is what makes `changelog:check` and release notes agree
 with the rebuilt history. Items without a declared release keep the plain time-window behavior.
+
+An unpublished close recorded after the release window containing its backdated
+`closed_at` is an exception. It belongs in Unreleased (or the next release
+being prepared), even if an importer declared the old release. The placement
+clock is the tracker history's close transition, not the item's last edit.
+A reopened item can have a new close while its earlier entry stays published.
+An explicit `--since` still limits the notes by the recorded time. Tracker
+milestones provide frozen release boundaries without Git.
 
 `completed_at` is the **authoritative** completion time (recorded by pm-cli ≥ 2026.7.29 separately
 from tracker close time); `closed_at`, `updated_at`, and `created_at` are **inferred fallbacks** used

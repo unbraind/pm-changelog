@@ -1,5 +1,9 @@
 import { SETTINGS_DEFAULTS } from "@unbrained/pm-cli/sdk";
 import type { GenerateChangelogOptions, PmItem } from "./types.ts";
+/** Read the transition that actually recorded each backdated completion. A
+ * comment, repair note or later import that leaves status unchanged is not a
+ * new close. This read needs a tracker, not a Git repository. */
+export declare function resolveLateRecordedClosures(options: GenerateChangelogOptions, pmRoot: string): Promise<ReadonlyMap<PmItem, string>>;
 /** Immutable Git blob identity and the SDK parser format selected by its path. */
 export interface ReleaseItemBlob {
     hash: string;
