@@ -163,6 +163,8 @@ export interface GenerateChangelogOptions extends ChangelogStatusContext {
      * item. Explicit item release declarations take precedence; absent entries
      * keep timestamp placement. Never changes the input tracker metadata. */
     releaseMembership?: ReadonlyMap<string, string | null>;
+    /** Tracker history evidence for unpublished, backdated close occurrences. */
+    lateRecordedClosures?: ReadonlyMap<PmItem, string>;
     /** OPT-IN: the pending release tag whose window was suppressed from
      * `releaseWindows` — what `resolveReleaseTagWindowResolution` reports for
      * `pendingRelease: false`, forwarded by the CLI and extension. An item

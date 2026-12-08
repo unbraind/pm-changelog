@@ -254,20 +254,37 @@ function formatDependencyBullets(
   });
 }
 
-/** Whether the changelog committed at a release tag already has this version's
- * heading. Read the immutable blob, never the current working file. The path
- * defaults to CHANGELOG.md relative to gitCwd; Git failures mean no section.
- * Match the resume extractor's exact `## <version>` end or ` - ` separator. */
+/** Read a committed changelog, not the working-tree output under verification. */
+function readCommittedChangelog(gitCwd: string, revision: string, changelogPath = "CHANGELOG.md"): string | undefined {
+  const path = relative(gitCwd, resolve(gitCwd, changelogPath)).split(sep).join("/");
+  const result = spawnSync("git", ["show", `${revision}:./${path}`], {
+    cwd: gitCwd, encoding: "utf8", maxBuffer: DEFAULT_PM_JSON_MAX_BUFFER, stdio: ["ignore", "pipe", "ignore"],
+  });
+  return result.status === 0 ? result.stdout : undefined;
+}
+
+/** Compare a topic branch to the base it inherited, so committing a local
+ * edit does not certify it. Local-only repositories can still use HEAD. */
+function committedChangelogBase(gitCwd: string): string {
+  for (const ref of ["refs/remotes/origin/HEAD", "refs/remotes/origin/main"]) {
+    const result = spawnSync("git", ["merge-base", "HEAD", ref], {
+      cwd: gitCwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
+    });
+    if (result.status === 0) return result.stdout.trim();
+  }
+  return "HEAD";
+}
+
+/** Whether the changelog in the tag already contains this version's heading. */
 function hasCommittedReleaseSection(gitCwd: string, tag: string | undefined, heading: string, changelogPath = "CHANGELOG.md", renderingVersion: RenderingVersion = RENDERING_VERSION): boolean {
   if (!tag) return false;
-  const path = relative(gitCwd, resolve(gitCwd, changelogPath)).split(sep).join("/");
-  const result = spawnSync("git", ["show", `${tag}:./${path}`], { cwd: gitCwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-  if (result.status !== 0) return false;
+  const markdown = readCommittedChangelog(gitCwd, tag, changelogPath);
+  if (markdown === undefined) return false;
   const version = heading.split(" - ", 1)[0]!.trim();
-  return findMarkdownHeadings(result.stdout, "##", renderingVersion).some((match) => {
+  return findMarkdownHeadings(markdown, "##", renderingVersion).some((match) => {
     if (!RENDERING_PROFILES[renderingVersion].modernMarkdown) {
       // Historical tag lookup required the exact spelling and spacing.
-      const line = result.stdout.slice(match.index, match.end);
+      const line = markdown.slice(match.index, match.end);
       const prefix = `## ${version}`;
       return line === prefix || line.startsWith(`${prefix} - `);
     }
@@ -1068,7 +1085,9 @@ function planChangelogMerge(
 ): MergeChangelogResult {
   const mode = options.mode ?? "replace";
   let result: MergeChangelogResult;
-  if (existing !== undefined && preservesPublishedBlocks(options, renderingVersion)) {
+  const preserve = preservesPublishedBlocks(options, renderingVersion);
+  const releases = preserve ? taggedReleaseCheck(generated.sections, options, renderingVersion) : undefined;
+  if (releases && (existing !== undefined || releases.published.size)) {
     const namedDraft = options.pendingRelease && options.version?.trim() && !isInReleaseWindowMode(options);
     const heading = namedDraft ? buildVersionHeading(options.version, options.date) : preparedReleaseHeading(options.releaseWindows);
     const prepared = generated.sections.find(section => section.heading === heading);
@@ -1077,9 +1096,9 @@ function planChangelogMerge(
       selectedEmpty: mode === "replace" && selectCandidateSections([prepared], options, renderingVersion).length === 0
         && limitSections(selectCandidateSections(generated.sections, options, renderingVersion, prepared.heading), options).includes(prepared),
     };
-    result = updateChangelogBlocks(existing, generated.markdown, mode, options.title, renderingVersion, preparedBlock,
-      mode === "replace" ? options.releaseWindows : undefined,
-      checking ? taggedReleaseCheck(generated.sections, options, renderingVersion) : undefined);
+    result = updateChangelogBlocks(existing ?? "", generated.markdown, mode, options.title, renderingVersion, preparedBlock,
+      mode === "replace" ? options.releaseWindows : undefined, releases.published, checking ? releases : undefined);
+    if (existing === undefined) result = { ...result, action: "created" };
   } else {
     result = mode === "prepend"
       ? mergeChangelogContent(existing, generated.markdown, { title: options.title }, renderingVersion)
@@ -1091,34 +1110,62 @@ function planChangelogMerge(
   return result;
 }
 
+type ChangelogBlock = ReturnType<typeof changelogBlocks>[number];
+
 interface TaggedReleaseCheck {
+  published: ReadonlyMap<string, ChangelogBlock>;
   headings: ReadonlyMap<string, string | undefined>;
   omittedKeys: ReadonlySet<string>;
 }
 
-/** Compute the exact pre-tag calendar headings and identify selected tagged
- * windows no longer rendered. Use the same fallback as generation when an
- * SDK caller passes an accidentally empty history array. */
+/** Verify published blocks from committed bytes. Only releases without a
+ * recorded block fall back to the fresh render and pre-tag calendar heading. */
 function taggedReleaseCheck(sections: ChangelogSection[], options: WriteChangelogOptions, renderingVersion: RenderingVersion): TaggedReleaseCheck {
   const tagged = isInReleaseWindowMode(options)
-    ? options.releaseWindows!.filter(window => window.releaseTag && !window.pending && !window.trackerMilestone).map(window => window.heading)
-    : options.dependencyUntilRef && options.version ? [buildVersionHeading(options.version, options.date)] : [];
+    ? options.releaseWindows!.filter(window => window.releaseTag && !window.pending
+      && (!window.trackerMilestone || options.statusSelection !== undefined))
+    : options.dependencyUntilRef && options.version
+      ? [{ heading: buildVersionHeading(options.version, options.date), releaseTag: options.dependencyUntilRef }] : [];
   const pendingDate = options.versionDateHeadingTimestamp === undefined
     ? undefined : formatPendingReleaseHeadingDate(options.versionDateHeadingTimestamp);
-  const headings = new Map(tagged.map(heading => {
+  const headings = new Map(tagged.map(({ heading }) => {
     const version = releaseHeadingLabel(heading);
     const date = options.dateFromVersion ? tryCalendarDateFromVersion(version) : undefined;
     const matchesPendingDate = pendingDate === undefined || pendingDate === date;
-    return [heading, date && matchesPendingDate ? `## ${buildVersionHeading(version, date)}` : undefined] as const;
+    return [normalizeReleaseHeadingKey(heading), date && matchesPendingDate ? `## ${buildVersionHeading(version, date)}` : undefined] as const;
   }));
-  const omittedKeys = new Set<string>();
-  if (headings.size) {
-    const rendered = new Set(limitSections(selectCandidateSections(sections, options, renderingVersion), options).map(section => section.heading));
-    for (const { heading } of limitSections(sections, options)) {
-      if (headings.has(heading) && !rendered.has(heading)) omittedKeys.add(normalizeReleaseHeadingKey(heading));
+  const planned = limitSections(sections, options);
+  const published = new Map<string, ChangelogBlock>();
+  if (options.gitCwd && tagged.some(window => !window.trackerMilestone)) {
+    const keys = new Set(headings.keys());
+    const path = options.changelogPath ?? options.output;
+    /** Read version blocks from a committed file without recomputing dates or prose. */
+    const committed = (revision: string): ChangelogBlock[] => {
+      const markdown = readCommittedChangelog(options.gitCwd!, revision, path);
+      return markdown === undefined ? [] : changelogBlocks(markdown, renderingVersion, configuredTitleEnd(markdown, options.title, renderingVersion), keys);
+    };
+    // Retain already-committed historical corrections. For a version missing
+    // from the checkout, its own tag can still supply the published bytes.
+    const base = new Map(committed(committedChangelogBase(options.gitCwd)).map(block => [block.key, block]));
+    const taggedByKey = new Map(tagged.map(window => [normalizeReleaseHeadingKey(window.heading), window]));
+    for (const { heading } of planned) {
+      const key = normalizeReleaseHeadingKey(heading);
+      const tag = taggedByKey.get(key);
+      if (!tag || tag.trackerMilestone) continue;
+      const block = base.get(key) ?? committed(tag.releaseTag!).find(block => block.key === key);
+      if (block) published.set(key, block);
     }
   }
-  return { headings, omittedKeys };
+  const omittedKeys = new Set<string>();
+  if (headings.size) {
+    const rendered = new Set(limitSections(selectCandidateSections(sections, options, renderingVersion), options)
+      .map(section => normalizeReleaseHeadingKey(section.heading)));
+    for (const { heading } of planned) {
+      const key = normalizeReleaseHeadingKey(heading);
+      if (headings.has(key) && !rendered.has(key) && !published.has(key)) omittedKeys.add(key);
+    }
+  }
+  return { published, headings, omittedKeys };
 }
 
 /** Confirm the intended rendered releases survived the plan, including when
@@ -1392,7 +1439,7 @@ function filterItems(options: GenerateChangelogOptions, renderingVersion: Render
   const withinWindow = filterItemsByTime(items, {
     since: options.since,
     until: options.until,
-  });
+  }, options.lateRecordedClosures);
   return applyItemReleaseAttribution(items, withinWindow, options);
 }
 
@@ -1412,7 +1459,7 @@ function filterItemsByStatus(options: GenerateChangelogOptions, renderingVersion
     .filter((item) => {
       return matchesStatus(item, options, statuses);
     })
-    .sort((a, b) => compareItems(a, b, renderingVersion));
+    .sort((a, b) => compareItems(a, b, renderingVersion, options.lateRecordedClosures));
 }
 
 /** Keep historical eligibility frozen while explicit status filters retain precedence. */
@@ -1464,6 +1511,7 @@ function applyItemReleaseAttribution(
   const windowKey = options.version ? normalizeReleaseKey(options.version) : "";
   const withinWindowRefs = new Set(withinWindow);
   return statusFiltered.filter((item) => {
+    if (options.lateRecordedClosures?.has(item)) return withinWindowRefs.has(item);
     const declared = getStringField(item, "release");
     if (!declared) return withinWindowRefs.has(item);
     const declaredKey = normalizeReleaseKey(declared);
@@ -1491,7 +1539,8 @@ function usesSingleVersionSection(options: GenerateChangelogOptions): boolean {
  * single-version section, so items are preserved under `## Unreleased`. */
 function buildSections(items: PmItem[], options: GenerateChangelogOptions, renderingVersion: RenderingVersion = RENDERING_VERSION): ChangelogSection[] {
   if (isInReleaseWindowMode(options)) {
-    return assignItemsToReleaseWindows(items, options.releaseWindows!, getSuppressedPendingRelease(options), options.releaseMembership, renderingVersion);
+    return assignItemsToReleaseWindows(items, options.releaseWindows!, getSuppressedPendingRelease(options),
+      options.releaseMembership, renderingVersion, options.lateRecordedClosures);
   }
 
   if (options.groupBy === "release" && !options.version) {
@@ -1516,8 +1565,9 @@ export function sourceReleaseSections(options: GenerateChangelogOptions): Change
 }
 
 /**
- * Bucket items into release windows, declaration first, verified membership
- * corrections second, and completion timestamps for the remainder.
+ * Bucket items into release windows. Unpublished late-recorded closes go to
+ * a mutable window. The remainder use declarations, then verified membership
+ * corrections, then completion timestamps.
  *
  * An item naming a release that matches a window is pinned there regardless of
  * its timestamps; only the remainder is placed by time. That ordering is what
@@ -1551,6 +1601,7 @@ function assignItemsToReleaseWindows(
   suppressedPendingRelease?: string,
   releaseMembership?: ReadonlyMap<string, string | null>,
   renderingVersion: RenderingVersion = RENDERING_VERSION,
+  lateRecordedClosures?: ReadonlyMap<PmItem, string>,
 ): ChangelogSection[] {
   const buckets = new Map<string, PmItem[]>();
   for (const window of windows) buckets.set(window.heading, []);
@@ -1567,6 +1618,13 @@ function assignItemsToReleaseWindows(
   const suppressedKey = normalizeSuppressedReleaseKey(suppressedPendingRelease);
   const remaining: PmItem[] = [];
   for (const item of items) {
+    const recorded = lateRecordedClosures?.get(item);
+    if (recorded) {
+      const mutable = windows.find(window => (!window.releaseTag || window.pending)
+        && timestampFallsInWindow(Date.parse(recorded), { until: window.until }));
+      if (mutable) buckets.get(mutable.heading)!.push(item);
+      continue;
+    }
     const releaseField = getStringField(item, "release");
     const key = releaseField ? normalizeReleaseKey(releaseField) : "";
     const heading = key ? releaseIndex.get(key) : undefined;
@@ -1600,7 +1658,7 @@ function assignItemsToReleaseWindows(
 
   return windows.map((window) => ({
     heading: window.heading,
-    items: buckets.get(window.heading)!.sort((a, b) => compareItems(a, b, renderingVersion)),
+    items: buckets.get(window.heading)!.sort((a, b) => compareItems(a, b, renderingVersion, lateRecordedClosures)),
   }));
 }
 
@@ -1670,7 +1728,8 @@ function timestampFallsInWindow(
  * item is never silently attributed to a release. */
 function filterItemsByTime(
   items: PmItem[],
-  window: { since?: string; sinceExclusive?: boolean; until?: string }
+  window: { since?: string; sinceExclusive?: boolean; until?: string },
+  lateRecordedClosures?: ReadonlyMap<PmItem, string>,
 ): PmItem[] {
   const entirelyUnbounded = window.since === undefined && window.until === undefined;
   // Sub-second `since` inputs (the non-exclusive `--since` flag) also admit
@@ -1678,11 +1737,14 @@ function filterItemsByTime(
   // always second-precision, so the millisecond tail carried no reliable
   // signal. See timestampFallsInWindow for the boundary-second contract.
   return items.filter((item) => {
-    const timestamp = itemTimestamp(item);
+    const recorded = lateRecordedClosures?.get(item);
+    const timestamp = recorded ?? itemTimestamp(item);
     if (!timestamp) return entirelyUnbounded;
     const value = Date.parse(timestamp);
     if (Number.isNaN(value)) return false;
-    return timestampFallsInWindow(value, window);
+    // Unpublished backdated work can have missed an earlier release. Do not
+    // lose it to the latest tag's lower bound, but honor the requested cutoff.
+    return timestampFallsInWindow(value, recorded ? { until: window.until } : window);
   });
 }
 
@@ -1966,6 +2028,58 @@ function changelogBlocks(markdown: string, version: RenderingVersion, preamblePr
   });
 }
 
+/** Recognize published item references without treating body prose or a
+ * prepared release as publication. With no tags, use the dated file headings
+ * and tracker milestone ownership, if available. */
+export function publishedChangelogItems(options: GenerateChangelogOptions): { items: ReadonlySet<PmItem>; newestDate: string | undefined } {
+  const items = new Set<PmItem>();
+  const path = options.changelogPath && resolve(options.gitCwd ?? process.cwd(), options.changelogPath);
+  if (!path) return { items, newestDate: undefined };
+  const existing = existsSync(path) ? readFileSync(path, "utf8") : undefined;
+  const tagHistory = options.releaseWindows?.some(window => window.releaseTag && !window.pending && !window.trackerMilestone)
+    || options.dependencySinceRef || options.dependencyUntilRef;
+  const committed = options.gitCwd && tagHistory ? readCommittedChangelog(options.gitCwd, "HEAD", path) : undefined;
+  const sources = new Set([existing, committed].filter(markdown => markdown !== undefined));
+  const pending = preparedReleaseHeading(options.releaseWindows)
+    ?? (options.pendingRelease && options.version ? options.version : undefined);
+  const pendingKey = pending && normalizeReleaseHeadingKey(pending);
+  const keys = new Set(options.releaseWindows?.filter(window => !window.pending && window.releaseTag)
+    .map(window => normalizeReleaseHeadingKey(window.heading)));
+  const released = [...sources].flatMap(markdown => changelogBlocks(
+    markdown, RENDERING_VERSION, configuredTitleEnd(markdown, options.title, RENDERING_VERSION), keys,
+  )).filter(block => block.key && block.key !== pendingKey
+    && (keys.has(block.key) || /^\d+(?:\.\d+)+(?:[-+][\w.+-]+)?$/u.test(block.key)));
+  const dates = released.map(block => / - (\d{4}-\d{2}-\d{2})$/u.exec(block.heading)?.[1]).filter(date => date !== undefined);
+  const newestDate = dates.sort().at(-1);
+  const references = new Set<string>();
+  for (const block of released) {
+    for (const node of parseMarkdownBlocks(block.markdown).blocks) {
+      if (node.type !== "list") continue;
+      for (const entry of node.children) {
+        const paragraph = entry.children[0];
+        if (paragraph?.type !== "paragraph") continue;
+        for (const part of paragraph.children) {
+          if (part.type === "link") {
+            const id = /\/([^/]+)\.toon$/u.exec(part.url)?.[1];
+            if (id) references.add(`toon:${id}`);
+            else references.add(part.url);
+          }
+          if (part.type === "text") {
+            for (const [, id] of part.value.matchAll(/ \(([^()]+)\)/gu)) references.add(`label:${id}`);
+          }
+        }
+      }
+    }
+  }
+  for (const item of options.items) {
+    if (!item.id) continue;
+    const source = parseGithubProvenance(item.tags);
+    if (references.has(`label:${item.id}`) || references.has(`toon:${encodeItemPathSegment(item.id)}`)
+      || (source && references.has(`https://github.com/${source.owner}/${source.repo}/issues/${source.number}`))) items.add(item);
+  }
+  return { items, newestDate };
+}
+
 /** Extract generated release blocks for the legacy prepend planner. */
 function extractReleaseSections(markdown: string, version: RenderingVersion, preamblePrefix: number) {
   return changelogBlocks(markdown, version, preamblePrefix).filter(section => section.key !== undefined).map(section => ({
@@ -2031,6 +2145,7 @@ function updateChangelogBlocks(
   version: RenderingVersion,
   preparedBlock: { heading: string; selectedEmpty: boolean } | undefined,
   orderedWindows: readonly ChangelogReleaseWindow[] | undefined,
+  publishedBlocks: ReadonlyMap<string, ChangelogBlock>,
   releaseCheck: TaggedReleaseCheck | undefined,
 ): MergeChangelogResult {
   const ending = existing.match(/\r\n|[\n\r]/u)?.[0] ?? "\n";
@@ -2049,7 +2164,7 @@ function updateChangelogBlocks(
   const windowOrder = new Map(orderedWindows?.map((window, index) => [normalizeReleaseHeadingKey(atxHeadingText(window.heading)), index]));
   const knownKeys = new Set([...incoming.map(section => section.key), draftKey, ...windowOrder.keys()]);
   const previous = changelogBlocks(existing, version, preamblePrefix, knownKeys);
-  if (!previous.length && !titlePending) {
+  if (!previous.length && !titlePending && !publishedBlocks.size) {
     if (mode === "replace") return replaceChangelog(existing, generated);
     const merged = mergeChangelogContent(existing, generated, { title }, version);
     return { ...merged, markdown: withFileEnding(merged.markdown) };
@@ -2057,23 +2172,29 @@ function updateChangelogBlocks(
 
   const existingKeys = new Set(previous.map(section => section.key));
   const additions = incoming.filter(section => section === prepared || section.key === UNRELEASED_HEADING_KEY || !existingKeys.has(section.key));
+  for (const [key, block] of publishedBlocks) {
+    if (existingKeys.has(key)) continue;
+    const index = additions.findIndex(section => section.key === key);
+    if (index >= 0) additions[index] = block;
+    else additions.push(block);
+  }
   const hasPending = incoming.some(section => section.key === UNRELEASED_HEADING_KEY);
   const promote = incoming[0] && !hasPending && !existingKeys.has(incoming[0].key);
   const replacePending = mode === "replace" || hasPending || promote;
   const omittedPending = titlePending && (replacePending
     || isEmptyUnreleasedBody(existing.slice(titlePending.headingEnd, titlePending.end))) ? titlePending : undefined;
+  const verified = new Set<string>();
   const retained = previous.filter(section => {
-    if (section.key !== undefined && releaseCheck?.omittedKeys.has(section.key)) return false;
+    if (section.key !== undefined && releaseCheck?.headings.has(section.key)) {
+      if (verified.has(section.key) || releaseCheck.omittedKeys.has(section.key)) return false;
+      verified.add(section.key);
+    }
     // Match the prepared version even when its existing heading has a stale date.
     if (draftKey !== undefined && section.key === draftKey) return false;
     if (section.key !== UNRELEASED_HEADING_KEY) return true;
     if (replacePending) return false;
     return !isEmptyUnreleasedBody(existing.slice(section.headingEnd, section.end));
   });
-  if (windowOrder.size === 0) {
-    additions.sort((left, right) => Number(right.key === UNRELEASED_HEADING_KEY)
-      - Number(left.key === UNRELEASED_HEADING_KEY) || compareVersionStrings(right.key!, left.key!));
-  }
   /** Use the caller's order where both releases are known, with version order for unlisted history. */
   const precedes = (left: string, right: string): boolean => {
     const leftIndex = windowOrder.get(left);
@@ -2081,6 +2202,10 @@ function updateChangelogBlocks(
     if (leftIndex !== undefined && rightIndex !== undefined) return leftIndex < rightIndex;
     return right !== UNRELEASED_HEADING_KEY && (left === UNRELEASED_HEADING_KEY || compareVersionStrings(left, right) > 0);
   };
+
+  if (windowOrder.size === 0 || publishedBlocks.size) {
+    additions.sort((left, right) => precedes(left.key!, right.key!) ? -1 : Number(precedes(right.key!, left.key!)));
+  }
 
   const priorPreamble = existing.slice(0, previous[0]?.index ?? existing.length);
   const retainedPreamble = omittedPending
@@ -2113,8 +2238,12 @@ function updateChangelogBlocks(
     const section = additions[index++]!;
     const separator = separatorBeforeRelease(parts.at(-1)!, ending);
     planned.set(parts.length, { heading: section.heading, offset: separator.length });
-    parts.push(separator + withFileEnding(trimMarkdownBlankLinesAtEnd(section.markdown))
-      + ending.repeat(hasNext ? 2 : 1));
+    if (publishedBlocks.get(section.key!) === section) {
+      parts.push(separator + section.markdown);
+    } else {
+      parts.push(separator + withFileEnding(trimMarkdownBlankLinesAtEnd(section.markdown))
+        + ending.repeat(hasNext ? 2 : 1));
+    }
   };
   for (const [position, section] of previous.entries()) {
     if (position === trailingAppendix) {
@@ -2127,8 +2256,9 @@ function updateChangelogBlocks(
     if (section.key !== undefined) {
       while (index < additions.length && precedes(additions[index]!.key!, section.key)) insert(true);
     }
-    const expected = incomingByKey.get(section.key);
-    const tagged = expected && releaseCheck?.headings.has(expected.heading);
+    const published = section.key === undefined ? undefined : releaseCheck?.published.get(section.key);
+    const expected = published ?? incomingByKey.get(section.key);
+    const tagged = section.key !== undefined && releaseCheck?.headings.has(section.key);
     if (!expected || !(tagged || (releaseCheck && mode === "prepend"))) {
       if (section.key !== undefined) planned.set(parts.length, { heading: section.heading, offset: 0 });
       parts.push(section.markdown);
@@ -2138,7 +2268,7 @@ function updateChangelogBlocks(
     const headingLength = expected.headingEnd - expected.index;
     const generatedHeading = expected.markdown.slice(0, headingLength);
     const headingMatches = !tagged || sameChangelogText(existingHeading, generatedHeading)
-      || existingHeading === releaseCheck?.headings.get(expected.heading);
+      || (!published && existingHeading === releaseCheck?.headings.get(section.key!));
     // Compare the body without its block separator, preserving hard-break bytes.
     const body = existing.slice(section.headingEnd, section.end);
     const expectedBody = trimMarkdownBlankLinesAtEnd(expected.markdown.slice(headingLength));
@@ -3363,7 +3493,7 @@ export function explainChangelogSelection(options: GenerateChangelogOptions): Ch
     : filterItemsByTime(afterStatus, {
         since: options.since,
         until: options.until,
-      });
+      }, options.lateRecordedClosures);
   const afterTimeRefs = new Set(afterTime);
   const excludedByTime = hasReleaseWindows
     ? []
@@ -3641,7 +3771,8 @@ function compareItemText(left: string, right: string): number {
  * without completion fields use code-unit text ties; completed entries retain
  * their existing locale comparisons. Metadata writes must never affect this order;
  * release-window placement continues to use {@link itemTimestamp}. */
-function compareItems(a: PmItem, b: PmItem, renderingVersion: RenderingVersion = RENDERING_VERSION): number {
+function compareItems(a: PmItem, b: PmItem, renderingVersion: RenderingVersion = RENDERING_VERSION,
+  lateRecordedClosures?: ReadonlyMap<PmItem, string>): number {
   if (!RENDERING_PROFILES[renderingVersion].completionOrder) {
     const aTime = Date.parse(itemTimestamp(a) ?? "");
     const bTime = Date.parse(itemTimestamp(b) ?? "");
@@ -3651,8 +3782,8 @@ function compareItems(a: PmItem, b: PmItem, renderingVersion: RenderingVersion =
   const aCompletion = resolveCompletionTimestamp({ completed_at: a.completed_at, closed_at: a.closed_at });
   const bCompletion = resolveCompletionTimestamp({ completed_at: b.completed_at, closed_at: b.closed_at });
   if (aCompletion.resolved !== bCompletion.resolved) return aCompletion.resolved ? -1 : 1;
-  const aDate = Date.parse((aCompletion.resolved ? aCompletion.timestamp : a.created_at) ?? "");
-  const bDate = Date.parse((bCompletion.resolved ? bCompletion.timestamp : b.created_at) ?? "");
+  const aDate = Date.parse(lateRecordedClosures?.get(a) ?? (aCompletion.resolved ? aCompletion.timestamp : a.created_at) ?? "");
+  const bDate = Date.parse(lateRecordedClosures?.get(b) ?? (bCompletion.resolved ? bCompletion.timestamp : b.created_at) ?? "");
   const aTime = Number.isNaN(aDate) ? -Infinity : aDate;
   const bTime = Number.isNaN(bDate) ? -Infinity : bDate;
   if (aTime !== bTime) {

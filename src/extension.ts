@@ -38,7 +38,7 @@ import {
   resolveReleaseContext,
   resolveReleaseTagWindowResolution,
 } from "./release-context.ts";
-import { resolveGitReleaseHistory } from "./release-membership.ts";
+import { resolveGitReleaseHistory, resolveLateRecordedClosures } from "./release-membership.ts";
 import type { ChangelogEntryFrom, ChangelogGroupBy, ChangelogItemRefStyle, ChangelogSectionBy, GenerateChangelogOptions, PmItem } from "./types.ts";
 
 /** Resolve the argv prefix that launches the installed PM JavaScript entry,
@@ -411,6 +411,7 @@ export default defineExtension({
           const history = resolveTrackerReleaseHistory(await readReleaseMilestones(new DirectoryReleaseMilestoneStore(ctx.pm_root)), items, generationOptions.statusRegistry);
           Object.assign(generationOptions, history);
         }
+        generationOptions.lateRecordedClosures = await resolveLateRecordedClosures(generationOptions, ctx.pm_root);
         if (allReleaseTags) {
           try {
             Object.assign(generationOptions, await resolveGitReleaseHistory(generationOptions, ctx.pm_root));
@@ -707,6 +708,9 @@ export default defineExtension({
         dependencyUntilRef: releaseContext.releaseTag,
         dependencyCutoff: untilOption,
       };
+      generationOptions.lateRecordedClosures = await resolveLateRecordedClosures({
+        ...generationOptions, changelogPath: resolve("CHANGELOG.md"),
+      }, ctx.pm_root);
       withRequestedReleaseDiagnostics(() => assertRequestedRelease(generationOptions), "export");
       const generated = createChangelog(generationOptions);
 

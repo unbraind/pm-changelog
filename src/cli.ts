@@ -53,7 +53,7 @@ import {
   resolveReleaseContext,
   resolveReleaseTagWindowResolution,
 } from "./release-context.ts";
-import { resolveGitReleaseHistory } from "./release-membership.ts";
+import { resolveGitReleaseHistory, resolveLateRecordedClosures } from "./release-membership.ts";
 import type {
   ChangelogEntryFrom,
   ChangelogGroupBy,
@@ -343,6 +343,9 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
   if (milestoneRoot) {
     const history = resolveTrackerReleaseHistory(await readReleaseMilestones(new DirectoryReleaseMilestoneStore(milestoneRoot)), items, generationOptions.statusRegistry);
     Object.assign(generationOptions, history);
+  }
+  if (!options.input && !options.stdin) {
+    generationOptions.lateRecordedClosures = await resolveLateRecordedClosures(generationOptions, trackerRoot);
   }
   if (options.allReleaseTags && !options.input && !options.stdin) {
     Object.assign(generationOptions, await resolveGitReleaseHistory(

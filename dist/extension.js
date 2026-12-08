@@ -13,7 +13,7 @@ import { PENDING_ONLY_MESSAGE, PENDING_ONLY_REMEDY, canonicalRegenerationOptions
 import { describeCheckDrift } from "./check-diagnostics.js";
 import { RENDERING_VERSION, PREVIOUS_RENDERING_VERSION, assertRequestedRelease, requestedReleaseSuppressed, MissingRequestedReleaseError, buildChangelogDocument, createChangelog, createChangelogSummary, explainChangelogSelection, formatSummaryLine, lintChangelogEntries, parseChangelogEntryFrom, mergeChangelog, resolveInstalledPmCommand, suggestSemver, writeChangelog } from "./generator.js";
 import { MissingTagHistoryError, resolveGenerationReleaseWindows, resolveReleaseContext, resolveReleaseTagWindowResolution, } from "./release-context.js";
-import { resolveGitReleaseHistory } from "./release-membership.js";
+import { resolveGitReleaseHistory, resolveLateRecordedClosures } from "./release-membership.js";
 /** Resolve the argv prefix that launches the installed PM JavaScript entry,
  * bypassing npm and Bun shims on Windows. */
 function extensionRegenerationInvocation(pmRoot, json, platform = process.platform) {
@@ -336,6 +336,7 @@ export default defineExtension({
                     const history = resolveTrackerReleaseHistory(await readReleaseMilestones(new DirectoryReleaseMilestoneStore(ctx.pm_root)), items, generationOptions.statusRegistry);
                     Object.assign(generationOptions, history);
                 }
+                generationOptions.lateRecordedClosures = await resolveLateRecordedClosures(generationOptions, ctx.pm_root);
                 if (allReleaseTags) {
                     try {
                         Object.assign(generationOptions, await resolveGitReleaseHistory(generationOptions, ctx.pm_root));
@@ -625,6 +626,9 @@ export default defineExtension({
                 dependencyUntilRef: releaseContext.releaseTag,
                 dependencyCutoff: untilOption,
             };
+            generationOptions.lateRecordedClosures = await resolveLateRecordedClosures({
+                ...generationOptions, changelogPath: resolve("CHANGELOG.md"),
+            }, ctx.pm_root);
             withRequestedReleaseDiagnostics(() => assertRequestedRelease(generationOptions), "export");
             const generated = createChangelog(generationOptions);
             const outputPath = stringOption(ctx.options, "output", "output");

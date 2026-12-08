@@ -3,10 +3,52 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
-import { parseItemDocument, readSettingsWithMetadata, SETTINGS_DEFAULTS } from "@unbrained/pm-cli/sdk";
+import { getHistoryPath, parseItemDocument, readHistorySnapshot, readSettingsWithMetadata, SETTINGS_DEFAULTS } from "@unbrained/pm-cli/sdk";
 
-import { sourceReleaseSections } from "./generator.ts";
+import { defaultDoneStatuses, isDoneStatus, normalizeChangelogStatus } from "./closure-policy.ts";
+import { publishedChangelogItems, sourceReleaseSections } from "./generator.ts";
+import { resolveReleaseTagWindows } from "./release-context.ts";
 import type { GenerateChangelogOptions, PmItem } from "./types.ts";
+
+/** Read the transition that actually recorded each backdated completion. A
+ * comment, repair note or later import that leaves status unchanged is not a
+ * new close. This read needs a tracker, not a Git repository. */
+export async function resolveLateRecordedClosures(options: GenerateChangelogOptions, pmRoot: string): Promise<ReadonlyMap<PmItem, string>> {
+  const { items: published, newestDate } = publishedChangelogItems(options);
+  // For a single release, look only at tags up to its lower bound. A newer
+  // tag must not change the selection of notes for an older requested version.
+  const priorTag = options.dependencySinceRef && options.gitCwd
+    ? Date.parse(options.since ?? "") : NaN;
+  const windows = options.releaseWindows ?? (Number.isFinite(priorTag)
+    ? resolveReleaseTagWindows({ cwd: options.gitCwd, includeUnreleased: false }) : []);
+  const bounds = windows.map(window => Date.parse(window.until ?? ""))
+    .filter(bound => Number.isFinite(bound) && (!Number.isFinite(priorTag) || bound <= priorTag))
+    .sort((left, right) => left - right);
+  if (!bounds.length) bounds.push(Date.parse(options.since ?? newestDate ?? ""));
+  const recorded = new Map<PmItem, string>();
+  const doneStatuses = new Set(defaultDoneStatuses(options));
+  for (const item of options.items) {
+    if (!item.id || !item.closed_at || !isDoneStatus(item, options) || published.has(item)) continue;
+    const external = Date.parse(item.closed_at);
+    const boundary = bounds.find(bound => external <= bound);
+    if (boundary === undefined) continue;
+    const membership = options.releaseMembership?.get(item.id);
+    if (membership && options.releaseWindows?.some(window => window.heading === membership && window.trackerMilestone)) continue;
+    const { entries } = await readHistorySnapshot(getHistoryPath(pmRoot, item.id), item.id);
+    let done = false;
+    let timestamp: string | undefined;
+    for (const entry of entries) {
+      for (const patch of entry.patch) {
+        if (patch.path !== "/metadata/status") continue;
+        const nextDone = doneStatuses.has(normalizeChangelogStatus(patch.value, options));
+        if (nextDone && !done) timestamp = entry.ts;
+        done = nextDone;
+      }
+    }
+    if (done && timestamp && Date.parse(timestamp) > boundary) recorded.set(item, timestamp);
+  }
+  return recorded;
+}
 
 /** Immutable Git blob identity and the SDK parser format selected by its path. */
 export interface ReleaseItemBlob {

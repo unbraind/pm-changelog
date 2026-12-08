@@ -162,6 +162,7 @@ test("tag-based file checks verify released bytes without checking pending notes
     for (const options of [
       { ...base, releaseWindows: [], dependencyUntilRef: releaseTag },
       { ...base, releaseWindows: [window] },
+      { ...base, releaseWindows: [{ ...window, heading: window.heading + " " }] },
       { ...base, releaseWindows: [{ ...window, trackerMilestone: true as const }] },
     ]) {
       const current = createChangelog(options).markdown;
