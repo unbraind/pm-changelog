@@ -316,6 +316,43 @@ export interface GeneratedChangelog {
 export type ChangelogOutputMode = "replace" | "prepend";
 /** What full generation would do to the destination file. */
 export type ChangelogMergeAction = "created" | "inserted" | "replaced" | "unchanged";
+/** Scope and excerpt options for the public Markdown drift diagnostic. */
+export interface ChangelogDriftOptions {
+    /** Include Unreleased and prepared notes, like --check-pending. Defaults to false. */
+    checkPending?: boolean;
+    /** Also treat this release heading (without the Markdown marker) as pending. */
+    pendingReleaseHeading?: string;
+    /** Withhold anonymous row excerpts containing links, like --no-check-diff. */
+    hideRowLinks?: boolean;
+}
+/** Observable kind of drift, independent of check exit status or rendering version. */
+export type ChangelogDriftVerdict = "order_only" | "membership_changed" | "membership_uncertain" | "other";
+/** One-based bullet position across all groups within the indicated release. */
+export type ChangelogDriftPosition = {
+    section: string;
+    row: number;
+};
+/** Sampled bullet movement within or between releases. */
+export type ChangelogDriftRow = {
+    /** Primary explicit TOON ID, or null for a row matched by text. */
+    item: string | null;
+    /** Explicit IDs when multiple IDs identify the same move. */
+    items?: string[];
+    /** Bounded excerpt for a move without an explicit ID. */
+    text?: string;
+    before: ChangelogDriftPosition;
+    after: ChangelogDriftPosition;
+};
+/** JSON-serializable observation of drift between two rendered changelogs. */
+export interface ChangelogDriftResult {
+    verdict: ChangelogDriftVerdict;
+    /** True when at least one item addition or removal is confirmed. */
+    membership_changed: boolean;
+    /** Bounded sample of changed release headings. */
+    changed_releases: string[];
+    /** Bounded sample of moved bullets, including cross-release moves. */
+    rows: ChangelogDriftRow[];
+}
 /** Settings for splicing a generated section into existing markdown. */
 export interface MergeChangelogOptions {
     title?: string;
