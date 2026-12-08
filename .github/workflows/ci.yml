@@ -205,6 +205,10 @@ jobs:
         if: steps.changes.outputs.code == 'true'
         run: npm run build
 
+      - name: Test release preparation and explicit pm launchers
+        if: steps.changes.outputs.code == 'true'
+        run: node --test --test-concurrency=2 test/release-prepare.test.ts test/pm-bin.test.ts
+
       - name: Run copied commands in Windows PowerShell
         if: steps.changes.outputs.code == 'true'
         run: node --test --test-concurrency=2 "--test-name-pattern=regeneration model|registered generate checks|real non-git tracker. a current-rendering reorder|standalone diagnostics withhold|win32 regeneration|Windows regeneration streams|regeneration screens credentials|copied-command fixtures|documented drift proof|regeneration preserves ordinary titles|scoped Windows replay paths|quoted regeneration runs" test/check-generator-drift.test.ts

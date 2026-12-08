@@ -285,10 +285,16 @@ completeness, so when replacing a full changelog, supply all intended history.
 To recover from a refused PM envelope, re-read the chosen scope without paging,
 omissions, or output compaction rather than discarding its receipts.
 
-Use a pinned or wrapped pm executable:
+Use `--pm-bin` to select a pinned or wrapped pm command. It accepts a directly
+executable program (including POSIX executable wrappers), or a `.js`, `.mjs`
+or `.cjs` entry file. JavaScript entries run through the same Node runtime as
+pm-changelog and do not need execute permission. Relative entry paths resolve
+against `--pm-cwd` when supplied, or the current directory otherwise.
+Windows `.cmd` and `.bat` shims are not supported. Point at the underlying
+JavaScript entry instead, for example:
 
 ```bash
-npx pm-changelog --pm-bin ./node_modules/.bin/pm --mode prepend --version "$GITHUB_REF_NAME"
+npx pm-changelog --pm-bin ./node_modules/@unbrained/pm-cli/dist/cli.js --mode prepend --version 1.2.0
 ```
 
 Pass runner-specific arguments and a working directory:
@@ -557,7 +563,7 @@ and its history untouched in the tracker. Both flags are reported by `--explain`
 | `--input <file>` | - | Read pm JSON from a file |
 | `--stdin` | false | Read pm JSON from stdin |
 | `--pm-root <dir>` | - | Run an unbounded `pm --pm-path <dir> --output-budget unbounded --output-limit unbounded list --all --json` read |
-| `--pm-bin <file>` | `pm` | pm executable to run |
+| `--pm-bin <file>` | installed pm | Native executable or JavaScript entry (.js, .mjs, .cjs) |
 | `--pm-arg <arg>` | - | Extra global argument passed before the canonical list command; repeat for multiple args. Forwarded SDK `--path` / `--pm-path` selectors also select status roles, link checks and git release history. |
 | `--pm-cwd <dir>` | - | Working directory for running pm |
 | `--version <version>` | `Unreleased` | Version heading for the standalone CLI |

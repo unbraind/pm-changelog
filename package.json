@@ -71,7 +71,7 @@
     "verify:release-changelog-date": "node scripts/verify-release-changelog-date.ts",
     "verify:release-publish-attestation": "node scripts/verify-release-publish-attestation.ts",
     "pack:scan": "node scripts/verify-package.ts",
-    "release:prepare": "node scripts/sync-version.ts \"$npm_package_version\" && PM_AUTHOR=release-changelog PM_TELEMETRY_SOURCE_CONTEXT=automation node scripts/attribute-rendering-release.ts \"$npm_package_version\" \"$(git rev-parse HEAD)\""
+    "release:prepare": "node scripts/release-prepare.ts"
   },
   "pm": {
     "aliases": [

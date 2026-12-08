@@ -8,9 +8,9 @@ import { normalizeUnicodeText } from "./output-unicode.ts";
 import { readContractChange } from "./contract-changes.ts";
 import type { ChangelogClaimSource } from "./types.ts";
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, relative, resolve, sep } from "node:path";
+import { dirname, extname, relative, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
 import { inspectCompleteListResult, resolveCompletionTimestamp } from "@unbrained/pm-cli/sdk";
@@ -1001,6 +1001,31 @@ export function resolveInstalledPmCommand(
   }
 }
 
+/** Explain refusals without suggesting an implicit shell fallback for shims. */
+function invalidPmBin(path: string, reason: string): Error {
+  return new Error(`Cannot launch --pm-bin ${JSON.stringify(path)}: ${reason}. Use a native executable or a .js, .mjs, or .cjs entry (for installed pm, node_modules/@unbrained/pm-cli/dist/cli.js).`);
+}
+
+/** Keep direct executable lookup, but launch explicit JavaScript entries with Node. */
+function resolveExplicitPmCommand(path: string, cwd: string | undefined): PmCommand {
+  const extension = extname(path).toLowerCase();
+  if (/^\.(cmd|bat)$/.test(extension)) {
+    throw invalidPmBin(path, "Windows .cmd and .bat shims are not supported");
+  }
+  if (/^\.[cm]?js$/.test(extension)) {
+    const entry = resolve(cwd ?? process.cwd(), path);
+    let isFile: boolean;
+    try {
+      isFile = statSync(entry).isFile();
+    } catch {
+      throw invalidPmBin(path, "the JavaScript entry is missing or cannot be accessed");
+    }
+    if (!isFile) throw invalidPmBin(path, "the JavaScript entry is not a file");
+    return { bin: process.execPath, argsPrefix: [entry] };
+  }
+  return { bin: path, argsPrefix: [] };
+}
+
 /**
  * Read every item from a pm workspace by invoking the real pm CLI.
  *
@@ -1014,24 +1039,21 @@ export function resolveInstalledPmCommand(
  * into a parse error that reads like corruption.
  */
 export function readPmItems(options: ReadPmItemsOptions = {}): PmItem[] {
-  let pmBin = options.pmBin;
-  let args = buildPmListArgs(options);
-  if (pmBin === undefined) {
-    if (resolvedPmCommand === undefined) {
-      resolvedPmCommand = resolveInstalledPmCommand();
-    }
-    pmBin = resolvedPmCommand.bin;
-    args = [...resolvedPmCommand.argsPrefix, ...args];
-  }
+  const { bin, argsPrefix } = options.pmBin === undefined
+    ? (resolvedPmCommand ??= resolveInstalledPmCommand())
+    : resolveExplicitPmCommand(options.pmBin, options.cwd);
+  const args = [...argsPrefix, ...buildPmListArgs(options)];
+  const displayBin = options.pmBin ?? bin;
 
-  const result = spawnSync(pmBin, args, {
+  const result = spawnSync(bin, args, {
     cwd: options.cwd,
     env: options.env,
     encoding: "utf-8",
     maxBuffer: options.maxBuffer ?? DEFAULT_PM_JSON_MAX_BUFFER,
   });
+  if (result.error) throw invalidPmBin(displayBin, result.error.message);
   if (result.status !== 0) {
-    throw new Error(result.stderr || `${pmBin} list --all --json failed`);
+    throw new Error(result.stderr || `${displayBin} list --all --json failed`);
   }
 
   const items = parseListAllItemsJson(result.stdout);
@@ -1041,7 +1063,7 @@ export function readPmItems(options: ReadPmItemsOptions = {}): PmItem[] {
   // registrations. Reuse its wrapper, cwd and environment; schema rejects
   // the list-only universal output controls.
   const listIndex = args.lastIndexOf("list");
-  const schema = spawnSync(pmBin, [...schemaCommandPrefix(args.slice(0, listIndex)), "schema", "list", "--json"], {
+  const schema = spawnSync(bin, [...schemaCommandPrefix(args.slice(0, listIndex)), "schema", "list", "--json"], {
     cwd: options.cwd, env: options.env, encoding: "utf-8",
     maxBuffer: options.maxBuffer ?? DEFAULT_PM_JSON_MAX_BUFFER,
   });

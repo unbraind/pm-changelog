@@ -1111,7 +1111,7 @@ Options:
   -i, --input <file>        Read pm JSON from a file instead of running pm
       --stdin               Read pm JSON from stdin
       --pm-root <dir>       pm project root for an unbounded whole-tracker list read
-      --pm-bin <file>       pm executable to run (default: pm)
+      --pm-bin <file>       pm executable or JavaScript entry (default: installed pm)
       --pm-arg <arg>        Extra global argument passed before the canonical list command (repeatable)
       --pm-cwd <dir>        Working directory for running pm
       --title <text>        Changelog title (default: Changelog)
