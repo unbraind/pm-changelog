@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test, type TestContext } from "node:test";
+import { readPmItems } from "../src/generator.ts";
 import { removeGitFixture } from "./git-fixture.ts";
 import { childEnvironment } from "./support/child-environment.ts";
 
@@ -21,6 +22,10 @@ function fixture(t: TestContext) {
     /** Run the pinned PM against the disposable non-Git tracker. */
     runPm(args: string[]) {
       return execFileSync(process.execPath, [pm, ...args], { cwd, env: childEnvironment(env), stdio: "pipe" });
+    },
+    /** Exercise the source reader measured by the release coverage gate. */
+    read(bin: string) {
+      return readPmItems({ pmBin: bin, cwd, env: childEnvironment(env) });
     },
     /** Invoke the built standalone CLI from outside the launcher's working directory. */
     run(bin: string, args: string[] = []) {
@@ -67,6 +72,7 @@ test("explicit --pm-bin refuses Windows .cmd and .bat shims with an actionable d
     assert.ok(result.stderr.includes(JSON.stringify(entry)), result.stderr);
     assert.match(result.stderr, /Windows \.cmd and \.bat shims are not supported/);
     assert.match(result.stderr, /native executable or a \.js, \.mjs, or \.cjs entry.*@unbrained\/pm-cli\/dist\/cli\.js/);
+    assert.throws(() => f.read(entry), { message: result.stderr.trim() });
     assert.equal(existsSync(marker), false);
   }
 });
@@ -80,5 +86,6 @@ test("explicit --pm-bin diagnoses missing and unsupported paths by name", (t) =>
     assert.equal(result.status, 1, result.stderr);
     assert.ok(result.stderr.includes(JSON.stringify(entry)), result.stderr);
     assert.match(result.stderr, /Use a native executable or a \.js, \.mjs, or \.cjs entry/);
+    assert.throws(() => f.read(entry), { message: result.stderr.trim() });
   }
 });
