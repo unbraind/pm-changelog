@@ -233,6 +233,22 @@ test("the published header date wins even when only the tag date differs", async
   const refused = cli("--check-pending");
   assert.equal(refused.status, 1, refused.stderr);
   assert.equal(readFileSync(output, "utf8"), tampered);
+
+  // Recovery must insert the newer release first, whether the fresh render
+  // includes that section or appends its snapshot after the older candidate.
+  for (const includeEmpty of [false, true]) {
+    writeFileSync(output, "# Changelog\n");
+    const recovered = writeChangelog({
+      output, gitCwd: cwd, includeEmpty,
+      items: [{ id: "older", title: "Older backfill", status: "closed", release: "v2021.12.2" }],
+      releaseWindows: [
+        { heading: "2021.12.4 - 2021-12-05", releaseTag: "v2021.12.4" },
+        { heading: "2021.12.2 - 2021-12-02", releaseTag: "v2021.12.2" },
+      ],
+    });
+    assert.match(recovered.markdown, /## 2021\.12\.4 - 2021-12-04\n\nNo changes\.\n+## 2021\.12\.2 - 2021-12-02\n/u);
+    assert.equal(readFileSync(output, "utf8"), recovered.markdown);
+  }
 });
 
 test("published references come from released list entries, not drafts or code", (t) => {
