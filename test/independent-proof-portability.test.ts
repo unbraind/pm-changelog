@@ -63,7 +63,7 @@ const cases = [
   { script: "prove-contract-changes-revert.ts", rule: "shared entry-source policy", target: "src/generator.ts", identity: "rule" },
   { script: "prove-agent-contract-drift-revert.ts", rule: "complete release replay", target: "src/agent-contract-drift.ts", identity: "rule" },
   { script: "prove-agent-contract-drift-revert.ts", rule: "producer bounds", target: "src/agent-contract-drift.ts", identity: "rule" },
-  { script: "prove-stable-fixture-hygiene.ts", rule: "stale-packed-dist", target: "scripts/accept-stable-review.ts", identity: "mutation" },
+  { script: "prove-stable-fixture-hygiene.ts", rule: "stale-packed-dist", target: "scripts/packed-proof-fixture.ts", identity: "mutation" },
 ];
 
 for (const { script, rule, target, identity } of cases) {
