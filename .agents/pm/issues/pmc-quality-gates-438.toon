@@ -6,10 +6,10 @@ status: open
 priority: 2
 tags[1]: "gh:unbraind/pm-changelog#438"
 created_at: "2026-12-09T10:58:42.669Z"
-updated_at: "2026-12-09T11:40:35.057Z"
+updated_at: "2026-12-09T11:45:49.458Z"
 author: codex-agent
 acceptance_criteria: Both canonical gates pass at unchanged policy and run in the release gate. Tests and coverage pass without behavior or changelog changes.
-comments[8]{created_at,author,text}:
+comments[9]{created_at,author,text}:
   "2026-12-09T10:58:46.834Z",codex-agent,"Plan: measure both gates before refactoring, preserve the line classifiers and changelog output, then run focused checks and existing release gates and verify the pushed head."
   "2026-12-09T10:59:15.090Z",codex-agent,"Baseline: changelog check passed. ESLint measured 28 errors and zero warnings. Duplication measured 228 clone pairs, 1450 of 44762 lines across 166 files (3.239%). The existing pm-ops pin exports both gates; added its optional runner peers at the reference package versions."
   "2026-12-09T11:19:40.358Z",codex-agent,"Both gates pass at the canonical settings: ESLint 28 to 0 errors, jscpd 228 to 0 clone pairs (181 sources after extraction). Revert proof: with only the package release-check steps removed in an isolated copy, the new wiring assertion failed and the four other package metadata tests passed. The intact wiring passed all five."
@@ -18,6 +18,7 @@ comments[8]{created_at,author,text}:
   "2026-12-09T11:36:08.127Z",codex-agent,The first PR-depth release sweep found the structural test for explicit subprocess telemetry opt-outs. The shared Git fixture calls now use childEnvironment at the launch boundary and the focused policy file passes 3/3. This changes fixture isolation only.
   "2026-12-09T11:36:11.538Z",codex-agent,Prepared for review with no workflow changes and the existing pm-ops pin. Exact-head status and local release gate results will be reported on the pull request. Leaving open for orchestrator verification.
   "2026-12-09T11:40:26.756Z",codex-agent,The first release sweep found the packed-staleness CRLF proof still mutating the old consumer-local build line. It now removes the same build call from its shared location in scripts/packed-proof-fixture.ts; the fixed/reverted/restored receipt and CRLF-byte assertions stay in place.
+  "2026-12-09T11:45:46.627Z",codex-agent,DeepScan findings 244673598 and 244673594 on the first PR head were an unused resolve import in test/generator.test.ts and an unused CLI constant in test/check-diff.test.ts. Removed both without changing any test calls or assertions. This review cleanup does not change compiled output.
 files[11]{path,scope}:
   package-lock.json,project
   package.json,project

@@ -13,7 +13,6 @@ import { createUnifiedDiff, DEFAULT_MAX_DIFF_LINES } from "../src/diff.ts";
 // All assertions are on captured stdout/stderr, so this is the exact surface
 // a CI gate sees.
 
-const CLI = join(process.cwd(), "src", "cli.ts");
 
 // The exact markdown `--input FIXTURE --version 1.2.0 --date 2026-05-28` emits.
 const GENERATED = expectedFixtureChangelog;
