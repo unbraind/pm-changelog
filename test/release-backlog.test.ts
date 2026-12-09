@@ -1,9 +1,9 @@
-import { initGitFixture, removeGitFixture } from "./git-fixture.ts";
+import { gitFixtureDirectory, initGitFixture } from "./git-fixture.ts";
+import { initializeHostFixture } from "./support/cli-fixture.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { childEnvironment } from "./support/child-environment.ts";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { runCreate } from "@unbrained/pm-cli/sdk";
@@ -19,14 +19,12 @@ function releaseSection(markdown: string, heading: string): string {
 }
 
 test("self-generation scripts preserve a same-day suffix and check the version date in a real tracker", async (t) => {
-  const cwd = mkdtempSync(join(tmpdir(), "pm-changelog-backlog-"));
-  t.after(() => removeGitFixture(cwd));
+  const cwd = gitFixtureDirectory(t, "pm-changelog-backlog-");
   const pmRoot = join(cwd, ".agents", "pm");
   const env = { ...process.env, PM_PATH: pmRoot, PM_GLOBAL_PATH: join(cwd, "global"), PM_AUTHOR: "test-agent", PM_TELEMETRY_DISABLED: "1", GITHUB_STEP_SUMMARY: join(cwd, "summary.md") };
   const cli = resolve("dist/cli.js");
   const pmCli = resolve("node_modules/@unbrained/pm-cli/dist/cli.js");
-  const initialized = spawnSync(process.execPath, [pmCli, "init", "--yes", "--agent-guidance", "skip"], { cwd, env: childEnvironment(env), encoding: "utf8" });
-  assert.equal(initialized.status, 0, initialized.stderr);
+  initializeHostFixture(pmCli, cwd, env, ["--yes", "--agent-guidance", "skip"]);
   initGitFixture(cwd, ["--quiet"]);
   writeFileSync(join(cwd, "package.json"), JSON.stringify({ name: "release-fixture", version: "2001.2.3-2" }));
   const created = await runCreate({ title: "Preserve the release date", type: "Issue", status: "closed", closeReason: "Keep the calendar day stable", createMode: "progressive" }, { path: pmRoot });

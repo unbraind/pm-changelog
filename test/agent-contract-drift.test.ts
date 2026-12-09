@@ -1,13 +1,14 @@
+import { createFacetFixture, trackerRowsWithBodies, initializeInstalledReportTracker, installedReportTracker } from "./support/tracker-fixture.ts";
+import { scratchDirectory } from "./support/scratch.ts";
+import { activateChangelogFixture, captureStdout, noGitEnvironment, readRegisteredReport, readReportFixture, reportEntrypoints, runNodeFixture } from "./support/cli-fixture.ts";
+import { random } from "./support/random.ts";
 import { testDepth } from "./support/depth.ts";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { childEnvironment } from "./support/child-environment.ts";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import test from "node:test";
-import { SETTINGS_DEFAULTS, canonicalDocument, listAllComplete, readSettings, resolveRuntimeStatusRegistry, runCreate, runFocus, runInit, runUpdate, runWithActiveExtensions, schemaAddStatus } from "@unbrained/pm-cli/sdk";
-import { activateExtensionForTest, decodeToon, runRegisteredCommandForTest } from "@unbrained/pm-cli/sdk/testing";
+import { SETTINGS_DEFAULTS, canonicalDocument, readSettings, resolveRuntimeStatusRegistry, runCreate, runFocus, runUpdate, runWithActiveExtensions, schemaAddStatus } from "@unbrained/pm-cli/sdk";
+import { decodeToon } from "@unbrained/pm-cli/sdk/testing";
 import { AgentContractDriftError, buildAgentContractDrift, buildAudienceContracts, createChangelog, formatAgentContractDrift, parseAgentContractRange, parseAgentObligation, readAgentContractDrift } from "../src/index.ts";
 import type { AgentContractDriftReport, AgentObligation, ChangeFacet, PmItem } from "../src/index.ts";
 import { runAgentContractDriftCli, runAgentContractDriftCommand } from "../src/agent-contract-command.ts";
@@ -169,46 +170,28 @@ test("every emitted number is checked; malformed reports refuse before serializa
   assert.throws(() => formatAgentContractDrift(report, "xml" as "json"), refusal("invalid_drift_report"));
 });
 
-/** Install the actual extension into an initialized plain directory, with explicit native scope. */
-async function tracker(cwd: string): Promise<string> {
-  const root = join(cwd, ".agents/pm");
-  await runInit("fixture", { path: root }, { defaults: true, agentGuidance: "skip" });
-  const target = join(root, "extensions/pm-changelog");
-  mkdirSync(target, { recursive: true }); cpSync(resolve("dist"), join(target, "dist"), { recursive: true });
-  cpSync(resolve("manifest.json"), join(target, "manifest.json"));
-  writeFileSync(join(target, "package.json"), JSON.stringify({ type: "module" }));
-  symlinkSync(resolve("node_modules"), join(target, "node_modules"), "junction");
-  return root;
-}
+
 
 test("real host, standalone and SDK agree without git and reject unusable guards before reads", async (t) => {
-  const cwd = mkdtempSync(join(tmpdir(), "pm-drift-cli-")); t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  const root = await tracker(cwd);
+  const { cwd, root } = await installedReportTracker(t, "pm-drift-cli-", "fixture");
   await runWithActiveExtensions({ path: root }, async () => {
-    for (const item of tenReleases()) await runCreate({ id: item.id, title: item.title, type: "Feature", status: "closed", closeReason: "Delivered fixture", release: item.release,
-      completedAt: "2026-10-28T00:00:00.000Z", createMode: "progressive", field: [`change_facets=${JSON.stringify(item.change_facets)}`],
-      unset: ["parent", "goal", "objective", "sprint", "assignee", "reviewer"] }, { path: root, author: "fixture" });
+    for (const item of tenReleases()) await createFacetFixture(root, "fixture", {
+      id: item.id, title: item.title, release: item.release, completedAt: "2026-10-28T00:00:00.000Z",
+    }, item.change_facets, "Delivered fixture");
   });
-  const expected = await readAgentContractDrift(root, range), before = (await listAllComplete({ includeBody: true }, { pmRoot: root })).items;
-  const bin = join(cwd, "bin"); mkdirSync(bin);
-  const env = { PATH: bin, PM_AUTHOR: "fixture", PM_GLOBAL_PATH: join(cwd, "global"), PM_PATH: root, DO_NOT_TRACK: "1", GIT_CEILING_DIRECTORIES: dirname(cwd) };
+  const expected = await readAgentContractDrift(root, range), before = await trackerRowsWithBodies(root);
+  const env = noGitEnvironment(cwd, { PM_AUTHOR: "fixture", PM_PATH: root });
   const args = ["--from", range.from, "--to", range.to];
-  for (const flags of [[], ["--json"], ["--format", "json"], ["--format", "toon"]]) for (const command of [
-    [resolve("dist/cli.js"), "drift", "--pm-root", root], [resolve("node_modules/@unbrained/pm-cli/dist/cli.js"), "--path", root, "changelog", "drift"],
-  ]) {
-    const result = spawnSync(process.execPath, [...command, ...args, ...flags], { cwd, env: childEnvironment(env), encoding: "utf8" });
-    assert.equal(result.status, 0, result.stderr);
-    assert.deepEqual(flags.includes("json") || flags.includes("--json") ? JSON.parse(result.stdout) : decodeToon(result.stdout), expected);
+  for (const flags of [[], ["--json"], ["--format", "json"], ["--format", "toon"]]) for (const command of reportEntrypoints(root, "drift")) {
+    assert.deepEqual(readReportFixture([...command, ...args, ...flags], cwd, env, flags.includes("json") || flags.includes("--json")), expected);
   }
-  const invalid = spawnSync(process.execPath, [resolve("dist/cli.js"), "drift", "--pm-root", root, ...args, "--format", "xml"], { cwd, env: childEnvironment(env), encoding: "utf8" });
+  const invalid = runNodeFixture([resolve("dist/cli.js"), "drift", "--pm-root", root, ...args, "--format", "xml"], cwd, env);
   assert.notEqual(invalid.status, 0); assert.match(invalid.stderr, /invalid_drift_options/);
-  const activation = await activateExtensionForTest(extension, { name: "pm-changelog", capabilities: ["commands", "schema", "importers", "renderers"] });
+  const activation = await activateChangelogFixture(extension);
   for (const json of [true, false]) {
-    const result = await runRegisteredCommandForTest(activation.commands, { command: "changelog drift", pmRoot: root, options: range, global: { json } });
-    const output = (result.result as { output: string }).output;
-    assert.deepEqual(json ? JSON.parse(output) : decodeToon(output), expected);
+    assert.deepEqual(await readRegisteredReport(activation.commands, { command: "changelog drift", pmRoot: root, options: range, global: { json } }, json), expected);
   }
-  const writes: string[] = []; t.mock.method(process.stdout, "write", (chunk: string | Uint8Array) => { writes.push(String(chunk)); return true; });
+  const writes = captureStdout(t);
   await runAgentContractDriftCli(["--help"]); assert.match(writes.pop()!, /no prose inference/);
   await runAgentContractDriftCli(["--pm-root", root, ...args]); assert.deepEqual(decodeToon(writes.pop()!), expected);
   await runAgentContractDriftCli(["--pm-root", root, ...args, "--json"]); assert.deepEqual(JSON.parse(writes.pop()!), expected);
@@ -216,14 +199,8 @@ test("real host, standalone and SDK agree without git and reject unusable guards
   await assert.rejects(() => runAgentContractDriftCommand("missing", { ...range, format: "xml" }), refusal("invalid_drift_options"));
   await assert.rejects(() => readAgentContractDrift("missing", { from: "bad", to: "bad" }), refusal("invalid_drift_options"));
   assert.equal(JSON.parse(cliTestSurface.errorMessage(new AgentContractDriftError("invalid_obligation", "Repair declarations."))).error.remedy, "Repair declarations.");
-  assert.deepEqual((await listAllComplete({ includeBody: true }, { pmRoot: root })).items, before);
+  assert.deepEqual(await trackerRowsWithBodies(root), before);
 });
-
-/** Repeatable independent operation generator; no dependency on implementation normalization. */
-function random(seed: number): () => number {
-  let state = seed;
-  return () => { state = (Math.imul(state, 1664525) + 1013904223) >>> 0; return state >>> 8; };
-}
 
 test("500 random custom status registries publish only SDK done roles irrespective of names or aliases", () => {
   const next = random(0x9a71c);
@@ -244,8 +221,8 @@ test("500 random custom status registries publish only SDK done roles irrespecti
 });
 
 test("500 seeded SDK-read model sequences cover old replays, whitespace, relationships and custom role registries", async (t) => {
-  const cwd = mkdtempSync(join(tmpdir(), "pm-drift-model-")); t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  const root = await tracker(cwd), next = random(0x6dc1f7);
+  const cwd = scratchDirectory(t, "pm-drift-model-");
+  const root = await initializeInstalledReportTracker(cwd, "fixture"), next = random(0x6dc1f7);
   const roles = [["active"], ["blocked"], ["terminal", "terminal_canceled"], ["terminal", "terminal_done"]];
   for (let index = 0; index < 4; index++) await schemaAddStatus(`custom_${index}`, { role: roles[index], alias: [`alias_${index}`] }, { pmRoot: root });
   const registry = resolveRuntimeStatusRegistry((await readSettings(root)).schema);
@@ -256,7 +233,7 @@ test("500 seeded SDK-read model sequences cover old replays, whitespace, relatio
       createMode: "progressive", body: "native", description: "native description", resolution: "native resolution", actualResult: "native result", tags: "native",
       file: ["path=fixture.ts"], doc: ["path=fixture.md"], test: ["command=node --version"], comment: ["text=fixture comment"], note: ["text=fixture note"], learning: ["text=fixture learning"],
       unset: ["parent", "goal", "objective", "sprint", "assignee", "reviewer"] }, { path: root, author: "fixture" });
-    const baseline = (await listAllComplete({ includeBody: true }, { pmRoot: root })).items.find((item) => item.id === "fixture-target")!;
+    const baseline = (await trackerRowsWithBodies(root)).find((item) => item.id === "fixture-target")!;
     for (let sequence = 0; sequence < testDepth(500); sequence++) {
       const variant = variants[next() % variants.length];
       const state = { body: variant, release: `${2 + next() % 9}.0.0`, priority: next() % 5, tags: ["native", `variant-${next() % 4}`], dep: next() % 2 ? "fixture-parent" : "fixture-related",
@@ -268,7 +245,7 @@ test("500 seeded SDK-read model sequences cover old replays, whitespace, relatio
         await runUpdate("fixture-target", { body: input.body, release: input.release, priority: input.priority, tags: input.tags.join(","), status: input.status, resolution: "native resolution", actualResult: "native result",
           field: [`change_facets=${JSON.stringify(input.facets)}`], dep: [`id=${input.dep},kind=related`], replaceDeps: true,
           unset: ["parent", "goal", "objective", "sprint", "assignee", "reviewer"] }, { path: root, author: "fixture" });
-        const readback = (await listAllComplete({ includeBody: true }, { pmRoot: root })).items;
+        const readback = await trackerRowsWithBodies(root);
         const actual = readback.find((item) => item.id === "fixture-target")!;
         for (const key of ["id", "title", "type", "description", "resolution", "actual_result", "files", "docs", "tests", "comments", "notes", "learnings", "created_at"]) assert.deepEqual(actual[key], baseline[key], key);
         assert.equal(actual.body, canonicalDocument({ metadata: actual, body: input.body }).body);
@@ -283,7 +260,7 @@ test("500 seeded SDK-read model sequences cover old replays, whitespace, relatio
         for (const format of ["json", "toon"] as const) assert.deepEqual(format === "json" ? JSON.parse(formatAgentContractDrift(report, format)) : decodeToon(formatAgentContractDrift(report, format)), report);
         const aliasItems = readback.map((item) => item.id === actual.id ? { ...item, status: `  ALIAS_${input.status.slice(-1)}\r\n` } : item);
         assert.deepEqual(buildAgentContractDrift({ ...range, items: aliasItems, statusRegistry: registry }), report);
-        assert.deepEqual((await listAllComplete({ includeBody: true }, { pmRoot: root })).items, readback);
+        assert.deepEqual(await trackerRowsWithBodies(root), readback);
       }
     }
   });

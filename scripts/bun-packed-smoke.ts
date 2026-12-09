@@ -1,3 +1,4 @@
+import { packProofArgs, proofPackFiles } from "./packed-proof-fixture.ts";
 /** Prove quick Bun project installation and bunx execution of this exact packed build. */
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -17,7 +18,7 @@ async function run(command: string, args: string[], cwd = scratch): Promise<stri
   return result.stdout;
 }
 try {
-  const packed = JSON.parse(await run("npm", ["pack", "--ignore-scripts", "--json", "--pack-destination", scratch], repository)) as { filename: string }[];
+  const packed = proofPackFiles(await run("npm", packProofArgs(scratch), repository));
   const archive = join(scratch, packed[0].filename);
   const manifest = JSON.parse(readFileSync(join(repository, "package.json"), "utf8")) as { devDependencies: Record<string, string> };
   writeFileSync(join(scratch, "package.json"), JSON.stringify({ private: true, type: "module" }));

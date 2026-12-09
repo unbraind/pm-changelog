@@ -1,3 +1,4 @@
+import { writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
 
 /** A source-owned mutation and the expected real-tracker assertion failures. */
@@ -17,4 +18,17 @@ export function emptyUnreleasedMutation(source: string, name: string): EmptyUnre
   const matches = [...source.matchAll(definition.seam)];
   assert.equal(matches.length, 1, `Missing or ambiguous generator seam for ${name}`);
   return { name, from: matches[0]![0], to: definition.to, failures: definition.failures };
+}
+
+/** Apply one empty-section mutation and require the precise regression failure count. */
+export function assertEmptySectionRevert(
+  file: string, fixed: string, mutation: ReturnType<typeof emptyUnreleasedMutation>,
+  run: () => { status: number | null; stdout: string; stderr: string },
+  expectedFailures = mutation.failures,
+): string {
+  writeFileSync(file, fixed.replace(mutation.from, mutation.to));
+  const reverted = run();
+  assert.equal(reverted.status, 1, reverted.stdout + reverted.stderr);
+  assert.match(reverted.stdout, new RegExp(`# fail ${expectedFailures}\\b`));
+  return reverted.stdout;
 }

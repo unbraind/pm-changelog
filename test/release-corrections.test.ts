@@ -1,16 +1,19 @@
+import { trackerFixture } from "./support/tracker-fixture.ts";
+import { installBuiltExtension } from "./support/installed-extension.ts";
 import { testDepth } from "./support/depth.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { childEnvironment } from "./support/child-environment.ts";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { decode } from "@toon-format/toon";
-import { PmClient, WorkspaceTransactionInterruptedError, runInit, runCreate, schemaAddStatus } from "@unbrained/pm-cli/sdk";
+import { PmClient, WorkspaceTransactionInterruptedError, runCreate, schemaAddStatus } from "@unbrained/pm-cli/sdk";
 import type { WorkspaceTransactionTransition } from "@unbrained/pm-cli/sdk";
-import { appendReleaseCorrection, createChangelog, createReleaseMilestone, DirectoryReleaseMilestoneStore, formatReleaseCorrection, formatReleaseCorrectionView,
-  parseReleaseCorrection, readReleaseCorrectionView, readReleaseMilestones, readTrackerReleaseSnapshot, resolveTrackerReleaseHistory, ReleaseCorrectionError } from "../src/index.ts";
+import {
+  appendReleaseCorrection, createChangelog, createReleaseMilestone, DirectoryReleaseMilestoneStore, formatReleaseCorrection, formatReleaseCorrectionView,
+  parseReleaseCorrection, readReleaseCorrectionView, readReleaseMilestones, readTrackerReleaseSnapshot, resolveTrackerReleaseHistory, ReleaseCorrectionError
+} from "../src/index.ts";
 import type { ReleaseCorrectionInput, ReleaseCorrectionView } from "../src/index.ts";
 import { activateExtensionForTest, runRegisteredCommandForTest } from "@unbrained/pm-cli/sdk/testing";
 import extension from "../src/extension.ts";
@@ -20,10 +23,7 @@ import { runReleaseCorrectionsCli, runReleaseCorrectionsCommand } from "../src/r
 
 /** Initialize a real non-git SDK tracker, with a published done-role claim. */
 async function fixture(t: { after(fn: () => void): void }, count = 1): Promise<{ cwd: string; root: string; client: PmClient; milestone: string }> {
-  const cwd = mkdtempSync(join(tmpdir(), "pm-correction-"));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  const root = join(cwd, ".agents/pm");
-  await runInit("fix", { path: root }, { defaults: true, agentGuidance: "skip" });
+  const { cwd, root } = await trackerFixture(t, "pm-correction-", "fix");
   const client = new PmClient({ pmRoot: root, author: "fixture" });
   for (let i = 0; i < count; i++) await runCreate({ id: `fix-claim${i}`, title: `Published claim ${i}`, type: "Feature", status: "closed", closeReason: "Delivered", completedAt: "2026-10-01T00:00:00Z", createMode: "progressive",
     unset: ["parent", "goal", "objective", "sprint", "release"], body: "Native body\r\n  text", tags: "public,fixture", priority: "2" }, { path: root, author: "fixture" });
@@ -236,11 +236,16 @@ test("seeded model: 500 random operation sequences preserve SDK-read state, old 
   t.diagnostic(`seed=0x0c011ec7 sequences=${testDepth(500)} operations=${operations} SDK annotations=${[...model.values()].reduce((sum, state) => sum + state.inputs.length, 0)}`);
 });
 
-test("competing writers at every commit boundary report one append and truthful peer success", async (t) => {
+/** Build one real correction request for each transaction boundary. */
+async function transitionFixtures(t: Parameters<typeof fixture>[0]) {
   const { root, milestone } = await fixture(t, 5);
   const boundaries: WorkspaceTransactionTransition[] = ["prepared", "step_applied", "step_recorded", "committing", "committed"];
-  for (const [index, boundary] of boundaries.entries()) {
-    const request = input(milestone, `fix-claim${index}`);
+  return { root, cases: boundaries.map((boundary, index) => ({ boundary, request: input(milestone, `fix-claim${index}`) })) };
+}
+
+test("competing writers at every commit boundary report one append and truthful peer success", async (t) => {
+  const { root, cases } = await transitionFixtures(t);
+  for (const { boundary, request } of cases) {
     let peer: ReturnType<typeof appendReleaseCorrection> | undefined;
     const owner = await appendReleaseCorrection(root, request, { author: "owner-writer", onTransition(context) {
       if (context.transition === boundary) peer = appendReleaseCorrection(root, request, { author: "peer-writer" });
@@ -253,10 +258,8 @@ test("competing writers at every commit boundary report one append and truthful 
 });
 
 test("interrupted plans revalidate SDK targets at every boundary; a competing correction wins safely", async (t) => {
-  const { root, milestone } = await fixture(t, 5);
-  const boundaries: WorkspaceTransactionTransition[] = ["prepared", "step_applied", "step_recorded", "committing", "committed"];
-  for (const [index, boundary] of boundaries.entries()) {
-    const request = input(milestone, `fix-claim${index}`);
+  const { root, cases } = await transitionFixtures(t);
+  for (const { boundary, request } of cases) {
     await assert.rejects(appendReleaseCorrection(root, request, { onTransition(context) { if (context.transition === boundary) throw new WorkspaceTransactionInterruptedError(); } }), WorkspaceTransactionInterruptedError);
     if (boundary === "prepared") {
       await appendReleaseCorrection(root, { ...request, id: "peer", wording: "Peer won" });
@@ -277,12 +280,7 @@ test("ordinary transaction failure retains append-only assertions and retries in
 
 /** Install the real built extension, retaining the supported package SDK import seam. */
 function installExtension(root: string): void {
-  const target = join(root, "extensions/pm-changelog");
-  mkdirSync(target, { recursive: true });
-  cpSync(resolve("dist"), join(target, "dist"), { recursive: true });
-  cpSync(resolve("manifest.json"), join(target, "manifest.json"));
-  writeFileSync(join(target, "package.json"), JSON.stringify({ type: "module" }));
-  symlinkSync(resolve("node_modules"), join(target, "node_modules"), "junction");
+  installBuiltExtension(root);
 }
 
 test("standalone and host commands match SDK without a git executable, including typed refusals", async (t) => {

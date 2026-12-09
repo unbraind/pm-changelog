@@ -1,19 +1,21 @@
+import { unchangedHostReceipt } from "./support/cli-fixture.ts";
+import { fixtureGitIdentity, textGitFixture, commitDatedFixture, fixtureEnvironment, initGitFixture, removeGitFixture } from "./git-fixture.ts";
+import { initTrackerFixture } from "./support/tracker-fixture.ts";
+import { installBuiltExtension } from "./support/installed-extension.ts";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { childEnvironment } from "./support/child-environment.ts";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test, { type TestContext } from "node:test";
-import { decode } from "@toon-format/toon";
-import { runInit, runCreate } from "@unbrained/pm-cli/sdk";
+import { runCreate } from "@unbrained/pm-cli/sdk";
 import { activateExtensionForTest, runRegisteredCommandForTest } from "@unbrained/pm-cli/sdk/testing";
 import { cliTestSurface } from "../src/cli.ts";
 import extension from "../src/extension.ts";
 import { type RenderingVersion } from "../src/generator.ts";
 import { buildChangelogDocument, createChangelog, createChangelogSummary, formatSummaryLine, mergeChangelog, writeChangelog } from "../src/index.ts";
 import { resolveReleaseTagWindows } from "../src/release-context.ts";
-import { fixtureEnvironment, initGitFixture, removeGitFixture } from "./git-fixture.ts";
 
 const itemBase = "https://github.com/example/project/blob/main/.agents/pm";
 const bracketForms = [["[", "]"], ["\\[", "\\]"], ["\\[", "]"], ["[", "\\]"]] as const;
@@ -25,15 +27,14 @@ async function releaseFixture(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), "pm-pending-check-"));
   t.after(() => removeGitFixture(dir));
   const root = join(dir, ".agents/pm");
-  await runInit("pending", { path: root }, { defaults: true, agentGuidance: "skip" });
+  await initTrackerFixture("pending", root);
   initGitFixture(dir, ["-b", "main"]);
   const env = { PATH: process.env.PATH, HOME: dir, NODE_OPTIONS: process.env.NODE_OPTIONS, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1",
-    GIT_AUTHOR_NAME: "Fixture", GIT_COMMITTER_NAME: "Fixture", GIT_AUTHOR_EMAIL: "fixture@example.invalid",
-    GIT_COMMITTER_EMAIL: "fixture@example.invalid", DO_NOT_TRACK: "1", PM_TELEMETRY_DISABLED: "1", PM_SENTRY_DISABLED: "1" };
-  const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, env: childEnvironment(env), encoding: "utf8", stdio: "pipe" }).trim();
+    ...fixtureGitIdentity, DO_NOT_TRACK: "1", PM_TELEMETRY_DISABLED: "1", PM_SENTRY_DISABLED: "1" };
+  const git = textGitFixture(dir, env);
   const commit = (subject: string, day: number) => {
     const date = `2026-11-${day}T12:00:00Z`;
-    execFileSync("git", ["commit", "--allow-empty", "-m", subject], { cwd: dir, env: childEnvironment({ ...env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date }), stdio: "pipe" });
+    commitDatedFixture(dir, env, date, subject);
   };
   const manifest = (version: string) => writeFileSync(join(dir, "package.json"), JSON.stringify({ version }));
   const output = join(dir, "CHANGELOG.md");
@@ -141,8 +142,7 @@ test("replace writes preserve legacy history while both checks verify selected t
   initGitFixture(dir, ["-b", "main"]);
   const git = (args: string[], date?: string) => execFileSync("git", args, {
     cwd: dir, stdio: "pipe", env: childEnvironment({ ...fixtureEnvironment(), GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date,
-      GIT_AUTHOR_NAME: "Fixture", GIT_COMMITTER_NAME: "Fixture", GIT_AUTHOR_EMAIL: "fixture@example.invalid",
-      GIT_COMMITTER_EMAIL: "fixture@example.invalid" }),
+      ...fixtureGitIdentity, }),
   });
   const publishedWindows = ["1.7.0", "1.8.0", "2.0.0", "1.9.1"].map((version, index) => {
     const date = `2026-11-${20 + index}`;
@@ -453,7 +453,7 @@ test("plain tracker SDK, standalone and registered host agree on a read-only pen
   const dir = mkdtempSync(join(tmpdir(), "pm-plain-check-"));
   t.after(() => removeGitFixture(dir));
   const root = join(dir, ".agents/pm"), output = join(dir, "CHANGELOG.md");
-  await runInit("plain", { path: root }, { defaults: true, agentGuidance: "skip" });
+  await initTrackerFixture("plain", root);
   const committed = "# Changelog\n\n## [Unreleased]\n\n- Stale\n";
   writeFileSync(output, committed);
   const options = { items: [], output, dependencyUpdates: false };
@@ -805,11 +805,8 @@ test("installed pm host emits the same pending verdict in JSON and TOON", async 
   const dir = mkdtempSync(join(tmpdir(), "pm-host-check-"));
   t.after(() => removeGitFixture(dir));
   const root = join(dir, ".agents/pm");
-  await runInit("pending", { path: root }, { defaults: true, agentGuidance: "skip" });
-  const installed = join(root, "extensions/pm-changelog");
-  mkdirSync(installed, { recursive: true });
-  for (const file of ["dist", "package.json", "manifest.json"]) cpSync(resolve(file), join(installed, file), { recursive: true });
-  symlinkSync(resolve("node_modules"), join(installed, "node_modules"), "junction");
+  await initTrackerFixture("pending", root);
+  installBuiltExtension(root, true);
   const output = join(dir, "CHANGELOG.md");
   for (const heading of ["Unreleased", "\\[Unreleased\\]"]) for (const json of [true, false]) {
     const committed = "# Changelog\n\n## " + heading + "\n\n- Pending work\n";
@@ -817,9 +814,7 @@ test("installed pm host emits the same pending verdict in JSON and TOON", async 
     const result = spawnSync(process.execPath, [resolve("node_modules/@unbrained/pm-cli/dist/cli.js"),
       "--path", root, ...(json ? ["--json"] : []), "changelog", "generate", "--check",
       "--output", output, "--no-dependency-updates"], { cwd: dir, encoding: "utf8" });
-    assert.equal(result.status, 0, result.stderr);
-    const receipt = (json ? JSON.parse(result.stdout) : decode(result.stdout)) as { changed: boolean; classification?: string };
-    assert.equal(receipt.changed, false);
+    const receipt = unchangedHostReceipt(result, json);
     assert.equal(receipt.classification, "pending_only");
     assert.match(result.stderr, /Drift classification: pending_only/);
     assert.equal(readFileSync(output, "utf8"), committed);

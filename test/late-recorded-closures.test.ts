@@ -1,3 +1,4 @@
+import { gitFixtureDirectory, fixtureEnvironment, initGitFixture, removeGitFixture } from "./git-fixture.ts";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -8,7 +9,6 @@ import { commitImportedItem, getHistoryPath, readHistorySnapshot, PmClient, read
 import { createReleaseMilestone, DirectoryReleaseMilestoneStore } from "../src/index.ts";
 import { createChangelog, publishedChangelogItems, writeChangelog } from "../src/generator.ts";
 import { resolveLateRecordedClosures } from "../src/release-membership.ts";
-import { fixtureEnvironment, initGitFixture, removeGitFixture } from "./git-fixture.ts";
 import { childEnvironment } from "./support/child-environment.ts";
 
 const oldClose = "2021-12-01T10:00:00Z";
@@ -178,8 +178,7 @@ for (const kind of ["close an existing item", "import a closed item"] as const) 
 }
 
 test("tracker-only marks a late close by history time and preserves milestone sections", async (t) => {
-  const cwd = mkdtempSync(join(tmpdir(), "pm-closure-milestone-"));
-  t.after(() => removeGitFixture(cwd));
+  const cwd = gitFixtureDirectory(t, "pm-closure-milestone-");
   const pmRoot = join(cwd, ".agents/pm");
   const output = join(cwd, "CHANGELOG.md");
   const cli = (...args: string[]) => spawnSync(process.execPath, [resolve("src/cli.ts"), "--pm-root=.agents/pm",
@@ -210,8 +209,7 @@ test("tracker-only marks a late close by history time and preserves milestone se
 });
 
 test("the published header date wins even when only the tag date differs", async (t) => {
-  const cwd = mkdtempSync(join(tmpdir(), "pm-closure-header-"));
-  t.after(() => removeGitFixture(cwd));
+  const cwd = gitFixtureDirectory(t, "pm-closure-header-");
   const pmRoot = join(cwd, ".agents/pm");
   const output = join(cwd, "CHANGELOG.md");
   const env = fixtureEnvironment();
@@ -252,8 +250,7 @@ test("the published header date wins even when only the tag date differs", async
 });
 
 test("published references come from released list entries, not drafts or code", (t) => {
-  const cwd = mkdtempSync(join(tmpdir(), "pm-published-refs-"));
-  t.after(() => removeGitFixture(cwd));
+  const cwd = gitFixtureDirectory(t, "pm-published-refs-");
   const output = join(cwd, "CHANGELOG.md");
   writeFileSync(output, [
     "# Changelog", "", "## Unreleased", "", "- Pending (pending)", "",
@@ -278,8 +275,7 @@ test("published references come from released list entries, not drafts or code",
 });
 
 test("late attribution respects callers that omit a mutable window", async (t) => {
-  const cwd = mkdtempSync(join(tmpdir(), "pm-closures-no-pending-"));
-  t.after(() => removeGitFixture(cwd));
+  const cwd = gitFixtureDirectory(t, "pm-closures-no-pending-");
   const pmRoot = join(cwd, ".agents/pm");
   await runInit("late", { path: pmRoot }, { defaults: true, agentGuidance: "skip" });
   t.mock.timers.enable({ apis: ["Date"], now: new Date(recordedAt) });

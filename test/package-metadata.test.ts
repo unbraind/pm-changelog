@@ -30,3 +30,15 @@ test("npm bugs points to the package issue tracker", () => {
     "url": "https://github.com/unbraind/pm-changelog/issues"
   });
 });
+
+test("the release check invokes both canonical quality gates before coverage", () => {
+  const scripts = packageJson.scripts as Record<string, string>;
+  assert.equal(scripts.lint, "node scripts/lint.ts");
+  assert.equal(scripts.duplication, "node scripts/duplication-gate.ts");
+  const release = scripts["release:check"].split(" && ");
+  const lint = release.indexOf("npm run lint");
+  const duplication = release.indexOf("npm run duplication");
+  const coverage = release.indexOf("npm run coverage");
+  assert.ok(lint >= 0 && duplication === lint + 1 && coverage > duplication);
+  assert.deepEqual(packageJson.duplicationGate, { threshold: 0, minTokens: 50 });
+});

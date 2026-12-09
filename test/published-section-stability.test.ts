@@ -1,11 +1,9 @@
+import { runNodeFixture } from "./support/cli-fixture.ts";
+import { gitFixtureDirectory, fixtureGitIdentity, textGitFixture, commitDatedFixture, fixtureEnvironment, initGitFixture } from "./git-fixture.ts";
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
-import { childEnvironment } from "./support/child-environment.ts";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import test from "node:test";
-import { fixtureEnvironment, initGitFixture, removeGitFixture } from "./git-fixture.ts";
 
 /** The five dependency bullets a published dependency-only section carries. */
 const DEPENDENCY_BULLETS = [1, 2, 3, 4, 5].map((index) => `- Bump dep${index} from 1 to 2 (#${100 + index})`);
@@ -33,19 +31,15 @@ function sectionOf(markdown: string, heading: string): string {
  * moves it forward, so the leading window is `Unreleased` rather than a
  * fabricated pending heading. */
 function publishedFixture(t: { after: (fn: () => void) => void }) {
-  const dir = mkdtempSync(join(tmpdir(), "pmc-published-stability-"));
-  t.after(() => removeGitFixture(dir));
+  const dir = gitFixtureDirectory(t, "pmc-published-stability-");
   initGitFixture(dir);
   const env = {
     ...fixtureEnvironment(), PATH: process.env.PATH, TZ: "UTC",
-    GIT_AUTHOR_NAME: "Fixture", GIT_COMMITTER_NAME: "Fixture",
-    GIT_AUTHOR_EMAIL: "fixture@example.invalid", GIT_COMMITTER_EMAIL: "fixture@example.invalid",
+    ...fixtureGitIdentity,
   };
-  const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, env: childEnvironment(env), encoding: "utf8", stdio: "pipe" }).trim();
+  const git = textGitFixture(dir, env);
   const commit = (subject: string, date: string) => {
-    execFileSync("git", ["-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", subject], {
-      cwd: dir, env: childEnvironment({ ...env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date }), stdio: "pipe",
-    });
+    commitDatedFixture(dir, env, date, subject, ["-c", "commit.gpgsign=false"]);
   };
   const writePackage = (version: string) => writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "fixture", version }));
   writePackage("2026.11.10");
@@ -62,15 +56,22 @@ function publishedFixture(t: { after: (fn: () => void) => void }) {
   git("tag", "v2026.11.11");
   /** Replace the items input and return the CLI runner with the fleet flags. */
   const withItems = (items: unknown[]) => writeFileSync(join(dir, "items.json"), JSON.stringify({ items }));
-  const cli = (...flags: string[]) => spawnSync(process.execPath, [
+  const cli = (...flags: string[]) => runNodeFixture([
     resolve("src/cli.ts"), "--input", "items.json", "--all-release-tags",
     "--release-version-from-package", "--date-from-version", "--respect-item-release",
     ...flags,
-  ], { cwd: dir, env: childEnvironment(env), encoding: "utf8" });
+  ], dir, env);
   const read = () => readFileSync(join(dir, "CHANGELOG.md"), "utf8");
   /** The published section's bytes exactly as committed at the tag. */
   const publishedSection = () => `## 2026.11.11 - 2026-11-11\n\n### Dependencies\n\n${PUBLISHED_DEPENDENCY_BULLETS.join("\n")}\n`;
   return { dir, git, commit, writePackage, withItems, cli, read, publishedSection };
+}
+
+/** Render and select the published November section for each live-edit case. */
+function publishedNovemberSection(f: ReturnType<typeof publishedFixture>): string {
+  const result = f.cli("--stdout");
+  assert.equal(result.status, 0, result.stderr);
+  return sectionOf(result.stdout, "2026.11.11 - 2026-11-11");
 }
 
 test("a caller-only projection cannot rewrite or invalidate a committed section", (t) => {
@@ -105,9 +106,7 @@ test("a tagged-release item without any timestamp keeps the published dependency
     id: "missing-closure", title: "Release assignment without timestamp evidence", type: "Task",
     status: "closed", release: "2026.11.11",
   }]);
-  const generated = f.cli("--stdout");
-  assert.equal(generated.status, 0, generated.stderr);
-  const section = sectionOf(generated.stdout, "2026.11.11 - 2026-11-11");
+  const section = publishedNovemberSection(f);
   assert.match(section, /- Release assignment without timestamp evidence \(missing-closure\)/);
   for (const bullet of DEPENDENCY_BULLETS) assert.ok(section.includes(bullet), `kept ${bullet}`);
 });
@@ -119,9 +118,7 @@ test("a tagged-release item with an unparseable closure keeps the published depe
     status: "closed", release: "2026.11.11", closed_at: "not-a-timestamp",
     completed_at: "2026-11-11T11:00:00Z",
   }]);
-  const generated = f.cli("--stdout");
-  assert.equal(generated.status, 0, generated.stderr);
-  const section = sectionOf(generated.stdout, "2026.11.11 - 2026-11-11");
+  const section = publishedNovemberSection(f);
   assert.match(section, /- Release assignment with invalid closure evidence \(invalid-closure\)/);
   for (const bullet of DEPENDENCY_BULLETS) assert.ok(section.includes(bullet), `kept ${bullet}`);
 });
@@ -132,9 +129,7 @@ test("an item closed inside the tag window keeps today's dependency behaviour", 
     id: "in-window", title: "Closed inside the release window", type: "Task",
     status: "closed", release: "2026.11.11", completed_at: "2026-11-11T11:00:00Z", updated_at: "2026-11-11T11:00:00Z",
   }]);
-  const generated = f.cli("--stdout");
-  assert.equal(generated.status, 0, generated.stderr);
-  const section = sectionOf(generated.stdout, "2026.11.11 - 2026-11-11");
+  const section = publishedNovemberSection(f);
   assert.match(section, /- Closed inside the release window \(in-window\)/);
   // An in-window item still drops the section's dependency notes, exactly as
   // before the published-section-stability rule: only work closed after the
@@ -179,9 +174,7 @@ test("the closure timestamp, not a re-attributed completion, protects a publishe
     status: "closed", release: "2026.11.11",
     completed_at: "2026-11-11T10:00:03Z", closed_at: "2026-11-14T08:55:52Z", updated_at: "2026-11-14T10:11:05Z",
   }]);
-  const generated = f.cli("--stdout");
-  assert.equal(generated.status, 0, generated.stderr);
-  const section = sectionOf(generated.stdout, "2026.11.11 - 2026-11-11");
+  const section = publishedNovemberSection(f);
   assert.match(section, /- Merged in the release, closed by the sweep \(sweep-merge-time\)/);
   assert.match(section, /### Dependencies/);
   for (const bullet of DEPENDENCY_BULLETS) assert.ok(section.includes(bullet), `kept ${bullet}`);

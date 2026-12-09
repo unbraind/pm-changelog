@@ -1,39 +1,40 @@
+import { releaseTrackerFixture, writeReleaseManifest, commitReleaseTracker } from "./support/release-tracker.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { childEnvironment } from "./support/child-environment.ts";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import test, { type TestContext } from "node:test";
-import { listAllComplete, runCreate, runInit, runUpdate, schemaAddField } from "@unbrained/pm-cli/sdk";
+import { listAllComplete, runCreate, runUpdate, schemaAddField } from "@unbrained/pm-cli/sdk";
 import { attributeRenderingRelease } from "../scripts/attribute-rendering-release.ts";
 import { canonicalRegenerationOptions } from "../src/check-drift.ts";
-import { fixtureEnvironment, initGitFixture } from "./git-fixture.ts";
+import { fixtureEnvironment } from "./git-fixture.ts";
 
 /** A real tracker whose closed rendering-change items are committed at one explicit whole-second release time. */
 async function releaseFixture(t: TestContext, items: readonly [string, string][], facets?: string): Promise<{ cwd: string; pmRoot: string; commit: (date: string) => string; git: (...args: string[]) => string }> {
-  const cwd = mkdtempSync(join(tmpdir(), "pm-release-boundary-r9-"));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  initGitFixture(cwd, ["-b", "main"]);
-  const pmRoot = join(cwd, ".agents/pm");
-  await runInit("release", { path: pmRoot }, { defaults: true, agentGuidance: "skip" });
+  const { cwd, pmRoot } = await releaseTrackerFixture(t, "pm-release-boundary-r9-");
   if (facets) await schemaAddField("change_facets", { type: "array" }, { pmRoot });
   for (const [id, completedAt] of items) await runCreate({ id, title: `Delivered ${id}`, type: "Task", status: "closed", tags: "rendering-change", completedAt, closeReason: "Implemented", createMode: "progressive", ...(facets ? { changeFacets: facets } : {}) }, { path: pmRoot });
-  writeFileSync(join(cwd, "package.json"), JSON.stringify({ name: "fixture", version: "2.0.0" }));
+  writeReleaseManifest(cwd);
   const git = (...args: string[]): string => execFileSync("git", args, { cwd, env: fixtureEnvironment(), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
   const commit = (date: string): string => {
-    const env = { ...fixtureEnvironment(), GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date };
-    execFileSync("git", ["add", "package.json", ".agents/pm"], { cwd, env: childEnvironment(env) });
-    execFileSync("git", ["-c", "user.name=unbrained", "-c", "user.email=1153461+unbraind@users.noreply.github.com", "commit", "--allow-empty", "-m", `Release fixture ${date}`], { cwd, env: childEnvironment(env), stdio: "pipe" });
+    commitReleaseTracker(cwd, date, `Release fixture ${date}`, true);
     return git("rev-parse", "HEAD");
   };
   return { cwd, pmRoot, commit, git };
 }
 
+/** Attribute the fixture at its proved publication boundary and collect skipped IDs. */
+function attributePublishedFixture(f: { cwd: string; pmRoot: string }, published: string, skipped: string[]) {
+  return attributeRenderingRelease(f.pmRoot, "2.0.0", {
+    cwd: f.cwd, preparedFrom: published, publication: { state: "published", gitHead: published },
+    log: (id) => { skipped.push(id); },
+  });
+}
+
 test("a completion inside the release commit's second is attributed; the next second is not", async (t) => {
   const f = await releaseFixture(t, [["release-same-second", "2026-11-03T00:00:00.500Z"], ["release-next-second", "2026-11-03T00:00:01.000Z"]]);
   const published = f.commit("2026-11-03T00:00:00Z"); const skipped: string[] = [];
-  assert.deepEqual(await attributeRenderingRelease(f.pmRoot, "2.0.0", { cwd: f.cwd, preparedFrom: published, publication: { state: "published", gitHead: published }, log: (id) => { skipped.push(id); } }), ["release-same-second"]);
+  assert.deepEqual(await attributePublishedFixture(f, published, skipped), ["release-same-second"]);
   const rows = (await listAllComplete({}, { pmRoot: f.pmRoot })).items;
   assert.equal(rows.find((row) => row.id === "release-same-second")!.release, "2.0.0");
   assert.equal(rows.find((row) => row.id === "release-next-second")!.release, undefined);
@@ -72,7 +73,7 @@ test("a source-backed close reason edited after publication is refused; an uncha
   // Another implemented reason passes every other frozen check, but the published notes carry the original text.
   await runUpdate("release-reason-edited", { closeReason: "Implemented differently" }, { path: f.pmRoot });
   const skipped: string[] = [];
-  assert.deepEqual(await attributeRenderingRelease(f.pmRoot, "2.0.0", { cwd: f.cwd, preparedFrom: published, publication: { state: "published", gitHead: published }, log: (id) => { skipped.push(id); } }), ["release-reason-kept"]);
+  assert.deepEqual(await attributePublishedFixture(f, published, skipped), ["release-reason-kept"]);
   assert.deepEqual(skipped, ["release-reason-edited"]);
   assert.equal((await listAllComplete({}, { pmRoot: f.pmRoot })).items.find((row) => row.id === "release-reason-edited")!.release, undefined);
 });

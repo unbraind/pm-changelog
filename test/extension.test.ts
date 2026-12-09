@@ -1,63 +1,23 @@
+import { activateChangelog } from "./support/manifest-activation.ts";
 import { initGitFixture, cloneGitFixture, removeGitFixture, fixtureEnvironment } from "./git-fixture.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { childEnvironment } from "./support/child-environment.ts";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import test from "node:test";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 
 import { checkExtensionManifestCompatibility, runInit, runCreate } from "@unbrained/pm-cli/sdk";
-import { activateExtensionForTest, runRegisteredCommandForTest } from "@unbrained/pm-cli/sdk/testing";
-import type { ExtensionActivationResult, ExtensionCapability, FlagDefinition } from "@unbrained/pm-cli/sdk/authoring";
+import { runRegisteredCommandForTest } from "@unbrained/pm-cli/sdk/testing";
+import type { FlagDefinition } from "@unbrained/pm-cli/sdk/authoring";
 
-import extension, { extensionTestSurface } from "../src/extension.ts";
+import { extensionTestSurface } from "../src/extension.ts";
 import { MissingTagHistoryError } from "../src/release-context.ts";
 
-/**
- * Capabilities the on-disk `manifest.json` declares.
- *
- * Read from the manifest so activation runs under the exact grant the published
- * package ships with: a surface registered without a matching declared
- * capability fails here the same way it fails in the CLI, rather than passing
- * against a permissive stub.
- */
-const parsedManifest: unknown = JSON.parse(
-  readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "manifest.json"), "utf-8"),
-);
-assert.ok(
-  parsedManifest !== null && typeof parsedManifest === "object",
-  "manifest.json must parse to an object",
-);
-const declaredCapabilities = (parsedManifest as { capabilities?: unknown }).capabilities;
-assert.ok(
-  Array.isArray(declaredCapabilities) && declaredCapabilities.every((entry) => typeof entry === "string"),
-  "manifest.json must declare capabilities as an array of strings",
-);
-const MANIFEST_CAPABILITIES = declaredCapabilities as readonly ExtensionCapability[];
 const TRACKER_ROOT = join(process.cwd(), ".agents", "pm");
 
-let cachedActivation: Promise<ExtensionActivationResult> | undefined;
-
-/**
- * Activate pm-changelog through pm's real extension loader, once per test process.
- *
- * Activation is deterministic and side-effect free, so the result is memoized
- * and shared. Asserting `failed` here means a broken activation surfaces as a
- * clear failure rather than as empty registration lists downstream.
- */
-function activateChangelog(): Promise<ExtensionActivationResult> {
-  cachedActivation ??= (async () => {
-    const activation = await activateExtensionForTest(extension, {
-      name: "pm-changelog",
-      capabilities: MANIFEST_CAPABILITIES,
-    });
-    assert.deepEqual(activation.failed, [], "extension activation must not fail");
-    return activation;
-  })();
-  return cachedActivation;
-}
 
 /** Long-form flag names registered against one command path. */
 async function registeredFlagLongs(command: string): Promise<(string | undefined)[]> {

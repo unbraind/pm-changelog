@@ -59,7 +59,9 @@
     "audit:prod": "node --input-type=module -e \"import { spawnSync } from 'node:child_process'; import { devNull } from 'node:os'; const env = { ...process.env, npm_config_userconfig: devNull, NPM_CONFIG_USERCONFIG: devNull }; for (const key of Object.keys(env)) if (key.toLowerCase() === 'npm_config_allow_scripts') delete env[key]; const win = process.platform === 'win32'; const r = spawnSync(win ? 'npm.cmd' : 'npm', ['audit', '--omit=dev', '--ignore-scripts'], { stdio: 'inherit', env, shell: win }); process.exit(r.status ?? 1);\"",
     "pack:dry-run": "node scripts/verify-package.ts --dry-run",
     "prepack": "npm run build",
-    "release:check": "npm run check && npm run docstring && npm run coverage && npm run audit:prod && npm run pack:dry-run && npm run pack:scan && npm run changelog:check && npm run verify:release-changelog-date && npm run verify:release-publish-attestation",
+    "lint": "node scripts/lint.ts",
+    "duplication": "node scripts/duplication-gate.ts",
+    "release:check": "npm run check && npm run lint && npm run duplication && npm run docstring && npm run coverage && npm run audit:prod && npm run pack:dry-run && npm run pack:scan && npm run changelog:check && npm run verify:release-changelog-date && npm run verify:release-publish-attestation",
     "test": "npm run build && npm run build:test && node --test --test-concurrency=2 test/*.test.ts",
     "typecheck": "tsc --noEmit",
     "prepublishOnly": "npm run release:check",
@@ -113,8 +115,12 @@
     "@unbrained/pm-cli": ">=2026.10.23"
   },
   "devDependencies": {
+    "@babel/eslint-parser": "8.1.5",
+    "@babel/plugin-syntax-typescript": "8.1.5",
     "@types/node": "26.6.11",
     "@unbrained/pm-cli": "2026.12.3",
+    "eslint": "10.16.0",
+    "jscpd": "5.4.3",
     "marked": "18.4.0",
     "pm-ops": "2026.11.27",
     "typescript": "7.0.2",
@@ -139,6 +145,10 @@
   },
   "publishConfig": {
     "access": "public"
+  },
+  "duplicationGate": {
+    "threshold": 0,
+    "minTokens": 50
   },
   "coverageGate": {
     "sources": [

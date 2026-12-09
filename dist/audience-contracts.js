@@ -1,3 +1,4 @@
+import { mapMetadataRecords } from "./metadata-records.js";
 import { createHash } from "node:crypto";
 import { encodeUnicodeOutput as encode, stringifyUnicodeOutput, normalizeUnicodeText, normalizeUnicodeOutput } from "./output-unicode.js";
 import { EXIT_CODE, PmCliError, listAllComplete, readSettings, resolveRuntimeStatusRegistry } from "@unbrained/pm-cli/sdk";
@@ -27,12 +28,7 @@ function readFacets(value) {
     if (value === undefined)
         return [];
     const refuse = () => { throw new AudienceContractError("invalid_facets", "Set change_facets to an array of {audience, text} or {audience, source: close_reason}, optionally with breaking: true and upgrade_actions; use nonblank text and no extra fields."); };
-    if (!Array.isArray(value))
-        return refuse();
-    return value.map((entry) => {
-        if (!entry || typeof entry !== "object" || Array.isArray(entry))
-            return refuse();
-        const row = entry;
+    return mapMetadataRecords(value, refuse, (row) => {
         const audience = parseChangeAudience(row.audience);
         if (Object.keys(row).some((key) => !["audience", "text", "source", "breaking", "upgrade_actions", "obligations"].includes(key)) || (row.breaking !== undefined && row.breaking !== true))
             return refuse();

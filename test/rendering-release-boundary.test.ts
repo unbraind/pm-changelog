@@ -1,25 +1,21 @@
+import { releaseTrackerFixture, writeReleaseManifest } from "./support/release-tracker.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { childEnvironment } from "./support/child-environment.ts";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import type { TestContext } from "node:test";
-import { listAllComplete, runCreate, runInit } from "@unbrained/pm-cli/sdk";
+import { listAllComplete, runCreate } from "@unbrained/pm-cli/sdk";
 import { attributeRenderingRelease } from "../scripts/attribute-rendering-release.ts";
 import { resolveRenderingReleaseBoundary } from "../scripts/rendering-release-boundary.ts";
 import type { PublicationState } from "../scripts/rendering-release-boundary.ts";
-import { fixtureEnvironment, initGitFixture } from "./git-fixture.ts";
+import { fixtureEnvironment } from "./git-fixture.ts";
 
 /** Make first-version F, actual publication P, and later recovery R real Git snapshots. */
 async function publicationFixture(t: TestContext) {
-  const cwd = mkdtempSync(join(tmpdir(), "pm-publication-boundary-"));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  initGitFixture(cwd, ["-b", "main"]);
-  const pmRoot = join(cwd, ".agents/pm");
-  await runInit("release", { path: pmRoot }, { defaults: true, agentGuidance: "skip" });
-  writeFileSync(join(cwd, "package.json"), JSON.stringify({ name: "fixture", version: "2.0.0" }));
+  const { cwd, pmRoot } = await releaseTrackerFixture(t, "pm-publication-boundary-");
+  writeReleaseManifest(cwd);
   /** Execute only owned fixture Git operations with explicit identity and date. */
   const git = (args: string[], date = "2026-11-05T00:00:00Z"): string => execFileSync("git", ["-c", "user.name=unbrained", "-c", "user.email=1153461+unbraind@users.noreply.github.com", ...args],
     { cwd, env: childEnvironment({ ...fixtureEnvironment(), GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date }), encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] }).trim();

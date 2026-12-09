@@ -1,3 +1,5 @@
+import { completeListAllEnvelope } from "./support/complete-envelope.ts";
+import { assertPreviewMatchesWrite, assertWriterConverges } from "./support/writer-fixture.ts";
 import { scaledBudget } from "../scripts/acceptance-process.ts";
 import { testDepth } from "./support/depth.ts";
 import { initGitFixture, cloneGitFixture, removeGitFixture } from "./git-fixture.ts";
@@ -507,53 +509,48 @@ test("createChangelog omits empty release windows by default", () => {
   assert.match(result.markdown, /## 1\.2\.0 - 2026-05-17[\s\S]*pm-1/);
 });
 
+/** Initialize the fixture with the exact identity used in its release history. */
+function initReleaseGit(cwd: string, name = "pm changelog test", email = "pm-changelog@example.com"): void {
+  initGitFixture(cwd);
+  execFileSync("git", ["config", "user.name", name], { cwd, encoding: "utf-8" });
+  execFileSync("git", ["config", "user.email", email], { cwd, encoding: "utf-8" });
+}
+
+/** Create and own a release fixture directory for the lifetime of a test. */
+function releaseGitFixture(t: { after(fn: () => void): void }, prefix: string, alternateIdentity = false): string {
+  const cwd = mkdtempSync(join(tmpdir(), prefix));
+  t.after(() => removeGitFixture(cwd));
+  if (alternateIdentity) initReleaseGit(cwd, "Test", "test@example.com");
+  else initReleaseGit(cwd);
+  return cwd;
+}
+
+/** Commit fixture content with the chosen operation and timestamp. */
+function commitReleaseFixture(cwd: string, message: string, date?: string, flag = "-m"): void {
+  const env = date === undefined ? process.env : { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date };
+  execFileSync("git", ["commit", flag, message], { cwd, encoding: "utf-8", env: childEnvironment(env) });
+}
+
+/** Write and stage one fixture file before making a release-history commit. */
+function commitReleaseFile(cwd: string, file: string, content: string, message: string, date?: string, stage = file): void {
+  writeFileSync(join(cwd, file), content, "utf-8");
+  execFileSync("git", ["add", stage], { cwd, encoding: "utf-8" });
+  commitReleaseFixture(cwd, message, date);
+}
+
 test("resolveReleaseTagWindows derives newest-first git tag windows", (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "pm-changelog-tags-"));
-  t.after(() => removeGitFixture(dir));
-  initGitFixture(dir);
-  execFileSync("git", ["config", "user.name", "pm changelog test"], { cwd: dir, encoding: "utf-8" });
-  execFileSync("git", ["config", "user.email", "pm-changelog@example.com"], { cwd: dir, encoding: "utf-8" });
+  const dir = releaseGitFixture(t, "pm-changelog-tags-");
   const defaultBranch = execFileSync("git", ["branch", "--show-current"], { cwd: dir, encoding: "utf-8" }).trim();
 
-  writeFileSync(join(dir, "file.txt"), "one\n");
-  execFileSync("git", ["add", "file.txt"], { cwd: dir, encoding: "utf-8" });
-  execFileSync("git", ["commit", "-m", "one"], {
-    cwd: dir,
-    encoding: "utf-8",
-    env: childEnvironment({
-      ...process.env,
-      GIT_AUTHOR_DATE: "2026-05-10T12:00:00Z",
-      GIT_COMMITTER_DATE: "2026-05-10T12:00:00Z",
-    }),
-  });
+  commitReleaseFile(dir, "file.txt", "one\n", "one", "2026-05-10T12:00:00Z");
   execFileSync("git", ["tag", "v1.1.0"], { cwd: dir, encoding: "utf-8" });
 
   execFileSync("git", ["switch", "-c", "side-release"], { cwd: dir, encoding: "utf-8" });
-  writeFileSync(join(dir, "side.txt"), "side\n");
-  execFileSync("git", ["add", "side.txt"], { cwd: dir, encoding: "utf-8" });
-  execFileSync("git", ["commit", "-m", "side"], {
-    cwd: dir,
-    encoding: "utf-8",
-    env: childEnvironment({
-      ...process.env,
-      GIT_AUTHOR_DATE: "2026-05-30T12:00:00Z",
-      GIT_COMMITTER_DATE: "2026-05-30T12:00:00Z",
-    }),
-  });
+  commitReleaseFile(dir, "side.txt", "side\n", "side", "2026-05-30T12:00:00Z");
   execFileSync("git", ["tag", "v9.9.9"], { cwd: dir, encoding: "utf-8" });
   execFileSync("git", ["switch", defaultBranch], { cwd: dir, encoding: "utf-8" });
 
-  writeFileSync(join(dir, "file.txt"), "two\n");
-  execFileSync("git", ["add", "file.txt"], { cwd: dir, encoding: "utf-8" });
-  execFileSync("git", ["commit", "-m", "two"], {
-    cwd: dir,
-    encoding: "utf-8",
-    env: childEnvironment({
-      ...process.env,
-      GIT_AUTHOR_DATE: "2026-05-17T12:00:00Z",
-      GIT_COMMITTER_DATE: "2026-05-17T12:00:00Z",
-    }),
-  });
+  commitReleaseFile(dir, "file.txt", "two\n", "two", "2026-05-17T12:00:00Z");
   execFileSync("git", ["tag", "-a", "v1.2.0", "-m", "two"], {
     cwd: dir,
     encoding: "utf-8",
@@ -580,37 +577,24 @@ test("resolveReleaseTagWindows derives newest-first git tag windows", (t) => {
   assert.ok(windows.every((window) => !window.heading.startsWith("9.9.9")));
 });
 
+/** Add a disconnected release and return to the original branch. */
+function addOrphanedRelease(dir: string, defaultBranch: string): void {
+  execFileSync("git", ["switch", "--orphan", "old-history"], { cwd: dir, encoding: "utf-8" });
+  commitReleaseFile(dir, "old.txt", "old\n", "old", "2026-05-15T12:00:00Z");
+  execFileSync("git", ["tag", "v2026.5.15"], { cwd: dir, encoding: "utf-8" });
+  execFileSync("git", ["switch", defaultBranch], { cwd: dir, encoding: "utf-8" });
+}
+
 test("resolveReleaseTagWindows includes orphaned tags only when opted in", (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "pm-changelog-orphan-"));
-  t.after(() => removeGitFixture(dir));
-  initGitFixture(dir);
-  execFileSync("git", ["config", "user.name", "pm changelog test"], { cwd: dir, encoding: "utf-8" });
-  execFileSync("git", ["config", "user.email", "pm-changelog@example.com"], { cwd: dir, encoding: "utf-8" });
+  const dir = releaseGitFixture(t, "pm-changelog-orphan-");
   const defaultBranch = execFileSync("git", ["branch", "--show-current"], { cwd: dir, encoding: "utf-8" }).trim();
 
   // Create a commit and tag on main (reachable).
-  writeFileSync(join(dir, "file.txt"), "main\n");
-  execFileSync("git", ["add", "file.txt"], { cwd: dir, encoding: "utf-8" });
-  execFileSync("git", ["commit", "-m", "main"], {
-    cwd: dir,
-    encoding: "utf-8",
-    env: childEnvironment({ ...process.env, GIT_AUTHOR_DATE: "2026-06-01T12:00:00Z", GIT_COMMITTER_DATE: "2026-06-01T12:00:00Z" }),
-  });
+  commitReleaseFile(dir, "file.txt", "main\n", "main", "2026-06-01T12:00:00Z");
   execFileSync("git", ["tag", "v2026.6.1"], { cwd: dir, encoding: "utf-8" });
 
   // Create an orphaned branch with a release tag (simulates rebase/squash).
-  execFileSync("git", ["switch", "--orphan", "old-history"], { cwd: dir, encoding: "utf-8" });
-  writeFileSync(join(dir, "old.txt"), "old\n");
-  execFileSync("git", ["add", "old.txt"], { cwd: dir, encoding: "utf-8" });
-  execFileSync("git", ["commit", "-m", "old"], {
-    cwd: dir,
-    encoding: "utf-8",
-    env: childEnvironment({ ...process.env, GIT_AUTHOR_DATE: "2026-05-15T12:00:00Z", GIT_COMMITTER_DATE: "2026-05-15T12:00:00Z" }),
-  });
-  execFileSync("git", ["tag", "v2026.5.15"], { cwd: dir, encoding: "utf-8" });
-
-  // Switch back to main — the orphaned tag should still be found.
-  execFileSync("git", ["switch", defaultBranch], { cwd: dir, encoding: "utf-8" });
+  addOrphanedRelease(dir, defaultBranch);
 
   const windows = resolveReleaseTagWindows({ cwd: dir, includeOrphaned: true });
 
@@ -622,67 +606,26 @@ test("resolveReleaseTagWindows includes orphaned tags only when opted in", (t) =
 });
 
 test("resolveReleaseTagWindows keeps a merged tag when no tag contains HEAD", (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "pm-changelog-ancestor-only-"));
-  t.after(() => removeGitFixture(dir));
-  initGitFixture(dir);
-  execFileSync("git", ["config", "user.name", "pm changelog test"], { cwd: dir, encoding: "utf-8" });
-  execFileSync("git", ["config", "user.email", "pm-changelog@example.com"], { cwd: dir, encoding: "utf-8" });
-  writeFileSync(join(dir, "file.txt"), "tagged\n");
-  execFileSync("git", ["add", "file.txt"], { cwd: dir, encoding: "utf-8" });
-  execFileSync("git", ["commit", "-m", "tagged"], {
-    cwd: dir,
-    encoding: "utf-8",
-    env: childEnvironment({ ...process.env, GIT_AUTHOR_DATE: "2026-06-01T12:00:00Z", GIT_COMMITTER_DATE: "2026-06-01T12:00:00Z" }),
-  });
+  const dir = releaseGitFixture(t, "pm-changelog-ancestor-only-");
+  commitReleaseFile(dir, "file.txt", "tagged\n", "tagged", "2026-06-01T12:00:00Z");
   execFileSync("git", ["tag", "v2026.6.1"], { cwd: dir, encoding: "utf-8" });
-  writeFileSync(join(dir, "file.txt"), "later\n");
-  execFileSync("git", ["add", "file.txt"], { cwd: dir, encoding: "utf-8" });
-  execFileSync("git", ["commit", "-m", "later"], {
-    cwd: dir,
-    encoding: "utf-8",
-    env: childEnvironment({ ...process.env, GIT_AUTHOR_DATE: "2026-06-02T12:00:00Z", GIT_COMMITTER_DATE: "2026-06-02T12:00:00Z" }),
-  });
+  commitReleaseFile(dir, "file.txt", "later\n", "later", "2026-06-02T12:00:00Z");
 
   const windows = resolveReleaseTagWindows({ cwd: dir, includeOrphaned: true });
   assert.deepEqual(windows.map((window) => window.heading), ["Unreleased", "2026.6.1 - 2026-06-01"]);
 });
 
 test("resolveReleaseTagWindows ignores a descendant release when recovering orphans", (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "pm-changelog-descendant-"));
-  t.after(() => removeGitFixture(dir));
-  initGitFixture(dir);
-  execFileSync("git", ["config", "user.name", "pm changelog test"], { cwd: dir, encoding: "utf-8" });
-  execFileSync("git", ["config", "user.email", "pm-changelog@example.com"], { cwd: dir, encoding: "utf-8" });
+  const dir = releaseGitFixture(t, "pm-changelog-descendant-");
   const defaultBranch = execFileSync("git", ["branch", "--show-current"], { cwd: dir, encoding: "utf-8" }).trim();
 
-  writeFileSync(join(dir, "file.txt"), "reachable\n");
-  execFileSync("git", ["add", "file.txt"], { cwd: dir, encoding: "utf-8" });
-  execFileSync("git", ["commit", "-m", "reachable"], {
-    cwd: dir,
-    encoding: "utf-8",
-    env: childEnvironment({ ...process.env, GIT_AUTHOR_DATE: "2026-06-01T12:00:00Z", GIT_COMMITTER_DATE: "2026-06-01T12:00:00Z" }),
-  });
+  commitReleaseFile(dir, "file.txt", "reachable\n", "reachable", "2026-06-01T12:00:00Z");
   execFileSync("git", ["tag", "v2026.6.1"], { cwd: dir, encoding: "utf-8" });
   const older = execFileSync("git", ["rev-parse", "HEAD"], { cwd: dir, encoding: "utf-8" }).trim();
 
-  execFileSync("git", ["switch", "--orphan", "old-history"], { cwd: dir, encoding: "utf-8" });
-  writeFileSync(join(dir, "old.txt"), "old\n");
-  execFileSync("git", ["add", "old.txt"], { cwd: dir, encoding: "utf-8" });
-  execFileSync("git", ["commit", "-m", "old"], {
-    cwd: dir,
-    encoding: "utf-8",
-    env: childEnvironment({ ...process.env, GIT_AUTHOR_DATE: "2026-05-15T12:00:00Z", GIT_COMMITTER_DATE: "2026-05-15T12:00:00Z" }),
-  });
-  execFileSync("git", ["tag", "v2026.5.15"], { cwd: dir, encoding: "utf-8" });
-  execFileSync("git", ["switch", defaultBranch], { cwd: dir, encoding: "utf-8" });
+  addOrphanedRelease(dir, defaultBranch);
 
-  writeFileSync(join(dir, "CHANGELOG.md"), "# Changelog\n\n## 2026.6.2 - 2026-06-02\n\nPublished only on the descendant.\n");
-  execFileSync("git", ["add", "CHANGELOG.md"], { cwd: dir, encoding: "utf-8" });
-  execFileSync("git", ["commit", "-m", "later release"], {
-    cwd: dir,
-    encoding: "utf-8",
-    env: childEnvironment({ ...process.env, GIT_AUTHOR_DATE: "2026-06-02T12:00:00Z", GIT_COMMITTER_DATE: "2026-06-02T12:00:00Z" }),
-  });
+  commitReleaseFile(dir, "CHANGELOG.md", "# Changelog\n\n## 2026.6.2 - 2026-06-02\n\nPublished only on the descendant.\n", "later release", "2026-06-02T12:00:00Z");
   execFileSync("git", ["tag", "v2026.6.2"], { cwd: dir, encoding: "utf-8" });
   execFileSync("git", ["checkout", "--detach", older], { cwd: dir, encoding: "utf-8" });
 
@@ -697,19 +640,9 @@ test("resolveReleaseTagWindows ignores a descendant release when recovering orph
 });
 
 test("resolveReleaseTagWindows keeps unpadded calendar pending headings", (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "pm-changelog-calver-"));
-  t.after(() => removeGitFixture(dir));
-  initGitFixture(dir);
-  execFileSync("git", ["config", "user.name", "pm changelog test"], { cwd: dir, encoding: "utf-8" });
-  execFileSync("git", ["config", "user.email", "pm-changelog@example.com"], { cwd: dir, encoding: "utf-8" });
+  const dir = releaseGitFixture(t, "pm-changelog-calver-");
 
-  writeFileSync(join(dir, "file.txt"), "one\n");
-  execFileSync("git", ["add", "file.txt"], { cwd: dir, encoding: "utf-8" });
-  execFileSync("git", ["commit", "-m", "one"], {
-    cwd: dir,
-    encoding: "utf-8",
-    env: childEnvironment({ ...process.env, GIT_AUTHOR_DATE: "2026-05-24T12:00:00Z", GIT_COMMITTER_DATE: "2026-05-24T12:00:00Z" }),
-  });
+  commitReleaseFile(dir, "file.txt", "one\n", "one", "2026-05-24T12:00:00Z");
   // Legacy zero-padded tag, as published before the unpadded convention.
   execFileSync("git", ["tag", "v2026.05.24"], { cwd: dir, encoding: "utf-8" });
 
@@ -733,19 +666,9 @@ test("resolveReleaseTagWindows keeps unpadded calendar pending headings", (t) =>
 });
 
 test("resolveReleaseTagWindows dedupes a pending version against a padded tag", (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "pm-changelog-dedupe-"));
-  t.after(() => removeGitFixture(dir));
-  initGitFixture(dir);
-  execFileSync("git", ["config", "user.name", "pm changelog test"], { cwd: dir, encoding: "utf-8" });
-  execFileSync("git", ["config", "user.email", "pm-changelog@example.com"], { cwd: dir, encoding: "utf-8" });
+  const dir = releaseGitFixture(t, "pm-changelog-dedupe-");
 
-  writeFileSync(join(dir, "file.txt"), "one\n");
-  execFileSync("git", ["add", "file.txt"], { cwd: dir, encoding: "utf-8" });
-  execFileSync("git", ["commit", "-m", "one"], {
-    cwd: dir,
-    encoding: "utf-8",
-    env: childEnvironment({ ...process.env, GIT_AUTHOR_DATE: "2026-05-24T12:00:00Z", GIT_COMMITTER_DATE: "2026-05-24T12:00:00Z" }),
-  });
+  commitReleaseFile(dir, "file.txt", "one\n", "one", "2026-05-24T12:00:00Z");
   execFileSync("git", ["tag", "v2026.05.24"], { cwd: dir, encoding: "utf-8" });
 
   // Unpadded pending version for a date already tagged in padded form: the
@@ -766,19 +689,9 @@ test("resolveReleaseTagWindows renders a padded calendar tag with an unpadded he
   // zero-padded form (`v2026.06.09`) but commits unpadded `## 2026.6.9`
   // headings pre-tag. The post-tag regeneration must reproduce the unpadded
   // heading or `changelog:check` fails on every released repo at HEAD.
-  const dir = mkdtempSync(join(tmpdir(), "pm-changelog-padded-heading-"));
-  t.after(() => removeGitFixture(dir));
-  initGitFixture(dir);
-  execFileSync("git", ["config", "user.name", "pm changelog test"], { cwd: dir, encoding: "utf-8" });
-  execFileSync("git", ["config", "user.email", "pm-changelog@example.com"], { cwd: dir, encoding: "utf-8" });
+  const dir = releaseGitFixture(t, "pm-changelog-padded-heading-");
 
-  writeFileSync(join(dir, "file.txt"), "one\n");
-  execFileSync("git", ["add", "file.txt"], { cwd: dir, encoding: "utf-8" });
-  execFileSync("git", ["commit", "-m", "one"], {
-    cwd: dir,
-    encoding: "utf-8",
-    env: childEnvironment({ ...process.env, GIT_AUTHOR_DATE: "2026-06-09T12:00:00Z", GIT_COMMITTER_DATE: "2026-06-09T12:00:00Z" }),
-  });
+  commitReleaseFile(dir, "file.txt", "one\n", "one", "2026-06-09T12:00:00Z");
   execFileSync("git", ["tag", "v2026.06.09"], { cwd: dir, encoding: "utf-8" });
 
   // No pending version: the heading is derived purely from the existing tag.
@@ -791,19 +704,9 @@ test("resolveReleaseTagWindows renders a padded calendar tag with an unpadded he
 });
 
 test("resolveReleaseTagWindows preserves a pre-release suffix while unpadding", (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "pm-changelog-padded-suffix-"));
-  t.after(() => removeGitFixture(dir));
-  initGitFixture(dir);
-  execFileSync("git", ["config", "user.name", "pm changelog test"], { cwd: dir, encoding: "utf-8" });
-  execFileSync("git", ["config", "user.email", "pm-changelog@example.com"], { cwd: dir, encoding: "utf-8" });
+  const dir = releaseGitFixture(t, "pm-changelog-padded-suffix-");
 
-  writeFileSync(join(dir, "file.txt"), "one\n");
-  execFileSync("git", ["add", "file.txt"], { cwd: dir, encoding: "utf-8" });
-  execFileSync("git", ["commit", "-m", "one"], {
-    cwd: dir,
-    encoding: "utf-8",
-    env: childEnvironment({ ...process.env, GIT_AUTHOR_DATE: "2026-06-09T12:00:00Z", GIT_COMMITTER_DATE: "2026-06-09T12:00:00Z" }),
-  });
+  commitReleaseFile(dir, "file.txt", "one\n", "one", "2026-06-09T12:00:00Z");
   execFileSync("git", ["tag", "v2026.06.09-1"], { cwd: dir, encoding: "utf-8" });
 
   const windows = resolveReleaseTagWindows({ cwd: dir, includeUnreleased: false });
@@ -1059,6 +962,21 @@ test("itemRefStyle 'auto' (default) reproduces historical behavior", () => {
   assert.doesNotMatch(noBase.markdown, /\]\(http/);
 });
 
+/** Run the common replacement and keep the action assertion beside the fixture. */
+function replaceMayRelease(existing: string) {
+  const generated = createChangelog({ items, version: "1.2.0", date: "2026-05-17" });
+  const result = mergeChangelog(existing, generated.markdown);
+  assert.equal(result.action, "replaced");
+  return result;
+}
+
+/** After writing a preview, both the check and repeated write are no-ops. */
+function assertWrittenPreviewStable(options: Parameters<typeof writeChangelog>[0] & { output: string }, expected: string): void {
+  assert.equal(writeChangelog({ ...options, check: true }).changed, false);
+  assert.equal(writeChangelog(options).changed, false);
+  assert.deepEqual(readFileSync(options.output), Buffer.from(expected));
+}
+
 test("mergeChangelog creates a missing changelog", () => {
   const generated = createChangelog({
     items,
@@ -1110,15 +1028,7 @@ test("mergeChangelog replaces an existing generated release", () => {
 
 - Existing fix
 `;
-  const generated = createChangelog({
-    items,
-    version: "1.2.0",
-    date: "2026-05-17",
-  });
-
-  const result = mergeChangelog(existing, generated.markdown);
-
-  assert.equal(result.action, "replaced");
+  const result = replaceMayRelease(existing);
   assert.doesNotMatch(result.markdown, /Old line/);
   assert.match(result.markdown, /## 1\.2\.0 - 2026-05-17[\s\S]*## 1\.1\.0 - 2026-05-01/);
 });
@@ -1139,15 +1049,7 @@ test("mergeChangelog promotes a leading Unreleased section into the generated re
 
 - Older release fix
 `;
-  const generated = createChangelog({
-    items,
-    version: "1.2.0",
-    date: "2026-05-17",
-  });
-
-  const result = mergeChangelog(existing, generated.markdown);
-
-  assert.equal(result.action, "replaced");
+  const result = replaceMayRelease(existing);
   // The stale Unreleased section is gone — promoted into the version it ships in.
   assert.doesNotMatch(result.markdown, /## Unreleased/);
   assert.equal((result.markdown.match(/## 1\.2\.0 - 2026-05-17/g) ?? []).length, 1);
@@ -1257,15 +1159,7 @@ test("mergeChangelog promotes a bracketed Keep a Changelog Unreleased heading", 
 
 - Older release fix
 `;
-  const generated = createChangelog({
-    items,
-    version: "1.2.0",
-    date: "2026-05-17",
-  });
-
-  const result = mergeChangelog(existing, generated.markdown);
-
-  assert.equal(result.action, "replaced");
+  const result = replaceMayRelease(existing);
   assert.doesNotMatch(result.markdown, /Unreleased/);
   assert.equal((result.markdown.match(/## 1\.2\.0 - 2026-05-17/g) ?? []).length, 1);
   assert.match(result.markdown, /## 1\.2\.0 - 2026-05-17[\s\S]*## 1\.1\.0 - 2026-05-01/);
@@ -1288,15 +1182,7 @@ All notable changes to this project are documented in this file.
 
 - Existing historical fix
 `;
-  const generated = createChangelog({
-    items,
-    version: "1.2.0",
-    date: "2026-05-17",
-  });
-
-  const result = mergeChangelog(existing, generated.markdown);
-
-  assert.equal(result.action, "replaced");
+  const result = replaceMayRelease(existing);
   assert.doesNotMatch(result.markdown, /Old generated line/);
   assert.match(result.markdown, /All notable changes to this project are documented/);
   assert.match(result.markdown, /## 1\.2\.0 - 2026-05-17[\s\S]*## \[1\.1\.0\] - 2026-05-01/);
@@ -1472,9 +1358,7 @@ test("prepend checks close only a fence that hides a backfill in the emitted doc
   assert.equal(readFileSync(output, "utf8"), before);
   assert.equal(preview.markdown, expected);
   writeFileSync(output, preview.markdown);
-  assert.equal(writeChangelog({ ...options, check: true }).changed, false);
-  assert.equal(writeChangelog(options).changed, false);
-  assert.deepEqual(readFileSync(output), Buffer.from(expected));
+  assertWrittenPreviewStable(options, expected);
 });
 
 test("a backfill obscured by an unclosed HTML comment refuses before writing", (t) => {
@@ -1534,10 +1418,7 @@ test("prepend backfills stay above an appendix with or without subsections", (t)
     const appendix = "# Appendix ##\n\nExtra context.  \n" + tail;
     writeFileSync(output, header + published + appendix);
     const expected = header + published + backfill + appendix;
-    assert.equal(writeChangelog({ ...options, checkPending: true }).markdown, expected);
-    assert.equal(writeChangelog(options).markdown, expected);
-    assert.equal(readFileSync(output, "utf8"), expected);
-    assert.equal(writeChangelog({ ...options, check: true }).changed, false);
+    assertWriterConverges(options, expected);
 
     // Cleanup can leave an appendix as the only surviving block.
     writeFileSync(output, header + "## Unreleased\n\nNo changes.\n\n" + appendix);
@@ -1563,10 +1444,7 @@ test("version examples stay inside an appendix after the last release is removed
 
     const options = { ...empty, version: "1.0.0", includeEmpty: true };
     const expected = header + backfill + appendix;
-    assert.equal(writeChangelog({ ...options, checkPending: true }).markdown, expected);
-    assert.equal(writeChangelog(options).markdown, expected);
-    assert.equal(readFileSync(output, "utf8"), expected);
-    assert.equal(writeChangelog({ ...options, check: true }).changed, false);
+    assertWriterConverges(options, expected);
   }
 
   assert.equal(mergeChangelog(header + appendix, header + backfill).markdown, header + backfill + appendix);
@@ -1620,10 +1498,7 @@ test("prepend refreshes a named milestone below an introductory heading", (t) =>
   const items = [{ id: "fresh", title: "Current delivery", type: "Feature", status: "closed", milestone: "Sprint 1" }];
   const options = { output, items, groupBy: "milestone" as const, mode: "prepend" as const };
   const expected = title + introduction + createChangelog(options).markdown.slice(title.length);
-  assert.equal(writeChangelog({ ...options, checkPending: true }).markdown, expected);
-  assert.equal(writeChangelog(options).markdown, expected);
-  assert.equal(readFileSync(output, "utf8"), expected);
-  assert.equal(writeChangelog({ ...options, check: true }).changed, false);
+  assertWriterConverges(options, expected);
 });
 
 test("configured multiline titles containing Appendix headings keep releases distinct", (t) => {
@@ -1691,10 +1566,7 @@ test("writes refresh pending notes interleaved with a configured title", (t) => 
     const generated = createChangelog(options).markdown.slice((heading + continuation).length);
     const expected = heading + guide + "\n\n" + continuation + generated + "\n" + published;
     writeFileSync(output, heading + stale + continuation + published);
-    assert.equal(writeChangelog({ ...options, checkPending: true }).markdown, expected);
-    assert.equal(writeChangelog(options).markdown, expected);
-    assert.equal(readFileSync(output, "utf8"), expected);
-    assert.equal(writeChangelog({ ...options, check: true }).changed, false);
+    assertWriterConverges(options, expected);
   }
 
   const titleOnly = heading + stale + continuation.trimEnd() + "\n";
@@ -1728,9 +1600,7 @@ test("title continuation lookup skips matches inside pending blocks", (t) => {
       writeFileSync(output, before);
       const first = writeChangelog(options);
       assert.equal(first.markdown, generated + "\n" + published, stale);
-      assert.equal(writeChangelog({ ...options, check: true }).changed, false);
-      assert.equal(writeChangelog(options).changed, false);
-      assert.deepEqual(readFileSync(output), Buffer.from(first.markdown));
+      assertWrittenPreviewStable(options, first.markdown);
     }
   }
 });
@@ -1854,11 +1724,7 @@ test("prepend preserves displaced definitions only when retained links need them
     const before = header + pending + release;
     const expected = header + (needsCopy ? guide + "\n\n" : "")
       + fresh.slice(header.length) + "\n" + release;
-    writeFileSync(output, before);
-    const preview = writeChangelog({ ...options, checkPending: true });
-    assert.equal(readFileSync(output, "utf8"), before);
-    assert.deepEqual(writeChangelog(options), preview);
-    assert.equal(readFileSync(output, "utf8"), expected);
+    assertPreviewMatchesWrite(options, before, expected);
     assert.equal(writeChangelog({ ...options, check: true }).changed, false);
   }
 });
@@ -2151,38 +2017,23 @@ test("CLI stdout JSON includes markdown for runners without writing output", () 
   assert.throws(() => readFileSync(output, "utf-8"));
 });
 
-test("CLI can derive package release version and git tag range", (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "pm-changelog-release-context-"));
+/** Prepare the release CLI fixture paths without initializing Git. */
+function releaseCliFixture(t: { after(fn: () => void): void }, prefix: string) {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
   t.after(() => removeGitFixture(dir));
-  const input = join(dir, "items.json");
-  const cli = join(process.cwd(), "src", "cli.ts");
-  writeFileSync(join(dir, "package.json"), JSON.stringify({ version: "1.2.0" }), "utf-8");
-  initGitFixture(dir);
-  execFileSync("git", ["config", "user.email", "test@example.com"], { cwd: dir, encoding: "utf-8" });
-  execFileSync("git", ["config", "user.name", "Test"], { cwd: dir, encoding: "utf-8" });
-  writeFileSync(join(dir, "file.txt"), "one\n", "utf-8");
-  execFileSync("git", ["add", "."], { cwd: dir, encoding: "utf-8" });
-  execFileSync("git", ["commit", "-m", "one"], {
-    cwd: dir,
-    env: childEnvironment({
-      ...process.env,
-      GIT_AUTHOR_DATE: "2026-05-01T00:00:00Z",
-      GIT_COMMITTER_DATE: "2026-05-01T00:00:00Z",
-    }),
-    encoding: "utf-8",
-  });
-  execFileSync("git", ["tag", "v1.1.0"], { cwd: dir, encoding: "utf-8" });
-  writeFileSync(join(dir, "file.txt"), "two\n", "utf-8");
-  execFileSync("git", ["commit", "-am", "two"], {
-    cwd: dir,
-    env: childEnvironment({
-      ...process.env,
-      GIT_AUTHOR_DATE: "2026-05-10T00:00:00Z",
-      GIT_COMMITTER_DATE: "2026-05-10T00:00:00Z",
-    }),
-    encoding: "utf-8",
-  });
-  execFileSync("git", ["tag", "v1.2.0"], { cwd: dir, encoding: "utf-8" });
+  return { dir, input: join(dir, "items.json"), cli: join(process.cwd(), "src", "cli.ts") };
+}
+
+/** Run the public CLI for an explicit package-tag interval. */
+function readReleaseWindowCli(cli: string, input: string, cwd: string): string {
+  return execFileSync(process.execPath, [cli, "--input", input, "--stdout", "--release-version-from-package",
+    "--since-previous-tag", "--until-release-tag"], { cwd, encoding: "utf-8" });
+}
+
+
+test("CLI can derive package release version and git tag range", (t) => {
+  const { dir, input, cli } = releaseCliFixture(t, "pm-changelog-release-context-");
+  createTagHistorySourceRepo(dir);
   writeFileSync(
     input,
     JSON.stringify([
@@ -2211,22 +2062,7 @@ test("CLI can derive package release version and git tag range", (t) => {
     "utf-8"
   );
 
-  const stdout = execFileSync(
-    process.execPath,
-    [
-      cli,
-      "--input",
-      input,
-      "--stdout",
-      "--release-version-from-package",
-      "--since-previous-tag",
-      "--until-release-tag",
-    ],
-    {
-      cwd: dir,
-      encoding: "utf-8",
-    }
-  );
+  const stdout = readReleaseWindowCli(cli, input, dir);
 
   assert.match(stdout, /## 1\.2\.0 - 2026-05-10/);
   assert.match(stdout, /Current release item/);
@@ -2234,14 +2070,9 @@ test("CLI can derive package release version and git tag range", (t) => {
 });
 
 test("CLI derives release heading date from existing package tag without limiting the window", (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "pm-changelog-release-date-"));
-  t.after(() => removeGitFixture(dir));
-  const input = join(dir, "items.json");
-  const cli = join(process.cwd(), "src", "cli.ts");
+  const { dir, input, cli } = releaseCliFixture(t, "pm-changelog-release-date-");
   writeFileSync(join(dir, "package.json"), JSON.stringify({ version: "1.3.0" }), "utf-8");
-  initGitFixture(dir);
-  execFileSync("git", ["config", "user.email", "test@example.com"], { cwd: dir, encoding: "utf-8" });
-  execFileSync("git", ["config", "user.name", "Test"], { cwd: dir, encoding: "utf-8" });
+  initReleaseGit(dir, "Test", "test@example.com");
   writeFileSync(join(dir, "file.txt"), "one\n", "utf-8");
   execFileSync("git", ["add", "."], { cwd: dir, encoding: "utf-8" });
   execFileSync("git", ["commit", "-m", "one"], {
@@ -2309,24 +2140,12 @@ test("CLI derives release heading date from existing package tag without limitin
 // fallbacks.
 
 function createTagHistorySourceRepo(dir: string): void {
-  initGitFixture(dir);
-  execFileSync("git", ["config", "user.email", "test@example.com"], { cwd: dir, encoding: "utf-8" });
-  execFileSync("git", ["config", "user.name", "Test"], { cwd: dir, encoding: "utf-8" });
+  initReleaseGit(dir, "Test", "test@example.com");
   writeFileSync(join(dir, "package.json"), JSON.stringify({ version: "1.2.0" }), "utf-8");
-  writeFileSync(join(dir, "file.txt"), "one\n", "utf-8");
-  execFileSync("git", ["add", "."], { cwd: dir, encoding: "utf-8" });
-  execFileSync("git", ["commit", "-m", "one"], {
-    cwd: dir,
-    env: childEnvironment({ ...process.env, GIT_AUTHOR_DATE: "2026-05-01T00:00:00Z", GIT_COMMITTER_DATE: "2026-05-01T00:00:00Z" }),
-    encoding: "utf-8",
-  });
+  commitReleaseFile(dir, "file.txt", "one\n", "one", "2026-05-01T00:00:00Z", ".");
   execFileSync("git", ["tag", "v1.1.0"], { cwd: dir, encoding: "utf-8" });
   writeFileSync(join(dir, "file.txt"), "two\n", "utf-8");
-  execFileSync("git", ["commit", "-am", "two"], {
-    cwd: dir,
-    env: childEnvironment({ ...process.env, GIT_AUTHOR_DATE: "2026-05-10T00:00:00Z", GIT_COMMITTER_DATE: "2026-05-10T00:00:00Z" }),
-    encoding: "utf-8",
-  });
+  commitReleaseFixture(dir, "two", "2026-05-10T00:00:00Z", "-am");
   execFileSync("git", ["tag", "v1.2.0"], { cwd: dir, encoding: "utf-8" });
 }
 
@@ -2377,6 +2196,16 @@ test("resolveReleaseContext rejects tag-derived flags in a shallow tagless clone
   );
 });
 
+/** Require the real clone's sole tip tag to remain insufficient for a previous-tag check. */
+function assertIncompleteTipHistory(cwd: string, messages: RegExp[]): void {
+  assert.equal(gitOutput(cwd, ["tag", "--list"]), "v1.2.0");
+  assert.throws(() => resolveReleaseContext({ cwd, version: "1.2.0", sincePreviousTag: true }), (error: unknown) => {
+    assert.ok(error instanceof MissingTagHistoryError);
+    for (const message of messages) assert.match(error.message, message);
+    return true;
+  });
+}
+
 test("resolveReleaseContext rejects tag-derived flags in a shallow clone that kept a tip tag", (t) => {
   const { cloneDir } = createShallowClone(t, []);
 
@@ -2384,17 +2213,7 @@ test("resolveReleaseContext rejects tag-derived flags in a shallow clone that ke
   // tag history the previous-tag window needs is truncated away, so resolving
   // a window must still fail fast instead of silently degrading.
   assert.equal(gitOutput(cloneDir, ["rev-parse", "--is-shallow-repository"]), "true");
-  assert.equal(gitOutput(cloneDir, ["tag", "--list"]), "v1.2.0");
-
-  assert.throws(
-    () => resolveReleaseContext({ cwd: cloneDir, version: "1.2.0", sincePreviousTag: true }),
-    (error: unknown) => {
-      assert.ok(error instanceof MissingTagHistoryError);
-      assert.match(error.message, /E_MISSING_TAG_HISTORY/);
-      assert.match(error.message, /--since-previous-tag/);
-      return true;
-    }
-  );
+  assertIncompleteTipHistory(cloneDir, [/E_MISSING_TAG_HISTORY/, /--since-previous-tag/]);
 });
 
 test("resolveReleaseContext rejects tag-derived flags in a FULL clone made with --no-tags", (t) => {
@@ -2428,15 +2247,7 @@ test("resolveReleaseContext rejects tag-derived flags in a FULL clone made with 
   // of a --no-tags clone is still untrustworthy (findPreviousTag would see no
   // prior tag and silently derive an unbounded window).
   execFileSync("git", ["fetch", "origin", "tag", "v1.2.0"], { cwd: cloneDir, encoding: "utf-8" });
-  assert.equal(gitOutput(cloneDir, ["tag", "--list"]), "v1.2.0");
-  assert.throws(
-    () => resolveReleaseContext({ cwd: cloneDir, version: "1.2.0", sincePreviousTag: true }),
-    (error: unknown) => {
-      assert.ok(error instanceof MissingTagHistoryError);
-      assert.match(error.message, /--no-tags/);
-      return true;
-    }
-  );
+  assertIncompleteTipHistory(cloneDir, [/--no-tags/]);
 
   // The named recovery command actually converges: after it runs, the same
   // call succeeds with the full window.
@@ -2465,14 +2276,8 @@ test("resolveReleaseContext keeps full-clone and zero-tag first-release behavior
 
   // Full clone genuinely without any release tags yet (first-release flow):
   // the intentional silent fallback to an unbounded window is preserved.
-  const firstDir = mkdtempSync(join(tmpdir(), "pm-changelog-first-release-"));
-  t.after(() => removeGitFixture(firstDir));
-  initGitFixture(firstDir);
-  execFileSync("git", ["config", "user.email", "test@example.com"], { cwd: firstDir, encoding: "utf-8" });
-  execFileSync("git", ["config", "user.name", "Test"], { cwd: firstDir, encoding: "utf-8" });
-  writeFileSync(join(firstDir, "file.txt"), "one\n", "utf-8");
-  execFileSync("git", ["add", "."], { cwd: firstDir, encoding: "utf-8" });
-  execFileSync("git", ["commit", "-m", "one"], { cwd: firstDir, encoding: "utf-8" });
+  const firstDir = releaseGitFixture(t, "pm-changelog-first-release-", true);
+  commitReleaseFile(firstDir, "file.txt", "one\n", "one", undefined, ".");
 
   const first = resolveReleaseContext({ cwd: firstDir, version: "1.0.0", sincePreviousTag: true, untilReleaseTag: true });
   assert.equal(first.releaseTag, undefined);
@@ -2494,15 +2299,7 @@ test("resolveReleaseContext keeps full-clone and zero-tag first-release behavior
   // Once the release is tagged, the commit timestamp is authoritative and the
   // old fallback disarms itself without a follow-up edit.
   writeFileSync(join(firstDir, "file.txt"), "two\n", "utf-8");
-  execFileSync("git", ["commit", "-am", "release"], {
-    cwd: firstDir,
-    env: childEnvironment({
-      ...process.env,
-      GIT_AUTHOR_DATE: "2026-08-12T23:30:00+02:00",
-      GIT_COMMITTER_DATE: "2026-08-12T23:30:00+02:00",
-    }),
-    encoding: "utf-8",
-  });
+  commitReleaseFixture(firstDir, "release", "2026-08-12T23:30:00+02:00", "-am");
   execFileSync("git", ["tag", "v2026.8.8"], {
     cwd: firstDir,
     encoding: "utf-8",
@@ -2594,23 +2391,17 @@ test("CLI exposes stable no-tag fallback dates without weakening explicit date p
   assert.match(conflicting.stderr, /mutually exclusive/);
 });
 
+/** Bind the pending-history CLI to the fixture with a fixed timezone. */
+function pendingHistoryCli(input: string, cwd: string): (extra: string[]) => string {
+  const cli = join(process.cwd(), "src", "cli.ts");
+  return (extra) => execFileSync(process.execPath, [cli, "--input", input, "--stdout", "--all-release-tags",
+    "--release-version-from-package", "--date-from-version", ...extra],
+  { cwd, encoding: "utf-8", env: childEnvironment({ ...process.env, TZ: "UTC" }) });
+}
+
 test("pending all-release-tags output is byte-identical after tagging the release commit", (t) => {
-  const directory = mkdtempSync(join(tmpdir(), "pm-changelog-pending-release-"));
-  t.after(() => removeGitFixture(directory));
-  initGitFixture(directory);
-  execFileSync("git", ["config", "user.name", "pm changelog test"], { cwd: directory, encoding: "utf-8" });
-  execFileSync("git", ["config", "user.email", "pm-changelog@example.com"], { cwd: directory, encoding: "utf-8" });
-  writeFileSync(join(directory, "release.txt"), "release\n", "utf-8");
-  execFileSync("git", ["add", "release.txt"], { cwd: directory, encoding: "utf-8" });
-  execFileSync("git", ["commit", "-m", "release"], {
-    cwd: directory,
-    encoding: "utf-8",
-    env: childEnvironment({
-      ...process.env,
-      GIT_AUTHOR_DATE: "2026-08-30T12:00:00Z",
-      GIT_COMMITTER_DATE: "2026-08-30T12:00:00Z",
-    }),
-  });
+  const directory = releaseGitFixture(t, "pm-changelog-pending-release-");
+  commitReleaseFile(directory, "release.txt", "release\n", "release", "2026-08-30T12:00:00Z");
 
   const input = join(directory, "items.json");
   writeFileSync(input, JSON.stringify([{
@@ -2652,22 +2443,8 @@ test("--no-pending-release keeps a never-released package version out of the hea
   // rewrites the leading `## Unreleased` into `## 2026.7.30 - 2026-07-30` — a
   // heading asserting a release that never happened. `--no-pending-release`
   // says no release is being cut and restores the Unreleased window.
-  const directory = mkdtempSync(join(tmpdir(), "pm-changelog-never-released-"));
-  t.after(() => removeGitFixture(directory));
-  initGitFixture(directory);
-  execFileSync("git", ["config", "user.name", "pm changelog test"], { cwd: directory, encoding: "utf-8" });
-  execFileSync("git", ["config", "user.email", "pm-changelog@example.com"], { cwd: directory, encoding: "utf-8" });
-  writeFileSync(join(directory, "work.txt"), "work\n", "utf-8");
-  execFileSync("git", ["add", "work.txt"], { cwd: directory, encoding: "utf-8" });
-  execFileSync("git", ["commit", "-m", "work"], {
-    cwd: directory,
-    encoding: "utf-8",
-    env: childEnvironment({
-      ...process.env,
-      GIT_AUTHOR_DATE: "2026-07-30T12:00:00Z",
-      GIT_COMMITTER_DATE: "2026-07-30T12:00:00Z",
-    }),
-  });
+  const directory = releaseGitFixture(t, "pm-changelog-never-released-");
+  commitReleaseFile(directory, "work.txt", "work\n", "work", "2026-07-30T12:00:00Z");
   // Placeholder version that has never been released: no tag exists for it.
   writeFileSync(
     join(directory, "package.json"),
@@ -2683,20 +2460,7 @@ test("--no-pending-release keeps a never-released package version out of the hea
     type: "feature",
     closed_at: "2026-08-15T09:00:00Z",
   }]), "utf-8");
-  const cli = join(process.cwd(), "src", "cli.ts");
-  const generate = (extra: string[]): string => execFileSync(process.execPath, [
-    cli,
-    "--input", input,
-    "--stdout",
-    "--all-release-tags",
-    "--release-version-from-package",
-    "--date-from-version",
-    ...extra,
-  ], {
-    cwd: directory,
-    encoding: "utf-8",
-    env: childEnvironment({ ...process.env, TZ: "UTC" }),
-  });
+  const generate = pendingHistoryCli(input, directory);
 
   // Default behaviour is unchanged: the pending window still leads (the
   // release-run shape PR #170 established), which fabricates the heading in
@@ -2727,14 +2491,8 @@ test("resolveReleaseTagWindows rejects shallow clones but preserves zero-tag pen
 
   // A full clone with zero tags keeps the pending-version first-release
   // windows (Unreleased + pending) that the release pipeline relies on.
-  const firstDir = mkdtempSync(join(tmpdir(), "pm-changelog-pending-first-"));
-  t.after(() => removeGitFixture(firstDir));
-  initGitFixture(firstDir);
-  execFileSync("git", ["config", "user.email", "test@example.com"], { cwd: firstDir, encoding: "utf-8" });
-  execFileSync("git", ["config", "user.name", "Test"], { cwd: firstDir, encoding: "utf-8" });
-  writeFileSync(join(firstDir, "file.txt"), "one\n", "utf-8");
-  execFileSync("git", ["add", "."], { cwd: firstDir, encoding: "utf-8" });
-  execFileSync("git", ["commit", "-m", "one"], { cwd: firstDir, encoding: "utf-8" });
+  const firstDir = releaseGitFixture(t, "pm-changelog-pending-first-", true);
+  commitReleaseFile(firstDir, "file.txt", "one\n", "one", undefined, ".");
 
   const windows = resolveReleaseTagWindows({
     cwd: firstDir,
@@ -2798,9 +2556,7 @@ test("CLI derives release heading date from explicit version tag", (t) => {
   t.after(() => removeGitFixture(dir));
   const input = join(dir, "items.json");
   const cli = join(process.cwd(), "src", "cli.ts");
-  initGitFixture(dir);
-  execFileSync("git", ["config", "user.email", "test@example.com"], { cwd: dir, encoding: "utf-8" });
-  execFileSync("git", ["config", "user.name", "Test"], { cwd: dir, encoding: "utf-8" });
+  initReleaseGit(dir, "Test", "test@example.com");
   writeFileSync(join(dir, "file.txt"), "release\n", "utf-8");
   execFileSync("git", ["add", "."], { cwd: dir, encoding: "utf-8" });
   execFileSync("git", ["commit", "-m", "release"], {
@@ -2837,36 +2593,13 @@ test("CLI derives release heading date from explicit version tag", (t) => {
 });
 
 test("CLI matches zero-padded calendar release tags for npm versions", (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "pm-changelog-calendar-tags-"));
-  t.after(() => removeGitFixture(dir));
-  const input = join(dir, "items.json");
-  const cli = join(process.cwd(), "src", "cli.ts");
+  const { dir, input, cli } = releaseCliFixture(t, "pm-changelog-calendar-tags-");
   writeFileSync(join(dir, "package.json"), JSON.stringify({ version: "2026.5.24-12" }), "utf-8");
-  initGitFixture(dir);
-  execFileSync("git", ["config", "user.email", "test@example.com"], { cwd: dir, encoding: "utf-8" });
-  execFileSync("git", ["config", "user.name", "Test"], { cwd: dir, encoding: "utf-8" });
-  writeFileSync(join(dir, "file.txt"), "one\n", "utf-8");
-  execFileSync("git", ["add", "."], { cwd: dir, encoding: "utf-8" });
-  execFileSync("git", ["commit", "-m", "one"], {
-    cwd: dir,
-    env: childEnvironment({
-      ...process.env,
-      GIT_AUTHOR_DATE: "2026-05-20T00:00:00Z",
-      GIT_COMMITTER_DATE: "2026-05-20T00:00:00Z",
-    }),
-    encoding: "utf-8",
-  });
+  initReleaseGit(dir, "Test", "test@example.com");
+  commitReleaseFile(dir, "file.txt", "one\n", "one", "2026-05-20T00:00:00Z", ".");
   execFileSync("git", ["tag", "v2026.05.24-11"], { cwd: dir, encoding: "utf-8" });
   writeFileSync(join(dir, "file.txt"), "two\n", "utf-8");
-  execFileSync("git", ["commit", "-am", "two"], {
-    cwd: dir,
-    env: childEnvironment({
-      ...process.env,
-      GIT_AUTHOR_DATE: "2026-05-24T12:00:00Z",
-      GIT_COMMITTER_DATE: "2026-05-24T12:00:00Z",
-    }),
-    encoding: "utf-8",
-  });
+  commitReleaseFixture(dir, "two", "2026-05-24T12:00:00Z", "-am");
   execFileSync("git", ["tag", "v2026.05.24-12"], { cwd: dir, encoding: "utf-8" });
   writeFileSync(
     input,
@@ -2889,22 +2622,7 @@ test("CLI matches zero-padded calendar release tags for npm versions", (t) => {
     "utf-8"
   );
 
-  const stdout = execFileSync(
-    process.execPath,
-    [
-      cli,
-      "--input",
-      input,
-      "--stdout",
-      "--release-version-from-package",
-      "--since-previous-tag",
-      "--until-release-tag",
-    ],
-    {
-      cwd: dir,
-      encoding: "utf-8",
-    }
-  );
+  const stdout = readReleaseWindowCli(cli, input, dir);
 
   assert.match(stdout, /## 2026\.5\.24-12 - 2026-05-24/);
   assert.match(stdout, /Released calendar item/);
@@ -2912,28 +2630,16 @@ test("CLI matches zero-padded calendar release tags for npm versions", (t) => {
 });
 
 
-/** Wrap rows in the complete whole-tracker receipt the real CLI emits, so fake
- * runner outputs match the envelope shape the strict list reader requires. */
-function completeListAllEnvelope(rows: unknown[]): Record<string, unknown> {
-  return {
-    items: rows,
-    count: rows.length,
-    total: rows.length,
-    truncated: false,
-    has_more: false,
-    next_cursor: null,
-    filters: { status: "all", strict_read: true, no_truncate: true },
-    projection: { mode: "full", fields: null },
-    completeness: { status: "complete", unreadable_item_count: 0, unreadable_directory_count: 0 },
-    omission_receipt: { has_omissions: false, omitted_field_group_count: 0, omitted_field_groups: [] },
-  };
+
+/** Stage complete list output for an owned wrapper fixture. */
+function runnerEnvelopeFixture() {
+  const dir = mkdtempSync(join(tmpdir(), "pm-changelog-"));
+  writeFileSync(join(dir, "fixture.json"), JSON.stringify(completeListAllEnvelope(items)), "utf-8");
+  return { dir, wrapper: join(dir, "pm-wrapper.mjs") };
 }
 
 test("readPmItems supports runner wrappers with custom binaries, args, cwd, and env", () => {
-  const dir = mkdtempSync(join(tmpdir(), "pm-changelog-"));
-  const fixture = join(dir, "fixture.json");
-  const wrapper = join(dir, "pm-wrapper.mjs");
-  writeFileSync(fixture, JSON.stringify(completeListAllEnvelope(items)), "utf-8");
+  const { dir, wrapper } = runnerEnvelopeFixture();
   writeFileSync(
     wrapper,
     `#!/usr/bin/env node
@@ -3361,10 +3067,7 @@ process.stdout.write(${JSON.stringify(JSON.stringify(completeListAllEnvelope(ite
 });
 
 test("CLI passes extra pm arguments and cwd to runner wrappers", () => {
-  const dir = mkdtempSync(join(tmpdir(), "pm-changelog-"));
-  const fixture = join(dir, "fixture.json");
-  const wrapper = join(dir, "pm-wrapper.mjs");
-  writeFileSync(fixture, JSON.stringify(completeListAllEnvelope(items)), "utf-8");
+  const { dir, wrapper } = runnerEnvelopeFixture();
   writeFileSync(
     wrapper,
     `#!/usr/bin/env node
@@ -3412,6 +3115,13 @@ process.stdout.write(readFileSync(resolve(process.cwd(), "fixture.json"), "utf-8
 });
 
 /** Pack the built distribution without scanning checkout dependencies during install. */
+/** Initialize a real PM project and install the packed extension into it. */
+function installPackedPmFixture(pmBin: string, cwd: string, env: NodeJS.ProcessEnv): void {
+  const options = { cwd, env: childEnvironment(env), encoding: "utf-8" as const };
+  execFileSync(pmBin, ["init", "--json"], options);
+  execFileSync(pmBin, ["package", "install", packExtension(cwd, env), "--project", "--json"], options);
+}
+
 function packExtension(directory: string, environment: NodeJS.ProcessEnv): string {
   // npm 10 runs prepare during pack despite --ignore-scripts. Its cwd is the
   // source checkout, so it must discover that tracker, not the install fixture.
@@ -3518,16 +3228,7 @@ test("pm package install activates changelog command", (t) => {
   assert.notEqual(inheritedEnv.PM_GLOBAL_PATH, globalPmPath);
   assert.equal(pmEnv.PM_GLOBAL_PATH, globalPmPath);
 
-  execFileSync(pmBin, ["init", "--json"], {
-    cwd: dir,
-    env: childEnvironment(pmEnv),
-    encoding: "utf-8",
-  });
-  execFileSync(pmBin, ["package", "install", packExtension(dir, pmEnv), "--project", "--json"], {
-    cwd: dir,
-    env: childEnvironment(pmEnv),
-    encoding: "utf-8",
-  });
+  installPackedPmFixture(pmBin, dir, pmEnv);
 
   const doctor = JSON.parse(execFileSync(pmBin, ["package", "doctor", "--project", "--isolated", "--json", "--detail", "deep"], {
     cwd: dir,
@@ -4071,19 +3772,9 @@ test("resolveReleaseTagWindows keeps an invalid-timestamp pending release leadin
   // position. Even an invalid or stale value must not sort the release being
   // cut behind a real tag and create overlapping windows. Run repeatedly to
   // prove the resulting order does not depend on Date.parse(NaN) behavior.
-  const dir = mkdtempSync(join(tmpdir(), "pm-changelog-invalid-ts-"));
-  t.after(() => removeGitFixture(dir));
-  initGitFixture(dir);
-  execFileSync("git", ["config", "user.name", "pm changelog test"], { cwd: dir, encoding: "utf-8" });
-  execFileSync("git", ["config", "user.email", "pm-changelog@example.com"], { cwd: dir, encoding: "utf-8" });
+  const dir = releaseGitFixture(t, "pm-changelog-invalid-ts-");
   // Create a valid tag on main with a parseable timestamp.
-  writeFileSync(join(dir, "file.txt"), "one\n");
-  execFileSync("git", ["add", "file.txt"], { cwd: dir, encoding: "utf-8" });
-  execFileSync("git", ["commit", "-m", "one"], {
-    cwd: dir,
-    encoding: "utf-8",
-    env: childEnvironment({ ...process.env, GIT_AUTHOR_DATE: "2026-07-01T12:00:00Z", GIT_COMMITTER_DATE: "2026-07-01T12:00:00Z" }),
-  });
+  commitReleaseFile(dir, "file.txt", "one\n", "one", "2026-07-01T12:00:00Z");
   execFileSync("git", ["tag", "v2026.7.1"], { cwd: dir, encoding: "utf-8" });
 
   // Run the sort multiple times to detect non-determinism.
@@ -4115,19 +3806,9 @@ test("resolveReleaseTagWindows keeps a stale pending display timestamp open and 
   // A pending display timestamp older than a real tag must not move the release
   // being cut behind that tag. The pending window still leads and owns all work
   // after the newest real release boundary.
-  const dir = mkdtempSync(join(tmpdir(), "pm-changelog-all-invalid-"));
-  t.after(() => removeGitFixture(dir));
-  initGitFixture(dir);
-  execFileSync("git", ["config", "user.name", "pm changelog test"], { cwd: dir, encoding: "utf-8" });
-  execFileSync("git", ["config", "user.email", "pm-changelog@example.com"], { cwd: dir, encoding: "utf-8" });
+  const dir = releaseGitFixture(t, "pm-changelog-all-invalid-");
 
-  writeFileSync(join(dir, "file.txt"), "one\n");
-  execFileSync("git", ["add", "file.txt"], { cwd: dir, encoding: "utf-8" });
-  execFileSync("git", ["commit", "-m", "one"], {
-    cwd: dir,
-    encoding: "utf-8",
-    env: childEnvironment({ ...process.env, GIT_AUTHOR_DATE: "2026-07-01T12:00:00Z", GIT_COMMITTER_DATE: "2026-07-01T12:00:00Z" }),
-  });
+  commitReleaseFile(dir, "file.txt", "one\n", "one", "2026-07-01T12:00:00Z");
   execFileSync("git", ["tag", "v2026.7.1"], { cwd: dir, encoding: "utf-8" });
 
   const resultA = resolveReleaseTagWindows({
@@ -4155,18 +3836,8 @@ test("resolveReleaseTagWindows keeps a stale pending display timestamp open and 
 });
 
 test("resolveReleaseTagWindows uses locale-independent tag-name tie-breaks", (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "pm-changelog-name-order-"));
-  t.after(() => removeGitFixture(dir));
-  initGitFixture(dir);
-  execFileSync("git", ["config", "user.name", "pm changelog test"], { cwd: dir, encoding: "utf-8" });
-  execFileSync("git", ["config", "user.email", "pm-changelog@example.com"], { cwd: dir, encoding: "utf-8" });
-  writeFileSync(join(dir, "file.txt"), "same timestamp\n");
-  execFileSync("git", ["add", "file.txt"], { cwd: dir, encoding: "utf-8" });
-  execFileSync("git", ["commit", "-m", "same timestamp"], {
-    cwd: dir,
-    encoding: "utf-8",
-    env: childEnvironment({ ...process.env, GIT_AUTHOR_DATE: "2026-07-01T12:00:00Z", GIT_COMMITTER_DATE: "2026-07-01T12:00:00Z" }),
-  });
+  const dir = releaseGitFixture(t, "pm-changelog-name-order-");
+  commitReleaseFile(dir, "file.txt", "same timestamp\n", "same timestamp", "2026-07-01T12:00:00Z");
   execFileSync("git", ["tag", "vZeta"], { cwd: dir, encoding: "utf-8" });
   execFileSync("git", ["tag", "vAlpha"], { cwd: dir, encoding: "utf-8" });
 
@@ -5093,11 +4764,7 @@ release: "2026.4.9",
         completed_at: "2026-05-20T12:00:00Z",
       },
     ],
-    releaseWindows: [
-      { heading: "Unreleased", since: "2026-06-01T12:00:00Z", sinceExclusive: true },
-      { heading: "2026.6.1 - 2026-06-01", releaseTag: "v2026.6.1", since: "2026-05-01T12:00:00Z", sinceExclusive: true, until: "2026-06-01T12:00:00Z" },
-      { heading: "2026.5.1 - 2026-05-01", releaseTag: "v2026.5.1", until: "2026-05-01T12:00:00Z" },
-    ],
+    releaseWindows: [...SUPPRESSED_PENDING_WINDOWS],
   };
   const result = createChangelog(options);
   // Both stay in the 2026.6.1 window their timestamps place them in — the
@@ -5114,11 +4781,9 @@ release: "2026.4.9",
   assert.equal(report.attribution_provenance?.authoritative, 2);
 });
 
-test("a suppressed declaration keeps timestamp placement when no Unreleased window exists", () => {
-  // `includeUnreleased: false` is an explicit opt-out with no Unreleased
-  // window to route to: the suppressed declaration falls through to timestamp
-  // placement exactly as before, preserving the caller's opt-out.
-  const result = createChangelog({
+/** Share the input when testing Markdown and diagnostics of the same attribution. */
+function suppressedWithoutUnreleasedOptions() {
+  return {
     items: [
       {
         id: "pm-suppressed-no-unreleased",
@@ -5134,7 +4799,14 @@ test("a suppressed declaration keeps timestamp placement when no Unreleased wind
       { heading: "2026.5.1 - 2026-05-01", releaseTag: "v2026.5.1", until: "2026-05-01T12:00:00Z" },
     ],
     suppressedPendingRelease: "v2026.7.1",
-  });
+  };
+}
+
+test("a suppressed declaration keeps timestamp placement when no Unreleased window exists", () => {
+  // `includeUnreleased: false` is an explicit opt-out with no Unreleased
+  // window to route to: the suppressed declaration falls through to timestamp
+  // placement exactly as before, preserving the caller's opt-out.
+  const result = createChangelog(suppressedWithoutUnreleasedOptions());
   assert.match(result.markdown, /## 2026\.6\.1[\s\S]*pm-suppressed-no-unreleased/);
   assert.doesNotMatch(result.markdown, /## Unreleased/);
 });
@@ -5145,23 +4817,7 @@ test("explainChangelogSelection counts a suppressed declaration as timestamp att
   // timestamp placement. The provenance must classify it as timestamp
   // attribution, not release-pinned, so the --explain report does not hide it
   // from the diagnostics used to identify potentially misplaced work.
-  const report = explainChangelogSelection({
-    items: [
-      {
-        id: "pm-suppressed-no-unreleased",
-        title: "Declares the suppressed version with no Unreleased window",
-        status: "closed",
-        type: "feature",
-        release: "2026.7.1",
-        closed_at: "2026-05-15T12:00:00Z",
-      },
-    ],
-    releaseWindows: [
-      { heading: "2026.6.1 - 2026-06-01", releaseTag: "v2026.6.1", since: "2026-05-01T12:00:00Z", sinceExclusive: true, until: "2026-06-01T12:00:00Z" },
-      { heading: "2026.5.1 - 2026-05-01", releaseTag: "v2026.5.1", until: "2026-05-01T12:00:00Z" },
-    ],
-    suppressedPendingRelease: "v2026.7.1",
-  });
+  const report = explainChangelogSelection(suppressedWithoutUnreleasedOptions());
   const provenance = report.attribution_provenance;
   assert.ok(provenance);
   assert.equal(provenance.release_pinned, 0);
@@ -5187,14 +4843,8 @@ test("an explicitly empty suppressed window list renders no release heading thro
   // signal an accidentally empty list (zero tags, no suppression asserted)
   // falls back to the absent-history single-version section, so silent total
   // item loss is not reachable from any combination of public options.
-  const directory = mkdtempSync(join(tmpdir(), "pm-changelog-empty-suppression-"));
-  t.after(() => removeGitFixture(directory));
-  initGitFixture(directory);
-  execFileSync("git", ["config", "user.name", "pm changelog test"], { cwd: directory, encoding: "utf-8" });
-  execFileSync("git", ["config", "user.email", "pm-changelog@example.com"], { cwd: directory, encoding: "utf-8" });
-  writeFileSync(join(directory, "work.txt"), "work\n", "utf-8");
-  execFileSync("git", ["add", "work.txt"], { cwd: directory, encoding: "utf-8" });
-  execFileSync("git", ["commit", "-m", "work"], { cwd: directory, encoding: "utf-8" });
+  const directory = releaseGitFixture(t, "pm-changelog-empty-suppression-");
+  commitReleaseFile(directory, "work.txt", "work\n", "work");
 
   const options = {
     items: [{
@@ -5242,14 +4892,8 @@ test("an explicitly empty suppressed window list renders no release heading thro
 });
 
 test("resolveReleaseTagWindows carries deliberate empty suppression into createChangelog", (t) => {
-  const directory = mkdtempSync(join(tmpdir(), "pm-changelog-library-suppression-"));
-  t.after(() => removeGitFixture(directory));
-  initGitFixture(directory);
-  execFileSync("git", ["config", "user.name", "pm changelog test"], { cwd: directory, encoding: "utf-8" });
-  execFileSync("git", ["config", "user.email", "pm-changelog@example.com"], { cwd: directory, encoding: "utf-8" });
-  writeFileSync(join(directory, "work.txt"), "work\n", "utf-8");
-  execFileSync("git", ["add", "work.txt"], { cwd: directory, encoding: "utf-8" });
-  execFileSync("git", ["commit", "-m", "work"], { cwd: directory, encoding: "utf-8" });
+  const directory = releaseGitFixture(t, "pm-changelog-library-suppression-");
+  commitReleaseFile(directory, "work.txt", "work\n", "work");
 
   const releaseWindows = resolveReleaseTagWindows({
     cwd: directory,
@@ -5324,11 +4968,7 @@ test("--no-pending-release routes items declaring the suppressed version to Unre
   // back to timestamp placement and be credited to the older real release its
   // completion time falls inside. The stale declaration in the same run shows
   // the constrained half of the behaviour.
-  const directory = mkdtempSync(join(tmpdir(), "pm-changelog-suppressed-forwarding-"));
-  t.after(() => removeGitFixture(directory));
-  initGitFixture(directory);
-  execFileSync("git", ["config", "user.name", "pm changelog test"], { cwd: directory, encoding: "utf-8" });
-  execFileSync("git", ["config", "user.email", "pm-changelog@example.com"], { cwd: directory, encoding: "utf-8" });
+  const directory = releaseGitFixture(t, "pm-changelog-suppressed-forwarding-");
   const commit = (message: string, date: string): void => {
     writeFileSync(join(directory, "file.txt"), `${message}\n`, "utf-8");
     execFileSync("git", ["add", "file.txt"], { cwd: directory, encoding: "utf-8" });
@@ -5372,20 +5012,7 @@ test("--no-pending-release routes items declaring the suppressed version to Unre
       closed_at: "2026-05-20T12:00:00Z",
     },
   ]), "utf-8");
-  const cli = join(process.cwd(), "src", "cli.ts");
-  const generate = (extra: string[]): string => execFileSync(process.execPath, [
-    cli,
-    "--input", input,
-    "--stdout",
-    "--all-release-tags",
-    "--release-version-from-package",
-    "--date-from-version",
-    ...extra,
-  ], {
-    cwd: directory,
-    encoding: "utf-8",
-    env: childEnvironment({ ...process.env, TZ: "UTC" }),
-  });
+  const generate = pendingHistoryCli(input, directory);
 
   // With the flag: the declared placeholder item lands under Unreleased
   // (not 2026.6.1), while the stale declaration keeps its timestamp placement
@@ -5411,22 +5038,8 @@ test("--all-release-tags with zero tags and no version keeps the Unreleased fall
   // single-section `## Unreleased` fallback. Passing the empty list through
   // unchanged would render a title-only changelog and drop all the work —
   // the exact regression the empty/absent distinction makes possible.
-  const directory = mkdtempSync(join(tmpdir(), "pm-changelog-zero-tag-fallback-"));
-  t.after(() => removeGitFixture(directory));
-  initGitFixture(directory);
-  execFileSync("git", ["config", "user.name", "pm changelog test"], { cwd: directory, encoding: "utf-8" });
-  execFileSync("git", ["config", "user.email", "pm-changelog@example.com"], { cwd: directory, encoding: "utf-8" });
-  writeFileSync(join(directory, "work.txt"), "work\n", "utf-8");
-  execFileSync("git", ["add", "work.txt"], { cwd: directory, encoding: "utf-8" });
-  execFileSync("git", ["commit", "-m", "work"], {
-    cwd: directory,
-    encoding: "utf-8",
-    env: childEnvironment({
-      ...process.env,
-      GIT_AUTHOR_DATE: "2026-08-01T12:00:00Z",
-      GIT_COMMITTER_DATE: "2026-08-01T12:00:00Z",
-    }),
-  });
+  const directory = releaseGitFixture(t, "pm-changelog-zero-tag-fallback-");
+  commitReleaseFile(directory, "work.txt", "work\n", "work", "2026-08-01T12:00:00Z");
 
   const input = join(directory, "items.json");
   writeFileSync(input, JSON.stringify([{

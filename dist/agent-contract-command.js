@@ -1,4 +1,4 @@
-import { parseArgs } from "node:util";
+import { parseReportCliOptions } from "./report-cli-options.js";
 import { resolvePmRoot } from "@unbrained/pm-cli/sdk";
 import { AgentContractDriftError, formatAgentContractDrift, parseAgentContractRange, readAgentContractDrift } from "./agent-contract-drift.js";
 /** Shared flags keep the host command and standalone parser aligned. */
@@ -19,10 +19,7 @@ export async function runAgentContractDriftCommand(pmRoot, options, json = false
 export async function runAgentContractDriftCli(args) {
     let values;
     try {
-        values = parseArgs({ args, options: {
-                "pm-root": { type: "string" }, from: { type: "string" }, to: { type: "string" },
-                format: { type: "string" }, json: { type: "boolean" }, help: { type: "boolean", short: "h" },
-            } }).values;
+        values = parseReportCliOptions(args, ["from", "to"]);
     }
     catch {
         throw new AgentContractDriftError("invalid_drift_options", "Run pm-changelog drift --from 1.0.0 --to 2.0.0 [--pm-root path] [--format toon|json] [--json]; text flags need values.");

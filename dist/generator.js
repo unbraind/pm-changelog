@@ -1249,8 +1249,7 @@ function getSuppressedPendingRelease(options) {
  * empty array gets the safe single-section fallback rather than silently
  * dropping every item. */
 function isDeliberateEmptySuppression(options) {
-    return options.releaseWindows != null
-        && options.releaseWindows.length === 0
+    return options.releaseWindows?.length === 0
         && Boolean(getSuppressedPendingRelease(options));
 }
 /** True when `releaseWindows` is actively driving generation: a non-empty list
@@ -1258,8 +1257,9 @@ function isDeliberateEmptySuppression(options) {
  * does too. An accidentally empty list — zero tags, no suppression asserted —
  * is absent history, so the single-version section fallback applies instead. */
 function isInReleaseWindowMode(options) {
-    return options.releaseWindows != null
-        && (options.releaseWindows.length > 0 || Boolean(getSuppressedPendingRelease(options)));
+    const windows = options.releaseWindows ?? undefined;
+    return windows !== undefined
+        && (windows.length > 0 || Boolean(getSuppressedPendingRelease(options)));
 }
 /** Select the items a single-window generation should render. Time filtering is
  * skipped entirely under `releaseWindows`, where each window does its own
@@ -1601,8 +1601,8 @@ export function compareVersionHeadings(a, b, fallback) {
  * otherwise so prerelease suffixes still order deterministically. */
 export function compareVersionStrings(a, b) {
     const normalize = (v) => v.replace(/^v/, "");
-    const segmentsA = normalize(a).split(/[.\-]/);
-    const segmentsB = normalize(b).split(/[.\-]/);
+    const segmentsA = normalize(a).split(/[.-]/);
+    const segmentsB = normalize(b).split(/[.-]/);
     const len = Math.max(segmentsA.length, segmentsB.length);
     for (let i = 0; i < len; i++) {
         const sa = segmentsA[i] ?? "";
@@ -3679,8 +3679,10 @@ function escapeItemTitleMarkdown(value, matchFullFences = false) {
         result += escapeItemTitleText(value.slice(index, start));
         const fence = value.slice(start).match(/^`+/)[0];
         let end = value.indexOf(fence, start + fence.length);
-        while (matchFullFences && end !== -1 && (value[end - 1] === "`" || value[end + fence.length] === "`")) {
-            end = value.indexOf(fence, end + 1);
+        if (matchFullFences) {
+            while (end !== -1 && (value[end - 1] === "`" || value[end + fence.length] === "`")) {
+                end = value.indexOf(fence, end + 1);
+            }
         }
         if (end === -1) {
             if (matchFullFences) {

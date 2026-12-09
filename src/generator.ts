@@ -6,7 +6,6 @@ import { isLineTerminator, isMarkdownWhitespace, sameChangelogText, trimMarkdown
 import { formatPendingReleaseHeadingDate, tryCalendarDateFromVersion } from "./release-context.ts";
 import { normalizeUnicodeText } from "./output-unicode.ts";
 import { readContractChange } from "./contract-changes.ts";
-import type { ChangelogClaimSource } from "./types.ts";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -22,6 +21,7 @@ import { isNonChangeClosure, needsNeutralClosure, countNonChangeClosures, isDone
 import { builtinItemFolder, resolveItemFolder } from "./item-links.ts";
 
 import type {
+  ChangelogClaimSource,
   ChangelogStatusContext,
   ChangelogAttributionProvenance,
   ChangelogDocument,
@@ -1442,8 +1442,7 @@ function getSuppressedPendingRelease(options: GenerateChangelogOptions): string 
  * empty array gets the safe single-section fallback rather than silently
  * dropping every item. */
 function isDeliberateEmptySuppression(options: GenerateChangelogOptions): boolean {
-  return options.releaseWindows != null
-    && options.releaseWindows.length === 0
+  return options.releaseWindows?.length === 0
     && Boolean(getSuppressedPendingRelease(options));
 }
 
@@ -1452,8 +1451,9 @@ function isDeliberateEmptySuppression(options: GenerateChangelogOptions): boolea
  * does too. An accidentally empty list — zero tags, no suppression asserted —
  * is absent history, so the single-version section fallback applies instead. */
 function isInReleaseWindowMode(options: GenerateChangelogOptions): boolean {
-  return options.releaseWindows != null
-    && (options.releaseWindows.length > 0 || Boolean(getSuppressedPendingRelease(options)));
+  const windows = options.releaseWindows ?? undefined;
+  return windows !== undefined
+    && (windows.length > 0 || Boolean(getSuppressedPendingRelease(options)));
 }
 
 /** Select the items a single-window generation should render. Time filtering is
@@ -1825,8 +1825,8 @@ export function compareVersionHeadings(a: string, b: string, fallback: string): 
  * otherwise so prerelease suffixes still order deterministically. */
 export function compareVersionStrings(a: string, b: string): number {
   const normalize = (v: string): string => v.replace(/^v/, "");
-  const segmentsA = normalize(a).split(/[.\-]/);
-  const segmentsB = normalize(b).split(/[.\-]/);
+  const segmentsA = normalize(a).split(/[.-]/);
+  const segmentsB = normalize(b).split(/[.-]/);
   const len = Math.max(segmentsA.length, segmentsB.length);
   for (let i = 0; i < len; i++) {
     const sa = segmentsA[i] ?? "";
@@ -3945,8 +3945,10 @@ function escapeItemTitleMarkdown(value: string, matchFullFences = false): string
     result += escapeItemTitleText(value.slice(index, start));
     const fence = value.slice(start).match(/^`+/)![0];
     let end = value.indexOf(fence, start + fence.length);
-    while (matchFullFences && end !== -1 && (value[end - 1] === "`" || value[end + fence.length] === "`")) {
-      end = value.indexOf(fence, end + 1);
+    if (matchFullFences) {
+      while (end !== -1 && (value[end - 1] === "`" || value[end + fence.length] === "`")) {
+        end = value.indexOf(fence, end + 1);
+      }
     }
     if (end === -1) {
       if (matchFullFences) {

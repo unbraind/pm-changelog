@@ -204,7 +204,7 @@ async function lockPublication(directory: string): Promise<string> {
     try { await mkdir(lock); return lock; }
     catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST" || attempt === 200) throw error;
-      await new Promise<void>((resolve) => setTimeout(resolve, 10));
+      await new Promise<void>((resolve) => { setTimeout(resolve, 10); });
     }
   }
 }

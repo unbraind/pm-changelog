@@ -1,3 +1,5 @@
+import { createLegacyClaimFixture, initTrackerFixture, createFacetFixture, declareFixtureStatuses } from "../test/support/tracker-fixture.ts";
+import { packProofArgs, proofPackFiles } from "./packed-proof-fixture.ts";
 import { runCommand, scaledBudget } from "./acceptance-process.ts";
 /** Exercise the packed correction feature through real npm/Bun installation and launcher modes. */
 import assert from "node:assert/strict";
@@ -5,7 +7,7 @@ import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { devNull, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { runInit, runCreate, runWithActiveExtensions, listAllComplete, PmClient, schemaAddStatus } from "@unbrained/pm-cli/sdk";
+import { runCreate, runWithActiveExtensions, listAllComplete, PmClient, schemaAddStatus } from "@unbrained/pm-cli/sdk";
 import { decode } from "@toon-format/toon";
 import { readConsumerUpgrades, readAgentContractDrift, readAudienceContracts, normalizeUnicodeText, appendReleaseCorrection, createReleaseMilestone, DirectoryReleaseMilestoneStore, readReleaseCorrectionView, readTrackerReleaseSnapshot } from "../src/index.ts";
 import type { ChangelogDocument, ChangelogSummaryEntry, ChangelogSelectionReport, SemverSuggestion, ReleaseMilestone } from "../src/index.ts";
@@ -21,18 +23,17 @@ async function run(binary: string, args: string[], cwd = scratch): Promise<strin
   return result.stdout;
 }
 try {
-  const packed = JSON.parse(await run("npm", ["pack", "--ignore-scripts", "--json", "--pack-destination", scratch], repository)) as { filename: string }[];
+  const packed = proofPackFiles(await run("npm", packProofArgs(scratch), repository));
   const archive = join(scratch, packed[0].filename);
   const archiveSha512 = createHash("sha512").update(readFileSync(archive)).digest("hex");
   const root = join(scratch, "tracker/.agents/pm");
-  await runInit("accept", { path: root }, { defaults: true, agentGuidance: "skip" });
+  await initTrackerFixture("accept", root);
   const legacy = JSON.parse(readFileSync(join(repository, "test/fixtures/milestones-v1-publication.json"), "utf8")) as ReleaseMilestone[];
   for (const capture of legacy) await new DirectoryReleaseMilestoneStore(root).publish(capture.name, capture);
-  await runCreate({ id: "old-claim", title: "Legacy released wording", type: "Feature", status: "closed", closeReason: "Delivered", createMode: "progressive", unset: ["parent", "goal", "objective", "sprint", "release"] }, { path: root, author: "acceptance" });
+  await createLegacyClaimFixture(root, "acceptance", "old-claim", "Legacy released wording");
   const legacyView = await readReleaseCorrectionView(root, "legacy-v2", "old-claim");
   await appendReleaseCorrection(root, { schema: 1, release: "legacy-v2", item: "old-claim", milestone: legacyView.milestone, expectedRevision: legacyView.revision, id: "legacy-correction", supersedes: "", wording: "Legacy correction retained", evidence: ["docs/release-corrections.md"] });
-  await schemaAddStatus("mutable_draft", { role: ["active"] }, { pmRoot: root });
-  await schemaAddStatus("mutable_done", { role: ["terminal", "terminal_done"] }, { pmRoot: root });
+  await declareFixtureStatuses(root, "mutable_draft", "mutable_done");
   await runCreate({ id: "accept-claim", title: "Unpublished acceptance draft", type: "Feature", status: "mutable_draft", createMode: "progressive", unset: ["parent", "goal", "objective", "sprint", "release"] }, { path: root, author: "acceptance" });
   const draft = await createReleaseMilestone(new DirectoryReleaseMilestoneStore(root), "draft", await readTrackerReleaseSnapshot(root));
   const client = new PmClient({ pmRoot: root, author: "acceptance" });
@@ -54,7 +55,7 @@ try {
   await schemaAddStatus("mutable_done", { role: ["blocked"] }, { pmRoot: root });
   // A separate native tracker preserves every earlier assertion while exercising omitted-then-repaired ownership.
   const lifecycleRoot = join(scratch, "lifecycle/.agents/pm");
-  await runInit("later", { path: lifecycleRoot }, { defaults: true, agentGuidance: "skip" });
+  await initTrackerFixture("later", lifecycleRoot);
   await schemaAddStatus("custom_done", { role: ["terminal", "terminal_done"] }, { pmRoot: lifecycleRoot });
   await runCreate({ id: "later-repair", title: "Packed omitted duplicate", type: "Issue", status: "open", createMode: "progressive", unset: ["parent", "goal", "objective", "sprint", "release"] }, { path: lifecycleRoot, author: "acceptance" });
   const lifecycleClient = new PmClient({ pmRoot: lifecycleRoot, author: "acceptance" });
@@ -67,7 +68,7 @@ try {
   const repairedSnapshot = await readTrackerReleaseSnapshot(lifecycleRoot);
   const repairCapture = await createReleaseMilestone(lifecycleStore, "v2", { ...repairedSnapshot, capturedAt: new Date(Math.max(Date.parse(repairedSnapshot.capturedAt), Date.parse(omittedCapture.capturedAt) + 1)).toISOString() });
   const selectedRoot = join(scratch, "selected/.agents/pm");
-  await runInit("selected", { path: selectedRoot }, { defaults: true, agentGuidance: "skip" });
+  await initTrackerFixture("selected", selectedRoot);
   await schemaAddStatus("shipped_elsewhere", { role: ["terminal", "terminal_done"] }, { pmRoot: selectedRoot });
   await runCreate({ id: "selected-repair", title: "Selected tracker repair", type: "Issue", status: "open", createMode: "progressive", unset: ["parent", "goal", "objective", "sprint", "release"] }, { path: selectedRoot, author: "acceptance" });
   await new PmClient({ pmRoot: selectedRoot, author: "acceptance" }).update("selected-repair", { status: "shipped_elsewhere", closeReason: "Fixed selected defect", unset: ["parent", "goal", "objective", "sprint", "release"] });
@@ -79,7 +80,7 @@ try {
   if (!existsSync(join(extension, "node_modules/@unbrained"))) symlinkSync(join(prefix, "lib/node_modules/@unbrained"), join(extension, "node_modules/@unbrained"), "junction");
   cpSync(extension, join(lifecycleRoot, "extensions/pm-changelog"), { recursive: true });
   const driftRoot = join(scratch, "drift/.agents/pm");
-  await runInit("drift", { path: driftRoot }, { defaults: true, agentGuidance: "skip" });
+  await initTrackerFixture("drift", driftRoot);
   cpSync(extension, join(driftRoot, "extensions/pm-changelog"), { recursive: true });
   await runWithActiveExtensions({ path: driftRoot }, async () => {
     for (let version = 1; version <= 5; version++) {
@@ -107,7 +108,7 @@ try {
   assert.deepEqual(driftExpected.changes.map((row) => row.kind), ["changed", "removed", "added"]);
   assert.equal(driftExpected.unchanged.length, 1);
   const calendarRoot = join(scratch, "calendar/.agents/pm");
-  await runInit("calendar", { path: calendarRoot }, { defaults: true, agentGuidance: "skip" });
+  await initTrackerFixture("calendar", calendarRoot);
   cpSync(extension, join(calendarRoot, "extensions/pm-changelog"), { recursive: true });
   await runWithActiveExtensions({ path: calendarRoot }, async () => {
     for (const release of ["v2026.06.07", "[v2026.06.09] - 2026-06-09"]) {
@@ -123,7 +124,7 @@ try {
   assert.equal(calendarDrift.complete, true); assert.equal(calendarDrift.changes.length, 1); assert.equal(calendarDrift.changes[0].release, "2026.6.7");
   assert.equal(calendarUpgrades.action_count, 1);
   const unicodeRoot = join(scratch, "unicode/.agents/pm");
-  await runInit("unicode", { path: unicodeRoot }, { defaults: true, agentGuidance: "skip" });
+  await initTrackerFixture("unicode", unicodeRoot);
   cpSync(extension, join(unicodeRoot, "extensions/pm-changelog"), { recursive: true });
   const unicodeText = normalizeUnicodeText("native \ud800X\udfff \ud83d\ude00\r\n");
   await runWithActiveExtensions({ path: unicodeRoot }, async () => {
@@ -131,8 +132,7 @@ try {
       obligations: [{ id: "unicode", assumption: unicodeText, commands: [unicodeText], evidence: [unicodeText] },
         { id: "sibling", assumption: "Valid sibling", commands: ["pm read"], evidence: ["sibling"] }],
       upgrade_actions: [{ id: "unicode", title: unicodeText, body: unicodeText, requires: [] }] }];
-    await runCreate({ title: "Unicode fixture", type: "Feature", status: "closed", closeReason: "Delivered", release: "2.0.0", createMode: "progressive",
-      field: [`change_facets=${JSON.stringify(facets)}`], unset: ["parent", "goal", "objective", "sprint", "assignee", "reviewer"] }, { path: unicodeRoot, author: "acceptance" });
+    await createFacetFixture(unicodeRoot, "acceptance", { title: "Unicode fixture", release: "2.0.0" }, facets);
   });
   const unicodeRange = { from: "1.0.0", to: "2.0.0" };
   const unicodeDrift = await readAgentContractDrift(unicodeRoot, unicodeRange);
@@ -140,7 +140,7 @@ try {
   const unicodeUpgrades = await readConsumerUpgrades(unicodeRoot, { ...unicodeRange, audience: "agent-behavior" });
   assert.equal(unicodeDrift.complete, true); assert.equal(unicodeDrift.changes.length, 2);
   const orphanRoot = join(scratch, "orphan/.agents/pm");
-  await runInit("orphan", { path: orphanRoot }, { defaults: true, agentGuidance: "skip" });
+  await initTrackerFixture("orphan", orphanRoot);
   cpSync(extension, join(orphanRoot, "extensions/pm-changelog"), { recursive: true });
   await runWithActiveExtensions({ path: orphanRoot }, async () => {
     for (const [id, release, removed] of [["missing", "0.1.0", true], ["born", "0.2.0", false], ["retired", "0.3.0", true],
@@ -216,6 +216,21 @@ try {
     console.log("18");
   `]);
   assert.equal(headingChecks.trim(), "18"); checks += 18;
+  /** Require both encodings and both commands to refuse a claim outside publication. */
+  async function expectMissingClaim(
+    launch: (args: string[]) => Promise<string>, release: string, item: string, file: string,
+  ): Promise<void> {
+    for (const format of ["json", "toon"]) {
+      for (const args of [["view", "--release", release, "--item", item], ["append", "--input", file]]) {
+        await assert.rejects(() => launch([...args, "--format", format]), (error: unknown) => {
+          assert.ok(error && typeof error === "object" && "stderr" in error);
+          assert.match(String(error.stderr), /correction_missing/);
+          return true;
+        });
+        checks++;
+      }
+    }
+  }
   /** Check actual append, exact replay and both compact views against the SDK-read state. */
   async function accept(name: string, raw: (args: string[]) => Promise<string>, host = false): Promise<void> {
     const launch = (args: string[]): Promise<string> => raw(host ? ["--path", root, "changelog", "corrections", ...args] : ["corrections", "--pm-root", root, ...args]);
@@ -226,12 +241,7 @@ try {
     assert.equal(view.chain[0].id, "before-role-edit");
     for (const wrong of [draft, later]) {
       writeFileSync(wrongFile, JSON.stringify({ schema: 1, release: wrong.name, item: "accept-claim", milestone: wrong.fingerprint, id: `wrong-${name}`, supersedes: "", expectedRevision: wrong.fingerprint, wording: "Unpublished snapshot wording must refuse", evidence: ["docs/release-corrections.md"] }));
-      for (const format of ["json", "toon"]) for (const action of [["view", "--release", wrong.name, "--item", "accept-claim"], ["append", "--input", wrongFile]]) {
-        await assert.rejects(() => launch([...action, "--format", format]), (error: unknown) => {
-          assert.ok(error && typeof error === "object" && "stderr" in error);
-          assert.match(String(error.stderr), /correction_missing/); return true;
-        }); checks++;
-      }
+      await expectMissingClaim(launch, wrong.name, "accept-claim", wrongFile);
     }
     const file = join(scratch, "correction.json");
     writeFileSync(file, JSON.stringify({ schema: 1, release: "v1", item: "accept-claim", milestone: view.milestone, id: name, supersedes: view.chain.at(-1)?.id ?? "", expectedRevision: view.revision,
@@ -261,22 +271,14 @@ try {
     assert.equal((host ? semver.suggested_semver! : semver).bump, "minor"); assert.equal(semver.excluded_non_change_count, 1); assert.equal(semver.selection_report.excluded_counts.non_change, 1); checks++;
     const omitted = join(scratch, "omitted-claim.json");
     writeFileSync(omitted, JSON.stringify({ schema: 1, release: "v1", item: "accept-duplicate", milestone: published.fingerprint, id: "unpublished", supersedes: "", expectedRevision: published.fingerprint, wording: "No published claim", evidence: ["docs/release-corrections.md"] }));
-    for (const format of ["json", "toon"]) for (const action of [["view", "--release", "v1", "--item", "accept-duplicate"], ["append", "--input", omitted]]) {
-      await assert.rejects(() => launch([...action, "--format", format]), (error: unknown) => {
-        assert.ok(error && typeof error === "object" && "stderr" in error); assert.match(String(error.stderr), /correction_missing/); return true;
-      }); checks++;
-    }
+    await expectMissingClaim(launch, "v1", "accept-duplicate", omitted);
     assert.equal((await client.notes("accept-duplicate")).count, 0);
     const laterLaunch = (args: string[]): Promise<string> => raw(host ? ["--path", lifecycleRoot, "changelog", "corrections", ...args] : ["corrections", "--pm-root", lifecycleRoot, ...args]);
     const laterGenerate = (args: string[]): Promise<string> => raw(host ? ["--path", lifecycleRoot, "changelog", "generate", ...args] : ["--pm-root", lifecycleRoot, ...args]);
     const laterView = await readReleaseCorrectionView(lifecycleRoot, "v2", "later-repair");
     const lifecycleFile = join(scratch, "lifecycle-correction.json");
     writeFileSync(lifecycleFile, JSON.stringify({ schema: 1, release: "v1", item: "later-repair", milestone: omittedCapture.fingerprint, id: name, supersedes: "", expectedRevision: omittedCapture.fingerprint, wording: "Unpublished duplicate must refuse", evidence: ["docs/release-corrections.md"] }));
-    for (const format of ["json", "toon"]) for (const action of [["view", "--release", "v1", "--item", "later-repair"], ["append", "--input", lifecycleFile]]) {
-      await assert.rejects(() => laterLaunch([...action, "--format", format]), (error: unknown) => {
-        assert.ok(error && typeof error === "object" && "stderr" in error); assert.match(String(error.stderr), /correction_missing/); return true;
-      }); checks++;
-    }
+    await expectMissingClaim(laterLaunch, "v1", "later-repair", lifecycleFile);
     writeFileSync(lifecycleFile, JSON.stringify({ schema: 1, release: "v2", item: "later-repair", milestone: repairCapture.fingerprint, id: name, supersedes: laterView.chain.at(-1)?.id ?? "", expectedRevision: laterView.revision, wording: `Reviewed later repair ${name}`, evidence: ["docs/release-corrections.md"] }));
     assert.equal(JSON.parse(await laterLaunch(["append", "--input", lifecycleFile, "--json"])).changed, true); checks++;
     assert.equal(JSON.parse(await laterLaunch(["append", "--input", lifecycleFile, "--json"])).changed, false); checks++;

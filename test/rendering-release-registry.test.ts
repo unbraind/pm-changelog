@@ -1,24 +1,20 @@
+import { releaseTrackerFixture, writeReleaseManifest } from "./support/release-tracker.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { childEnvironment } from "./support/child-environment.ts";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { listAllComplete, readSettings, resolveRuntimeStatusRegistry, runCreate, runInit, runUpdate, schemaAddStatus, schemaRemapStatus } from "@unbrained/pm-cli/sdk";
+import { listAllComplete, readSettings, resolveRuntimeStatusRegistry, runCreate, runUpdate, schemaAddStatus, schemaRemapStatus } from "@unbrained/pm-cli/sdk";
 import { attributeRenderingRelease } from "../scripts/attribute-rendering-release.ts";
 import { resolveRenderingReleaseBoundary } from "../scripts/rendering-release-boundary.ts";
 import { isDoneStatus } from "../src/closure-policy.ts";
-import { fixtureEnvironment, initGitFixture } from "./git-fixture.ts";
+import { fixtureEnvironment } from "./git-fixture.ts";
 
 /** Native tracker and real publication commits with isolated Git identity. */
 async function registryFixture(t: TestContext) {
-  const cwd = mkdtempSync(join(tmpdir(), "pm-frozen-registry-"));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  initGitFixture(cwd, ["-b", "main"]);
-  const pmRoot = join(cwd, ".agents/pm");
-  await runInit("release", { path: pmRoot }, { defaults: true, agentGuidance: "skip" });
-  writeFileSync(join(cwd, "package.json"), JSON.stringify({ name: "fixture", version: "2.0.0" }));
+  const { cwd, pmRoot } = await releaseTrackerFixture(t, "pm-frozen-registry-");
+  writeReleaseManifest(cwd);
   /** Commit exactly the fixture's package and tracker at the publication second. */
   const commit = () => {
     const options = { cwd, env: childEnvironment({ ...fixtureEnvironment(), GIT_AUTHOR_DATE: "2026-11-03T00:00:00Z", GIT_COMMITTER_DATE: "2026-11-03T00:00:00Z" }), encoding: "utf8" as const, stdio: "pipe" as const };

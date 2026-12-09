@@ -1,3 +1,4 @@
+import { stageDriftProofTracker } from "../scripts/proof-workspace.ts";
 import { scaledBudget } from "../scripts/acceptance-process.ts";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -71,12 +72,7 @@ test("proof baseline uses checked-out source if the merge-base tree predates the
 function copyProofPackage(source: string): void {
   for (const folder of ["src", "dist", "scripts", "test", "docs", ".github"]) cpSync(resolve(folder), join(source, folder), { recursive: true });
   for (const file of ["package.json", "manifest.json", ".gitignore"]) cpSync(resolve(file), join(source, file));
-  const pmRoot = join(source, ".agents/pm");
-  mkdirSync(join(pmRoot, "issues"), { recursive: true }); mkdirSync(join(pmRoot, "history"));
-  cpSync(resolve(".agents/pm/settings.json"), join(pmRoot, "settings.json"));
-  for (const id of ["pmc-total-item-order", "pmc-contract-changes", "pmc-stable-itemless-check", "pmc-no-empty-unreleased-337"]) {
-    for (const path of [`issues/${id}.toon`, `history/${id}.jsonl`]) cpSync(resolve(".agents/pm", path), join(pmRoot, path));
-  }
+  stageDriftProofTracker(source);
 }
 
 test("proof controls complete in a fresh clone and a source archive without origin/main", { timeout: scaledBudget(600000) }, (t) => {

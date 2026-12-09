@@ -1,5 +1,5 @@
+import { runRegressionCli, expectedFixtureChangelog, runCliWithStatus, writeRegressionFixture } from "./support/cli-regression-fixture.ts";
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,45 +13,15 @@ import { createUnifiedDiff, DEFAULT_MAX_DIFF_LINES } from "../src/diff.ts";
 // All assertions are on captured stdout/stderr, so this is the exact surface
 // a CI gate sees.
 
-const CLI = join(process.cwd(), "src", "cli.ts");
-
-const FIXTURE = {
-  items: [
-    { id: "pm-feat", title: "Add dark mode toggle", status: "closed", type: "Feature", tags: ["feature"], assignee: "alice", updated_at: "2026-05-28T09:00:00Z" },
-    { id: "pm-bug", title: "Crash on empty input", status: "closed", type: "Issue", resolution: "Fixed the recorded defect", tags: ["bug"], assignee: "bob", updated_at: "2026-05-28T08:00:00Z" },
-    { id: "pm-chore", title: "Update build dependencies", status: "closed", type: "Task", tags: ["chore"], assignee: "alice", updated_at: "2026-05-28T07:00:00Z" },
-  ],
-};
 
 // The exact markdown `--input FIXTURE --version 1.2.0 --date 2026-05-28` emits.
-const GENERATED = `# Changelog
-
-## 1.2.0 - 2026-05-28
-
-### Added
-
-- Add dark mode toggle (pm-feat)
-
-### Changed
-
-- Update build dependencies (pm-chore)
-
-### Fixed
-
-- Crash on empty input (pm-bug)
-`;
+const GENERATED = expectedFixtureChangelog;
 
 function writeFixture(): string {
-  const dir = mkdtempSync(join(tmpdir(), "pm-changelog-chkdiff-"));
-  const path = join(dir, "items.json");
-  writeFileSync(path, JSON.stringify(FIXTURE), "utf-8");
-  return path;
+  return writeRegressionFixture("pm-changelog-chkdiff-");
 }
 
-function runCli(args: string[]): { status: number; stdout: string; stderr: string } {
-  const result = spawnSync(process.execPath, [CLI, ...args], { encoding: "utf-8" });
-  return { status: result.status ?? -1, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
-}
+const runCli = runCliWithStatus;
 
 function baseArgs(input: string, output: string): string[] {
   return ["--input", input, "--version", "1.2.0", "--date", "2026-05-28", "--output", output];
@@ -241,7 +211,7 @@ test("truncation does not starve a side that is legitimately empty", () => {
 });
 
 test("help documents --no-check-diff and the --check diff behavior", () => {
-  const out = execFileSync(process.execPath, [CLI, "--help"], { encoding: "utf-8" });
+  const out = runRegressionCli(["--help"]);
   assert.match(out, /--no-check-diff/);
   assert.match(out, /unified diff/);
 });

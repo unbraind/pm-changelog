@@ -1,12 +1,11 @@
+import { trackerRowsWithBodies, trackerFixture, createFacetFixture } from "./support/tracker-fixture.ts";
+import { noGitEnvironment, readReportFixture, reportEntrypoints } from "./support/cli-fixture.ts";
+import { random } from "./support/random.ts";
+import { installBuiltExtension } from "./support/installed-extension.ts";
 import { testDepth } from "./support/depth.ts";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { childEnvironment } from "./support/child-environment.ts";
-import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
 import test from "node:test";
-import { listAllComplete, runCreate, runInit, runWithActiveExtensions } from "@unbrained/pm-cli/sdk";
+import { runCreate, runWithActiveExtensions } from "@unbrained/pm-cli/sdk";
 import { decodeToon } from "@unbrained/pm-cli/sdk/testing";
 import { buildAgentContractDrift, buildAudienceContracts, buildChangelogDocument, buildConsumerUpgrades, formatAgentContractDrift, formatAudienceContracts, formatConsumerUpgrades, mergeChangelog, readAgentContractDrift, readAudienceContracts, readConsumerUpgrades } from "../src/index.ts";
 import { isContractReleaseAfter, parseContractRelease, parseContractReleaseHeading } from "../src/contract-versions.ts";
@@ -37,6 +36,61 @@ function roundTrip(report: AgentContractDriftReport): void {
       assert.deepEqual(format === "json" ? JSON.parse(output) : decodeToon(output), report);
     });
   }
+}
+
+/** Declare the same explicit obligation and upgrade step across version families. */
+function explicitUpgradeFacets(assumption: string, id: string, requires: string[]) {
+  return [{ audience: "agent-behavior", text: "Explicit",
+    obligations: [declaration(assumption)], breaking: true, upgrade_actions: [{ id, title: id, requires }] }];
+}
+
+/** Assert all three reports use exactly the same wire representation as their controls. */
+function assertReportEncoding(
+  drift: [ReturnType<typeof buildAgentContractDrift>, ReturnType<typeof buildAgentContractDrift>],
+  upgrades: [ReturnType<typeof buildConsumerUpgrades>, ReturnType<typeof buildConsumerUpgrades>],
+  audience: [ReturnType<typeof buildAudienceContracts>, ReturnType<typeof buildAudienceContracts>],
+): void {
+  for (const format of ["json", "toon"] as const) {
+    assert.equal(formatAgentContractDrift(drift[0], format), formatAgentContractDrift(drift[1], format));
+    assert.equal(formatConsumerUpgrades(upgrades[0], format), formatConsumerUpgrades(upgrades[1], format));
+    assert.equal(formatAudienceContracts(audience[0], format), formatAudienceContracts(audience[1], format));
+  }
+}
+
+/** Exercise both CLI entrypoints with the same range and SDK output. */
+function assertNativeReports(
+  cwd: string, root: string, range: { from: string; to: string }, audience: string,
+  drift: unknown, upgrades: unknown, maxBuffer: number,
+): void {
+  const childEnv = noGitEnvironment(cwd);
+  for (const format of ["json", "toon"] as const) for (const command of ["drift", "upgrades"]) for (const prefix of reportEntrypoints(root, command)) {
+    const args = [...prefix, "--from", range.from, "--to", range.to, "--format", format, ...(command === "upgrades" ? ["--audience", audience] : [])];
+    assert.deepEqual(readReportFixture(args, cwd, childEnv, format === "json", maxBuffer), command === "drift" ? drift : upgrades);
+  }
+}
+
+/** Store native items and retain their actual assigned IDs. */
+async function storeContractFixture(pmRoot: string, items: PmItem[]) {
+  const nativeIds = new Map<string, string>();
+  await runWithActiveExtensions({ path: pmRoot }, async () => {
+    for (const item of items) {
+      const created = await createFacetFixture(pmRoot, "fixture", { id: item.id, title: item.title, release: item.release }, item.change_facets);
+      nativeIds.set(item.id!, created.item.id);
+    }
+  });
+  return nativeIds;
+}
+
+/** Extract item IDs from every nested release section for interval checks. */
+function documentIds(document: ReturnType<typeof buildChangelogDocument>) {
+  return document.releases.flatMap((release) => release.sections.flatMap((section) => section.items.map((item) => item.id))).sort();
+}
+
+/** Give sibling and reintroduced obligations the same valid facet shape. */
+function validContract(id: string, release: string, obligationId?: string): PmItem {
+  const obligation = declaration();
+  return change(id, release, [{ audience: "agent-behavior", text: "Valid",
+    obligations: [obligationId ? { ...obligation, id: obligationId } : obligation] }]);
 }
 
 test("producer closure: aggregate provenance above 100000 survives every transition and encoding", () => {
@@ -90,19 +144,13 @@ test("producer closure: orphan omissions retain each contributor's actual coordi
   roundTrip(report);
 });
 
-/** Fixed seed generates unrelated releases and adversarial facet shapes, independently of selection logic. */
-function random(seed: number): () => number {
-  let state = seed;
-  return () => { state = (Math.imul(state, 1664525) + 1013904223) >>> 0; return state >>> 8; };
-}
-
 test("baseline replay: orphan removals preserve missing history at and before from", () => {
   const removed = { id: "shared", removed: true, evidence: ["retired"] };
   for (const release of ["0.1.0", "1.0.0", "v01.00.00", "[1.0.0] - 2026-10-29", "2.0.0"]) {
     const items = [change("missing", release, [{ audience: "operator", text: "Foreign" },
       { audience: "agent-behavior", text: "Retired", obligations: [removed, removed] }]),
-    change("sibling", "1.0.0", [{ audience: "agent-behavior", text: "Valid", obligations: [{ ...declaration(), id: "sibling" }] }]),
-    change("reintroduced", "2.0.0", [{ audience: "agent-behavior", text: "Valid", obligations: [declaration()] }])];
+    validContract("sibling", "1.0.0", "sibling"),
+    validContract("reintroduced", "2.0.0")];
     // Avoid deliberately contradictory same-release declarations in the interval case.
     const selected = release === "2.0.0" ? items.slice(0, 2) : items;
     const report = buildAgentContractDrift({ ...interval, items: selected });
@@ -178,32 +226,19 @@ test("baseline replay: 500 seeded histories match one reference model across int
 });
 
 test("baseline replay native: SDK read-back and both non-git CLIs retain baseline omissions", async (t) => {
-  const cwd = mkdtempSync(join(tmpdir(), "pm-baseline-replay-")); t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  const root = join(cwd, ".agents/pm");
-  await runInit("replay", { path: root }, { defaults: true, agentGuidance: "skip" });
-  const target = join(root, "extensions/pm-changelog"); mkdirSync(target, { recursive: true });
-  cpSync(resolve("dist"), join(target, "dist"), { recursive: true }); cpSync(resolve("manifest.json"), join(target, "manifest.json"));
-  writeFileSync(join(target, "package.json"), JSON.stringify({ type: "module" })); symlinkSync(resolve("node_modules"), join(target, "node_modules"), "junction");
+  const { cwd, root } = await trackerFixture(t, "pm-baseline-replay-", "replay");
+  installBuiltExtension(root);
   const tombstone = { id: "shared", removed: true, evidence: ["retired"] };
-  const nativeIds = new Map<string, string>();
-  await runWithActiveExtensions({ path: root }, async () => {
-    for (const item of [change("orphan", "0.1.0", [{ audience: "operator", text: "Foreign" },
+  const nativeIds = await storeContractFixture(root, [change("orphan", "0.1.0", [{ audience: "operator", text: "Foreign" },
       { audience: "agent-behavior", text: "Retired", obligations: [tombstone, tombstone] }]),
     change("born", "0.2.0", [{ audience: "agent-behavior", text: "Born", obligations: [declaration()] }]),
     change("retired", "0.3.0", [{ audience: "agent-behavior", text: "Retired", obligations: [tombstone] }]),
     change("repeated", "1.0.0", [{ audience: "agent-behavior", text: "Retired again", obligations: [tombstone] }]),
-    change("sibling", "1.0.0", [{ audience: "agent-behavior", text: "Valid", obligations: [{ ...declaration(), id: "sibling" }] }]),
-    change("reintroduced", "2.0.0", [{ audience: "agent-behavior", text: "Valid", obligations: [declaration()] }]),
-    change("future", "3.0.0", [{ audience: "agent-behavior", text: "Future", obligations: [{ ...tombstone, id: "future" }] }])]) {
-      const created = await runCreate({ id: item.id, title: item.title, type: "Feature", status: "closed", closeReason: "Delivered", release: item.release,
-        createMode: "progressive", field: [`change_facets=${JSON.stringify(item.change_facets)}`],
-        unset: ["parent", "goal", "objective", "sprint", "assignee", "reviewer"] }, { path: root, author: "fixture" });
-      nativeIds.set(item.id!, created.item.id);
-    }
-  });
-  const before = (await listAllComplete({ includeBody: true }, { pmRoot: root })).items;
-  const noGit = join(cwd, "bin"); mkdirSync(noGit);
-  const childEnv = { PATH: noGit, DO_NOT_TRACK: "1", PM_GLOBAL_PATH: join(cwd, "global"), GIT_CEILING_DIRECTORIES: dirname(cwd) };
+    validContract("sibling", "1.0.0", "sibling"),
+    validContract("reintroduced", "2.0.0"),
+    change("future", "3.0.0", [{ audience: "agent-behavior", text: "Future", obligations: [{ ...tombstone, id: "future" }] }])]);
+  const before = await trackerRowsWithBodies(root);
+  const childEnv = noGitEnvironment(cwd);
   for (const from of ["0.0.0", "1.0.0"]) {
     const report = await readAgentContractDrift(root, { from, to: "2.0.0" });
     assert.equal(report.complete, false);
@@ -212,13 +247,9 @@ test("baseline replay native: SDK read-back and both non-git CLIs retain baselin
     assert.ok(report.changes.some((row) => row.kind === "added" && row.items.includes(nativeIds.get("reintroduced")!)));
     if (from === "1.0.0") assert.deepEqual(report.baseline[0].items, [nativeIds.get("sibling")]);
     roundTrip(report);
-    for (const format of ["json", "toon"] as const) for (const prefix of [
-      [resolve("dist/cli.js"), "drift", "--pm-root", root], [resolve("node_modules/@unbrained/pm-cli/dist/cli.js"), "--path", root, "changelog", "drift"],
-    ]) {
-      const result = spawnSync(process.execPath, [...prefix, "--from", from, "--to", "2.0.0", "--format", format], { cwd, env: childEnvironment(childEnv), encoding: "utf8" });
-      assert.equal(result.status, 0, result.stderr);
-      assert.deepEqual(format === "json" ? JSON.parse(result.stdout) : decodeToon(result.stdout), report);
-      assert.deepEqual((await listAllComplete({ includeBody: true }, { pmRoot: root })).items, before);
+    for (const format of ["json", "toon"] as const) for (const prefix of reportEntrypoints(root, "drift")) {
+      assert.deepEqual(readReportFixture([...prefix, "--from", from, "--to", "2.0.0", "--format", format], cwd, childEnv, format === "json"), report);
+      assert.deepEqual(await trackerRowsWithBodies(root), before);
     }
   }
 });
@@ -246,11 +277,7 @@ test("release scope: 500 future-metadata variants cannot change reports, errors,
       const upgrades = buildConsumerUpgrades({ ...interval, audience: "operator", items });
       const audience = buildAudienceContracts({ items, groupBy: "release", untilVersion: "v2.0.0" });
       assert.deepEqual(drift, expectedDrift); assert.deepEqual(upgrades, expectedUpgrades); assert.deepEqual(audience, expectedAudience);
-      for (const format of ["json", "toon"] as const) {
-        assert.equal(formatAgentContractDrift(drift, format), formatAgentContractDrift(expectedDrift, format));
-        assert.equal(formatConsumerUpgrades(upgrades, format), formatConsumerUpgrades(expectedUpgrades, format));
-        assert.equal(formatAudienceContracts(audience, format), formatAudienceContracts(expectedAudience, format));
-      }
+      assertReportEncoding([drift, expectedDrift], [upgrades, expectedUpgrades], [audience, expectedAudience]);
     });
   }
   assert.equal(seen.size, malformed.length);
@@ -284,7 +311,7 @@ test("release headings: 500 generated window and persisted heading variants shar
     assert.doesNotThrow(() => {
       const lower = buildChangelogDocument({ items: [...items, change("past", "1.0.0", facet)], sinceVersion: "2.0.0",
         releaseWindows: [...windows, { heading: decorate("1.0.0", variant), releaseTag: "v1.0.0" }] });
-      assert.deepEqual(lower.releases.flatMap((release) => release.sections.flatMap((section) => section.items.map((item) => item.id))).sort(), ["current", "future"]);
+      assert.deepEqual(documentIds(lower), ["current", "future"]);
       const audience = buildAudienceContracts({ ...options, items });
       assert.deepEqual(audience, expected); assert.equal(audience.item_count, 1);
       assert.equal(audience.ledger[0].release, present);
@@ -325,9 +352,7 @@ test("release headings: 500 generated window and persisted heading variants shar
 
 test("release padding: 500 canonical models preserve padded obligations, bounds, aliases and merge identity", () => {
   const next = random(0x298ca1), seen = new Set<number>();
-  const facets = (assumption: string, id: string, requires: string[]) => [{ audience: "agent-behavior", text: "Explicit",
-    obligations: [declaration(assumption)], breaking: true, upgrade_actions: [{ id, title: id, requires }] }];
-  const old = facets("Read revision", "baseline", []), current = facets("Read revision and history", "upgrade", ["baseline"]);
+  const old = explicitUpgradeFacets("Read revision", "baseline", []), current = explicitUpgradeFacets("Read revision and history", "upgrade", ["baseline"]);
   const example = buildAgentContractDrift({ from: "2026.6.1", to: "2026.6.8", items: [change("example", "v2026.06.07", current)] });
   assert.equal(example.changes.length, 1); assert.equal(example.changes[0].release, "2026.6.7"); assert.equal(example.complete, true);
   for (let index = 0; index < testDepth(500); index++) {
@@ -365,12 +390,8 @@ test("release padding: 500 canonical models preserve padded obligations, bounds,
       assert.deepEqual(audience, expectedAudience); assert.equal(audience.item_count, 2);
       assert.equal(audience.ledger.find((row) => row.item === "current")!.release, present);
       const lower = buildChangelogDocument({ ...audienceOptions, items: windowItems, sinceVersion: range.to });
-      assert.deepEqual(lower.releases.flatMap((release) => release.sections.flatMap((section) => section.items.map((item) => item.id))).sort(), ["current", "future"]);
-      for (const format of ["json", "toon"] as const) {
-        assert.equal(formatAgentContractDrift(drift, format), formatAgentContractDrift(expectedDrift, format));
-        assert.equal(formatConsumerUpgrades(upgrades, format), formatConsumerUpgrades(expectedUpgrades, format));
-        assert.equal(formatAudienceContracts(audience, format), formatAudienceContracts(expectedAudience, format));
-      }
+      assert.deepEqual(documentIds(lower), ["current", "future"]);
+      assertReportEncoding([drift, expectedDrift], [upgrades, expectedUpgrades], [audience, expectedAudience]);
       // Replacing the same release must not duplicate it when one side uses legacy padding.
       for (const [existing, generated] of [[present, range.to], [range.to, present]]) {
         const merged = mergeChangelog(`# Changes\n\n## ${existing}\n\nOld wording\n`, `# Changes\n\n## ${generated}\n\nNew wording\n`);
@@ -391,71 +412,35 @@ test("release padding: 500 canonical models preserve padded obligations, bounds,
 });
 
 test("release scope and producer closure: SDK and both real CLIs agree in a non-git tracker", async (t) => {
-  const cwd = mkdtempSync(join(tmpdir(), "pm-contract-closure-")); t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  const root = join(cwd, ".agents/pm");
-  await runInit("contract", { path: root }, { defaults: true, agentGuidance: "skip" });
-  const target = join(root, "extensions/pm-changelog"); mkdirSync(target, { recursive: true });
-  cpSync(resolve("dist"), join(target, "dist"), { recursive: true }); cpSync(resolve("manifest.json"), join(target, "manifest.json"));
-  writeFileSync(join(target, "package.json"), JSON.stringify({ type: "module" })); symlinkSync(resolve("node_modules"), join(target, "node_modules"), "junction");
+  const { cwd, root } = await trackerFixture(t, "pm-contract-closure-", "contract");
+  installBuiltExtension(root);
   await runWithActiveExtensions({ path: root }, async () => {
     for (const item of [change("large", "2.0.0", largeFacets()), change("future", "3.0.0", [null]), change("dated-future", "3.0.0 - 2026-10-29", [null])]) await runCreate({ id: item.id, title: item.title,
       type: "Feature", status: "closed", closeReason: "Delivered", release: item.release, createMode: "progressive", field: [`change_facets=${JSON.stringify(item.change_facets)}`],
       unset: ["parent", "goal", "objective", "sprint", "assignee", "reviewer"] }, { path: root, author: "fixture" });
   });
-  const before = (await listAllComplete({ includeBody: true }, { pmRoot: root })).items;
+  const before = await trackerRowsWithBodies(root);
   const drift = await readAgentContractDrift(root, interval), upgrades = await readConsumerUpgrades(root, { ...interval, audience: "operator" });
   assert.equal(drift.complete, true); assert.equal(drift.changes[0].evidence.length, 100032);
-  const noGit = join(cwd, "bin"); mkdirSync(noGit);
-  const childEnv = { PATH: noGit, DO_NOT_TRACK: "1", PM_GLOBAL_PATH: join(cwd, "global"), GIT_CEILING_DIRECTORIES: dirname(cwd) };
-  for (const format of ["json", "toon"] as const) for (const command of ["drift", "upgrades"]) for (const prefix of [
-    [resolve("dist/cli.js"), command, "--pm-root", root], [resolve("node_modules/@unbrained/pm-cli/dist/cli.js"), "--path", root, "changelog", command],
-  ]) {
-    const args = [...prefix, "--from", interval.from, "--to", interval.to, "--format", format, ...(command === "upgrades" ? ["--audience", "operator"] : [])];
-    const result = spawnSync(process.execPath, args, { cwd, env: childEnvironment(childEnv), encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-    assert.equal(result.status, 0, result.stderr);
-    assert.deepEqual(format === "json" ? JSON.parse(result.stdout) : decodeToon(result.stdout), command === "drift" ? drift : upgrades);
-  }
-  assert.deepEqual((await listAllComplete({ includeBody: true }, { pmRoot: root })).items, before);
+  assertNativeReports(cwd, root, interval, "operator", drift, upgrades, 64 * 1024 * 1024);
+  assert.deepEqual(await trackerRowsWithBodies(root), before);
 });
 
 
 test("release padding native: SDK and both CLIs retain calendar obligations and ignore padded futures without git", async (t) => {
-  const cwd = mkdtempSync(join(tmpdir(), "pm-calendar-contract-")); t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  const root = join(cwd, ".agents/pm");
-  await runInit("calendar", { path: root }, { defaults: true, agentGuidance: "skip" });
-  const target = join(root, "extensions/pm-changelog"); mkdirSync(target, { recursive: true });
-  cpSync(resolve("dist"), join(target, "dist"), { recursive: true }); cpSync(resolve("manifest.json"), join(target, "manifest.json"));
-  writeFileSync(join(target, "package.json"), JSON.stringify({ type: "module" })); symlinkSync(resolve("node_modules"), join(target, "node_modules"), "junction");
-  const facets = (assumption: string, id: string, requires: string[]) => [{ audience: "agent-behavior", text: "Explicit",
-    obligations: [declaration(assumption)], breaking: true, upgrade_actions: [{ id, title: id, requires }] }];
-  const nativeIds = new Map<string, string>();
-  await runWithActiveExtensions({ path: root }, async () => {
-    for (const item of [change("baseline", "v2026.06.01", facets("Read revision", "base", [])),
-      change("current", "v2026.06.07", facets("Read revision and history", "upgrade", ["base"])),
-      change("alias", "2026.6.7", facets("Read revision and history", "upgrade", ["base"])),
-      change("future", "[v2026.06.09] - 2026-06-09", [null])]) {
-      const created = await runCreate({ id: item.id, title: item.title, type: "Feature", status: "closed", closeReason: "Delivered", release: item.release,
-        createMode: "progressive", field: [`change_facets=${JSON.stringify(item.change_facets)}`],
-        unset: ["parent", "goal", "objective", "sprint", "assignee", "reviewer"] }, { path: root, author: "fixture" });
-      nativeIds.set(item.id!, created.item.id);
-    }
-  });
-  const before = (await listAllComplete({ includeBody: true }, { pmRoot: root })).items;
+  const { cwd, root } = await trackerFixture(t, "pm-calendar-contract-", "calendar");
+  installBuiltExtension(root);
+  const nativeIds = await storeContractFixture(root, [change("baseline", "v2026.06.01", explicitUpgradeFacets("Read revision", "base", [])),
+      change("current", "v2026.06.07", explicitUpgradeFacets("Read revision and history", "upgrade", ["base"])),
+      change("alias", "2026.6.7", explicitUpgradeFacets("Read revision and history", "upgrade", ["base"])),
+      change("future", "[v2026.06.09] - 2026-06-09", [null])]);
+  const before = await trackerRowsWithBodies(root);
   const range = { from: "2026.6.1", to: "2026.6.8" };
   const drift = await readAgentContractDrift(root, range), upgrades = await readConsumerUpgrades(root, { ...range, audience: "agent-behavior" });
   const audience = await readAudienceContracts(root, { groupBy: "release", untilVersion: range.to });
   assert.equal(drift.complete, true); assert.deepEqual(drift.changes.map((row) => [row.kind, row.release, row.items]), [["changed", "2026.6.7", [nativeIds.get("alias"), nativeIds.get("current")]]]);
   assert.equal(upgrades.action_count, 1); assert.equal(upgrades.steps[0].id, "upgrade"); assert.deepEqual(upgrades.satisfied_prerequisites, ["base"]);
   assert.equal(audience.item_count, 3); assert.ok(audience.ledger.every((row) => row.item !== nativeIds.get("future")));
-  const noGit = join(cwd, "bin"); mkdirSync(noGit);
-  const childEnv = { PATH: noGit, DO_NOT_TRACK: "1", PM_GLOBAL_PATH: join(cwd, "global"), GIT_CEILING_DIRECTORIES: dirname(cwd) };
-  for (const format of ["json", "toon"] as const) for (const command of ["drift", "upgrades"]) for (const prefix of [
-    [resolve("dist/cli.js"), command, "--pm-root", root], [resolve("node_modules/@unbrained/pm-cli/dist/cli.js"), "--path", root, "changelog", command],
-  ]) {
-    const args = [...prefix, "--from", range.from, "--to", range.to, "--format", format, ...(command === "upgrades" ? ["--audience", "agent-behavior"] : [])];
-    const result = spawnSync(process.execPath, args, { cwd, env: childEnvironment(childEnv), encoding: "utf8", maxBuffer: 8 * 1024 * 1024 });
-    assert.equal(result.status, 0, result.stderr);
-    assert.deepEqual(format === "json" ? JSON.parse(result.stdout) : decodeToon(result.stdout), command === "drift" ? drift : upgrades);
-  }
-  assert.deepEqual((await listAllComplete({ includeBody: true }, { pmRoot: root })).items, before);
+  assertNativeReports(cwd, root, range, "agent-behavior", drift, upgrades, 8 * 1024 * 1024);
+  assert.deepEqual(await trackerRowsWithBodies(root), before);
 });

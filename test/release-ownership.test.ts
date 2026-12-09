@@ -1,16 +1,16 @@
+import { hostedMilestoneMarkdown, activateChangelogFixture, noGitEnvironment, reportEntrypoints, runNodeFixture } from "./support/cli-fixture.ts";
+import { trackerFixture } from "./support/tracker-fixture.ts";
+import { installBuiltExtension } from "./support/installed-extension.ts";
 import { testDepth } from "./support/depth.ts";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { childEnvironment } from "./support/child-environment.ts";
-import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import test from "node:test";
 import { decode } from "@toon-format/toon";
-import { PmClient, readSettings, resolveRuntimeStatusRegistry, runCreate, runInit, schemaAddStatus } from "@unbrained/pm-cli/sdk";
-import { activateExtensionForTest, runRegisteredCommandForTest } from "@unbrained/pm-cli/sdk/testing";
+import { PmClient, readSettings, resolveRuntimeStatusRegistry, runCreate, schemaAddStatus } from "@unbrained/pm-cli/sdk";
+import { runRegisteredCommandForTest } from "@unbrained/pm-cli/sdk/testing";
 import extension from "../src/extension.ts";
-import { appendReleaseCorrection, createChangelog, createReleaseMilestone, DirectoryReleaseMilestoneStore, formatReleaseCorrectionView, readReleaseCorrectionView, readReleaseMilestones, readTrackerReleaseSnapshot, ReleaseCorrectionError, parseReleaseCorrection, resolveTrackerReleaseHistory, resolveTrackerReleaseLedger } from "../src/index.ts";
+import { appendReleaseCorrection, createChangelog, createReleaseMilestone, DirectoryReleaseMilestoneStore, formatReleaseCorrectionView, readReleaseCorrectionView, readTrackerReleaseSnapshot, ReleaseCorrectionError, parseReleaseCorrection, resolveTrackerReleaseHistory, resolveTrackerReleaseLedger } from "../src/index.ts";
 import type { ReleaseCorrectionInput, ReleaseMilestone, ReleaseMilestoneStore } from "../src/index.ts";
 
 /** Assert that a wrong-release request refuses with a usable remedy. */
@@ -23,10 +23,7 @@ function wrongRelease(error: unknown): boolean {
 
 /** Real SDK states model early active captures, first publication, later edits and reopenings. */
 async function catalog(t: { after(fn: () => void): void }) {
-  const cwd = mkdtempSync(join(tmpdir(), "pm-first-publication-"));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  const root = join(cwd, ".agents/pm");
-  await runInit("own", { path: root }, { defaults: true, agentGuidance: "skip" });
+  const { cwd, root } = await trackerFixture(t, "pm-first-publication-", "own");
   await schemaAddStatus("active_named_done", { role: ["terminal", "terminal_done"] }, { pmRoot: root });
   const client = new PmClient({ pmRoot: root, author: "fixture" });
   for (const suffix of ["early", "late", "custom", "never"]) await runCreate({ id: `own-${suffix}`, title: `Active ${suffix}`, type: "Feature", status: "open", createMode: "progressive", unset: ["parent", "goal", "objective", "sprint", "release"] }, { path: root, author: "fixture" });
@@ -133,37 +130,29 @@ test("correction reads refuse a selector whose identity changes during catalog r
 
 test("standalone and registered host paths enforce the same owning release in JSON and TOON without git", async (t) => {
   const { cwd, root, captures } = await catalog(t);
-  const extensionRoot = join(root, "extensions/pm-changelog");
-  mkdirSync(extensionRoot, { recursive: true });
-  cpSync(resolve("dist"), join(extensionRoot, "dist"), { recursive: true });
-  cpSync(resolve("manifest.json"), join(extensionRoot, "manifest.json"));
-  writeFileSync(join(extensionRoot, "package.json"), JSON.stringify({ type: "module" }));
-  symlinkSync(resolve("node_modules"), join(extensionRoot, "node_modules"), "junction");
-  const noGit = join(cwd, "bin"); mkdirSync(noGit);
-  const childEnv = { ...process.env, PATH: noGit, PM_PATH: root, PM_AUTHOR: "fixture", PM_GLOBAL_PATH: join(cwd, "global"), GIT_CEILING_DIRECTORIES: dirname(cwd), DO_NOT_TRACK: "1" };
-  const activation = await activateExtensionForTest(extension, { name: "pm-changelog", capabilities: ["commands", "schema", "importers", "renderers"] });
+  installBuiltExtension(root);
+  const childEnv = noGitEnvironment(cwd, { ...process.env, PM_PATH: root, PM_AUTHOR: "fixture" });
+  const activation = await activateChangelogFixture(extension);
   assert.deepEqual(activation.failed, []);
   const file = join(cwd, "wrong.json"); writeFileSync(file, JSON.stringify(correction(captures[2], "own-early")));
   for (const format of ["json", "toon"] as const) {
     await assert.rejects(runRegisteredCommandForTest(activation.commands, { command: "changelog corrections", pmRoot: root, args: ["view"], options: { release: captures[2].name, item: "own-early", format } }), wrongRelease);
     await assert.rejects(runRegisteredCommandForTest(activation.commands, { command: "changelog corrections", pmRoot: root, args: ["append"], options: { input: file, format } }), wrongRelease);
-    for (const command of [[resolve("dist/cli.js"), "corrections", "--pm-root", root], [resolve("node_modules/@unbrained/pm-cli/dist/cli.js"), "--path", root, "changelog", "corrections"]]) {
+    for (const command of reportEntrypoints(root, "corrections")) {
       for (const action of [["view", "--release", captures[2].name, "--item", "own-early"], ["append", "--input", file]]) {
-        const refused = spawnSync(process.execPath, [...command, ...action, "--format", format], { cwd, env: childEnvironment(childEnv), encoding: "utf8" });
+        const refused = runNodeFixture([...command, ...action, "--format", format], cwd, childEnv);
         assert.notEqual(refused.status, 0, refused.stdout); assert.match(refused.stderr, /correction_missing/);
       }
-      const viewed = spawnSync(process.execPath, [...command, "view", "--release", captures[1].name, "--item", "own-early", "--format", format], { cwd, env: childEnvironment(childEnv), encoding: "utf8" });
+      const viewed = runNodeFixture([...command, "view", "--release", captures[1].name, "--item", "own-early", "--format", format], cwd, childEnv);
       assert.equal(viewed.status, 0, viewed.stderr);
       assert.equal((format === "json" ? JSON.parse(viewed.stdout) : decode(viewed.stdout) as { original: string }).original, "Active early");
     }
   }
-  const generated = spawnSync(process.execPath, [resolve("dist/cli.js"), "--pm-root", root, "--milestones", "--stdout"], { cwd, env: childEnvironment(childEnv), encoding: "utf8" });
+  const generated = runNodeFixture([resolve("dist/cli.js"), "--pm-root", root, "--milestones", "--stdout"], cwd, childEnv);
   assert.equal(generated.status, 0, generated.stderr); assert.match(generated.stdout, /Active custom/); assert.doesNotMatch(generated.stdout, /Edited after publication/);
-  const filtered = spawnSync(process.execPath, [resolve("dist/cli.js"), "--pm-root", root, "--milestones", "--stdout", "--status", "open"], { cwd, env: childEnvironment(childEnv), encoding: "utf8" });
+  const filtered = runNodeFixture([resolve("dist/cli.js"), "--pm-root", root, "--milestones", "--stdout", "--status", "open"], cwd, childEnv);
   assert.equal(filtered.status, 0, filtered.stderr); assert.match(filtered.stdout, /Active never/); assert.doesNotMatch(filtered.stdout, /Active custom/);
-  const host = await runRegisteredCommandForTest(activation.commands, { command: "changelog generate", pmRoot: root, options: { milestones: true, stdout: true } });
-  assert.ok(host.result && typeof host.result === "object" && "changelog" in host.result); assert.match(String(host.result.changelog), /Active custom/);
-  const hostFiltered = await runRegisteredCommandForTest(activation.commands, { command: "changelog generate", pmRoot: root, options: { milestones: true, stdout: true, status: "open" } });
-  assert.ok(hostFiltered.result && typeof hostFiltered.result === "object" && "changelog" in hostFiltered.result);
-  assert.match(String(hostFiltered.result.changelog), /Active never/); assert.doesNotMatch(String(hostFiltered.result.changelog), /Active custom/);
+  const host = await hostedMilestoneMarkdown(activation.commands, root); assert.match(String(host), /Active custom/);
+  const hostFiltered = await hostedMilestoneMarkdown(activation.commands, root, "open");
+  assert.match(String(hostFiltered), /Active never/); assert.doesNotMatch(String(hostFiltered), /Active custom/);
 });

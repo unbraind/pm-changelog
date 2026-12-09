@@ -1,22 +1,26 @@
+import { trackerFixture } from "./support/tracker-fixture.ts";
+import { installBuiltExtension } from "./support/installed-extension.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { childEnvironment } from "./support/child-environment.ts";
-import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { marked } from "marked";
-import { listAllComplete, runCreate, runInit, runUpdate, runWithActiveExtensions, schemaAddField } from "@unbrained/pm-cli/sdk";
+import { listAllComplete, runCreate, runUpdate, runWithActiveExtensions, schemaAddField } from "@unbrained/pm-cli/sdk";
 import { auditChangelogClaims, buildChangelogDocument, createChangelog, createChangelogSummary, createReleaseMilestone, DirectoryReleaseMilestoneStore, resolveTrackerReleaseHistory } from "../src/index.ts";
 import type { PmItem } from "../src/index.ts";
 
 const declaration = { api: "listAllComplete", before: "Rows were unordered", after: "Rows use ID order", migrate: "Sort explicitly for other orders" };
 
+/** Assert the claim matches its rendered row, before inspecting its evidence gaps. */
+function auditedContractRow(options: Parameters<typeof auditChangelogClaims>[0], markdown: string) {
+  const report = auditChangelogClaims(options);
+  assert.equal(report.claims[0].claim, markdown.split("\n")[report.claims[0].line - 1]);
+  return report;
+}
+
 test("real SDK declarations render once with migration in Markdown and JSON without git", async (t) => {
-  const cwd = mkdtempSync(join(tmpdir(), "pm-contract-change-"));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  const root = join(cwd, ".agents/pm");
-  await runInit("pm", { path: root }, { defaults: true, agentGuidance: "skip" });
+  const { cwd, root } = await trackerFixture(t, "pm-contract-change-", "pm");
   await schemaAddField("contract_change", { type: "object" }, { pmRoot: root });
   for (const [id, title] of [["fixture-fix", "Fix default order"], ["fixture-security", "Security refusal"]]) {
     await runCreate({ id, title, type: "Issue", status: "closed", closeReason: "Fixed behavior; merged PR #12", createMode: "progressive",
@@ -92,8 +96,7 @@ test("malformed historical declarations remain readable with explicit audit gaps
   const value = buildChangelogDocument(options).releases[0].sections[0].items[0].contract_change!;
   assert.equal(value.before, "[before]\nline");
   assert.equal(Object.hasOwn(value, "api"), false);
-  const report = auditChangelogClaims(options);
-  assert.equal(report.claims[0].claim, markdown.split("\n")[report.claims[0].line - 1]);
+  const report = auditedContractRow(options, markdown);
   assert.equal(report.claims[0].gaps.includes("migration"), false);
 });
 
@@ -116,16 +119,8 @@ test("complete contract evidence passes audit while ordinary release and status 
 });
 
 test("actual extension authors declarations and host audit finds SDK-created missing migrations", async (t) => {
-  const cwd = mkdtempSync(join(tmpdir(), "pm-contract-host-"));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  const root = join(cwd, ".agents/pm");
-  await runInit("pm", { path: root }, { defaults: true, agentGuidance: "skip" });
-  const target = join(root, "extensions/pm-changelog");
-  mkdirSync(target, { recursive: true });
-  cpSync(resolve("dist"), join(target, "dist"), { recursive: true });
-  cpSync(resolve("manifest.json"), join(target, "manifest.json"));
-  writeFileSync(join(target, "package.json"), JSON.stringify({ type: "module" }));
-  symlinkSync(resolve("node_modules"), join(target, "node_modules"), "junction");
+  const { cwd, root } = await trackerFixture(t, "pm-contract-host-", "pm");
+  installBuiltExtension(root);
   await runWithActiveExtensions({ path: root }, async () => {
     await runCreate({ title: "CLI contract", type: "Task", status: "closed", closeReason: "Delivered contract", createMode: "progressive",
       field: [`contract_change=${JSON.stringify({ before: "Allowed", after: "Refused" })}`] }, { path: root, author: "fixture" });
@@ -165,10 +160,9 @@ test("declared issues without repair evidence publish their contract entry in ev
       // Unproven closures never contribute to breaking or semver classification, declared or not.
       assert.equal(document.suggested_semver!.bump, "none");
       assert.equal(createChangelogSummary(options)[0].title, "Security parser change");
-      const report = auditChangelogClaims(options);
+      const report = auditedContractRow(options, markdown);
       assert.equal(report.claims.length, 1);
       assert.equal(report.claims[0].section, "Changed (SDK contract)");
-      assert.equal(report.claims[0].claim, markdown.split("\n")[report.claims[0].line - 1]);
       assert.equal(report.claims[0].gaps.includes("repair"), false);
       for (const gap of ["delivery", "tests", "test_result"] as const) assert.ok(report.claims[0].gaps.includes(gap));
       assert.equal(report.claims[0].gaps.includes("migration"), false);
@@ -220,16 +214,8 @@ test("contract Markdown isolates fields and matches only complete equal backtick
 });
 
 test("active extension runUpdate persists and replaces contract_change without git", async (t) => {
-  const cwd = mkdtempSync(join(tmpdir(), "pm-contract-update-"));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  const root = join(cwd, ".agents/pm");
-  await runInit("pm", { path: root }, { defaults: true, agentGuidance: "skip" });
-  const target = join(root, "extensions/pm-changelog");
-  mkdirSync(target, { recursive: true });
-  cpSync(resolve("dist"), join(target, "dist"), { recursive: true });
-  cpSync(resolve("manifest.json"), join(target, "manifest.json"));
-  writeFileSync(join(target, "package.json"), JSON.stringify({ type: "module" }));
-  symlinkSync(resolve("node_modules"), join(target, "node_modules"), "junction");
+  const { cwd, root } = await trackerFixture(t, "pm-contract-update-", "pm");
+  installBuiltExtension(root);
   await runWithActiveExtensions({ path: root }, async () => {
     const created = await runCreate({ title: "Updated contract", type: "Task", status: "open", createMode: "progressive" }, { path: root, author: "fixture" });
     const id = created.item.id;

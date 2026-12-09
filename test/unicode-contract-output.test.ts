@@ -1,19 +1,20 @@
+import { noGitEnvironment, readReportFixture } from "./support/cli-fixture.ts";
+import { trackerFixture, createFacetFixture } from "./support/tracker-fixture.ts";
+import { installBuiltExtension } from "./support/installed-extension.ts";
 import { testDepth } from "./support/depth.ts";
 import { formatLocalTimestampDate } from "../src/release-context.ts";
-import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { join, resolve, dirname } from "node:path";
-import { tmpdir } from "node:os";
-import { spawnSync } from "node:child_process";
-import { childEnvironment } from "./support/child-environment.ts";
+import { resolve } from "node:path";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { PmCliError, runInit, runCreate, runWithActiveExtensions, listAllComplete } from "@unbrained/pm-cli/sdk";
+import { PmCliError, runWithActiveExtensions, listAllComplete } from "@unbrained/pm-cli/sdk";
 import { decodeToon } from "@unbrained/pm-cli/sdk/testing";
 import { extensionTestSurface } from "../src/extension.ts";
 import { cliTestSurface } from "../src/cli.ts";
 import { createHash } from "node:crypto";
-import { buildAgentContractDrift, parseAgentObligation, formatAgentContractDrift, buildAudienceContracts, formatAudienceContracts,
-  buildConsumerUpgrades, formatConsumerUpgrades, buildChangelogDocument, createChangelog, createChangelogSummary, explainChangelogSelection, formatClaimAudit, auditChangelogClaims, parseReleaseCorrection, formatReleaseCorrection, formatReleaseCorrectionView } from "../src/index.ts";
+import {
+  buildAgentContractDrift, parseAgentObligation, formatAgentContractDrift, buildAudienceContracts, formatAudienceContracts,
+  buildConsumerUpgrades, formatConsumerUpgrades, buildChangelogDocument, createChangelog, createChangelogSummary, explainChangelogSelection, formatClaimAudit, auditChangelogClaims, parseReleaseCorrection, formatReleaseCorrection, formatReleaseCorrectionView
+} from "../src/index.ts";
 import type { PmItem, AgentContractDriftReport, AudienceContractReport, ConsumerUpgradeReport, ClaimAuditReport, ReleaseCorrection, ReleaseCorrectionView } from "../src/index.ts";
 import { encodeUnicodeOutput, normalizeUnicodeOutput, normalizeUnicodeText, stringifyUnicodeOutput, UnicodeOutputError } from "../src/output-unicode.ts";
 
@@ -168,24 +169,19 @@ test("Unicode boundary: dynamic keys, shared references, sparse arrays and non-J
 });
 
 test("Unicode native: non-git SDK and real JSON/TOON CLIs preserve siblings and native source state", async (t) => {
-  const cwd = mkdtempSync(join(tmpdir(), "pm-unicode-native-")); t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  const root = join(cwd, ".agents/pm"); await runInit("unicode", { path: root }, { defaults: true, agentGuidance: "skip" });
-  const target = join(root, "extensions/pm-changelog"); mkdirSync(target, { recursive: true });
-  cpSync(resolve("dist"), join(target, "dist"), { recursive: true }); cpSync(resolve("manifest.json"), join(target, "manifest.json"));
-  writeFileSync(join(target, "package.json"), JSON.stringify({ type: "module" })); symlinkSync(resolve("node_modules"), join(target, "node_modules"), "junction");
+  const { cwd, root } = await trackerFixture(t, "pm-unicode-native-", "unicode");
+  installBuiltExtension(root);
   const text = "native \ud800X\udfff \ud83d\ude00\r\n";
   const source = item(text);
   source.change_facets![0].obligations!.push({ id: "sibling", assumption: "Valid sibling", commands: ["pm read"], evidence: ["sibling"] });
   source.change_facets![0].obligations![0].commands = [text]; source.change_facets![0].obligations![0].evidence = [text];
   await runWithActiveExtensions({ path: root }, async () => {
-    const create = (facets: unknown) => runCreate({ title: "Unicode fixture", type: "Feature", status: "closed", closeReason: "Delivered", release: "2.0.0", createMode: "progressive",
-      field: [`change_facets=${JSON.stringify(facets)}`], unset: ["parent", "goal", "objective", "sprint", "assignee", "reviewer"] }, { path: root, author: "fixture" });
+    const create = (facets: unknown) => createFacetFixture(root, "fixture", { title: "Unicode fixture", release: "2.0.0" }, facets);
     await assert.rejects(() => create(source.change_facets), (error: unknown) => {
       assert.ok(error instanceof PmCliError); assert.equal(error.code, "text_unpaired_surrogate"); assert.match(error.message, /change_facets\[0\]\.text/); return true;
     });
     assert.equal((await listAllComplete({ includeBody: true }, { pmRoot: root })).items.length, 0);
-    await runCreate({ title: "Unicode fixture", type: "Feature", status: "closed", closeReason: "Delivered", release: "2.0.0", createMode: "progressive",
-      field: [`change_facets=${JSON.stringify(normalizeUnicodeOutput(source.change_facets))}`], unset: ["parent", "goal", "objective", "sprint", "assignee", "reviewer"] }, { path: root, author: "fixture" });
+    await createFacetFixture(root, "fixture", { title: "Unicode fixture", release: "2.0.0" }, normalizeUnicodeOutput(source.change_facets));
   });
   const before = (await listAllComplete({ includeBody: true }, { pmRoot: root })).items;
   assert.equal((before[0] as PmItem).change_facets![0].obligations![0].assumption, expected(text));
@@ -193,14 +189,11 @@ test("Unicode native: non-git SDK and real JSON/TOON CLIs preserve siblings and 
   const upgrades = buildConsumerUpgrades({ ...range, audience: "agent-behavior", items: before });
   assert.equal(drift.complete, true); assert.deepEqual(drift.changes.map((row) => row.id), ["obligation", "sibling"]);
   assert.equal(drift.definitions[0].assumption, expected(text));
-  const noGit = join(cwd, "bin"); mkdirSync(noGit);
-  const childEnv = { PATH: noGit, DO_NOT_TRACK: "1", PM_GLOBAL_PATH: join(cwd, "global"), GIT_CEILING_DIRECTORIES: dirname(cwd) };
+  const childEnv = noGitEnvironment(cwd);
   for (const command of ["drift", "contracts", "upgrades"]) for (const format of ["json", "toon"] as const) for (const host of [false, true]) {
     const prefix = host ? [resolve("node_modules/@unbrained/pm-cli/dist/cli.js"), "--path", root, "changelog", command] : [resolve("dist/cli.js"), command, "--pm-root", root];
     const flags = command === "contracts" ? ["--group-by", "release"] : ["--from", range.from, "--to", range.to, ...(command === "upgrades" ? ["--audience", "agent-behavior"] : [])];
-    const result = spawnSync(process.execPath, [...prefix, ...flags, "--format", format], { cwd, env: childEnvironment(childEnv), encoding: "utf8" });
-    assert.equal(result.status, 0, result.stderr);
-    assert.deepEqual(format === "json" ? JSON.parse(result.stdout) : decodeToon(result.stdout), command === "drift" ? drift : command === "contracts" ? audience : upgrades);
+    assert.deepEqual(readReportFixture([...prefix, ...flags, "--format", format], cwd, childEnv, format === "json"), command === "drift" ? drift : command === "contracts" ? audience : upgrades);
   }
   assert.deepEqual((await listAllComplete({ includeBody: true }, { pmRoot: root })).items, before);
 });

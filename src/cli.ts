@@ -574,7 +574,7 @@ function parseArgs(args: string[]): CliOptions {
       case "--help":
       case "-h":
         printHelp();
-        process.exit(0);
+        return process.exit(0);
       case "--output":
       case "-o":
         options.output = requireValue(normalizedArgs, ++i, rawArg);

@@ -1,3 +1,4 @@
+import { initializeHostFixture } from "./support/cli-fixture.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { childEnvironment } from "./support/child-environment.ts";
@@ -26,8 +27,7 @@ function tracker(t: TestContext) {
   const env = childEnvironment({ ...process.env, PM_PATH: pmRoot, PM_GLOBAL_PATH: join(cwd, "global"), PM_AUTHOR: "test-agent", DO_NOT_TRACK: "1" });
   const pmCli = resolve("node_modules/@unbrained/pm-cli/dist/cli.js");
   const cli = resolve("dist/cli.js");
-  const initialized = spawnSync(process.execPath, [pmCli, "init", "--yes", "--agent-guidance", "skip"], { cwd, env: childEnvironment(env), encoding: "utf8" });
-  assert.equal(initialized.status, 0, initialized.stderr);
+  initializeHostFixture(pmCli, cwd, env, ["--yes", "--agent-guidance", "skip"]);
   return {
     cwd, pmRoot, env,
     /** Invoke built package code against this tracker with complete read flags. */
@@ -45,6 +45,12 @@ function setLegacyCloseReason(pmRoot: string, id: string, value: string | undefi
   const source = readFileSync(path, "utf8");
   assert.match(source, /^close_reason:.*$/m);
   writeFileSync(path, source.replace(/^close_reason:.*\n/m, value === undefined ? "" : `close_reason: ${JSON.stringify(value)}\n`));
+}
+
+/** Link the same real defect and file when testing title and resolution selection. */
+function createRootSensitiveFixture(global: { path: string }, closeReason: string) {
+  return runCreate({ title: DEFECT, type: "Issue", status: "closed",
+    file: ["path=test/sync.test.ts,scope=project"], closeReason, createMode: "progressive" }, global);
 }
 
 test("built entry-from renders resolution, preserves default bytes and checks the same choice", async (t) => {
@@ -86,7 +92,7 @@ test("built entry-from renders resolution, preserves default bytes and checks th
 test("real tracker fallbacks, escaping, projections and filtering preserve entry semantics", async (t) => {
   const fixture = tracker(t);
   const global = { path: fixture.pmRoot };
-  const fixed = await runCreate({ title: DEFECT, type: "Issue", status: "closed", file: ["path=test/sync.test.ts,scope=project"], closeReason: RESOLUTION, createMode: "progressive" }, global);
+  const fixed = await createRootSensitiveFixture(global, RESOLUTION);
   assert.ok(typeof fixed.item.id === "string");
   await runCreate({ title: "The ignored command fails", type: "Issue", status: "closed", file: ["path=test/sync.test.ts,scope=project"], closeReason: "Hidden resolution", tags: "changelog:ignore", createMode: "progressive" }, global);
   await runCreate({ title: "The open command fails", type: "Issue", createMode: "progressive" }, global);
@@ -120,7 +126,7 @@ test("real tracker fallbacks, escaping, projections and filtering preserve entry
 test("check warns without drift, excludes hidden entries, and recovery clears warning", async (t) => {
   const fixture = tracker(t);
   const global = { path: fixture.pmRoot };
-  const created = await runCreate({ title: DEFECT, type: "Issue", status: "closed", file: ["path=test/sync.test.ts,scope=project"], closeReason: "Temporary fixture reason", createMode: "progressive" }, global);
+  const created = await createRootSensitiveFixture(global, "Temporary fixture reason");
   assert.ok(typeof created.item.id === "string");
   setLegacyCloseReason(fixture.pmRoot, created.item.id, undefined);
   assert.equal(fixture.changelog([]).status, 0);
@@ -160,7 +166,7 @@ test("check warns without drift, excludes hidden entries, and recovery clears wa
 test("real extension generate, export and check accept entry-from and reject invalid sources", async (t) => {
   const fixture = tracker(t);
   const global = { path: fixture.pmRoot };
-  const created = await runCreate({ title: DEFECT, type: "Issue", status: "closed", file: ["path=test/sync.test.ts,scope=project"], closeReason: RESOLUTION, createMode: "progressive" }, global);
+  const created = await createRootSensitiveFixture(global, RESOLUTION);
   assert.ok(typeof created.item.id === "string");
   const activation = await activateExtensionForTest(extension, { name: "pm-changelog", capabilities: ["commands", "schema", "importers", "renderers"] });
   assert.deepEqual(activation.failed, []);

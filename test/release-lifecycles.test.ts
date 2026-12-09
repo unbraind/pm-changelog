@@ -1,16 +1,16 @@
+import { activateCorrectionFixture, correctionEnvironment, assertCorrectionViewFormats, viewCorrectionFixture } from "./support/correction-fixture.ts";
+import { hostedMilestoneMarkdown, reportEntrypoints, runNodeFixture } from "./support/cli-fixture.ts";
+import { trackerFixture, declareFixtureStatuses } from "./support/tracker-fixture.ts";
+import { installBuiltExtension } from "./support/installed-extension.ts";
 import { testDepth } from "./support/depth.ts";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { childEnvironment } from "./support/child-environment.ts";
-import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { resolve } from "node:path";
 import test from "node:test";
 import { decode, encode } from "@toon-format/toon";
-import { PmClient, normalizeStatusInput, readSettings, resolveRuntimeStatusRegistry, runCreate, runInit, schemaAddStatus } from "@unbrained/pm-cli/sdk";
-import { activateExtensionForTest, runRegisteredCommandForTest } from "@unbrained/pm-cli/sdk/testing";
+import { PmClient, normalizeStatusInput, readSettings, resolveRuntimeStatusRegistry, runCreate, schemaAddStatus } from "@unbrained/pm-cli/sdk";
+import { runRegisteredCommandForTest } from "@unbrained/pm-cli/sdk/testing";
 import extension from "../src/extension.ts";
-import { appendReleaseCorrection, buildChangelogDocument, createChangelog, createChangelogSummary, createReleaseMilestone, DirectoryReleaseMilestoneStore, explainChangelogSelection, formatReleaseCorrectionView, parseReleaseMilestone, readReleaseCorrectionView, readReleaseMilestones, readTrackerReleaseSnapshot, resolveTrackerReleaseHistory, resolveTrackerReleaseLedger, suggestSemver } from "../src/index.ts";
+import { appendReleaseCorrection, buildChangelogDocument, createChangelog, createChangelogSummary, createReleaseMilestone, DirectoryReleaseMilestoneStore, explainChangelogSelection, parseReleaseMilestone, readReleaseCorrectionView, readReleaseMilestones, readTrackerReleaseSnapshot, resolveTrackerReleaseHistory, resolveTrackerReleaseLedger, suggestSemver } from "../src/index.ts";
 import type { PmItem, ReleaseCorrectionInput, ReleaseMilestone } from "../src/index.ts";
 
 const unset = ["parent", "goal", "objective", "sprint", "release"];
@@ -18,10 +18,7 @@ const dispositions = ["Duplicate", "Won’t fix", "Not planned", "Invalid", "Sup
 
 /** Native tracker, explicit scope and monotone boundaries; no SDK substitution is used. */
 async function tracker(t: { after(fn: () => void): void }) {
-  const cwd = mkdtempSync(join(tmpdir(), "pm-release-lifecycle-"));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  const root = join(cwd, ".agents/pm");
-  await runInit("life", { path: root }, { defaults: true, agentGuidance: "skip" });
+  const { cwd, root } = await trackerFixture(t, "pm-release-lifecycle-", "life");
   const client = new PmClient({ pmRoot: root, author: "lifecycle" });
   const store = new DirectoryReleaseMilestoneStore(root);
   let previous = 0;
@@ -58,8 +55,7 @@ test("omitted and filtered captures own nothing; SDK/host/standalone expose the 
   const first = await capture("v1", "tag:shipping");
   assert.equal(resolveTrackerReleaseLedger([first]).claims.size, 0);
   assert.equal(resolveTrackerReleaseHistory([first], []).releaseMembership.size, 0);
-  await schemaAddStatus("custom_done", { role: ["active"] }, { pmRoot: root });
-  await schemaAddStatus("custom_draft", { role: ["terminal", "terminal_done"] }, { pmRoot: root });
+  await declareFixtureStatuses(root, "custom_done", "custom_draft");
   for (const id of ["life-duplicate", "life-draft", "life-filtered"]) {
     await update(client, id, { title: `Reopened ${id}`, status: "open", closeReason: "Investigating" });
     await update(client, id, { title: `Repair ${id}`, status: "closed", closeReason: "Fixed parser failure", tags: "shipping" });
@@ -82,15 +78,12 @@ test("omitted and filtered captures own nothing; SDK/host/standalone expose the 
   assert.equal(buildChangelogDocument(history).item_count, 3);
   assert.equal(buildChangelogDocument(history).excluded_non_change_count, 1);
   assert.equal(new Set(history.items.map((item) => item.id)).size, history.items.length);
-  const extensionRoot = join(root, "extensions/pm-changelog"); mkdirSync(extensionRoot, { recursive: true });
-  cpSync(resolve("dist"), join(extensionRoot, "dist"), { recursive: true }); cpSync(resolve("manifest.json"), join(extensionRoot, "manifest.json"));
-  writeFileSync(join(extensionRoot, "package.json"), JSON.stringify({ type: "module" })); symlinkSync(resolve("node_modules"), join(extensionRoot, "node_modules"), "junction");
-  const bin = join(cwd, "bin"); mkdirSync(bin);
-  const childEnv = { ...process.env, PATH: bin, PM_PATH: root, PM_AUTHOR: "lifecycle", PM_GLOBAL_PATH: join(cwd, "global"), GIT_CEILING_DIRECTORIES: dirname(cwd), DO_NOT_TRACK: "1" };
-  const activation = await activateExtensionForTest(extension, { name: "pm-changelog", capabilities: ["commands", "schema", "importers", "renderers"] }); assert.deepEqual(activation.failed, []);
+  installBuiltExtension(root);
+  const childEnv = correctionEnvironment(cwd, root, "lifecycle");
+  const activation = await activateCorrectionFixture(extension);
   for (const format of ["json", "toon"] as const) {
-    for (const command of [[resolve("dist/cli.js"), "corrections", "--pm-root", root], [resolve("node_modules/@unbrained/pm-cli/dist/cli.js"), "--path", root, "changelog", "corrections"]]) {
-      const viewed = spawnSync(process.execPath, [...command, "view", "--release", "v2", "--item", "life-duplicate", "--format", format], { cwd, env: childEnvironment(childEnv), encoding: "utf8" });
+    for (const command of reportEntrypoints(root, "corrections")) {
+      const viewed = viewCorrectionFixture(command, cwd, childEnv, "v2", "life-duplicate", format);
       assert.equal(viewed.status, 0, viewed.stderr);
       const result = format === "json" ? JSON.parse(viewed.stdout) : decode(viewed.stdout);
       assert.deepEqual(result, await readReleaseCorrectionView(root, "v2", "life-duplicate"));
@@ -99,10 +92,9 @@ test("omitted and filtered captures own nothing; SDK/host/standalone expose the 
     assert.ok(hosted.result && typeof hosted.result === "object" && "output" in hosted.result && typeof hosted.result.output === "string");
     assert.deepEqual(format === "json" ? JSON.parse(hosted.result.output) : decode(hosted.result.output), await readReleaseCorrectionView(root, "v2", "life-duplicate"));
   }
-  const generated = spawnSync(process.execPath, [resolve("dist/cli.js"), "--pm-root", root, "--milestones", "--changelog-json"], { cwd, env: childEnvironment(childEnv), encoding: "utf8" });
+  const generated = runNodeFixture([resolve("dist/cli.js"), "--pm-root", root, "--milestones", "--changelog-json"], cwd, childEnv);
   assert.equal(generated.status, 0, generated.stderr); assert.equal(JSON.parse(generated.stdout).item_count, 3);
-  const hosted = await runRegisteredCommandForTest(activation.commands, { command: "changelog generate", pmRoot: root, options: { milestones: true, stdout: true } });
-  assert.ok(hosted.result && typeof hosted.result === "object" && "changelog" in hosted.result); assert.equal(hosted.result.changelog, before);
+  const hosted = await hostedMilestoneMarkdown(activation.commands, root); assert.equal(hosted, before);
 });
 
 /** Independent operation model; disposition semantics come from chosen actions, never production predicates. */
@@ -203,10 +195,7 @@ test("500 seeded native lifecycles across 2-4 releases preserve published bytes,
       assert.equal(view.chain.length, model.seed & 4 ? 2 : 1);
       assert.equal(view.chain[0].wording, model.correction.wording);
       assert.equal(view.current, model.seed & 4 && !(model.seed & 8) ? `Further review ${model.id}` : model.correction.wording);
-      for (const format of ["json", "toon"] as const) {
-        const text = formatReleaseCorrectionView(view, format);
-        assert.deepEqual(format === "json" ? JSON.parse(text) : decode(text), view);
-      }
+      assertCorrectionViewFormats(view);
       const native = (await client.get(model.id, { full: true })).item;
       for (const [key, value] of Object.entries(model.native!)) if (!["notes", "notes_count", "updated_at", "collection_counts"].includes(key)) assert.deepEqual(native[key], value, `${model.id}:${key}`);
       for (const prior of captures) if (prior.name !== owner.capture.name) await assert.rejects(readReleaseCorrectionView(root, prior.name, model.id), { code: "correction_missing" });
@@ -215,8 +204,7 @@ test("500 seeded native lifecycles across 2-4 releases preserve published bytes,
     const reread = resolveTrackerReleaseHistory(await readReleaseMilestones(store), [], currentRegistry);
     assert.equal(createChangelog(reread).markdown, markdown);
   }
-  await schemaAddStatus("done_3", { role: ["active"] }, { pmRoot: root });
-  await schemaAddStatus("draft_3", { role: ["terminal", "terminal_done"] }, { pmRoot: root });
+  await declareFixtureStatuses(root, "done_3", "draft_3");
   await schemaAddStatus("canceled_3", { role: ["terminal", "terminal_done"] }, { pmRoot: root });
   const finalRegistry = resolveRuntimeStatusRegistry((await readSettings(root)).schema);
   assert.equal(createChangelog(resolveTrackerReleaseHistory(await readReleaseMilestones(store), [], finalRegistry)).markdown, latestMarkdown);

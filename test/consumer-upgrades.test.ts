@@ -1,13 +1,14 @@
+import { scratchDirectory } from "./support/scratch.ts";
+import { initializeInstalledReportTracker, installedReportTracker } from "./support/tracker-fixture.ts";
+import { activateChangelogFixture, captureStdout, noGitEnvironment, readRegisteredReport, readReportFixture, reportEntrypoints, runNodeFixture } from "./support/cli-fixture.ts";
+import { random } from "./support/random.ts";
 import { testDepth } from "./support/depth.ts";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { childEnvironment } from "./support/child-environment.ts";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import test from "node:test";
-import { canonicalDocument, listAllComplete, runCreate, runInit, runUpdate, runWithActiveExtensions } from "@unbrained/pm-cli/sdk";
-import { activateExtensionForTest, decodeToon, runRegisteredCommandForTest } from "@unbrained/pm-cli/sdk/testing";
+import { canonicalDocument, listAllComplete, runCreate, runUpdate, runWithActiveExtensions } from "@unbrained/pm-cli/sdk";
+import { decodeToon, runRegisteredCommandForTest } from "@unbrained/pm-cli/sdk/testing";
 import { buildAudienceContracts, buildConsumerUpgrades, ConsumerUpgradeError, formatConsumerUpgrades, parseUpgradeActions, readConsumerUpgrades } from "../src/index.ts";
 import type { ChangeFacet, ConsumerUpgradeErrorCode, PmItem, UpgradeAction } from "../src/index.ts";
 import { runConsumerUpgradesCli, runConsumerUpgradesCommand } from "../src/consumer-upgrade-command.ts";
@@ -102,54 +103,34 @@ test("only explicit well-formed breaking-facet actions are accepted; command fie
   assert.deepEqual(parseUpgradeActions([{ ...action, body: "rm -rf synthetic-example; $(echo inert)\r\n\t  " }], true)[0].body, "rm -rf synthetic-example; $(echo inert)\r\n\t  ");
 });
 
-/** Install the actual built extension in a real plain-directory tracker. */
-async function tracker(cwd: string): Promise<string> {
-  const pmRoot = join(cwd, ".agents/pm");
-  await runInit("pm", { path: pmRoot }, { defaults: true, agentGuidance: "skip" });
-  const target = join(pmRoot, "extensions/pm-changelog");
-  mkdirSync(target, { recursive: true });
-  cpSync(resolve("dist"), join(target, "dist"), { recursive: true });
-  cpSync(resolve("manifest.json"), join(target, "manifest.json"));
-  writeFileSync(join(target, "package.json"), JSON.stringify({ type: "module" }));
-  symlinkSync(resolve("node_modules"), join(target, "node_modules"), "junction");
-  return pmRoot;
-}
+
 
 test("actual host, standalone and SDK agree without git; refusals are nonzero with remedies", async (t) => {
-  const cwd = mkdtempSync(join(tmpdir(), "pm-consumer-"));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  const pmRoot = await tracker(cwd);
+  const { cwd, root: pmRoot } = await installedReportTracker(t, "pm-consumer-", "pm");
   await runWithActiveExtensions({ path: pmRoot }, async () => {
     for (const item of releases()) await runCreate({ id: item.id, title: item.title, type: "Feature", status: "closed", release: item.release,
       closeReason: item.close_reason, completedAt: "2026-10-21T00:00:00.000Z", createMode: "progressive", field: [`change_facets=${JSON.stringify(item.change_facets)}`] }, { path: pmRoot });
   });
-  const noGit = join(cwd, "bin");
-  mkdirSync(noGit);
-  const env = { ...process.env, PATH: noGit, PM_AUTHOR: "fixture", PM_GLOBAL_PATH: join(cwd, "global"), PM_PATH: pmRoot, DO_NOT_TRACK: "1", GIT_CEILING_DIRECTORIES: dirname(cwd) };
+  const env = noGitEnvironment(cwd, { ...process.env, PM_AUTHOR: "fixture", PM_PATH: pmRoot });
   const expected = await readConsumerUpgrades(pmRoot, range);
   assert.equal(expected.action_count, 3);
   const args = ["--audience", "operator", "--from", "1.0.0", "--to", "4.0.0"];
   for (const flags of [[], ["--json"], ["--format", "json"]]) {
-    for (const command of [[resolve("dist/cli.js"), "upgrades", "--pm-root", pmRoot], [resolve("node_modules/@unbrained/pm-cli/dist/cli.js"), "--path", pmRoot, "changelog", "upgrades"]]) {
-      const result = spawnSync(process.execPath, [...command, ...args, ...flags], { cwd, env: childEnvironment(env), encoding: "utf8" });
-      assert.equal(result.status, 0, result.stderr);
-      assert.deepEqual(flags.length ? JSON.parse(result.stdout) : decodeToon(result.stdout), expected);
+    for (const command of reportEntrypoints(pmRoot, "upgrades")) {
+      assert.deepEqual(readReportFixture([...command, ...args, ...flags], cwd, env, flags.length > 0), expected);
     }
   }
-  for (const command of [[resolve("dist/cli.js"), "upgrades", "--pm-root", pmRoot], [resolve("node_modules/@unbrained/pm-cli/dist/cli.js"), "--path", pmRoot, "changelog", "upgrades"]]) {
-    const result = spawnSync(process.execPath, [...command, ...args, "--format", "invalid"], { cwd, env: childEnvironment(env), encoding: "utf8" });
+  for (const command of reportEntrypoints(pmRoot, "upgrades")) {
+    const result = runNodeFixture([...command, ...args, "--format", "invalid"], cwd, env);
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, /invalid_upgrade_options/);
   }
-  const activation = await activateExtensionForTest(extension, { name: "pm-changelog", capabilities: ["commands", "schema", "importers", "renderers"] });
+  const activation = await activateChangelogFixture(extension);
   assert.deepEqual(activation.failed, []);
   for (const json of [true, false]) {
-    const result = await runRegisteredCommandForTest(activation.commands, { command: "changelog upgrades", pmRoot, options: range, global: { json } });
-    const output = (result.result as { output: string }).output;
-    assert.deepEqual(json ? JSON.parse(output) : decodeToon(output), expected);
+    assert.deepEqual(await readRegisteredReport(activation.commands, { command: "changelog upgrades", pmRoot, options: range, global: { json } }, json), expected);
   }
-  const writes: string[] = [];
-  t.mock.method(process.stdout, "write", (chunk: string | Uint8Array) => { writes.push(String(chunk)); return true; });
+  const writes = captureStdout(t);
   await cliTestSurface.main(["upgrades", "--pm-root", pmRoot, ...args, "--json"]);
   assert.deepEqual(JSON.parse(writes.pop()!), expected);
   await runConsumerUpgradesCli(["--pm-root", pmRoot, ...args]);
@@ -161,20 +142,13 @@ test("actual host, standalone and SDK agree without git; refusals are nonzero wi
   assert.equal(JSON.parse(await runConsumerUpgradesCommand(pmRoot, { ...range, format: "json" })).action_count, 3);
 });
 
-/** Deterministic PRNG; fixed seed is printed in the test name for exact replay. */
-function random(seed: number): () => number {
-  let state = seed;
-  return () => { state = (Math.imul(state, 1664525) + 1013904223) >>> 0; return state >>> 8; };
-}
-
 test("seed 0x52c0ffee: 500 model-based SDK operation sequences, old-input replays, CRLF and relationships", async (t) => {
-  const cwd = mkdtempSync(join(tmpdir(), "pm-consumer-model-"));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const cwd = scratchDirectory(t, "pm-consumer-model-");
   const previousCeiling = process.env.GIT_CEILING_DIRECTORIES;
   process.env.GIT_CEILING_DIRECTORIES = dirname(cwd);
   t.after(() => { if (previousCeiling === undefined) delete process.env.GIT_CEILING_DIRECTORIES; else process.env.GIT_CEILING_DIRECTORIES = previousCeiling; });
-  const pmRoot = await tracker(cwd), next = random(0x52c0ffee);
-  const activation = await activateExtensionForTest(extension, { name: "pm-changelog", capabilities: ["commands", "schema", "importers", "renderers"] });
+  const pmRoot = await initializeInstalledReportTracker(cwd, "pm"), next = random(0x52c0ffee);
+  const activation = await activateChangelogFixture(extension);
   const models = new Map<string, { release: string; title: string; facets: ChangeFacet[]; body: string; priority: number; tags: string[] }>();
   const variants = new Set<string>();
   const ids: string[] = [];

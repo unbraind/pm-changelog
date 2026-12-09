@@ -1,12 +1,15 @@
+import { initializeHostFixture, captureStdout } from "./support/cli-fixture.ts";
+import { trackerFixture } from "./support/tracker-fixture.ts";
+import { installBuiltExtension } from "./support/installed-extension.ts";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { childEnvironment } from "./support/child-environment.ts";
 import { createHash } from "node:crypto";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
-import { runCreate, runInit } from "@unbrained/pm-cli/sdk";
+import { runCreate } from "@unbrained/pm-cli/sdk";
 import { activateExtensionForTest, runRegisteredCommandForTest } from "@unbrained/pm-cli/sdk/testing";
 import { initGitFixture } from "./git-fixture.ts";
 import { cliTestSurface } from "../src/cli.ts";
@@ -16,6 +19,12 @@ import type { ClaimTestReceipt, PmItem } from "../src/index.ts";
 
 const base: PmItem = { id: "fixture-a", title: "Repair parser", type: "Issue", status: "closed", close_reason: "Fixed parsing; merged PR #12", tests: [{ command: "node --test parser.test.ts" }] };
 const receipt: ClaimTestReceipt = { item: "fixture-a", command: "node --test parser.test.ts", outcome: "passed", reference: "https://example.com/ci/12" };
+
+/** Create the real issue carrying the exact test claim used in the audit fixture. */
+function createAuditedIssue(pmRoot: string) {
+  return runCreate({ title: base.title, type: "Issue", status: "closed", closeReason: base.close_reason,
+    test: [`command=${receipt.command},scope=project`], createMode: "progressive" }, { path: pmRoot });
+}
 
 test("exact rendered lines retain factual closure and every explicit gap", () => {
   const factual = { ...base, close_reason: "Closed on GitHub as completed", tests: [] };
@@ -135,11 +144,8 @@ test("empty selections and empty release assertions have deterministic zero-gap 
 });
 
 test("host audit check preserves reports before refusal without duplicating successful output", async (t) => {
-  const cwd = mkdtempSync(join(tmpdir(), "pm-claims-host-check-"));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  const pmRoot = join(cwd, ".agents/pm");
-  await runInit(undefined, { path: pmRoot }, { defaults: true, agentGuidance: "skip" });
-  const created = await runCreate({ title: base.title, type: "Issue", status: "closed", closeReason: base.close_reason, test: [`command=${receipt.command},scope=project`], createMode: "progressive" }, { path: pmRoot });
+  const { cwd, root: pmRoot } = await trackerFixture(t, "pm-claims-host-check-", undefined);
+  const created = await createAuditedIssue(pmRoot);
   const receiptsFile = join(cwd, "receipts.json");
   writeFileSync(receiptsFile, JSON.stringify([{ ...receipt, item: created.item.id }]));
   const activation = await activateExtensionForTest(extension, { name: "pm-changelog", capabilities: ["commands", "schema", "importers", "renderers"] });
@@ -180,9 +186,8 @@ test("real non-git tracker works through SDK, standalone and host CLI with git a
   const env = { ...process.env, PM_PATH: join(cwd, ".agents/pm"), PM_GLOBAL_PATH: join(cwd, "global"), PM_AUTHOR: "fixture-agent", DO_NOT_TRACK: "1", GIT_CEILING_DIRECTORIES: dirname(cwd), PATH: "" };
   const pm = resolve("node_modules/@unbrained/pm-cli/dist/cli.js");
   const pmRoot = join(cwd, ".agents/pm");
-  const init = spawnSync(process.execPath, [pm, "init", "--yes", "--agent-guidance", "skip", "--no-merge-fence"], { cwd, env: childEnvironment(env), encoding: "utf8" });
-  assert.equal(init.status, 0, init.stderr);
-  const created = await runCreate({ title: base.title, type: "Issue", status: "closed", closeReason: base.close_reason, test: [`command=${receipt.command},scope=project`], createMode: "progressive" }, { path: pmRoot });
+  initializeHostFixture(pm, cwd, env, ["--yes", "--agent-guidance", "skip", "--no-merge-fence"]);
+  const created = await createAuditedIssue(pmRoot);
   assert.throws(() => auditChangelogClaims({ items: [], dependencyUpdates: true, gitCwd: cwd }), (error: unknown) => error instanceof ClaimAuditError && error.code === "git_required");
   const receiptsFile = join(cwd, "receipts.json");
   writeFileSync(receiptsFile, JSON.stringify([{ ...receipt, item: created.item.id }]));
@@ -211,12 +216,7 @@ test("real non-git tracker works through SDK, standalone and host CLI with git a
   const toon = await runRegisteredCommandForTest(activation.commands, { command: "changelog audit", pmRoot, global: { json: false } });
   assert.match((toon.result as { output: string }).output, /ready: false/);
   // Load the actual extension through the host executable, not only its test dispatcher.
-  const extensionRoot = join(pmRoot, "extensions/pm-changelog");
-  mkdirSync(extensionRoot, { recursive: true });
-  cpSync(resolve("dist"), join(extensionRoot, "dist"), { recursive: true });
-  cpSync(resolve("manifest.json"), join(extensionRoot, "manifest.json"));
-  writeFileSync(join(extensionRoot, "package.json"), JSON.stringify({ type: "module" }));
-  symlinkSync(resolve("node_modules"), join(extensionRoot, "node_modules"), "junction");
+  installBuiltExtension(pmRoot);
   const actual = spawnSync(process.execPath, [pm, "--path", pmRoot, "changelog", "audit", "--format", "json"], { cwd, env: childEnvironment(env), encoding: "utf8" });
   assert.equal(actual.status, 0, actual.stderr);
   assert.equal(JSON.parse(actual.stdout).unsupported_count, 1);
@@ -264,8 +264,7 @@ test("in-process CLI audit preserves reports and refuses unsupported publication
   const receipts = join(cwd, "receipts.json");
   writeFileSync(input, JSON.stringify([base]));
   writeFileSync(receipts, JSON.stringify([receipt]));
-  const writes: string[] = [];
-  t.mock.method(process.stdout, "write", (chunk: string | Uint8Array) => { writes.push(String(chunk)); return true; });
+  const writes = captureStdout(t);
   await cliTestSurface.main(["audit", "--input", input, "--audit-receipts", receipts, "--json", "--check"]);
   assert.equal(JSON.parse(writes.pop()!).ready, true);
   await cliTestSurface.main(["--audit-evidence", "--input", input, "--format", "json"]);

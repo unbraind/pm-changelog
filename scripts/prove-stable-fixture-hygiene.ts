@@ -20,7 +20,7 @@ try {
     { name: "inherited-repository-location", file: "test/git-fixture.ts", from: "Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_(DIR|WORK_TREE|INDEX_FILE|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|COMMON_DIR|NAMESPACE|PREFIX)$/i.test(key)))", to: "process.env", args: ["--test", "--test-concurrency=2", "test/git-fixture.test.ts"], failure: /ERR_ASSERTION/ },
     { name: "redirected-alias-check", file: "test/git-fixture.ts", from: '{ cwd: directory, env, encoding: "utf8" }', to: '{ cwd: directory, encoding: "utf8" }', args: ["--test", "--test-concurrency=2", "test/git-fixture.test.ts"], failure: /ERR_ASSERTION/ },
     { name: "redirected-alias-write", file: "test/git-fixture.ts", from: '{ cwd: directory, env, stdio: "pipe" }', to: '{ cwd: directory, stdio: "pipe" }', args: ["--test", "--test-concurrency=2", "test/git-fixture.test.ts"], failure: /ERR_ASSERTION/ },
-    { name: "stale-packed-dist", file: "scripts/accept-stable-review.ts", from: '  run("npm", ["run", "build"], repository);\n', to: "", args: ["scripts/accept-stable-review.ts", scratch], failure: /stale-packed-code/ },
+    { name: "stale-packed-dist", file: "scripts/packed-proof-fixture.ts", from: '  run("npm", ["run", "build"], repository);\n', to: "", args: ["scripts/accept-stable-review.ts", scratch], failure: /stale-packed-code/ },
   ]) {
     if (selectedMutation !== undefined && selectedMutation !== mutation.name) continue;
     tested = true;

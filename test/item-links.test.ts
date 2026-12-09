@@ -237,7 +237,7 @@ test("link targets match the former regex exactly and stay linear on hostile mar
   const titledSamples = [
     '[a](https://x/a.toon "title")', "[a](https://x/a.toon 'title')", "[a](https://x/a.toon (title))",
     '[a](u "") [b](v \'\') [c](w ())',
-    '[a](u "escaped \\\"quote\\\" and ](text")',
+    '[a](u "escaped \\"quote\\" and ](text")',
     "[a](u 'escaped \\'quote\\'')", "[a](u (escaped \\(paren\\)))",
     '[a](u\t"title" \t) [b](v\n\'title\'\n)',
     '[a](u )',

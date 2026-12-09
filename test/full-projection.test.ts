@@ -1,9 +1,8 @@
+import { fullProjectionFixture } from "./support/full-projection-fixture.ts";
 /** Whole-tracker reads keep every projected field and reject real omission receipts. */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { childEnvironment } from "./support/child-environment.ts";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
@@ -16,16 +15,8 @@ import {
 } from "../src/generator.ts";
 
 test("whole-tracker full projection retains every field and keeps schema flags local", async (t) => {
-  const directory = mkdtempSync(join(tmpdir(), "pm-changelog-projection-"));
-  t.after(() => rmSync(directory, { recursive: true, force: true }));
-  const pmRoot = join(directory, ".agents", "pm");
-  const pm = join(process.cwd(), "node_modules", "@unbrained", "pm-cli", "dist", "cli.js");
-  const env = {
-    ...process.env, PM_PATH: pmRoot, PM_GLOBAL_PATH: join(directory, "global-pm"),
-    DO_NOT_TRACK: "1", PM_AUTHOR: "fixture-agent",
-  };
+  const { directory, pmRoot, pm, env } = fullProjectionFixture(t, "pm-changelog-projection-");
   const options = { pmRoot, pmBin: join(process.cwd(), "node_modules", ".bin", "pm"), cwd: directory, env };
-  execFileSync(process.execPath, [pm, "init", "--id-prefix", "fixture", "--no-merge-fence"], { cwd: directory, env: childEnvironment(env) });
   execFileSync(process.execPath, [pm, "schema", "add-type", "Story", "--folder", "custom-stories"], { cwd: directory, env: childEnvironment(env) });
   for (const [id, type, status] of [["pending", "Task", "open"], ["delivered", "Story", "closed"]] as const) {
     execFileSync(process.execPath, [pm, "create", "--id", id, "--type", type,

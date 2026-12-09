@@ -1,3 +1,4 @@
+import { fixtureGitIdentity, textGitFixture, initGitFixture, removeGitFixture } from "./git-fixture.ts";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { childEnvironment } from "./support/child-environment.ts";
@@ -8,15 +9,14 @@ import test from "node:test";
 import { cliTestSurface } from "../src/cli.ts";
 import { assertRequestedRelease, buildChangelogDocument, createChangelog, createChangelogSummary, MissingRequestedReleaseError } from "../src/index.ts";
 import type { GenerateChangelogOptions } from "../src/index.ts";
-import { initGitFixture, removeGitFixture } from "./git-fixture.ts";
 
 /** Build a two-release repository with a tagged dependency bump and historical item. */
 function fixture(t: { after: (fn: () => void) => void }) {
   const dir = mkdtempSync(join(tmpdir(), "pm-itemless-"));
   t.after(() => removeGitFixture(dir));
   initGitFixture(dir);
-  const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "Fixture", GIT_COMMITTER_NAME: "Fixture", GIT_AUTHOR_EMAIL: "fixture@example.invalid", GIT_COMMITTER_EMAIL: "fixture@example.invalid", GIT_AUTHOR_DATE: "2026-11-01T10:00:00Z", GIT_COMMITTER_DATE: "2026-11-01T10:00:00Z" };
-  const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, env: childEnvironment(env), encoding: "utf8", stdio: "pipe" }).trim();
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", ...fixtureGitIdentity, GIT_AUTHOR_DATE: "2026-11-01T10:00:00Z", GIT_COMMITTER_DATE: "2026-11-01T10:00:00Z" };
+  const git = textGitFixture(dir, env);
   const commit = (subject: string, date = "2026-11-01T10:00:00Z") => execFileSync("git", ["-c", "commit.gpgsign=false", "commit", "--allow-empty", "--allow-empty-message", "-m", subject], { cwd: dir, env: childEnvironment({ ...env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date }), stdio: "pipe" });
   commit("initial", "2026-10-30T10:00:00Z"); git("tag", "v2026.10.30");
   commit("chore(deps): bump historical action (#10)", "2026-10-31T10:00:00Z"); git("tag", "v2026.10.31");
@@ -334,12 +334,18 @@ for (const pathKind of ["relative", "absolute", "subdirectory"]) {
   });
 }
 
-test("CLI uses custom output from a nested git cwd; stdout always reads CHANGELOG.md", (t) => {
+/** Reproduce the tagged custom-output path before checking CLI cwd selection. */
+function nestedReleaseFile(t: Parameters<typeof fixture>[0]) {
   const context = fixture(t);
   mkdirSync(join(context.dir, "notes"));
   tagWindow(context, "notes/RELEASES.md", "## 2026.11.1\n");
   const output = join(context.dir, "notes/RELEASES.md");
   writeFileSync(output, "# Changelog\n");
+  return { context, output };
+}
+
+test("CLI uses custom output from a nested git cwd; stdout always reads CHANGELOG.md", (t) => {
+  const { context, output } = nestedReleaseFile(t);
   const args = [resolve("src/cli.ts"), "--input", context.input, "--all-release-tags", "--version", "2026.11.1", "--date-from-version", "--output", "RELEASES.md", "--limit", "1"];
   const run = (extra: string[]) => spawnSync(process.execPath, [...args, ...extra], { cwd: join(context.dir, "notes"), env: childEnvironment(context.env), encoding: "utf8" });
   const rendered = run(["--mode", "replace"]);
@@ -352,11 +358,7 @@ test("CLI uses custom output from a nested git cwd; stdout always reads CHANGELO
 });
 
 test("CLI resolves --output from the process cwd even when --pm-cwd names another directory", (t) => {
-  const context = fixture(t);
-  mkdirSync(join(context.dir, "notes"));
-  tagWindow(context, "notes/RELEASES.md", "## 2026.11.1\n");
-  const output = join(context.dir, "notes/RELEASES.md");
-  writeFileSync(output, "# Changelog\n");
+  const { context, output } = nestedReleaseFile(t);
   const args = [resolve("src/cli.ts"), "--input", context.input, "--pm-cwd", context.dir, "--all-release-tags", "--version", "2026.11.1", "--date-from-version", "--output", "RELEASES.md", "--limit", "1", "--mode", "replace"];
   const rendered = spawnSync(process.execPath, args, { cwd: join(context.dir, "notes"), env: childEnvironment(context.env), encoding: "utf8" });
   assert.equal(rendered.status, 0, rendered.stderr);
