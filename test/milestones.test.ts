@@ -1,3 +1,4 @@
+import { captureTextStdout, captureStdout } from "./support/cli-fixture.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { childEnvironment } from "./support/child-environment.ts";
@@ -7,7 +8,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { pathToFileURL } from "node:url";
 import { runInit, runCreate, runUpdate } from "@unbrained/pm-cli/sdk";
 import { activateExtensionForTest, runRegisteredCommandForTest } from "@unbrained/pm-cli/sdk/testing";
@@ -89,10 +90,12 @@ test("milestone JSON snapshots retain verifiable fingerprints after storage and 
   const root = mkdtempSync(join(tmpdir(), "pm-release-json-"));
   const sql = new SqlStore();
   const directory = new DirectoryReleaseMilestoneStore(root);
+  const sparse = Array<undefined>(2);
+  sparse[0] = undefined;
   const metadata = {
     release: new Date("2026-10-01T12:00:00Z"),
     milestone: { toJSON: () => ({ delivered: true }) },
-    breaking: [undefined, , NaN, Infinity],
+    breaking: (sparse as (number | undefined)[]).concat(NaN, Infinity),
     absent: undefined,
   };
   const snapshot: TrackerReleaseSnapshot = {
@@ -214,6 +217,15 @@ test("milestone names reject case variants before touching storage", async () =>
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
+/** Record the atomic link and publish the mocked Node builtin bindings. */
+function trackPublicationLink(t: TestContext, events: string[], realLink: typeof fsPromises.link): void {
+  t.mock.method(fsPromises, "link", async (...args: Parameters<typeof fsPromises.link>) => {
+    events.push("link");
+    return realLink(...args);
+  });
+  syncBuiltinESMExports();
+}
+
 test("Windows directory publication syncs file data without opening the directory", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "pm-release-windows-"));
   const store = new DirectoryReleaseMilestoneStore(root);
@@ -232,11 +244,7 @@ test("Windows directory publication syncs file data without opening the director
     t.mock.method(handle, "close", async () => { events.push("file:close"); return close(); });
     return handle;
   });
-  t.mock.method(fsPromises, "link", async (...args: Parameters<typeof fsPromises.link>) => {
-    events.push("link");
-    return realLink(...args);
-  });
-  syncBuiltinESMExports();
+  trackPublicationLink(t, events, realLink);
   Object.defineProperty(process, "platform", { ...platform, value: "win32" });
   try {
     const milestone = await createReleaseMilestone(store, "windows", initial);
@@ -278,11 +286,7 @@ test("directory publication syncs before linking and cleans up failed writes", a
     t.mock.method(handle, "close", async () => { events.push(`${kind}:close`); return close(); });
     return handle;
   });
-  t.mock.method(fsPromises, "link", async (...args: Parameters<typeof fsPromises.link>) => {
-    events.push("link");
-    return realLink(...args);
-  });
-  syncBuiltinESMExports();
+  trackPublicationLink(t, events, realLink);
   try {
     const milestone = await createReleaseMilestone(store, "durable", initial);
     const directoryEvents = process.platform === "win32" ? [] : ["directory:sync", "directory:close"];
@@ -478,8 +482,7 @@ test("real plain tracker CLI and extension freeze and generate without a git exe
       assert.match(error.message, /--milestones still work/);
       return true;
     });
-    const writes: string[] = [];
-    t.mock.method(process.stdout, "write", (chunk: string | Uint8Array) => { writes.push(String(chunk)); return true; });
+    const writes = captureStdout(t);
     await cliTestSurface.main(["--milestones", "--pm-root", pmRoot, "--stdout"]);
     assert.match(writes.join(""), /Real tracker delivery/);
     writes.length = 0;
@@ -497,11 +500,16 @@ test("real plain tracker CLI and extension freeze and generate without a git exe
     assert.equal(error.error.code, "milestone_missing");
     assert.equal(error.error.remedy, "Create a milestone");
   } finally {
-    if (originalPath === undefined) delete process.env.PATH; else process.env.PATH = originalPath;
-    if (originalCeiling === undefined) delete process.env.GIT_CEILING_DIRECTORIES; else process.env.GIT_CEILING_DIRECTORIES = originalCeiling;
-    rmSync(root, { recursive: true, force: true });
+    restoreGitFixtureEnvironment(originalPath, originalCeiling, root);
   }
 });
+
+/** Restore the environment and cleanup after tests that deliberately hide Git. */
+function restoreGitFixtureEnvironment(originalPath: string | undefined, originalCeiling: string | undefined, root: string): void {
+  if (originalPath === undefined) delete process.env.PATH; else process.env.PATH = originalPath;
+  if (originalCeiling === undefined) delete process.env.GIT_CEILING_DIRECTORIES; else process.env.GIT_CEILING_DIRECTORIES = originalCeiling;
+  rmSync(root, { recursive: true, force: true });
+}
 
 test("milestone JSON counts use frozen non-change closures across CLI and extension projections", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "pm-release-counts-"));
@@ -514,8 +522,7 @@ test("milestone JSON counts use frozen non-change closures across CLI and extens
       items: ["pm-deleted", "pm-reopened"].map((id) => ({ id, title: "Frozen non-change closure", type: "Issue", status: "closed", close_reason: "Not planned" })),
     });
     const activation = await activateExtensionForTest(extension, { name: "pm-changelog", capabilities: ["commands", "schema", "importers", "renderers"] });
-    const writes: string[] = [];
-    t.mock.method(process.stdout, "write", (chunk: string | Uint8Array) => { writes.push(String(chunk)); return true; });
+    const writes = captureStdout(t);
     for (const mode of ["--summary", "--suggest-semver"]) {
       for (const explain of [false, true]) {
         writes.length = 0;
@@ -557,9 +564,7 @@ test("non-git tag refusals expose no executable recovery commands", async () => 
       }
     }
   } finally {
-    if (originalPath === undefined) delete process.env.PATH; else process.env.PATH = originalPath;
-    if (originalCeiling === undefined) delete process.env.GIT_CEILING_DIRECTORIES; else process.env.GIT_CEILING_DIRECTORIES = originalCeiling;
-    rmSync(root, { recursive: true, force: true });
+    restoreGitFixtureEnvironment(originalPath, originalCeiling, root);
   }
 });
 
@@ -706,12 +711,7 @@ test("merged audit commands inspect frozen milestone rows after reopening", asyn
   const created = await runCreate({ title: "Frozen parser repair", type: "Issue", status: "closed", closeReason: "Fixed parser; merged PR #12", test: ["command=node --test parser.test.ts,scope=project"], createMode: "progressive" }, { path: pmRoot });
   await createReleaseMilestone(new DirectoryReleaseMilestoneStore(pmRoot), "audited", await readTrackerReleaseSnapshot(pmRoot));
   await runUpdate(created.item.id, { status: "open", title: "Reopened live row" }, { path: pmRoot });
-  const writes: string[] = [];
-  const stdoutWrite = process.stdout.write.bind(process.stdout);
-  t.mock.method(process.stdout, "write", (...args: Parameters<typeof process.stdout.write>) => {
-    if (typeof args[0] !== "string") return stdoutWrite(...args);
-    writes.push(args[0]); return true;
-  });
+  const writes = captureTextStdout(t);
   await cliTestSurface.main(["audit", "--milestones", "--pm-root", pmRoot, "--format", "json"]);
   const cli = JSON.parse(writes.join("")) as { unsupported_count: number; claims: Array<{ claim: string; gaps: string[] }> };
   assert.equal(cli.unsupported_count, 1);

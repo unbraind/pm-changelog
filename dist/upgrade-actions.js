@@ -1,3 +1,4 @@
+import { mapMetadataRecords } from "./metadata-records.js";
 import { normalizeUnicodeText } from "./output-unicode.js";
 import { EXIT_CODE, PmCliError } from "@unbrained/pm-cli/sdk";
 /** Expected usage failure with an actionable, public-safe remedy. */
@@ -15,12 +16,9 @@ export function parseUpgradeActions(value, breaking) {
     const refuse = () => { throw new ConsumerUpgradeError("invalid_upgrade_actions", "Set breaking: true on the facet and upgrade_actions to an array of {id, title, requires: []}, with optional body. Use nonblank title/body and IDs matching [A-Za-z0-9][A-Za-z0-9._:-]*; no command or extra fields."); };
     if (value === undefined)
         return [];
-    if (breaking !== true || !Array.isArray(value))
+    if (breaking !== true)
         return refuse();
-    return value.map((entry) => {
-        if (!entry || typeof entry !== "object" || Array.isArray(entry))
-            return refuse();
-        const row = entry;
+    return mapMetadataRecords(value, refuse, (row) => {
         const validId = (id) => typeof id === "string" && /^[A-Za-z0-9][A-Za-z0-9._:-]*$/.test(id);
         if (Object.keys(row).some((key) => !["id", "title", "body", "requires"].includes(key)) || !validId(row.id)
             || typeof row.title !== "string" || !row.title.trim()

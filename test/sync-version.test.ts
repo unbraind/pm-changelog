@@ -245,15 +245,20 @@ describe("sync-version: findVersionInitializer branches", () => {
   });
 });
 
+/** Read both files that the release version script must synchronize. */
+function syncedFixture(dir: string) {
+  return {
+    manifest: JSON.parse(readFileSync(join(dir, "manifest.json"), "utf-8")) as { version: string },
+    extensionSource: readFileSync(join(dir, "src/extension.ts"), "utf-8"),
+  };
+}
+
 describe("sync-version: main", () => {
   it("updates manifest.json and src/extension.ts to the supplied version", () => {
     withTempProject((dir) => {
       const stdout = captureStdout(() => main(["9.9.9-alpha"], {}, dir));
 
-      const manifest = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf-8")) as {
-        version: string;
-      };
-      const extensionSource = readFileSync(join(dir, "src/extension.ts"), "utf-8");
+      const { manifest, extensionSource } = syncedFixture(dir);
 
       equal(manifest.version, "9.9.9-alpha");
       ok(
@@ -268,10 +273,7 @@ describe("sync-version: main", () => {
     withTempProject((dir) => {
       captureStdout(() => main([], { NPM_VERSION: "2026.5.25-1" }, dir));
 
-      const manifest = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf-8")) as {
-        version: string;
-      };
-      const extensionSource = readFileSync(join(dir, "src/extension.ts"), "utf-8");
+      const { manifest, extensionSource } = syncedFixture(dir);
 
       equal(manifest.version, "2026.5.25-1");
       ok(/version:\s*"2026\.5\.25-1"/.test(extensionSource));

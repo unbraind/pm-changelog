@@ -1,19 +1,13 @@
+import { newProofDirectory, stageProofWorkspace } from "./proof-workspace.ts";
 /** Prove stable itemless defaults and the extraction guard reject behavioral reverts in a disposable copy. */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
-const scratch = mkdtempSync(join(tmpdir(), "pm-itemless-revert-"));
+const scratch = newProofDirectory("pm-itemless-revert-");
 try {
-  cpSync(resolve("src"), join(scratch, "src"), { recursive: true });
-  cpSync(resolve("package.json"), join(scratch, "package.json"));
-  cpSync(resolve("manifest.json"), join(scratch, "manifest.json"));
-  symlinkSync(resolve("node_modules"), join(scratch, "node_modules"), "junction");
-  mkdirSync(join(scratch, "test"));
-  cpSync(resolve("test/support"), join(scratch, "test/support"), { recursive: true });
-  for (const file of ["itemless-pending.test.ts", "extension.test.ts", "git-fixture.ts"]) cpSync(resolve("test", file), join(scratch, "test", file));
+  stageProofWorkspace(scratch, ["src", "package.json", "manifest.json"], ["itemless-pending.test.ts", "extension.test.ts", "git-fixture.ts"]);
   /** Execute real-git regressions without printing scratch paths or inherited environment. */
   const run = (pattern: string, testFile = "itemless-pending.test.ts") => spawnSync(process.execPath, ["--test", `--test-name-pattern=${pattern}`, `test/${testFile}`], {
     cwd: scratch, encoding: "utf8", timeout: 300000, env: { PATH: process.env.PATH, DO_NOT_TRACK: "1", PM_TELEMETRY_DISABLED: "1", PM_SENTRY_DISABLED: "1", TZ: "UTC" },
@@ -25,8 +19,8 @@ try {
     { name: "generic-subjects-restored", file: "generator.ts", from: "const parsed = parseDependencyCommitForRendering(line.trim(), renderingVersion);", to: "const parsed = parseDependencyCommitForRendering(line.trim(), renderingVersion) ?? { subject: line.trim(), description: line.trim(), prNumber: undefined };", pattern: "docs, a Dependabot-shaped merge", failures: 1, tests: 1 },
     { name: "merges-restored", file: "generator.ts", from: '["log", "--format=%s", "--no-merges"]', to: '["log", "--format=%s"]', pattern: "docs, a Dependabot-shaped merge", failures: 1, tests: 1 },
     { name: "empty-subject-hash-restored", file: "generator.ts", from: '["log", "--format=%s", "--no-merges"]', to: '["log", "--format=%h%x00%s", "--no-merges"]', extraFrom: "const parsed = parseDependencyCommitForRendering(line.trim(), renderingVersion);", extraTo: 'const subject = line.slice(line.indexOf("\\0") + 1).trim() || `Commit ${line.slice(0, line.indexOf("\\0"))}`; const parsed = parseDependencyCommitForRendering(subject, renderingVersion) ?? { subject, description: subject, prNumber: undefined };', pattern: "^empty subjects", failures: 1, tests: 1 },
-    { name: "generate-output-path-removed", file: "extension.ts", from: '\n          changelogPath: resolve(stringOption(ctx.options, "output", "output") ?? "CHANGELOG.md"),', to: '\n          changelogPath: "CHANGELOG.md",', pattern: "generate and export retain itemless", testFile: "extension.test.ts", failures: 1, tests: 1 },
-    { name: "export-output-path-removed", file: "extension.ts", from: '\n        changelogPath: resolve(stringOption(ctx.options, "output", "output") ?? "CHANGELOG.md"),', to: '\n        changelogPath: "CHANGELOG.md",', pattern: "generate and export retain itemless", testFile: "extension.test.ts", failures: 1, tests: 1 },
+    { name: "generate-output-path-removed", file: "extension.ts", from: '\n          ...releaseOutputOptions(ctx, dependencyUpdates, releaseContext, untilOption),', to: '\n          ...releaseOutputOptions(ctx, dependencyUpdates, releaseContext, untilOption),\n          changelogPath: "CHANGELOG.md",', pattern: "generate and export retain itemless", testFile: "extension.test.ts", failures: 1, tests: 1 },
+    { name: "export-output-path-removed", file: "extension.ts", from: '\n        ...releaseOutputOptions(ctx, dependencyUpdates, releaseContext, untilOption),', to: '\n        ...releaseOutputOptions(ctx, dependencyUpdates, releaseContext, untilOption),\n        changelogPath: "CHANGELOG.md",', pattern: "generate and export retain itemless", testFile: "extension.test.ts", failures: 1, tests: 1 },
     { name: "cli-output-path-unresolved", file: "cli.ts", from: 'changelogPath: options.stdout && !options.checkPreview ? "CHANGELOG.md" : resolve(options.output),', to: 'changelogPath: options.stdout && !options.checkPreview ? "CHANGELOG.md" : options.output,', pattern: "even when --pm-cwd", failures: 1, tests: 1 },
     { name: "full-history-refusal-restored", file: "cli.ts", from: "if (!fullFileHistory && !requestedReleaseSuppressed(generationOptions)) assertRequestedRelease(generationOptions);", to: "if (!requestedReleaseSuppressed(generationOptions)) assertRequestedRelease(generationOptions);", pattern: "^full-file history", failures: 2, tests: 2 },
     { name: "extension-full-history-refusal-restored", file: "extension.ts", from: "if (!fullFileHistory && !requestedReleaseSuppressed(generationOptions)) {", to: "if (!requestedReleaseSuppressed(generationOptions)) {", pattern: "generate and export retain itemless", testFile: "extension.test.ts", failures: 1, tests: 1 },

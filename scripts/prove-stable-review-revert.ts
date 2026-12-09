@@ -1,17 +1,13 @@
+import { newProofDirectory, stageProofWorkspace } from "./proof-workspace.ts";
 /** Prove every review regression rejects its old behavior in a disposable copy. */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
-const scratch = mkdtempSync(join(tmpdir(), "pm-stable-review-revert-"));
+const scratch = newProofDirectory("pm-stable-review-revert-");
 try {
-  for (const file of ["src", "docs", "README.md", "CHANGELOG.md", "package.json"]) cpSync(resolve(file), join(scratch, file), { recursive: true });
-  symlinkSync(resolve("node_modules"), join(scratch, "node_modules"), "junction");
-  mkdirSync(join(scratch, "test"));
-  cpSync(resolve("test/support"), join(scratch, "test/support"), { recursive: true });
-  for (const file of ["stable-itemless-check.test.ts", "release-context.test.ts", "shipped-docs.test.ts", "git-fixture.ts"]) cpSync(resolve("test", file), join(scratch, "test", file));
+  stageProofWorkspace(scratch, ["src", "docs", "README.md", "CHANGELOG.md", "package.json"], ["stable-itemless-check.test.ts", "release-context.test.ts", "shipped-docs.test.ts", "git-fixture.ts"]);
   const releaseFile = readFileSync(join(scratch, "src/release-context.ts"), "utf8");
   const start = releaseFile.indexOf("function compareSameInstantTagNames(");
   const end = releaseFile.indexOf("\nfunction compareTagNames(", start);

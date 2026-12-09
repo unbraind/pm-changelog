@@ -40,6 +40,14 @@ function item(overrides: Partial<PmItem> & { id: string; title: string }): PmIte
   return { status: "closed", updated_at: "2026-06-01T00:00:00Z", ...overrides };
 }
 
+/** Return independent windows for tests where January has no eligible items. */
+function januaryAndFebruaryWindows(): ChangelogReleaseWindow[] {
+  return [
+      { heading: "1.0.0 - 2026-01-01", releaseTag: "v1.0.0", until: "2026-01-02T00:00:00Z" },
+      { heading: "1.1.0 - 2026-02-01", releaseTag: "v1.1.0", since: "2026-01-02T00:00:00Z", sinceExclusive: true, until: "2026-03-01T00:00:00Z" },
+    ];
+}
+
 describe("generator: classification categories", () => {
   it("routes security-tagged items to a Security section", () => {
     const result = createChangelog({ items: [item({ id: "s1", title: "Patch CVE leak", tags: ["security"] })] });
@@ -74,10 +82,7 @@ describe("generator: summary and document item projection", () => {
   it("createChangelogSummary skips empty release-window sections under includeEmpty", () => {
     // A window with no matching items yields an empty section the summary loop
     // continues past, while a window with items still produces entries.
-    const windows: ChangelogReleaseWindow[] = [
-      { heading: "1.0.0 - 2026-01-01", releaseTag: "v1.0.0", until: "2026-01-02T00:00:00Z" },
-      { heading: "1.1.0 - 2026-02-01", releaseTag: "v1.1.0", since: "2026-01-02T00:00:00Z", sinceExclusive: true, until: "2026-03-01T00:00:00Z" },
-    ];
+    const windows = januaryAndFebruaryWindows();
     const entries = createChangelogSummary({
       items: [item({ id: "pm-1", title: "Add feature", updated_at: "2026-02-10T00:00:00Z" })],
       releaseWindows: windows,
@@ -364,10 +369,7 @@ describe("generator: explain and visible-items diagnostics", () => {
   });
 
   it("visibleChangelogItems returns items across non-empty sections only by default", () => {
-    const windows: ChangelogReleaseWindow[] = [
-      { heading: "1.0.0 - 2026-01-01", releaseTag: "v1.0.0", until: "2026-01-02T00:00:00Z" },
-      { heading: "1.1.0 - 2026-02-01", releaseTag: "v1.1.0", since: "2026-01-02T00:00:00Z", sinceExclusive: true, until: "2026-03-01T00:00:00Z" },
-    ];
+    const windows = januaryAndFebruaryWindows();
     const visible = visibleChangelogItems({
       items: [item({ id: "a", title: "In 1.1", updated_at: "2026-02-10T00:00:00Z" })],
       releaseWindows: windows,
@@ -451,10 +453,7 @@ describe("generator: title markdown escaping", () => {
 
 describe("generator: buildChangelogDocument includeEmpty", () => {
   it("emits empty release sections under includeEmpty", () => {
-    const windows: ChangelogReleaseWindow[] = [
-      { heading: "1.0.0 - 2026-01-01", releaseTag: "v1.0.0", until: "2026-01-02T00:00:00Z" },
-      { heading: "1.1.0 - 2026-02-01", releaseTag: "v1.1.0", since: "2026-01-02T00:00:00Z", sinceExclusive: true, until: "2026-03-01T00:00:00Z" },
-    ];
+    const windows = januaryAndFebruaryWindows();
     const doc = buildChangelogDocument({
       items: [item({ id: "a", title: "In 1.1", updated_at: "2026-02-10T00:00:00Z" })],
       releaseWindows: windows,
@@ -732,10 +731,7 @@ describe("generator: remaining edges", () => {
   });
 
   it("explainChangelogSelection keeps empty sections under includeEmpty", () => {
-    const windows: ChangelogReleaseWindow[] = [
-      { heading: "1.0.0 - 2026-01-01", releaseTag: "v1.0.0", until: "2026-01-02T00:00:00Z" },
-      { heading: "1.1.0 - 2026-02-01", releaseTag: "v1.1.0", since: "2026-01-02T00:00:00Z", sinceExclusive: true, until: "2026-03-01T00:00:00Z" },
-    ];
+    const windows = januaryAndFebruaryWindows();
     const report = explainChangelogSelection({
       items: [item({ id: "a", title: "In 1.1", updated_at: "2026-02-10T00:00:00Z" })],
       releaseWindows: windows,

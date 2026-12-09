@@ -1,4 +1,4 @@
-import { parseArgs } from "node:util";
+import { parseReportCliOptions } from "./report-cli-options.ts";
 import { resolvePmRoot } from "@unbrained/pm-cli/sdk";
 import { AudienceContractError, formatAudienceContracts, parseChangeAudience, readAudienceContracts } from "./audience-contracts.ts";
 import type { ChangelogGroupBy, ChangelogSectionBy } from "./types.ts";
@@ -31,11 +31,7 @@ export async function runAudienceContractsCommand(pmRoot: string, options: Recor
 export async function runAudienceContractsCli(args: string[]): Promise<void> {
   let values: Record<string, unknown>;
   try {
-    values = parseArgs({ args, options: {
-      "pm-root": { type: "string" }, audience: { type: "string" }, format: { type: "string" },
-      "group-by": { type: "string" }, "section-by": { type: "string" }, "release-version": { type: "string" }, json: { type: "boolean" },
-      help: { type: "boolean", short: "h" },
-    } }).values;
+    values = parseReportCliOptions(args, ["audience", "group-by", "section-by", "release-version"]);
   } catch {
     throw new AudienceContractError("invalid_contract_options", "Run pm-changelog contracts with --pm-root, --audience, --format, --group-by, --section-by or --release-version; each text flag needs a value.");
   }

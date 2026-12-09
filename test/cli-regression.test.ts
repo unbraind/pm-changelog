@@ -1,5 +1,7 @@
+import type { ChangelogDocument, ChangelogSelectionReport } from "../src/types.ts";
+import { expectedFixtureChangelog, runCliWithStatus, writeRegressionFixture } from "./support/cli-regression-fixture.ts";
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,53 +14,41 @@ import test from "node:test";
 
 const CLI = join(process.cwd(), "src", "cli.ts");
 
-const FIXTURE = {
-  items: [
-    { id: "pm-feat", title: "Add dark mode toggle", status: "closed", type: "Feature", tags: ["feature"], assignee: "alice", updated_at: "2026-05-28T09:00:00Z" },
-    { id: "pm-bug", title: "Crash on empty input", status: "closed", type: "Issue", resolution: "Fixed the recorded defect", tags: ["bug"], assignee: "bob", updated_at: "2026-05-28T08:00:00Z" },
-    { id: "pm-chore", title: "Update build dependencies", status: "closed", type: "Task", tags: ["chore"], assignee: "alice", updated_at: "2026-05-28T07:00:00Z" },
-    { id: "pm-open", title: "Future work", status: "open", type: "Task", updated_at: "2026-05-28T06:00:00Z" },
-  ],
-};
-
 // Recorded baseline for: --input <fixture> --release-version 1.2.0 --date 2026-05-28 --stdout
 // (default grouping, no opt-in flags). If this string ever needs to change, it
 // means default output changed — which would break every sibling package.
-const BASELINE = `# Changelog
-
-## 1.2.0 - 2026-05-28
-
-### Added
-
-- Add dark mode toggle (pm-feat)
-
-### Changed
-
-- Update build dependencies (pm-chore)
-
-### Fixed
-
-- Crash on empty input (pm-bug)
-`;
+const BASELINE = expectedFixtureChangelog;
 
 function writeFixture(): string {
-  const dir = mkdtempSync(join(tmpdir(), "pm-changelog-cli-"));
-  const path = join(dir, "items.json");
-  writeFileSync(path, JSON.stringify(FIXTURE), "utf-8");
-  return path;
+  return writeRegressionFixture("pm-changelog-cli-", true);
 }
 
 function runCli(args: string[]): string {
   return execFileSync(process.execPath, [CLI, ...args], { encoding: "utf-8" });
 }
 
-function runCliDetailed(args: string[]): { status: number; stdout: string; stderr: string } {
-  const result = spawnSync(process.execPath, [CLI, ...args], { encoding: "utf-8" });
-  return {
-    status: result.status ?? -1,
-    stdout: result.stdout ?? "",
-    stderr: result.stderr ?? "",
-  };
+const runCliDetailed = runCliWithStatus;
+
+/** Read a document using the same fixed input and release metadata as the Markdown baseline. */
+function readFixtureDocument(input: string, flags: string[]): FixtureDocument {
+  return JSON.parse(runCli(["--input", input, "--version", "1.2.0", "--date", "2026-05-28", ...flags])) as FixtureDocument;
+}
+
+type FixtureDocument = ChangelogDocument & { selection_report: ChangelogSelectionReport };
+
+/** Check the stable top-level full document type. */
+function assertDocumentEnvelope(doc: FixtureDocument): void {
+  assert.equal(doc.title, "Changelog");
+  assert.equal(doc.section_by, "category");
+  assert.equal(doc.item_count, 3);
+  assert.equal(doc.releases[0].version, "1.2.0");
+}
+
+/** Check the public counts for the fixture's three visible and one open item. */
+function assertSelectionEnvelope(doc: FixtureDocument): void {
+  assert.equal(doc.item_count, 3);
+  assert.equal(doc.selection_report.stage_counts.input, 4);
+  assert.equal(doc.selection_report.stage_counts.visible_items, 3);
 }
 
 test("CLI default render is byte-identical to the recorded baseline", () => {
@@ -126,12 +116,8 @@ test("CLI unknown option errors include a did-you-mean suggestion", () => {
 
 test("CLI --changelog-json emits a structured document", () => {
   const input = writeFixture();
-  const out = runCli(["--input", input, "--version", "1.2.0", "--date", "2026-05-28", "--changelog-json"]);
-  const doc = JSON.parse(out);
-  assert.equal(doc.title, "Changelog");
-  assert.equal(doc.section_by, "category");
-  assert.equal(doc.item_count, 3);
-  assert.equal(doc.releases[0].version, "1.2.0");
+  const doc = readFixtureDocument(input, ["--changelog-json"]);
+  assertDocumentEnvelope(doc);
 });
 
 test("CLI --explain augments --json summaries with selection diagnostics", () => {
@@ -154,11 +140,8 @@ test("CLI --explain keeps markdown stdout byte-identical and writes diagnostics 
 
 test("CLI --changelog-json --explain includes selection diagnostics", () => {
   const input = writeFixture();
-  const out = runCli(["--input", input, "--version", "1.2.0", "--date", "2026-05-28", "--changelog-json", "--explain"]);
-  const doc = JSON.parse(out);
-  assert.equal(doc.item_count, 3);
-  assert.equal(doc.selection_report.stage_counts.input, 4);
-  assert.equal(doc.selection_report.stage_counts.visible_items, 3);
+  const doc = readFixtureDocument(input, ["--changelog-json", "--explain"]);
+  assertSelectionEnvelope(doc);
 });
 
 test("CLI --check exit code contract is preserved (1 when changed, 0 when up to date)", () => {
@@ -242,12 +225,8 @@ test("CLI --format json preserves standalone --suggest-semver output", () => {
 
 test("CLI --format json emits the structured changelog document", () => {
   const input = writeFixture();
-  const out = runCli(["--input", input, "--version", "1.2.0", "--date", "2026-05-28", "--stdout", "--format", "json"]);
-  const doc = JSON.parse(out);
-  assert.equal(doc.title, "Changelog");
-  assert.equal(doc.section_by, "category");
-  assert.equal(doc.item_count, 3);
-  assert.equal(doc.releases[0].version, "1.2.0");
+  const doc = readFixtureDocument(input, ["--stdout", "--format", "json"]);
+  assertDocumentEnvelope(doc);
   assert.ok(doc.releases[0].sections.some((s: { heading: string }) => s.heading === "Added"));
 });
 
@@ -276,11 +255,8 @@ test("CLI --since filters items by date", () => {
 
 test("CLI --format json with --explain includes selection diagnostics", () => {
   const input = writeFixture();
-  const out = runCli(["--input", input, "--version", "1.2.0", "--date", "2026-05-28", "--stdout", "--format", "json", "--explain"]);
-  const doc = JSON.parse(out);
-  assert.equal(doc.item_count, 3);
-  assert.equal(doc.selection_report.stage_counts.input, 4);
-  assert.equal(doc.selection_report.stage_counts.visible_items, 3);
+  const doc = readFixtureDocument(input, ["--stdout", "--format", "json", "--explain"]);
+  assertSelectionEnvelope(doc);
 });
 
 test("CLI --suggest-semver --format json keeps the semver-analysis shape", () => {

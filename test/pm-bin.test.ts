@@ -36,6 +36,14 @@ function fixture(t: TestContext) {
   };
 }
 
+/** Assert a launch refusal names the exact supplied entry. */
+function refusalForEntry(f: ReturnType<typeof fixture>, entry: string) {
+  const result = f.run(entry);
+  assert.equal(result.status, 1, result.stderr);
+  assert.ok(result.stderr.includes(JSON.stringify(entry)), result.stderr);
+  return result;
+}
+
 test("explicit --pm-bin keeps native execution and launches non-executable .js, .mjs, and .cjs entries", (t) => {
   const f = fixture(t);
   f.runPm(["init", "--yes", "--agent-guidance", "skip"]);
@@ -67,9 +75,7 @@ test("explicit --pm-bin refuses Windows .cmd and .bat shims with an actionable d
     const entry = `pm wrapper.${extension}`;
     const marker = join(f.cwd, "shim-ran");
     writeFileSync(join(f.cwd, entry), "@echo off\r\necho ran>shim-ran\r\nexit /b 0\r\n");
-    const result = f.run(entry);
-    assert.equal(result.status, 1, result.stderr);
-    assert.ok(result.stderr.includes(JSON.stringify(entry)), result.stderr);
+    const result = refusalForEntry(f, entry);
     assert.match(result.stderr, /Windows \.cmd and \.bat shims are not supported/);
     assert.match(result.stderr, /native executable or a \.js, \.mjs, or \.cjs entry.*@unbrained\/pm-cli\/dist\/cli\.js/);
     assert.throws(() => f.read(entry), { message: result.stderr.trim() });
@@ -82,9 +88,7 @@ test("explicit --pm-bin diagnoses missing and unsupported paths by name", (t) =>
   mkdirSync(join(f.cwd, "directory.mjs"));
   writeFileSync(join(f.cwd, "not executable.txt"), "not a PM program\n", { mode: 0o600 });
   for (const entry of ["missing.exe", "missing.js", "directory.mjs", "./not executable.txt"]) {
-    const result = f.run(entry);
-    assert.equal(result.status, 1, result.stderr);
-    assert.ok(result.stderr.includes(JSON.stringify(entry)), result.stderr);
+    const result = refusalForEntry(f, entry);
     assert.match(result.stderr, /Use a native executable or a \.js, \.mjs, or \.cjs entry/);
     assert.throws(() => f.read(entry), { message: result.stderr.trim() });
   }

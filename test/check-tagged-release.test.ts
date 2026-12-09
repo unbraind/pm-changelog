@@ -1,7 +1,7 @@
+import { gitFixtureDirectory, fixtureEnvironment, initGitFixture } from "./git-fixture.ts";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { PmCliError, runCreate, runInit } from "@unbrained/pm-cli/sdk";
@@ -10,12 +10,10 @@ import { describeCheckDrift } from "../src/check-diagnostics.ts";
 import { copyDisplacedReferenceDefinitions, preambleReferenceChanged, releaseReferenceTargets } from "../src/check-drift.ts";
 import extension from "../src/extension.ts";
 import { createChangelog, writeChangelog, type ChangelogReleaseWindow } from "../src/index.ts";
-import { fixtureEnvironment, initGitFixture, removeGitFixture } from "./git-fixture.ts";
 import { childEnvironment } from "./support/child-environment.ts";
 
 test("tag-based file checks verify released bytes without checking pending notes by default", async (t) => {
-  const cwd = mkdtempSync(join(tmpdir(), "pm-check-tagged-"));
-  t.after(() => removeGitFixture(cwd));
+  const cwd = gitFixtureDirectory(t, "pm-check-tagged-");
   const pmRoot = join(cwd, ".agents/pm");
   const output = join(cwd, "CHANGELOG.md");
   const manifest = join(cwd, "package.json");

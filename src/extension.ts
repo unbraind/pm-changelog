@@ -41,6 +41,47 @@ import {
 import { resolveGitReleaseHistory, resolveLateRecordedClosures } from "./release-membership.ts";
 import type { ChangelogEntryFrom, ChangelogGroupBy, ChangelogItemRefStyle, ChangelogSectionBy, GenerateChangelogOptions, PmItem } from "./types.ts";
 
+/** Flags with the same spelling and help in generate and export. */
+const releaseContextFlags = [
+  { long: "--release-version", value_name: "version", description: "Release/version heading (default: Unreleased)" },
+  { long: "--release-version-from-package", description: "Read release/version heading from nearest package.json" },
+  { long: "--date", value_name: "date", description: "Unconditional release heading date override (recommended: YYYY-MM-DD)" },
+  { long: "--date-fallback", value_name: "date", description: "Use this heading date only when no release tag exists" },
+  { long: "--date-from-version", description: "Derive the no-tag fallback from a YYYY.M.D release version" },
+  { long: "--since", value_name: "date", description: "Include items changed on or after this date" },
+  { long: "--since-previous-tag", description: "Derive --since from the previous git tag" },
+  { long: "--until", value_name: "date", description: "Include items changed on or before this date" },
+  { long: "--until-release-tag", description: "Derive --until from the current release tag when it exists" },
+];
+
+/** Flags with the same spelling and help in generate and export. */
+const itemLinkFlags = [
+  { long: "--item-url-base", value_name: "url", description: "Make item IDs clickable links to .toon files under the base URL" },
+  { long: "--item-ref-style", value_name: "style", description: "How item IDs render: auto (default), label (neutral/public-safe), toon (force blob link), github (public issue/PR link from gh:owner/repo#N provenance tag)" },
+  { long: "--exclude-tag", value_name: "list", description: "Omit items carrying any of these comma-separated tags (ignore convention, e.g. changelog:ignore)" },
+  { long: "--respect-item-release", description: "Treat an item release field as the authority for its single version window: keep it when it matches the release version regardless of timestamps, drop it otherwise (--all-release-tags always honors the field)" },
+];
+
+/** Collect publication options shared by the hosted generate and export paths. */
+function releaseOutputOptions(
+  ctx: { options: Record<string, unknown>; pm_root: string }, dependencyUpdates: GenerateChangelogOptions["dependencyUpdates"],
+  releaseContext: ReturnType<typeof resolveReleaseContext>, untilOption: string | undefined,
+): Partial<GenerateChangelogOptions> {
+  return {
+    itemUrlBase: stringOption(ctx.options, "item-url-base", "itemUrlBase"),
+    itemRefStyle: itemRefStyleOption(ctx.options),
+    respectItemRelease: booleanOption(ctx.options, "respect-item-release", "respectItemRelease"),
+    excludeTags: excludeTagsOption(ctx.options),
+    dependencyUpdates,
+    changelogPath: resolve(stringOption(ctx.options, "output", "output") ?? "CHANGELOG.md"),
+    gitCwd: ctx.pm_root,
+    pendingRelease: Boolean(releaseContext.version && !releaseContext.releaseTag && (booleanOption(ctx.options, "since-previous-tag", "sincePreviousTag") || booleanOption(ctx.options, "until-release-tag", "untilReleaseTag"))),
+    dependencySinceRef: releaseContext.previousTag,
+    dependencyUntilRef: releaseContext.releaseTag,
+    dependencyCutoff: untilOption,
+  };
+}
+
 /** Resolve the argv prefix that launches the installed PM JavaScript entry,
  * bypassing npm and Bun shims on Windows. */
 function extensionRegenerationInvocation(pmRoot: string, json: boolean | undefined, platform: NodeJS.Platform = process.platform): string[] {
@@ -232,15 +273,7 @@ export default defineExtension({
         { long: "--output", value_name: "file", description: "Output file path (default: CHANGELOG.md)" },
         { long: "--stdout", description: "Return markdown instead of writing a file" },
         { long: "--title", value_name: "text", description: "Changelog title (default: Changelog)" },
-        { long: "--release-version", value_name: "version", description: "Release/version heading (default: Unreleased)" },
-        { long: "--release-version-from-package", description: "Read release/version heading from nearest package.json" },
-        { long: "--date", value_name: "date", description: "Unconditional release heading date override (recommended: YYYY-MM-DD)" },
-        { long: "--date-fallback", value_name: "date", description: "Use this heading date only when no release tag exists" },
-        { long: "--date-from-version", description: "Derive the no-tag fallback from a YYYY.M.D release version" },
-        { long: "--since", value_name: "date", description: "Include items changed on or after this date" },
-        { long: "--since-previous-tag", description: "Derive --since from the previous git tag" },
-        { long: "--until", value_name: "date", description: "Include items changed on or before this date" },
-        { long: "--until-release-tag", description: "Derive --until from the current release tag when it exists" },
+        ...releaseContextFlags.map((flag) => ({ ...flag })),
         { long: "--milestones", description: "Use immutable tracker release milestones instead of git boundaries" },
         { long: "--all-release-tags", description: "Rebuild full history from git release tag windows" },
         { long: "--release-tag-pattern", value_name: "glob", description: "Git tag glob (default: v-prefixed or unprefixed versions)" },
@@ -264,10 +297,7 @@ export default defineExtension({
         { long: "--mode", value_name: "mode", description: "replace or prepend existing changelog (default: replace)" },
         { long: "--include-empty", description: "Keep empty release sections; omit empty Unreleased" },
         { long: "--include-links", description: "Include item URLs in generated entries (default: false)" },
-        { long: "--item-url-base", value_name: "url", description: "Make item IDs clickable links to .toon files under the base URL" },
-        { long: "--item-ref-style", value_name: "style", description: "How item IDs render: auto (default), label (neutral/public-safe), toon (force blob link), github (public issue/PR link from gh:owner/repo#N provenance tag)" },
-        { long: "--exclude-tag", value_name: "list", description: "Omit items carrying any of these comma-separated tags (ignore convention, e.g. changelog:ignore)" },
-        { long: "--respect-item-release", description: "Treat an item release field as the authority for its single version window: keep it when it matches the release version regardless of timestamps, drop it otherwise (--all-release-tags always honors the field)" },
+        ...itemLinkFlags.map((flag) => ({ ...flag })),
         { long: "--dependency-updates", description: "Add Dependabot notes to every git window; default non-merge Dependabot notes for itemless pending windows, retained after tagging only when the output changelog at that tag contains the version heading" },
         { long: "--no-dependency-updates", description: "Disable git notes including the itemless default" },
         { long: "--no-pending-release", description: "Nothing is being released right now: suppress the pending release window for an untagged package version" },
@@ -396,23 +426,14 @@ export default defineExtension({
           suggestSemver: booleanOption(ctx.options, "suggest-semver", "suggestSemver"),
           includeEmpty: booleanOption(ctx.options, "include-empty", "includeEmpty"),
           includeLinks: booleanOption(ctx.options, "include-links", "includeLinks"),
-          itemUrlBase: stringOption(ctx.options, "item-url-base", "itemUrlBase"),
-          itemRefStyle: itemRefStyleOption(ctx.options),
-          respectItemRelease: booleanOption(ctx.options, "respect-item-release", "respectItemRelease"),
-          excludeTags: excludeTagsOption(ctx.options),
-          dependencyUpdates,
-          changelogPath: resolve(stringOption(ctx.options, "output", "output") ?? "CHANGELOG.md"),
-          gitCwd: ctx.pm_root,
-          pendingRelease: Boolean(releaseContext.version && !releaseContext.releaseTag && (booleanOption(ctx.options, "since-previous-tag", "sincePreviousTag") || booleanOption(ctx.options, "until-release-tag", "untilReleaseTag"))),
-          dependencySinceRef: releaseContext.previousTag,
-          dependencyUntilRef: releaseContext.releaseTag,
-          dependencyCutoff: untilOption,
+          ...releaseOutputOptions(ctx, dependencyUpdates, releaseContext, untilOption),
         };
         if (milestones) {
           const history = resolveTrackerReleaseHistory(await readReleaseMilestones(new DirectoryReleaseMilestoneStore(ctx.pm_root)), items, generationOptions.statusRegistry);
           Object.assign(generationOptions, history);
         }
-        generationOptions.lateRecordedClosures = await resolveLateRecordedClosures(generationOptions, ctx.pm_root);
+        const lateRecordedClosures = await resolveLateRecordedClosures(generationOptions, ctx.pm_root);
+        Object.assign(generationOptions, { lateRecordedClosures });
         if (allReleaseTags) {
           try {
             Object.assign(generationOptions, await resolveGitReleaseHistory(generationOptions, ctx.pm_root));
@@ -631,25 +652,14 @@ export default defineExtension({
         { long: "--output", value_name: "file", description: "Write output to a file instead of stdout" },
         { long: "--release-notes", description: "Use a concise release-notes title and output shape" },
         { long: "--title", value_name: "text", description: "Output title (default: Changelog or Release Notes)" },
-        { long: "--release-version", value_name: "version", description: "Release/version heading (default: Unreleased)" },
-        { long: "--release-version-from-package", description: "Read release/version heading from nearest package.json" },
-        { long: "--date", value_name: "date", description: "Unconditional release heading date override (recommended: YYYY-MM-DD)" },
-        { long: "--date-fallback", value_name: "date", description: "Use this heading date only when no release tag exists" },
-        { long: "--date-from-version", description: "Derive the no-tag fallback from a YYYY.M.D release version" },
-        { long: "--since", value_name: "date", description: "Include items changed on or after this date" },
-        { long: "--since-previous-tag", description: "Derive --since from the previous git tag" },
-        { long: "--until", value_name: "date", description: "Include items changed on or before this date" },
-        { long: "--until-release-tag", description: "Derive --until from the current release tag when it exists" },
+        ...releaseContextFlags.map((flag) => ({ ...flag })),
         { long: "--status", value_name: "list", description: "Comma-separated status IDs/aliases (default: done roles)" },
         { long: "--entry-from", value_name: "field", description: "Prefer title (default) or close_reason; blank resolution falls back to title" },
         { long: "--group-by", value_name: "mode", description: "version, release, or milestone (default: version)" },
         { long: "--include-empty", description: "Keep empty release sections; omit empty Unreleased" },
         { long: "--include-links", description: "Include item URLs in generated entries (default: false)" },
         { long: "--include-metadata", description: "Append compact item metadata (type/status/priority/release/milestone) to each entry" },
-        { long: "--item-url-base", value_name: "url", description: "Make item IDs clickable links to .toon files under the base URL" },
-        { long: "--item-ref-style", value_name: "style", description: "How item IDs render: auto (default), label (neutral/public-safe), toon (force blob link), github (public issue/PR link from gh:owner/repo#N provenance tag)" },
-        { long: "--exclude-tag", value_name: "list", description: "Omit items carrying any of these comma-separated tags (ignore convention, e.g. changelog:ignore)" },
-        { long: "--respect-item-release", description: "Treat an item release field as the authority for its single version window: keep it when it matches the release version regardless of timestamps, drop it otherwise (--all-release-tags always honors the field)" },
+        ...itemLinkFlags.map((flag) => ({ ...flag })),
         { long: "--dependency-updates", description: "Add Dependabot notes to every git window; default non-merge Dependabot notes for itemless pending windows, retained after tagging only when the output changelog at that tag contains the version heading (not combinable with release or milestone grouping)" },
         { long: "--no-dependency-updates", description: "Disable git notes including the itemless default" },
       ],
@@ -700,21 +710,12 @@ export default defineExtension({
         includeEmpty: booleanOption(ctx.options, "include-empty", "includeEmpty"),
         includeLinks: booleanOption(ctx.options, "include-links", "includeLinks"),
         includeMetadata: booleanOption(ctx.options, "include-metadata", "includeMetadata"),
-        itemUrlBase: stringOption(ctx.options, "item-url-base", "itemUrlBase"),
-        itemRefStyle: itemRefStyleOption(ctx.options),
-        respectItemRelease: booleanOption(ctx.options, "respect-item-release", "respectItemRelease"),
-        excludeTags: excludeTagsOption(ctx.options),
-        dependencyUpdates,
-        changelogPath: resolve(stringOption(ctx.options, "output", "output") ?? "CHANGELOG.md"),
-        gitCwd: ctx.pm_root,
-        pendingRelease: Boolean(releaseContext.version && !releaseContext.releaseTag && (booleanOption(ctx.options, "since-previous-tag", "sincePreviousTag") || booleanOption(ctx.options, "until-release-tag", "untilReleaseTag"))),
-        dependencySinceRef: releaseContext.previousTag,
-        dependencyUntilRef: releaseContext.releaseTag,
-        dependencyCutoff: untilOption,
+        ...releaseOutputOptions(ctx, dependencyUpdates, releaseContext, untilOption),
       };
-      generationOptions.lateRecordedClosures = await resolveLateRecordedClosures({
+      const lateRecordedClosures = await resolveLateRecordedClosures({
         ...generationOptions, changelogPath: resolve("CHANGELOG.md"),
       }, ctx.pm_root);
+      Object.assign(generationOptions, { lateRecordedClosures });
       withRequestedReleaseDiagnostics(() => assertRequestedRelease(generationOptions), "export");
       const generated = createChangelog(generationOptions);
 
@@ -805,6 +806,7 @@ async function enrichItemBodies(
       if (!located) return;
       const { document } = await dependencies.readLocatedItem(located);
       if (typeof document.body === "string" && document.body.trim() !== "") {
+        // eslint-disable-next-line require-atomic-updates -- The field is assigned the loaded body, never a value derived from its earlier contents.
         item.body = document.body;
       }
     } catch {
@@ -938,11 +940,15 @@ function excludeTagsOption(options: Record<string, unknown>): string[] | undefin
  * negatives, and fractions as usage errors so an unusable value never silently
  * truncates a changelog. Absent/blank → `undefined`, meaning every release. */
 function parseLimitOption(options: Record<string, unknown>): number | undefined {
-  const raw = options["limit"];
+  return parsePositiveIntegerOption(options["limit"], "--limit");
+}
+
+/** Accept the existing integer coercion and preserve the flag-specific usage error. */
+function parsePositiveIntegerOption(raw: unknown, flag: string): number | undefined {
   if (raw === undefined || raw === null || raw === "") return undefined;
   const parsed = typeof raw === "number" ? raw : Number.parseInt(String(raw), 10);
   if (!Number.isInteger(parsed) || parsed < 1) {
-    throw new PmCliError("--limit must be a positive integer", EXIT_CODE.USAGE);
+    throw new PmCliError(`${flag} must be a positive integer`, EXIT_CODE.USAGE);
   }
   return parsed;
 }
@@ -952,13 +958,7 @@ function parseLimitOption(options: Record<string, unknown>): number | undefined 
  * a usage error rather than a truncated-to-nothing preview. Absent/blank →
  * `undefined`, which omits body previews entirely. */
 function parseBodyPreviewOption(options: Record<string, unknown>): number | undefined {
-  const raw = options["body-preview"] ?? options["bodyPreview"];
-  if (raw === undefined || raw === null || raw === "") return undefined;
-  const parsed = typeof raw === "number" ? raw : Number.parseInt(String(raw), 10);
-  if (!Number.isInteger(parsed) || parsed < 1) {
-    throw new PmCliError("--body-preview must be a positive integer", EXIT_CODE.USAGE);
-  }
-  return parsed;
+  return parsePositiveIntegerOption(options["body-preview"] ?? options["bodyPreview"], "--body-preview");
 }
 
 /** Internal behavior surface used by package-local extension coverage tests. */

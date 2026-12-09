@@ -127,7 +127,15 @@ export function retainedReferenceDefinitions(markdown, pending) {
     if (!markdown.includes("]:"))
         return "[]";
     const references = referenceDefinitionsInUse(markdown, pending);
-    return references && JSON.stringify(references.definitions.map(({ identifier, url, title }) => [references.restore(identifier), references.restore(url), title == null ? null : references.restore(title)]));
+    return references && JSON.stringify(references.definitions.map(({ identifier, url, title }) => [references.restore(identifier), references.restore(url), restoreDefinitionTitle(title, references.restore)]));
+}
+/** Restore a parsed definition title without conflating an empty title with absence. */
+function restoreDefinitionTitle(title, restore) {
+    return title === null || title === undefined ? null : restore(title);
+}
+/** Serialize a restored title when the original definition had one. */
+function formatDefinitionTitle(title) {
+    return title === null ? "" : ` "${escapeDefinitionValue(title)}"`;
 }
 /** Keep the parsed value of a definition when moving it out of a Markdown container. */
 function escapeDefinitionValue(value) {
@@ -152,7 +160,7 @@ export function copyDisplacedReferenceDefinitions(markdown, skipped, candidate, 
         .filter(node => {
         const other = candidates.get(restore(node.identifier));
         return other === undefined || next.restore(other.url) !== restore(node.url)
-            || (other.title == null ? null : next.restore(other.title)) !== (node.title == null ? null : restore(node.title))
+            || restoreDefinitionTitle(other.title, next.restore) !== restoreDefinitionTitle(node.title, restore)
             // In a check, moving an equivalent winning definition out of the
             // preamble is not a required repair for a verified release.
             || (equivalentPreamble.labels.has(restore(node.identifier))
@@ -163,7 +171,7 @@ export function copyDisplacedReferenceDefinitions(markdown, skipped, candidate, 
         if (topLevel.has(node))
             return markdown.slice(node.position.start.offset, node.position.end.offset);
         const label = restore(sourceLabels.get(node)).replace(/[ \t]*[\r\n]+[ \t\r\n]*/gu, " ");
-        const title = node.title == null ? "" : ` "${escapeDefinitionValue(restore(node.title))}"`;
+        const title = formatDefinitionTitle(restoreDefinitionTitle(node.title, restore));
         return `${label}: <${escapeDefinitionValue(restore(node.url))}>${title}`;
     });
 }

@@ -67,6 +67,18 @@ function closedItem(id: string, title: string, updatedAt: string): PmItem {
 // parseDependencyCommit unit tests
 // ---------------------------------------------------------------------------
 
+/** Publish the same dependency bump with the requested conventional scope. */
+function tagSeptemberBump(dir: string, dev = false): void {
+  commitIn(dir, `build(deps${dev ? "-dev" : ""}): bump jscpd from 5.2.0 to 5.3.0 (#129)`, "2026-09-20T10:00:00Z");
+  gitIn(dir, ["tag", "v2026.09.23"]);
+}
+/** Render the common September release with caller-selected boundary and link options. */
+function renderSeptemberRelease(gitCwd: string, boundaries: {
+  since?: string; until?: string; itemUrlBase?: string; releaseWindows?: [];
+}) {
+  return createChangelog({ items: [], version: "2026.09.23", date: "2026-09-23", dependencyUpdates: true, gitCwd, ...boundaries });
+}
+
 describe("parseDependencyCommit", () => {
   it("keeps the public parser usable as an array callback without interpreting its index as a rendering version", () => {
     const parsed = ["chore(deps): Bump fixture (#1)", "fix: unrelated change"].map(parseDependencyCommit);
@@ -179,14 +191,9 @@ describe("dependency-updates: single window", () => {
       gitIn(dir, ["tag", "v2026.09.23"]);
       commitIn(dir, "build(deps): bump @types/node from 26.5.1 to 26.6.2 (#104)", "2026-09-22T10:00:00Z");
 
-      const result = createChangelog({
-        items: [],
-        version: "2026.09.23",
-        date: "2026-09-23",
+      const result = renderSeptemberRelease(dir, {
         since: "2026-09-20T00:00:00Z",
         until: "2026-09-23T23:59:59Z",
-        dependencyUpdates: true,
-        gitCwd: dir,
       });
 
       ok(result.markdown.includes("### Dependencies"), "output must contain a Dependencies heading");
@@ -201,17 +208,11 @@ describe("dependency-updates: single window", () => {
   it("links PRs to GitHub when --item-url-base is a GitHub URL", () => {
     const dir = gitRepo();
     try {
-      commitIn(dir, "build(deps-dev): bump jscpd from 5.2.0 to 5.3.0 (#129)", "2026-09-20T10:00:00Z");
-      gitIn(dir, ["tag", "v2026.09.23"]);
+      tagSeptemberBump(dir, true);
 
-      const result = createChangelog({
-        items: [],
-        version: "2026.09.23",
-        date: "2026-09-23",
+      const result = renderSeptemberRelease(dir, {
         since: "2026-09-20T00:00:00Z",
         until: "2026-09-23T23:59:59Z",
-        dependencyUpdates: true,
-        gitCwd: dir,
         itemUrlBase: "https://github.com/unbraind/pm-csv/blob/main/.agents/pm",
       });
 
@@ -227,17 +228,11 @@ describe("dependency-updates: single window", () => {
   it("renders unlinked (#NNN) when --item-url-base is not a GitHub URL", () => {
     const dir = gitRepo();
     try {
-      commitIn(dir, "build(deps-dev): bump jscpd from 5.2.0 to 5.3.0 (#129)", "2026-09-20T10:00:00Z");
-      gitIn(dir, ["tag", "v2026.09.23"]);
+      tagSeptemberBump(dir, true);
 
-      const result = createChangelog({
-        items: [],
-        version: "2026.09.23",
-        date: "2026-09-23",
+      const result = renderSeptemberRelease(dir, {
         since: "2026-09-20T00:00:00Z",
         until: "2026-09-23T23:59:59Z",
-        dependencyUpdates: true,
-        gitCwd: dir,
         itemUrlBase: "https://example.test/items",
       });
 
@@ -251,8 +246,7 @@ describe("dependency-updates: single window", () => {
   it("appends ### Dependencies after item-based sections", () => {
     const dir = gitRepo();
     try {
-      commitIn(dir, "build(deps-dev): bump jscpd from 5.2.0 to 5.3.0 (#129)", "2026-09-20T10:00:00Z");
-      gitIn(dir, ["tag", "v2026.09.23"]);
+      tagSeptemberBump(dir, true);
 
       const items = [closedItem("pmc-1", "Add feature flag", "2026-09-21T00:00:00Z")];
       const result = createChangelog({
@@ -287,14 +281,9 @@ describe("dependency-updates: single window", () => {
       gitIn(dir, ["merge", "--no-ff", "--quiet", "-m", "Merge branch 'feature'", "feature"]);
       gitIn(dir, ["tag", "v2026.09.23"]);
 
-      const result = createChangelog({
-        items: [],
-        version: "2026.09.23",
-        date: "2026-09-23",
+      const result = renderSeptemberRelease(dir, {
         since: "2026-09-20T00:00:00Z",
         until: "2026-09-23T23:59:59Z",
-        dependencyUpdates: true,
-        gitCwd: dir,
       });
 
       ok(result.markdown.includes("Bump jscpd"), "must include the dependency bump");
@@ -502,8 +491,7 @@ describe("dependency-updates: flag absent is byte-identical", () => {
   it("with the flag but no gitCwd, produces output identical to without the flag", () => {
     const dir = gitRepo();
     try {
-      commitIn(dir, "build(deps): bump jscpd from 5.2.0 to 5.3.0 (#129)", "2026-09-20T10:00:00Z");
-      gitIn(dir, ["tag", "v2026.09.23"]);
+      tagSeptemberBump(dir);
 
       const opts = {
         items: [] as PmItem[],
@@ -532,12 +520,7 @@ describe("dependency-updates: error handling", () => {
   it("returns no dependency commits when gitCwd is not a git repository", () => {
     const dir = mkdtempSync(join(tmpdir(), "pm-changelog-deps-nogit-"));
     try {
-      const result = createChangelog({
-        items: [],
-        version: "2026.09.23",
-        date: "2026-09-23",
-        dependencyUpdates: true,
-        gitCwd: dir,
+      const result = renderSeptemberRelease(dir, {
       });
 
       // Should not crash, just produce an empty changelog (no sections)
@@ -553,13 +536,8 @@ describe("dependency-updates: error handling", () => {
     try {
       commitIn(dir, "build(deps): bump jscpd from 5.2.0 to 5.3.0 (#129)", "2026-09-20T10:00:00Z");
 
-      const result = createChangelog({
-        items: [],
-        version: "2026.09.23",
-        date: "2026-09-23",
+      const result = renderSeptemberRelease(dir, {
         // No since/until, no releaseWindows — git log has no range
-        dependencyUpdates: true,
-        gitCwd: dir,
       });
 
       // No range → no commits → no Dependencies section, but also no items →
@@ -577,14 +555,9 @@ describe("dependency-updates: error handling", () => {
       // A non-git directory with since/until boundaries: readDependencyCommits
       // constructs a git log --since/--until command, git fails, and the catch
       // block returns an empty array.
-      const result = createChangelog({
-        items: [],
-        version: "2026.09.23",
-        date: "2026-09-23",
+      const result = renderSeptemberRelease(dir, {
         since: "2026-09-20T00:00:00Z",
         until: "2026-09-23T23:59:59Z",
-        dependencyUpdates: true,
-        gitCwd: dir,
       });
 
       ok(result.markdown.includes("# Changelog"), "must still produce the title");
@@ -601,14 +574,9 @@ describe("dependency-updates: error handling", () => {
       commitIn(dir, "build(deps): bump taiki-e/install-action from 2.87.16 to 2.87.18", "2026-09-20T10:00:00Z");
       gitIn(dir, ["tag", "v2026.09.23"]);
 
-      const result = createChangelog({
-        items: [],
-        version: "2026.09.23",
-        date: "2026-09-23",
+      const result = renderSeptemberRelease(dir, {
         since: "2026-09-20T00:00:00Z",
         until: "2026-09-23T23:59:59Z",
-        dependencyUpdates: true,
-        gitCwd: dir,
       });
 
       ok(result.markdown.includes("Bump taiki-e/install-action from 2.87.16 to 2.87.18"), "must list the no-PR commit");
@@ -621,17 +589,11 @@ describe("dependency-updates: error handling", () => {
   it("reads commits with only --since (no --until)", () => {
     const dir = gitRepo();
     try {
-      commitIn(dir, "build(deps): bump jscpd from 5.2.0 to 5.3.0 (#129)", "2026-09-20T10:00:00Z");
-      gitIn(dir, ["tag", "v2026.09.23"]);
+      tagSeptemberBump(dir);
 
-      const result = createChangelog({
-        items: [],
-        version: "2026.09.23",
-        date: "2026-09-23",
+      const result = renderSeptemberRelease(dir, {
         since: "2026-09-20T00:00:00Z",
         // No until — exercises the sinceTimestamp-only branch
-        dependencyUpdates: true,
-        gitCwd: dir,
       });
 
       ok(result.markdown.includes("Bump jscpd"), "must collect commits with only --since");
@@ -643,17 +605,11 @@ describe("dependency-updates: error handling", () => {
   it("reads commits with only --until (no --since)", () => {
     const dir = gitRepo();
     try {
-      commitIn(dir, "build(deps): bump jscpd from 5.2.0 to 5.3.0 (#129)", "2026-09-20T10:00:00Z");
-      gitIn(dir, ["tag", "v2026.09.23"]);
+      tagSeptemberBump(dir);
 
-      const result = createChangelog({
-        items: [],
-        version: "2026.09.23",
-        date: "2026-09-23",
+      const result = renderSeptemberRelease(dir, {
         // No since — exercises the untilTimestamp-only branch
         until: "2026-09-23T23:59:59Z",
-        dependencyUpdates: true,
-        gitCwd: dir,
       });
 
       ok(result.markdown.includes("Bump jscpd"), "must collect commits with only --until");
@@ -665,20 +621,14 @@ describe("dependency-updates: error handling", () => {
   it("uses single-window mode when releaseWindows is an empty array", () => {
     const dir = gitRepo();
     try {
-      commitIn(dir, "build(deps): bump jscpd from 5.2.0 to 5.3.0 (#129)", "2026-09-20T10:00:00Z");
-      gitIn(dir, ["tag", "v2026.09.23"]);
+      tagSeptemberBump(dir);
 
-      const result = createChangelog({
-        items: [],
-        version: "2026.09.23",
-        date: "2026-09-23",
+      const result = renderSeptemberRelease(dir, {
         since: "2026-09-20T00:00:00Z",
         until: "2026-09-23T23:59:59Z",
         // An empty (non-suppressed) releaseWindows array falls back to
         // single-version section mode, and enrichment uses single-window mode.
         releaseWindows: [],
-        dependencyUpdates: true,
-        gitCwd: dir,
       });
 
       ok(result.markdown.includes("Bump jscpd"), "must collect commits in single-window mode with empty releaseWindows");

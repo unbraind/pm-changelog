@@ -259,7 +259,7 @@ export function observeCheckDrift(committed, generated, sameDefinitions = true, 
     const sampleRow = (row) => {
         const text = row.text.slice(2);
         // Include reference links, raw HTML and bare URLs alongside inline links.
-        return hideRowLinks && /(?:[\[<]|(?:\b[a-z][a-z\d+.-]*:|\/\/|\bwww\.)\S)/iu.test(text)
+        return hideRowLinks && /(?:[[<]|(?:\b[a-z][a-z\d+.-]*:|\/\/|\bwww\.)\S)/iu.test(text)
             ? "[text withheld]" : sampleLabel(text);
     };
     const affectedSections = [];

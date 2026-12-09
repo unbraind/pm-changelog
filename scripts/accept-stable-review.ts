@@ -1,8 +1,9 @@
+import { buildProofArchive, copyInstalledProofExtension, packedInstallArgs, pinnedProofHost } from "./packed-proof-fixture.ts";
 /** Exercise alias publication through one packed artifact in real npm and Bun consumers. */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, cpSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { devNull, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { PmClient, runInit } from "@unbrained/pm-cli/sdk";
@@ -13,7 +14,7 @@ import { proofEnvironment, proofHasBun, resolveProofCache } from "./proof-worksp
 const scratch = mkdtempSync(join(tmpdir(), "pm-stable-review-pack-"));
 const repository = resolve(import.meta.dirname, "..");
 const cache = resolveProofCache(process.argv[2], scratch);
-const pinned = (JSON.parse(readFileSync(join(repository, "package.json"), "utf8")) as { devDependencies: Record<string, string> }).devDependencies["@unbrained/pm-cli"];
+const pinned = pinnedProofHost(repository);
 const childEnv: NodeJS.ProcessEnv = { ...proofEnvironment(scratch), npm_config_userconfig: devNull, NPM_CONFIG_PREFER_OFFLINE: "true", npm_config_cache: join(cache, "npm-cache"), BUN_INSTALL_CACHE_DIR: join(cache, "bun-cache"), NPM_CONFIG_AUDIT: "false", NPM_CONFIG_FUND: "false", GIT_CEILING_DIRECTORIES: dirname(scratch), GIT_AUTHOR_NAME: "Fixture", GIT_COMMITTER_NAME: "Fixture", GIT_AUTHOR_EMAIL: "fixture@example.invalid", GIT_COMMITTER_EMAIL: "fixture@example.invalid", GIT_AUTHOR_DATE: "2026-11-07T10:00:00Z", GIT_COMMITTER_DATE: "2026-11-07T10:00:00Z" };
 /** Capture installer output and run the packed launchers without inherited credentials. */
 function run(binary: string, args: string[], cwd: string): string {
@@ -22,17 +23,14 @@ function run(binary: string, args: string[], cwd: string): string {
 }
 try {
   const bunAvailable = proofHasBun(childEnv);
-  run("npm", ["run", "build"], repository);
-  const packed = JSON.parse(run("npm", ["pack", "--ignore-scripts", "--json", "--pack-destination", scratch], repository)) as { filename: string }[];
-  assert.equal(packed.length, 1);
-  const archive = join(scratch, packed[0].filename);
+  const archive = buildProofArchive(run, repository, scratch);
   const sha512 = createHash("sha512").update(readFileSync(archive)).digest("hex");
   for (const installer of bunAvailable ? ["npm", "bun"] : ["npm"]) {
     const cwd = join(scratch, installer);
     const root = join(cwd, ".agents/pm");
     await runInit("stable", { path: root }, { defaults: true, agentGuidance: "skip" });
     writeFileSync(join(cwd, "package.json"), JSON.stringify({ name: "stable-consumer", version: "2026.11.7-2", type: "module" }));
-    run(installer, [installer === "npm" ? "install" : "add", "--ignore-scripts", archive, `@unbrained/pm-cli@${pinned}`], cwd);
+    run(installer, packedInstallArgs(installer, archive, pinned), cwd);
     const client = new PmClient({ pmRoot: root, author: "acceptance" });
     for (const [index, release] of ["2026.11.7-2", "2026.11.7", "2026.11.7-rc.1"].entries()) {
       await client.create({ id: `delivered-${index}`, title: `Delivered release ${release}`, type: "Task", status: "closed", closeReason: "Delivered", release, createMode: "progressive", unset: ["parent", "goal", "objective", "sprint"] });
@@ -40,9 +38,7 @@ try {
     initGitFixture(cwd);
     run("git", ["-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "fixture"], cwd);
     for (const tag of ["v2026.11.7-2", "2026.11.7", "2026.11.7-rc.1"]) run("git", ["tag", tag], cwd);
-    const extension = join(root, "extensions/pm-changelog");
-    cpSync(join(cwd, "node_modules/pm-changelog"), extension, { recursive: true });
-    symlinkSync(join(cwd, "node_modules"), join(extension, "node_modules"), "junction");
+    copyInstalledProofExtension(cwd, root);
     const flags = ["--all-release-tags", "--include-empty", "--no-dependency-updates", "--respect-item-release", "--limit", "1"];
     const cli = join(cwd, "node_modules/pm-changelog/dist/cli.js");
     const pm = join(cwd, "node_modules/@unbrained/pm-cli/dist/cli.js");

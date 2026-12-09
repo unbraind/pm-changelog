@@ -1,3 +1,5 @@
+import { releaseTrackerFixture, writeReleaseManifest, commitReleaseTracker } from "./support/release-tracker.ts";
+import { trackerFixture, initTrackerFixture } from "./support/tracker-fixture.ts";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { readPublicationState } from "../scripts/rendering-release-boundary.ts";
@@ -7,20 +9,17 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
-import { listAllComplete, runCreate, runInit, runUpdate, schemaAddField } from "@unbrained/pm-cli/sdk";
+import { listAllComplete, runCreate, runUpdate, schemaAddField } from "@unbrained/pm-cli/sdk";
 import { attributeRenderingRelease } from "../scripts/attribute-rendering-release.ts";
 import { createChangelog } from "../src/generator.ts";
 import { fixtureEnvironment, initGitFixture } from "./git-fixture.ts";
 import { buildConsumerUpgrades } from "../src/consumer-upgrades.ts";
 
 test("selected release attributes only delivered pending rendering actions with native history", async (t) => {
-  const cwd = mkdtempSync(join(tmpdir(), "pm-rendering-release-"));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  const pmRoot = join(cwd, ".agents/pm");
-  await runInit("release", { path: pmRoot }, { defaults: true, agentGuidance: "skip" });
+  const { cwd, root: pmRoot } = await trackerFixture(t, "pm-rendering-release-", "release");
   await schemaAddField("change_facets", { type: "array" }, { pmRoot });
   initGitFixture(cwd);
-  writeFileSync(join(cwd, "package.json"), JSON.stringify({ name: "fixture", version: "2.0.0" }));
+  writeReleaseManifest(cwd);
   // The earlier draft contains readable tracker configuration but no delivered items.
   execFileSync("git", ["add", "package.json", ".agents/pm"], { cwd, env: fixtureEnvironment() });
   execFileSync("git", ["-c", "user.name=unbrained", "-c", "user.email=1153461+unbraind@users.noreply.github.com", "commit", "-m", "Unpublished draft version"], { cwd, env: fixtureEnvironment(), stdio: "pipe" });
@@ -50,10 +49,7 @@ test("selected release attributes only delivered pending rendering actions with 
 });
 
 test("blank legacy releases remain unpublished in real tracker projections with metadata fallback", async (t) => {
-  const cwd = mkdtempSync(join(tmpdir(), "pm-blank-release-"));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  const pmRoot = join(cwd, ".agents/pm");
-  await runInit("release", { path: pmRoot }, { defaults: true, agentGuidance: "skip" });
+  const { cwd, root: pmRoot } = await trackerFixture(t, "pm-blank-release-", "release");
   await runCreate({ id: "release-item", title: "Delivered release change", type: "Task", status: "closed", closeReason: "Implemented change", createMode: "progressive" }, { path: pmRoot });
   const item = (await listAllComplete({}, { pmRoot })).items[0]!;
   const change_facets = [{ audience: "operator" as const, text: "Regenerate once", breaking: true as const, upgrade_actions: [{ id: "regenerate", title: "Regenerate once", requires: [] }] }];
@@ -69,18 +65,13 @@ test("blank legacy releases remain unpublished in real tracker projections with 
 
 
 test("published recovery freezes the prepared item set and published section after later closures", async (t) => {
-  const cwd = mkdtempSync(join(tmpdir(), "pm-published-recovery-"));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  initGitFixture(cwd, ["-b", "main"]);
-  const pmRoot = join(cwd, ".agents/pm");
-  await runInit("release", { path: pmRoot }, { defaults: true, agentGuidance: "skip" });
+  const { cwd, pmRoot } = await releaseTrackerFixture(t, "pm-published-recovery-");
   await runCreate({ id: "release-original", title: "Delivered original change", type: "Task", status: "closed", release: "2.0.0", tags: "rendering-change", completedAt: "2026-11-01T00:00:00Z", closeReason: "Implemented original", createMode: "progressive" }, { path: pmRoot });
-  writeFileSync(join(cwd, "package.json"), JSON.stringify({ name: "fixture", version: "2.0.0" }));
+  writeReleaseManifest(cwd);
   /** Commit native fixture state with explicit release preparation dates. */
   const commit = (date: string): string => {
     const env = { ...fixtureEnvironment(), GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date };
-    execFileSync("git", ["add", "package.json", ".agents/pm"], { cwd, env: childEnvironment(env) });
-    execFileSync("git", ["-c", "user.name=unbrained", "-c", "user.email=1153461+unbraind@users.noreply.github.com", "commit", "-m", "Release fixture state"], { cwd, env: childEnvironment(env), stdio: "pipe" });
+  commitReleaseTracker(cwd, date, "Release fixture state");
     return execFileSync("git", ["rev-parse", "HEAD"], { cwd, env: childEnvironment(env), encoding: "utf8" }).trim();
   };
   const prepared = commit("2026-11-02T00:00:00Z");
@@ -101,11 +92,7 @@ test("published recovery freezes the prepared item set and published section aft
 });
 
 test("frozen delivery facts reject relabelled non-changes and later edits while allowing implemented items", async (t) => {
-  const cwd = mkdtempSync(join(tmpdir(), "pm-frozen-delivery-"));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  initGitFixture(cwd, ["-b", "main"]);
-  const pmRoot = join(cwd, ".agents/pm");
-  await runInit("release", { path: pmRoot }, { defaults: true, agentGuidance: "skip" });
+  const { cwd, pmRoot } = await releaseTrackerFixture(t, "pm-frozen-delivery-");
   await schemaAddField("change_facets", { type: "array" }, { pmRoot });
   await schemaAddField("contract_change", { type: "object" }, { pmRoot });
   const ids = ["release-frozen-implemented", "release-frozen-duplicate", "release-frozen-resolution", "release-frozen-active", "release-frozen-canceled", "release-frozen-completion", "release-frozen-facets", "release-frozen-contract"];
@@ -118,10 +105,9 @@ test("frozen delivery facts reject relabelled non-changes and later edits while 
       changeFacets: JSON.stringify([{ audience: "operator", text: "Original action", breaking: true, upgrade_actions: [{ id: "original", title: "Original", requires: [] }] }]),
       contractChange: JSON.stringify({ before: "Before", after: "After", migrate: "Original migration" }) }, { path: pmRoot });
   }
-  writeFileSync(join(cwd, "package.json"), JSON.stringify({ name: "fixture", version: "2.0.0" }));
+  writeReleaseManifest(cwd);
   const env = { ...fixtureEnvironment(), GIT_AUTHOR_DATE: "2026-11-03T00:00:00Z", GIT_COMMITTER_DATE: "2026-11-03T00:00:00Z" };
-  execFileSync("git", ["add", "package.json", ".agents/pm"], { cwd, env: childEnvironment(env) });
-  execFileSync("git", ["-c", "user.name=unbrained", "-c", "user.email=1153461+unbraind@users.noreply.github.com", "commit", "-m", "Frozen delivery fixture"], { cwd, env: childEnvironment(env), stdio: "pipe" });
+  commitReleaseTracker(cwd, "2026-11-03T00:00:00Z", "Frozen delivery fixture");
   const published = execFileSync("git", ["rev-parse", "HEAD"], { cwd, env: childEnvironment(env), encoding: "utf8" }).trim();
   await runUpdate("release-frozen-duplicate", { closeReason: "Implemented" }, { path: pmRoot });
   await runUpdate("release-frozen-resolution", { resolution: "Implemented" }, { path: pmRoot });
@@ -140,11 +126,7 @@ test("frozen delivery facts reject relabelled non-changes and later edits while 
 
 
 test("neutral issue closures cannot publish live or frozen upgrade obligations; repaired issues still attribute", async (t) => {
-  const cwd = mkdtempSync(join(tmpdir(), "pm-neutral-rendering-"));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  initGitFixture(cwd, ["-b", "main"]);
-  const pmRoot = join(cwd, ".agents/pm");
-  await runInit("release", { path: pmRoot }, { defaults: true, agentGuidance: "skip" });
+  const { cwd, pmRoot } = await releaseTrackerFixture(t, "pm-neutral-rendering-");
   await schemaAddField("change_facets", { type: "array" }, { pmRoot });
   const neutral = "Closed on GitHub as completed on 2026-11-01";
   const repaired = "Fixed the generator output";
@@ -153,10 +135,9 @@ test("neutral issue closures cannot publish live or frozen upgrade obligations; 
     closeReason: id === "release-neutral-live" || id === "release-neutral-implemented" ? repaired : neutral,
     completedAt: "2026-11-01T00:00:00Z", createMode: "progressive",
     changeFacets: JSON.stringify([{ audience: "operator", text: "Regenerate once", breaking: true, upgrade_actions: [{ id: `regenerate-${id}`, title: "Regenerate once", requires: [] }] }]) }, { path: pmRoot });
-  writeFileSync(join(cwd, "package.json"), JSON.stringify({ name: "fixture", version: "2.0.0" }));
+  writeReleaseManifest(cwd);
   const env = { ...fixtureEnvironment(), GIT_AUTHOR_DATE: "2026-11-03T00:00:00Z", GIT_COMMITTER_DATE: "2026-11-03T00:00:00Z" };
-  execFileSync("git", ["add", "package.json", ".agents/pm"], { cwd, env: childEnvironment(env) });
-  execFileSync("git", ["-c", "user.name=unbrained", "-c", "user.email=1153461+unbraind@users.noreply.github.com", "commit", "-m", "Frozen neutral and repaired issues"], { cwd, env: childEnvironment(env), stdio: "pipe" });
+  commitReleaseTracker(cwd, "2026-11-03T00:00:00Z", "Frozen neutral and repaired issues");
   const published = execFileSync("git", ["rev-parse", "HEAD"], { cwd, env: childEnvironment(env), encoding: "utf8" }).trim();
   await runUpdate("release-neutral-live", { closeReason: neutral }, { path: pmRoot });
   await runUpdate("release-neutral-frozen", { closeReason: repaired }, { path: pmRoot });
@@ -177,7 +158,7 @@ test("unproved release boundary refuses eligible candidates before any writes", 
   const cwd = mkdtempSync(join(tmpdir(), "pm-unproved-window-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const pmRoot = join(cwd, ".agents/pm"), skipped: string[] = [];
-  await runInit("release", { path: pmRoot }, { defaults: true, agentGuidance: "skip" });
+  await initTrackerFixture("release", pmRoot);
   await runCreate({ id: "release-unknown", title: "Delivered unknown change", type: "Task", status: "closed", tags: "rendering-change", completedAt: "2026-11-01T00:00:00Z", closeReason: "Implemented", createMode: "progressive" }, { path: pmRoot });
   await assert.rejects(() => attributeRenderingRelease(pmRoot, "2.0.0", { cwd, preparedFrom: "HEAD", publication: { state: "unknown" }, log: (id) => { skipped.push(id); } }), /Rendering release attribution refused: release_decision_base_unavailable/);
   assert.deepEqual(skipped, ["release-unknown"]);
@@ -186,10 +167,10 @@ test("unproved release boundary refuses eligible candidates before any writes", 
   writeFileSync(join(cwd, "package.json"), JSON.stringify({ name: "fixture", version: "1.0.0" }));
   execFileSync("git", ["add", "package.json", ".agents/pm"], { cwd, env: fixtureEnvironment() });
   execFileSync("git", ["-c", "user.name=unbrained", "-c", "user.email=1153461+unbraind@users.noreply.github.com", "commit", "-m", "Unknown publication fixture"], { cwd, env: fixtureEnvironment(), stdio: "pipe" });
-  skipped.length = 0;
+  skipped.splice(0);
   const history = readFileSync(join(pmRoot, "history/release-unknown.jsonl"));
   for (const [preparedFrom, reason] of [["HEAD", "publication_state_unknown"], ["", "release_decision_base_missing"], ["missing-ref", "release_decision_base_unavailable"]]) {
-    skipped.length = 0;
+    skipped.splice(0);
     await assert.rejects(() => attributeRenderingRelease(pmRoot, "2.0.0", { cwd, preparedFrom, publication: { state: "unknown" }, log: (id, loggedReason) => {
       skipped.push(id);
       assert.equal(loggedReason, reason);
@@ -208,7 +189,7 @@ test("unproved release boundary succeeds without eligible delivered actions", as
   const cwd = mkdtempSync(join(tmpdir(), "pm-no-release-candidates-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const pmRoot = join(cwd, ".agents/pm"), logged: string[] = [];
-  await runInit("release", { path: pmRoot }, { defaults: true, agentGuidance: "skip" });
+  await initTrackerFixture("release", pmRoot);
   for (const [id, status, tags, release, closeReason] of [
     ["release-active", "in_progress", "rendering-change", undefined, undefined],
     ["release-untagged", "closed", "", undefined, "Implemented"],

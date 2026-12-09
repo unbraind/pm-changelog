@@ -24,10 +24,10 @@ const CONTENT_RULES: readonly (readonly [string, RegExp])[] = [
   ["AWS access key", /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/],
   ["Slack credential", /\bxox[baprs]-[A-Za-z0-9-]{20,}\b/],
   ["API secret key", /\bsk-(?:proj-|ant-api\d{2}-)?[A-Za-z0-9_-]{20,}\b/],
-  ["bearer credential", /\bBearer\s+[A-Za-z0-9._~+\/-]{20,}/i],
+  ["bearer credential", /\bBearer\s+[A-Za-z0-9._~+/-]{20,}/i],
   ["private key", /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----/],
   ["JWT credential", /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/],
-  ["assigned credential", /(?:_authToken|_auth|api[_-]?key|(?:access[_-]?)?token|password|(?:client[_-]?)?secret)\s*["']?\s*[:=]\s*["']?[A-Za-z0-9_+\/-]{20,}/i],
+  ["assigned credential", /(?:_authToken|_auth|api[_-]?key|(?:access[_-]?)?token|password|(?:client[_-]?)?secret)\s*["']?\s*[:=]\s*["']?[A-Za-z0-9_+/-]{20,}/i],
 ];
 
 /** Return rule names for sensitive bytes without disclosing their values. */
@@ -51,7 +51,7 @@ export function redactDiagnostic(text: string, path = false): string {
     for (const match of text.matchAll(new RegExp(`(?=(${pattern.source}))`, pattern.flags + "g"))) {
       let start = match.index;
       let end = start + match[1].length;
-      const separator = path ? /[\/\\]/ : /[\/\\\s:"'<>`]/;
+      const separator = path ? /[/\\]/ : /[/\\\s:"'<>`]/;
       while (start > 0 && !separator.test(text[start - 1])) start--;
       while (end < text.length && !separator.test(text[end])) end++;
       spans.push({ start, end, rule });

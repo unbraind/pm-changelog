@@ -52,11 +52,30 @@ function rootParserFlags(source: ts.SourceFile): ParserFlag[] {
 /** Inventory node:util parser options and their short aliases from its actual call. */
 function subcommandParserFlags(path: string): ParserFlag[] {
   const source = sourceFile(path);
-  const call = collect(source, ts.isCallExpression).find((node) => node.expression.getText(source) === "parseArgs");
+  const calls = collect(source, ts.isCallExpression);
+  const sharedCall = calls.find((node) => node.expression.getText(source) === "parseReportCliOptions");
+  if (sharedCall) {
+    const filters = sharedCall.arguments[1];
+    assert.ok(filters && ts.isArrayLiteralExpression(filters));
+    const common = sourceFile("../src/report-cli-options.ts");
+    assert.ok(collect(common, ts.isCallExpression).some((node) => node.expression.getText(common) === "parseArgs"));
+    const options = collect(declaration(common, "sharedReportOptions"), ts.isObjectLiteralExpression)[0];
+    assert.ok(options);
+    return [...objectParserFlags(common, options), ...filters.elements.map((flag) => {
+      assert.ok(ts.isStringLiteral(flag));
+      return { name: `--${flag.text}`, takesValue: true };
+    })];
+  }
+  const call = calls.find((node) => node.expression.getText(source) === "parseArgs");
   assert.ok(call, `${path} must call the strict parser`);
   const options = collect(call, ts.isPropertyAssignment).find((node) => node.name.getText(source) === "options");
   assert.ok(options && ts.isObjectLiteralExpression(options.initializer));
-  return options.initializer.properties.flatMap((option) => {
+  return objectParserFlags(source, options.initializer);
+}
+
+/** Extract long and short options from the literal node:util declarations. */
+function objectParserFlags(source: ts.SourceFile, options: ts.ObjectLiteralExpression): ParserFlag[] {
+  return options.properties.flatMap((option) => {
     assert.ok(ts.isPropertyAssignment(option) && ts.isObjectLiteralExpression(option.initializer));
     const name = ts.isStringLiteral(option.name) ? option.name.text : option.name.getText(source);
     const properties = collect(option.initializer, ts.isPropertyAssignment);

@@ -1,3 +1,4 @@
+import { captureTextStdout } from "./support/cli-fixture.ts";
 import { initGitFixture, removeGitFixture } from "./git-fixture.ts";
 import { deepEqual, equal, rejects, throws } from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -433,12 +434,7 @@ test("Git-resolved non-change counts survive live reopening across CLI and exten
   git(root, ["tag", "v2026.9.10"]);
   writeItem(root, "open");
   const activation = await activateExtensionForTest(extension, { name: "pm-changelog", capabilities: ["commands", "schema", "importers", "renderers"] });
-  const writes: string[] = [];
-  const stdoutWrite = process.stdout.write.bind(process.stdout);
-  t.mock.method(process.stdout, "write", (...args: Parameters<typeof process.stdout.write>) => {
-    if (typeof args[0] !== "string") return stdoutWrite(...args);
-    writes.push(args[0]); return true;
-  });
+  const writes = captureTextStdout(t);
   for (const mode of ["summary", "suggest-semver"]) {
     for (const explain of [false, true]) {
       writes.length = 0;

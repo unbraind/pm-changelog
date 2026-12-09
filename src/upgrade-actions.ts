@@ -1,3 +1,4 @@
+import { mapMetadataRecords } from "./metadata-records.ts";
 import { normalizeUnicodeText } from "./output-unicode.ts";
 import { EXIT_CODE, PmCliError } from "@unbrained/pm-cli/sdk";
 import type { PlanResultPlan } from "@unbrained/pm-cli/sdk";
@@ -25,10 +26,8 @@ export class ConsumerUpgradeError extends PmCliError {
 export function parseUpgradeActions(value: unknown, breaking: unknown): UpgradeAction[] {
   const refuse = (): never => { throw new ConsumerUpgradeError("invalid_upgrade_actions", "Set breaking: true on the facet and upgrade_actions to an array of {id, title, requires: []}, with optional body. Use nonblank title/body and IDs matching [A-Za-z0-9][A-Za-z0-9._:-]*; no command or extra fields."); };
   if (value === undefined) return [];
-  if (breaking !== true || !Array.isArray(value)) return refuse();
-  return (value as unknown[]).map((entry) => {
-    if (!entry || typeof entry !== "object" || Array.isArray(entry)) return refuse();
-    const row = entry as Record<string, unknown>;
+  if (breaking !== true) return refuse();
+  return mapMetadataRecords(value, refuse, (row) => {
     const validId = (id: unknown): id is string => typeof id === "string" && /^[A-Za-z0-9][A-Za-z0-9._:-]*$/.test(id);
     if (Object.keys(row).some((key) => !["id", "title", "body", "requires"].includes(key)) || !validId(row.id)
       || typeof row.title !== "string" || !row.title.trim()

@@ -182,6 +182,11 @@ for (const failCleanup of [false, true]) test(`output overflow settles and relea
     }
     return realKill(target, signal);
   });
+  /** Clean up the deliberately orphaned process without suppressing a real kill error. */
+  function cleanUpGroup(group: number): void {
+    try { realKill(-group, 'SIGKILL'); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error; }
+  }
   try {
     await assert.rejects(runCommand(process.execPath, ['-e', "process.stdout.write(Buffer.alloc(65 * 1024 * 1024)); setInterval(() => {}, 1000)"], {
       cwd, timeoutMs: scaledBudget(15_000),
@@ -189,10 +194,7 @@ for (const failCleanup of [false, true]) test(`output overflow settles and relea
     assert.equal(process.listenerCount('SIGTERM'), term);
     assert.equal(process.listenerCount('SIGINT'), interrupt);
   } finally {
-    if (pid !== undefined) {
-      try { realKill(-pid, 'SIGKILL'); }
-      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error; }
-    }
+    if (pid !== undefined) cleanUpGroup(pid);
   }
 });
 

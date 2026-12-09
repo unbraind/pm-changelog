@@ -1,12 +1,15 @@
+import { activateChangelogFixture, captureStdout, readRegisteredReport, runNodeFixture } from "./support/cli-fixture.ts";
+import { initTrackerFixture } from "./support/tracker-fixture.ts";
+import { installBuiltExtension } from "./support/installed-extension.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { childEnvironment } from "./support/child-environment.ts";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
-import { listAllComplete, runCreate, runInit, runWithActiveExtensions } from "@unbrained/pm-cli/sdk";
-import { activateExtensionForTest, runRegisteredCommandForTest, decodeToon as decode } from "@unbrained/pm-cli/sdk/testing";
+import { listAllComplete, runCreate, runWithActiveExtensions } from "@unbrained/pm-cli/sdk";
+import { decodeToon as decode } from "@unbrained/pm-cli/sdk/testing";
 import { AudienceContractError, CHANGE_AUDIENCES, buildAudienceContracts, formatAudienceContracts, parseChangeAudience, readAudienceContracts } from "../src/index.ts";
 import type { PmItem } from "../src/index.ts";
 import { runAudienceContractsCli, runAudienceContractsCommand } from "../src/audience-command.ts";
@@ -154,13 +157,8 @@ test("SDK, standalone and actual pm host publish core facets without git", async
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const pmRoot = join(cwd, ".agents/pm");
   const env: NodeJS.ProcessEnv = { ...process.env, PM_AUTHOR: "fixture", PM_GLOBAL_PATH: join(cwd, "global"), PM_PATH: pmRoot, DO_NOT_TRACK: "1", GIT_CEILING_DIRECTORIES: dirname(cwd) };
-  await runInit("pm", { path: pmRoot }, { defaults: true, agentGuidance: "skip" });
-  const extensionRoot = join(pmRoot, "extensions/pm-changelog");
-  mkdirSync(extensionRoot, { recursive: true });
-  cpSync(resolve("dist"), join(extensionRoot, "dist"), { recursive: true });
-  cpSync(resolve("manifest.json"), join(extensionRoot, "manifest.json"));
-  writeFileSync(join(extensionRoot, "package.json"), JSON.stringify({ type: "module" }));
-  symlinkSync(resolve("node_modules"), join(extensionRoot, "node_modules"), "junction");
+  await initTrackerFixture("pm", pmRoot);
+  installBuiltExtension(pmRoot);
   await runWithActiveExtensions({ path: pmRoot }, async () => {
     await runCreate({ title: "Do not publish this title", type: "Task", status: "closed", closeReason: "Delivered contract fixture", completedAt: "2026-10-20T00:00:00Z", createMode: "progressive",
       field: [`change_facets=${JSON.stringify([{ audience: "operator", text: "Restart the fixture worker." }])}`] }, { path: pmRoot });
@@ -177,7 +175,7 @@ test("SDK, standalone and actual pm host publish core facets without git", async
   assert.deepEqual(await readAudienceContracts(pmRoot, { audience: "operator" }), buildAudienceContracts({ items: (await importFixtureItems(pmRoot)), audience: "operator" }));
   const cli = resolve("dist/cli.js");
   for (const args of [["contracts", "--pm-root", pmRoot], ["contracts", "--pm-root", pmRoot, "--json"], ["contracts", "--pm-root", pmRoot, "--format", "json"]]) {
-    const run = spawnSync(process.execPath, [cli, ...args], { cwd, env: childEnvironment(env), encoding: "utf8" });
+    const run = runNodeFixture([cli, ...args], cwd, env);
     assert.equal(run.status, 0, run.stderr);
     assert.deepEqual(args.includes("--json") || args.includes("--format") ? JSON.parse(run.stdout) : decode(run.stdout), expected);
   }
@@ -186,26 +184,23 @@ test("SDK, standalone and actual pm host publish core facets without git", async
     "--field", `change_facets=${JSON.stringify([{ audience: "operator", text: "Restart the fixture worker." }])}`], { cwd, env: childEnvironment(env), encoding: "utf8" });
   assert.equal(mutation.status, 0, mutation.stderr);
   for (const flags of [["--format", "json"], ["--format", "toon"]]) {
-    const run = spawnSync(process.execPath, [pm, "--path", pmRoot, "changelog", "contracts", ...flags], { cwd, env: childEnvironment(env), encoding: "utf8" });
+    const run = runNodeFixture([pm, "--path", pmRoot, "changelog", "contracts", ...flags], cwd, env);
     assert.equal(run.status, 0, run.stderr);
     assert.deepEqual(flags[1] === "json" ? JSON.parse(run.stdout) : decode(run.stdout), expected);
   }
-  const bad = spawnSync(process.execPath, [cli, "contracts", "--pm-root", pmRoot, "--audience", "typo"], { cwd, env: childEnvironment(env), encoding: "utf8" });
+  const bad = runNodeFixture([cli, "contracts", "--pm-root", pmRoot, "--audience", "typo"], cwd, env);
   assert.equal(bad.status, 1);
   assert.equal(JSON.parse(bad.stderr).error.code, "invalid_audience");
   assert.ok(JSON.parse(bad.stderr).error.remedy);
-  const hostBad = spawnSync(process.execPath, [pm, "--path", pmRoot, "changelog", "contracts", "--audience", "typo"], { cwd, env: childEnvironment(env), encoding: "utf8" });
+  const hostBad = runNodeFixture([pm, "--path", pmRoot, "changelog", "contracts", "--audience", "typo"], cwd, env);
   assert.notEqual(hostBad.status, 0);
   assert.match(hostBad.stderr, /invalid_audience/);
-  const activation = await activateExtensionForTest(extension, { name: "pm-changelog", capabilities: ["commands", "schema", "importers", "renderers"] });
+  const activation = await activateChangelogFixture(extension);
   assert.deepEqual(activation.failed, []);
   for (const json of [false, true]) {
-    const result = await runRegisteredCommandForTest(activation.commands, { command: "changelog contracts", pmRoot, global: { json } });
-    const output = (result.result as { output: string }).output;
-    assert.deepEqual(json ? JSON.parse(output) : decode(output), expected);
+    assert.deepEqual(await readRegisteredReport(activation.commands, { command: "changelog contracts", pmRoot, global: { json } }, json), expected);
   }
-  const writes: string[] = [];
-  t.mock.method(process.stdout, "write", (chunk: string | Uint8Array) => { writes.push(String(chunk)); return true; });
+  const writes = captureStdout(t);
   await cliTestSurface.main(["contracts", "--pm-root", pmRoot, "--format", "json"]);
   assert.deepEqual(JSON.parse(writes.pop()!), expected);
   await runAudienceContractsCli(["--pm-root", pmRoot, "--json"]);

@@ -1,27 +1,24 @@
+import { activateCorrectionFixture, correctionEnvironment, viewCorrectionFixture } from "./support/correction-fixture.ts";
+import { hostedMilestoneMarkdown, reportEntrypoints, runNodeFixture } from "./support/cli-fixture.ts";
+import { createLegacyClaimFixture, trackerFixture, declareFixtureStatuses } from "./support/tracker-fixture.ts";
+import { installBuiltExtension } from "./support/installed-extension.ts";
 import { testDepth } from "./support/depth.ts";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { childEnvironment } from "./support/child-environment.ts";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import test from "node:test";
 import { decode, encode } from "@toon-format/toon";
-import { PmClient, readSettings, resolveRuntimeStatusRegistry, runCreate, runInit, schemaAddStatus } from "@unbrained/pm-cli/sdk";
+import { PmClient, readSettings, resolveRuntimeStatusRegistry, runCreate, schemaAddStatus } from "@unbrained/pm-cli/sdk";
 import type { RuntimeStatusRegistry } from "@unbrained/pm-cli/sdk";
-import { activateExtensionForTest, runRegisteredCommandForTest } from "@unbrained/pm-cli/sdk/testing";
+import { runRegisteredCommandForTest } from "@unbrained/pm-cli/sdk/testing";
 import extension from "../src/extension.ts";
 import { appendReleaseCorrection, createChangelog, createReleaseMilestone, DirectoryReleaseMilestoneStore, explainChangelogSelection, formatReleaseCorrectionView, parseReleaseMilestone, readReleaseCorrectionView, readReleaseMilestones, readTrackerReleaseSnapshot, resolveTrackerReleaseHistory, resolveTrackerReleaseLedger } from "../src/index.ts";
 import type { ReleaseMilestone, TrackerReleaseSnapshot } from "../src/index.ts";
 
 /** Real tracker with a draft capture followed by publication under a custom done role. */
 async function publication(t: { after(fn: () => void): void }, seedCorrection = true) {
-  const cwd = mkdtempSync(join(tmpdir(), "pm-frozen-roles-"));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  const root = join(cwd, ".agents/pm");
-  await runInit("freeze", { path: root }, { defaults: true, agentGuidance: "skip" });
-  await schemaAddStatus("mutable_draft", { role: ["active"] }, { pmRoot: root });
-  await schemaAddStatus("mutable_done", { role: ["terminal", "terminal_done"] }, { pmRoot: root });
+  const { cwd, root } = await trackerFixture(t, "pm-frozen-roles-", "freeze");
+  await declareFixtureStatuses(root, "mutable_draft", "mutable_done");
   await runCreate({ id: "freeze-claim", title: "Unpublished draft", type: "Feature", status: "mutable_draft", createMode: "progressive", unset: ["parent", "goal", "objective", "sprint", "release"] }, { path: root, author: "fixture" });
   const client = new PmClient({ pmRoot: root, author: "fixture" });
   const store = new DirectoryReleaseMilestoneStore(root);
@@ -111,7 +108,7 @@ test("publication eligibility is validated and fingerprint-bound; released schem
     assert.doesNotMatch(createChangelog(resolveTrackerReleaseHistory(captures, [], registry)).markdown, /Legacy draft/);
   }
   assert.equal(JSON.stringify(legacy), legacyBytes);
-  await runCreate({ id: "old-claim", title: "Legacy released wording", type: "Feature", status: "closed", closeReason: "Delivered", createMode: "progressive", unset: ["parent", "goal", "objective", "sprint", "release"] }, { path: root, author: "fixture" });
+  await createLegacyClaimFixture(root, "fixture", "old-claim", "Legacy released wording");
   const legacyStore = new DirectoryReleaseMilestoneStore(join(root, "legacy-storage"));
   for (const capture of legacy) await legacyStore.publish(capture.name, capture);
   const legacyView = await readReleaseCorrectionView(root, "legacy-v2", "old-claim", { milestones: legacyStore });
@@ -164,23 +161,17 @@ test("live selection uses current roles while frozen selection and explicit filt
 test("standalone and host JSON/TOON views and generation survive registry edits without git", async (t) => {
   const { cwd, root, client, request } = await publication(t);
   const before = await readReleaseCorrectionView(root, "v2", "freeze-claim");
-  const extensionRoot = join(root, "extensions/pm-changelog"); mkdirSync(extensionRoot, { recursive: true });
-  cpSync(resolve("dist"), join(extensionRoot, "dist"), { recursive: true });
-  cpSync(resolve("manifest.json"), join(extensionRoot, "manifest.json"));
-  writeFileSync(join(extensionRoot, "package.json"), JSON.stringify({ type: "module" }));
-  symlinkSync(resolve("node_modules"), join(extensionRoot, "node_modules"), "junction");
+  installBuiltExtension(root);
   await roles(root, true);
-  const noGit = join(cwd, "bin"); mkdirSync(noGit);
-  const env = { ...process.env, PATH: noGit, PM_PATH: root, PM_AUTHOR: "fixture", PM_GLOBAL_PATH: join(cwd, "global"), GIT_CEILING_DIRECTORIES: dirname(cwd), DO_NOT_TRACK: "1" };
+  const env = correctionEnvironment(cwd, root, "fixture");
   const file = join(cwd, "correction.json"); writeFileSync(file, JSON.stringify(request));
-  const activation = await activateExtensionForTest(extension, { name: "pm-changelog", capabilities: ["commands", "schema", "importers", "renderers"] });
-  assert.deepEqual(activation.failed, []);
+  const activation = await activateCorrectionFixture(extension);
   for (const format of ["json", "toon"] as const) {
-    for (const command of [[resolve("dist/cli.js"), "corrections", "--pm-root", root], [resolve("node_modules/@unbrained/pm-cli/dist/cli.js"), "--path", root, "changelog", "corrections"]]) {
-      const view = spawnSync(process.execPath, [...command, "view", "--release", "v2", "--item", "freeze-claim", "--format", format], { cwd, env: childEnvironment(env), encoding: "utf8" });
+    for (const command of reportEntrypoints(root, "corrections")) {
+      const view = viewCorrectionFixture(command, cwd, env, "v2", "freeze-claim", format);
       assert.equal(view.status, 0, view.stderr);
       assert.deepEqual(format === "json" ? JSON.parse(view.stdout) : decode(view.stdout), before);
-      const replay = spawnSync(process.execPath, [...command, "append", "--input", file, "--format", format], { cwd, env: childEnvironment(env), encoding: "utf8" });
+      const replay = runNodeFixture([...command, "append", "--input", file, "--format", format], cwd, env);
       assert.equal(replay.status, 0, replay.stderr);
       assert.equal((format === "json" ? JSON.parse(replay.stdout) : decode(replay.stdout) as { changed: boolean }).changed, false);
     }
@@ -188,9 +179,8 @@ test("standalone and host JSON/TOON views and generation survive registry edits 
     assert.ok(host.result && typeof host.result === "object" && "output" in host.result && typeof host.result.output === "string");
     assert.deepEqual(format === "json" ? JSON.parse(host.result.output) : decode(host.result.output), before);
   }
-  const output = spawnSync(process.execPath, [resolve("dist/cli.js"), "--milestones", "--pm-root", root, "--stdout"], { cwd, env: childEnvironment(env), encoding: "utf8" });
+  const output = runNodeFixture([resolve("dist/cli.js"), "--milestones", "--pm-root", root, "--stdout"], cwd, env);
   assert.equal(output.status, 0, output.stderr); assert.match(output.stdout, /Published v2 wording/); assert.doesNotMatch(output.stdout, /Unpublished draft/);
-  const host = await runRegisteredCommandForTest(activation.commands, { command: "changelog generate", pmRoot: root, options: { milestones: true, stdout: true } });
-  assert.ok(host.result && typeof host.result === "object" && "changelog" in host.result); assert.equal(host.result.changelog, output.stdout);
+  const host = await hostedMilestoneMarkdown(activation.commands, root); assert.equal(host, output.stdout);
   assert.equal((await client.notes("freeze-claim")).count, 1);
 });

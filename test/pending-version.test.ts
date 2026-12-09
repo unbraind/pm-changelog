@@ -1,9 +1,10 @@
+import { scratchDirectory } from "./support/scratch.ts";
+import { fixtureGitIdentity } from "./git-fixture.ts";
 import { testDepth } from "./support/depth.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { childEnvironment } from "./support/child-environment.ts";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { PmClient, runCreate, runInit } from "@unbrained/pm-cli/sdk";
@@ -46,10 +47,14 @@ test("seeded release histories emit the requested heading or fail before renderi
   assert.ok(passed > 0 && refused > 0);
 });
 
+/** Reserve input and output paths for requested-release refusal tests. */
+function requestedReleaseFiles(t: Parameters<typeof scratchDirectory>[0], prefix: string) {
+  const scratch = scratchDirectory(t, prefix);
+  return { input: join(scratch, "input.json"), output: join(scratch, "CHANGELOG.md") };
+}
+
 test("all CLI output modes refuse an absent requested release before side effects", async (t) => {
-  const scratch = mkdtempSync(join(tmpdir(), "pm-requested-release-"));
-  t.after(() => rmSync(scratch, { recursive: true, force: true }));
-  const input = join(scratch, "input.json"), output = join(scratch, "CHANGELOG.md");
+  const { input, output } = requestedReleaseFiles(t, "pm-requested-release-");
   writeFileSync(input, JSON.stringify({ items: [
     { id: "old", title: "Already shipped", status: "closed", type: "Task", release: "2026.10.28" },
     { id: "open", title: "Not delivered", status: "open", type: "Task" },
@@ -77,9 +82,7 @@ test("all CLI output modes refuse an absent requested release before side effect
 });
 
 test("--no-pending-release without --all-release-tags still refuses a missing requested release", async (t) => {
-  const scratch = mkdtempSync(join(tmpdir(), "pm-requested-release-optout-"));
-  t.after(() => rmSync(scratch, { recursive: true, force: true }));
-  const input = join(scratch, "input.json"), output = join(scratch, "CHANGELOG.md");
+  const { input, output } = requestedReleaseFiles(t, "pm-requested-release-optout-");
   writeFileSync(input, JSON.stringify({ items: [{ id: "old", title: "Already shipped", status: "closed", type: "Task", release: "1" }] }));
   writeFileSync(output, "# Changelog\n\n## 1 - 2026-10-01\n\nsentinel\n");
   // Single-version mode has no pending window to suppress, so replace mode must not rewrite the file to its title.
@@ -89,8 +92,7 @@ test("--no-pending-release without --all-release-tags still refuses a missing re
 });
 
 test("real non-git tracker permits delivered unassigned work and diagnoses still-open work", async (t) => {
-  const scratch = mkdtempSync(join(tmpdir(), "pm-release-nogit-"));
-  t.after(() => rmSync(scratch, { recursive: true, force: true }));
+  const scratch = scratchDirectory(t, "pm-release-nogit-");
   const pmRoot = join(scratch, ".agents/pm");
   await runInit("release-fixture", { path: pmRoot }, { defaults: true, agentGuidance: "skip" });
   await runCreate({ id: "release-open", title: "Fix delivery", type: "Task", createMode: "progressive", unset: ["parent", "release", "goal", "sprint", "objective"] }, { path: pmRoot, author: "release-test" });
@@ -108,16 +110,25 @@ test("real non-git tracker permits delivered unassigned work and diagnoses still
   assert.match(String(accepted.stdout), /Fix delivery/);
 });
 
-test("pending --stdout --limit 1 never substitutes the latest existing Git release", (t) => {
-  const scratch = mkdtempSync(join(tmpdir(), "pm-release-history-"));
-  t.after(() => rmSync(scratch, { recursive: true, force: true }));
-  const gitEnv = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "Fixture", GIT_AUTHOR_EMAIL: "fixture@example.invalid", GIT_COMMITTER_NAME: "Fixture", GIT_COMMITTER_EMAIL: "fixture@example.invalid", GIT_AUTHOR_DATE: "2026-10-28T12:00:00Z", GIT_COMMITTER_DATE: "2026-10-28T12:00:00Z" };
-  for (const args of [["init"], ["-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "fixture"], ["tag", "v2026.10.28"]]) {
+/** Stage the previous release and emit the shared historical item input. */
+function stageRequestedReleaseHistory(scratch: string, gitEnv: NodeJS.ProcessEnv, subjects: string[]): string {
+  const commands = [["init"]];
+  for (const [index, subject] of subjects.entries()) {
+    commands.push(["-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", subject], ["tag", `v2026.10.${28 + index}`]);
+  }
+  for (const args of commands) {
     const result = spawnSync("git", args, { cwd: scratch, env: childEnvironment(gitEnv), encoding: "utf8" });
     assert.equal(result.status, 0, result.stderr);
   }
   const input = join(scratch, "items.json");
   writeFileSync(input, JSON.stringify({ items: [{ id: "old", title: "Old delivery", status: "closed", type: "Task", release: "2026.10.28", closed_at: "2026-10-28T10:00:00Z" }] }));
+  return input;
+}
+
+test("pending --stdout --limit 1 never substitutes the latest existing Git release", (t) => {
+  const scratch = scratchDirectory(t, "pm-release-history-");
+  const gitEnv = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", ...fixtureGitIdentity, GIT_AUTHOR_DATE: "2026-10-28T12:00:00Z", GIT_COMMITTER_DATE: "2026-10-28T12:00:00Z" };
+  const input = stageRequestedReleaseHistory(scratch, gitEnv, ["fixture"]);
   const args = [resolve("src/cli.ts"), "--input", input, "--all-release-tags", "--version", "2026.10.29", "--date-from-version", "--stdout", "--limit", "1"];
   const refused = spawnSync(process.execPath, args, { cwd: scratch, env: childEnvironment(gitEnv), encoding: "utf8" });
   assert.equal(refused.status, 1, refused.stderr);
@@ -133,16 +144,10 @@ test("pending --stdout --limit 1 never substitutes the latest existing Git relea
 });
 
 test("--no-pending-release never excuses a tagged requested version without notes", (t) => {
-  const scratch = mkdtempSync(join(tmpdir(), "pm-release-tagged-"));
-  t.after(() => rmSync(scratch, { recursive: true, force: true }));
-  const gitEnv = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "Fixture", GIT_AUTHOR_EMAIL: "fixture@example.invalid", GIT_COMMITTER_NAME: "Fixture", GIT_COMMITTER_EMAIL: "fixture@example.invalid" };
+  const scratch = scratchDirectory(t, "pm-release-tagged-");
+  const gitEnv = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", ...fixtureGitIdentity };
   // Both versions are tagged, so there is no pending window to suppress; only 2026.10.28 has notes.
-  for (const args of [["init"], ["-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "first"], ["tag", "v2026.10.28"], ["-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "second"], ["tag", "v2026.10.29"]]) {
-    const result = spawnSync("git", args, { cwd: scratch, env: childEnvironment(gitEnv), encoding: "utf8" });
-    assert.equal(result.status, 0, result.stderr);
-  }
-  const input = join(scratch, "items.json");
-  writeFileSync(input, JSON.stringify({ items: [{ id: "old", title: "Old delivery", status: "closed", type: "Task", release: "2026.10.28", closed_at: "2026-10-28T10:00:00Z" }] }));
+  const input = stageRequestedReleaseHistory(scratch, gitEnv, ["first", "second"]);
   const refused = spawnSync(process.execPath, [resolve("src/cli.ts"), "--input", input, "--all-release-tags", "--no-pending-release", "--version", "2026.10.29", "--date-from-version", "--stdout", "--limit", "1"], { cwd: scratch, env: childEnvironment(gitEnv), encoding: "utf8" });
   assert.equal(refused.status, 1, refused.stdout);
   assert.equal(refused.stdout, "", "the 2026.10.28 section must not stand in for the tagged 2026.10.29");
@@ -150,8 +155,7 @@ test("--no-pending-release never excuses a tagged requested version without note
 });
 
 test("500 random item histories satisfy the requested-heading-or-command-failure property", async (t) => {
-  const scratch = mkdtempSync(join(tmpdir(), "pm-release-property-"));
-  t.after(() => rmSync(scratch, { recursive: true, force: true }));
+  const scratch = scratchDirectory(t, "pm-release-property-");
   const input = join(scratch, "history.json");
   let seed = 0x291029, output = "", passed = 0, refused = 0;
   const random = (): number => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return seed >>> 8; };

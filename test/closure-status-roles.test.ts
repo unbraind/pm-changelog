@@ -1,27 +1,26 @@
+import { activateChangelogFixture, noGitEnvironment, runNodeFixture } from "./support/cli-fixture.ts";
+import { trackerFixture } from "./support/tracker-fixture.ts";
+import { installBuiltExtension } from "./support/installed-extension.ts";
 import { testDepth } from "./support/depth.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { childEnvironment } from "./support/child-environment.ts";
-import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import test from "node:test";
 import { decode, encode } from "@toon-format/toon";
-import { PmClient, normalizeStatusInput, readSettings, resolveRuntimeStatusRegistry, listAllComplete, runCreate, runInit, runWithActiveExtensions, schemaAddStatus } from "@unbrained/pm-cli/sdk";
-import { activateExtensionForTest, runRegisteredCommandForTest } from "@unbrained/pm-cli/sdk/testing";
+import { PmClient, normalizeStatusInput, readSettings, resolveRuntimeStatusRegistry, listAllComplete, runCreate, runWithActiveExtensions, schemaAddStatus } from "@unbrained/pm-cli/sdk";
+import { runRegisteredCommandForTest } from "@unbrained/pm-cli/sdk/testing";
 import extension from "../src/extension.ts";
 import { appendReleaseCorrection, auditChangelogClaims, buildAudienceContracts, buildChangelogDocument, buildConsumerUpgrades, createChangelog, createChangelogSummary, createReleaseMilestone, DirectoryReleaseMilestoneStore, explainChangelogSelection, formatAudienceContracts, formatConsumerUpgrades, lintChangelogEntries, parseReleaseMilestone, readAudienceContracts, readConsumerUpgrades, readReleaseCorrectionView, readTrackerReleaseSnapshot, resolveTrackerReleaseHistory, suggestSemver } from "../src/index.ts";
 import { countNonChangeClosures, isNonChangeClosure, needsNeutralClosure } from "../src/closure-policy.ts";
 import { suggestSemverForItems } from "../src/generator.ts";
-import type { GenerateChangelogOptions, PmItem } from "../src/index.ts";
+import type { GenerateChangelogOptions } from "../src/index.ts";
 import type { RuntimeStatusRegistry } from "@unbrained/pm-cli/sdk";
 
 /** Create native rows through the SDK with explicit scope and a deliberately misleading vocabulary. */
 async function fixture(t: { after(fn: () => void): void }) {
-  const cwd = mkdtempSync(join(tmpdir(), "pm-closure-roles-"));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  const root = join(cwd, ".agents/pm");
-  await runInit("role", { path: root }, { defaults: true, agentGuidance: "skip" });
+  const { cwd, root } = await trackerFixture(t, "pm-closure-roles-", "role");
   await schemaAddStatus("delivered", { role: ["terminal", "terminal_done"], alias: ["landed_alias", "constructor"] }, { pmRoot: root });
   await schemaAddStatus("closed_active", { role: ["active"] }, { pmRoot: root });
   await schemaAddStatus("closed_blocked", { role: ["blocked"] }, { pmRoot: root });
@@ -36,9 +35,7 @@ async function fixture(t: { after(fn: () => void): void }) {
     { id: "role-canceled", title: "Canceled work", status: "closed_canceled", reason: "Duplicate", breaking: false },
   ];
   const client = new PmClient({ pmRoot: root, author: "fixture" });
-  const extensionRoot = join(root, "extensions/pm-changelog"); mkdirSync(extensionRoot, { recursive: true });
-  cpSync(resolve("dist"), join(extensionRoot, "dist"), { recursive: true }); cpSync(resolve("manifest.json"), join(extensionRoot, "manifest.json"));
-  writeFileSync(join(extensionRoot, "package.json"), JSON.stringify({ type: "module" })); symlinkSync(resolve("node_modules"), join(extensionRoot, "node_modules"), "junction");
+  installBuiltExtension(root);
   await runWithActiveExtensions({ path: root }, async () => {
     for (const row of cases) {
       await runCreate({ id: row.id, title: row.title, type: "Issue", status: row.status, closeReason: row.reason, createMode: "progressive", release: "2.0.0", tags: row.breaking ? "breaking" : undefined,
@@ -173,12 +170,11 @@ function hostValue(value: unknown): unknown {
 
 test("host and standalone generation, export, summary, audit, contracts and upgrades agree without git", async (t) => {
   const { cwd, root, capture, items } = await fixture(t);
-  const noGit = join(cwd, "bin"); mkdirSync(noGit);
-  const env = { ...process.env, PATH: noGit, PM_PATH: root, PM_AUTHOR: "fixture", PM_GLOBAL_PATH: join(cwd, "global"), GIT_CEILING_DIRECTORIES: dirname(cwd), DO_NOT_TRACK: "1" };
-  const activation = await activateExtensionForTest(extension, { name: "pm-changelog", capabilities: ["commands", "schema", "importers", "renderers"] }); assert.deepEqual(activation.failed, []);
+  const env = noGitEnvironment(cwd, { ...process.env, PM_PATH: root, PM_AUTHOR: "fixture" });
+  const activation = await activateChangelogFixture(extension); assert.deepEqual(activation.failed, []);
   for (const milestones of [false, true]) {
     for (const mode of [["--changelog-json", "--suggest-semver", "--breaking-changes"], ["--summary", "--format", "json"], ["--suggest-semver", "--explain"]]) {
-      const result = spawnSync(process.execPath, [resolve("dist/cli.js"), "--pm-root", root, ...(milestones ? ["--milestones"] : []), ...mode], { cwd, env: childEnvironment(env), encoding: "utf8" });
+      const result = runNodeFixture([resolve("dist/cli.js"), "--pm-root", root, ...(milestones ? ["--milestones"] : []), ...mode], cwd, env);
       assert.equal(result.status, 0, result.stderr);
       const output = JSON.parse(result.stdout) as unknown;
       assert.doesNotMatch(JSON.stringify(output), /Omitted duplicate/);
@@ -200,7 +196,7 @@ test("host and standalone generation, export, summary, audit, contracts and upgr
     assert.equal(document.item_count, 2); assert.equal(document.excluded_non_change_count, 2);
     assert.doesNotMatch(JSON.stringify(document), /Omitted duplicate/); assert.match(JSON.stringify(document), /Closed: Investigation ended/);
   }
-  const defaults = spawnSync(process.execPath, [resolve("dist/cli.js"), "--input", inputPath, "--changelog-json"], { cwd, env: childEnvironment(env), encoding: "utf8" });
+  const defaults = runNodeFixture([resolve("dist/cli.js"), "--input", inputPath, "--changelog-json"], cwd, env);
   assert.equal(defaults.status, 0, defaults.stderr); assert.equal(JSON.parse(defaults.stdout).item_count, 0);
   const exported = hostValue((await runRegisteredCommandForTest(activation.commands, { command: "changelog export", pmRoot: root, options: { format: "json" } })).result) as { item_count: number; excluded_non_change_count: number; markdown: string };
   assert.equal(exported.item_count, 2); assert.equal(exported.excluded_non_change_count, 2); assert.doesNotMatch(exported.markdown, /Omitted duplicate/);

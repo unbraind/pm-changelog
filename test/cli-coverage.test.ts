@@ -1,3 +1,5 @@
+import { captureConsoleErrors, captureStdout } from "./support/cli-fixture.ts";
+import { completeListAllEnvelope } from "./support/complete-envelope.ts";
 /** Exercises the public CLI in-process so V8 attributes behavior to cli.ts. */
 
 import assert from "node:assert/strict";
@@ -12,28 +14,14 @@ import { runCreate, runInit } from "@unbrained/pm-cli/sdk";
 import { cliTestSurface, runCliEntry } from "../src/cli.ts";
 
 /** Stable closed-item input shared by in-process CLI cases. */
-const INPUT_DOCUMENT = JSON.stringify({
-  // A real canonical whole-tracker list envelope carries a completeness receipt;
-  // the strict reader refuses answers without one, so the fake runner output must
-  // match the real shape. The permissive --input/--stdin paths accept it too.
-  count: 1,
-  total: 1,
-  truncated: false,
-  has_more: false,
-  next_cursor: null,
-  filters: { status: "all", strict_read: true, no_truncate: true },
-  projection: { mode: "full", fields: null },
-  completeness: { status: "complete", unreadable_item_count: 0, unreadable_directory_count: 0 },
-  omission_receipt: { has_omissions: false, omitted_field_group_count: 0, omitted_field_groups: [] },
-  items: [{
+const INPUT_DOCUMENT = JSON.stringify(completeListAllEnvelope([{
     id: "pmc-covered",
     title: "Add covered behavior",
     status: "closed",
     type: "Feature",
     tags: ["feature"],
     updated_at: "2026-08-07T00:00:00Z",
-  }],
-});
+  }]));
 
 /** Creates an isolated fixture and registers deterministic cleanup. */
 function fixture(t: TestContext): { directory: string; input: string } {
@@ -128,24 +116,22 @@ test("in-process main renders summary, document, semver, and markdown modes", as
     writes.push(String(chunk));
     return true;
   });
-  t.mock.method(console, "error", (...values: unknown[]) => {
-    errors.push(values.map(String).join(" "));
-  });
+  captureConsoleErrors(t, errors);
   await cliTestSurface.main(["--input", input, "--summary", "--format", "json", "--explain"]);
   assert.match(writes.join(""), /"selection_report"/);
-  writes.length = 0;
+  writes.splice(0);
   await cliTestSurface.main(["--input", input, "--summary", "--explain"]);
   assert.match(writes.join(""), /\[Unreleased\].*Add covered behavior.*pmc-covered/);
   assert.match(errors.join("\n"), /Selection report: input=1 visible=1/);
-  writes.length = 0;
-  errors.length = 0;
+  writes.splice(0);
+  errors.splice(0);
   await cliTestSurface.main(["--input", input, "--changelog-json"]);
   assert.match(writes.join(""), /"releases"/);
-  writes.length = 0;
+  writes.splice(0);
   await cliTestSurface.main(["--input", input, "--suggest-semver", "--explain"]);
   assert.match(writes.join(""), /"bump"/);
   assert.match(writes.join(""), /"selection_report"/);
-  writes.length = 0;
+  writes.splice(0);
   await cliTestSurface.main(["--input", input, "--stdout", "--mode", "prepend", "--output", join(directory, "missing.md")]);
   assert.match(writes.join(""), /# Changelog/);
 });
@@ -216,7 +202,7 @@ test("real tracker CLI preserves JSON aliases, date fallback, bounded file diffs
   const exitCode = process.exitCode;
   t.mock.method(process.stdout, "write", (chunk: string | Uint8Array) => { writes.push(String(chunk)); return true; });
   t.mock.method(process.stderr, "write", (chunk: string | Uint8Array) => { errors.push(String(chunk)); return true; });
-  t.mock.method(console, "error", (...values: unknown[]) => { errors.push(values.map(String).join(" ")); });
+  captureConsoleErrors(t, errors);
   try {
     await cliTestSurface.main(["--pm-root", pmRoot, "--pm-cwd", directory, "--version", "1.0.0", "--date-fallback", "2026-11-01", "--stdout", "--format", "json", "--explain", "--status", "closed", "--exclude-tag", "omitted", "--include-links", "--no-dependency-updates"]);
     const document = JSON.parse(writes.join(""));
@@ -229,14 +215,14 @@ test("real tracker CLI preserves JSON aliases, date fallback, bounded file diffs
     assert.equal(process.exitCode, 1);
     assert.match(errors.join("\n"), /diff truncated:/);
     assert.equal(readFileSync(output, "utf8"), before);
-    writes.length = 0;
-    errors.length = 0;
+    writes.splice(0);
+    errors.splice(0);
     await cliTestSurface.main(["--pm-root", pmRoot, "--pm-cwd", directory, "--stdout", "--explain"]);
     assert.match(writes.join(""), /Delivered output policy/);
     assert.match(errors.join("\n"), /Selection report: input=1 visible=1/);
     await assert.rejects(cliTestSurface.main(["corrections", "--unsupported-correction-flag"]), { code: "correction_invalid" });
     await assert.rejects(cliTestSurface.main(["drift", "--unsupported-drift-flag"]), { code: "invalid_drift_options" });
-    errors.length = 0;
+    errors.splice(0);
     process.exitCode = undefined;
     assert.equal(await runCliEntry([process.execPath, fileURLToPath(new URL("../src/cli.ts", import.meta.url)), "--unknown-output-option"]), true);
     assert.equal(process.exitCode, 1);
@@ -379,11 +365,7 @@ test("entry guard rejects imports and accepts the real script path", async (t) =
     }
     throw error;
   }
-  const writes: string[] = [];
-  t.mock.method(process.stdout, "write", (chunk: string | Uint8Array) => {
-    writes.push(String(chunk));
-    return true;
-  });
+  const writes = captureStdout(t);
   assert.equal(await runCliEntry([
     "node",
     alias,

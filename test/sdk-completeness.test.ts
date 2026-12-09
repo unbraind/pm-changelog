@@ -1,22 +1,16 @@
+import { fullProjectionFixture } from "./support/full-projection-fixture.ts";
 /** Exercise complete-list certification and fresh history verification on a real non-git tracker. */
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { childEnvironment } from "./support/child-environment.ts";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import test from "node:test";
 import { listAllComplete, listMutationEvents, readHistoryEntries, verifyHistoryEntries } from "@unbrained/pm-cli/sdk";
 import { IncompleteListAllError, parseListAllItemsJson, parsePmItemsJson, readPmItems } from "../src/generator.ts";
 
 test("SDK whole-corpus certification rejects contradictory receipts before changelog writes", async (t) => {
-  const directory = mkdtempSync(join(tmpdir(), "pm-changelog-sdk-"));
-  t.after(() => rmSync(directory, { recursive: true, force: true }));
-  const pmRoot = join(directory, ".agents", "pm");
-  const pm = join(process.cwd(), "node_modules", "@unbrained", "pm-cli", "dist", "cli.js");
-  const env = { ...process.env, PM_PATH: pmRoot, PM_GLOBAL_PATH: join(directory, "global-pm"),
-    DO_NOT_TRACK: "1", PM_AUTHOR: "fixture-agent", GIT_CEILING_DIRECTORIES: dirname(directory) };
-  execFileSync(process.execPath, [pm, "init", "--id-prefix", "fixture", "--no-merge-fence"], { cwd: directory, env: childEnvironment(env) });
+  const { directory, pmRoot, pm, env } = fullProjectionFixture(t, "pm-changelog-sdk-", true);
   execFileSync(process.execPath, [pm, "create", "--id", "retained", "--type", "Feature",
     "--title", "Synthetic retained change", "--create-mode", "progressive"], { cwd: directory, env: childEnvironment(env) });
   const complete = await listAllComplete({}, { cwd: directory, pmRoot, noExtensions: true });

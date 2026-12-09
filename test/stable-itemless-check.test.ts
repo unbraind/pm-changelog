@@ -1,3 +1,4 @@
+import { gitFixtureDirectory, commitDatedFixture, fixtureGitIdentity, textGitFixture, addGitTagAlias, fixtureEnvironment, initGitFixture, removeGitFixture } from "./git-fixture.ts";
 import { testDepth } from "./support/depth.ts";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -11,7 +12,6 @@ import { buildChangelogDocument, createChangelog, createChangelogSummary, explai
 import { cliTestSurface } from "../src/cli.ts";
 import { visibleChangelogItems } from "../src/generator.ts";
 import type { GenerateChangelogOptions, PmItem } from "../src/index.ts";
-import { addGitTagAlias, fixtureEnvironment, initGitFixture, removeGitFixture } from "./git-fixture.ts";
 
 /** A reproducible PRNG makes random histories replayable without another dependency. */
 function random(seed: number): () => number {
@@ -37,11 +37,11 @@ test("property: publishing release tags preserves empty and item-bearing random 
   const dir = mkdtempSync(join(tmpdir(), "pm-stable-tags-"));
   t.after(() => removeGitFixture(dir));
   initGitFixture(dir);
-  const env = { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "Fixture", GIT_COMMITTER_NAME: "Fixture", GIT_AUTHOR_EMAIL: "fixture@example.invalid", GIT_COMMITTER_EMAIL: "fixture@example.invalid" };
-  const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, env: childEnvironment(env), encoding: "utf8", stdio: "pipe" }).trim();
+  const env = { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", ...fixtureGitIdentity, };
+  const git = textGitFixture(dir, env);
   /** Commit with a fixed release boundary, independent of the wall clock. */
   const commit = (timestamp: string) => {
-    execFileSync("git", ["-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "docs: fixture"], { cwd: dir, env: childEnvironment({ ...env, GIT_AUTHOR_DATE: timestamp, GIT_COMMITTER_DATE: timestamp }), stdio: "pipe" });
+    commitDatedFixture(dir, env, timestamp, "docs: fixture", ["-c", "commit.gpgsign=false"]);
     return git("rev-parse", "HEAD");
   };
   const historical = Array.from({ length: 5 }, (_, index) => commit(`2026-10-${String(index + 1).padStart(2, "0")}T10:00:00Z`));
@@ -122,7 +122,7 @@ test("mixed prerelease aliases preserve all release projections and the limited 
   initGitFixture(dir);
   const root = join(dir, ".agents/pm");
   await runInit("mixed", { path: root }, { defaults: true, agentGuidance: "skip" });
-  const env = { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_CEILING_DIRECTORIES: dirname(dir), GIT_AUTHOR_NAME: "Fixture", GIT_COMMITTER_NAME: "Fixture", GIT_AUTHOR_EMAIL: "fixture@example.invalid", GIT_COMMITTER_EMAIL: "fixture@example.invalid", GIT_AUTHOR_DATE: "2026-11-07T10:00:00Z", GIT_COMMITTER_DATE: "2026-11-07T10:00:00Z", DO_NOT_TRACK: "1" };
+  const env = { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_CEILING_DIRECTORIES: dirname(dir), ...fixtureGitIdentity, GIT_AUTHOR_DATE: "2026-11-07T10:00:00Z", GIT_COMMITTER_DATE: "2026-11-07T10:00:00Z", DO_NOT_TRACK: "1" };
   const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, env: childEnvironment(env), stdio: "pipe" });
   git("-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "fixture");
   for (const name of ["v2026.11.7-2", "2026.11.7", "2026.11.7-rc.1"]) git("tag", name);
@@ -183,10 +183,10 @@ test("dependency-only Unreleased occupies the same limited slot in every project
   const dir = mkdtempSync(join(tmpdir(), "pm-stable-dependency-slot-"));
   t.after(() => removeGitFixture(dir));
   initGitFixture(dir);
-  const env = { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "Fixture", GIT_COMMITTER_NAME: "Fixture", GIT_AUTHOR_EMAIL: "fixture@example.invalid", GIT_COMMITTER_EMAIL: "fixture@example.invalid" };
+  const env = { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", ...fixtureGitIdentity, };
   const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, env: childEnvironment(env), stdio: "pipe" });
   /** Give each commit a known release boundary instead of consulting the clock. */
-  const commit = (subject: string, timestamp: string) => execFileSync("git", ["-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", subject], { cwd: dir, env: childEnvironment({ ...env, GIT_AUTHOR_DATE: timestamp, GIT_COMMITTER_DATE: timestamp }), stdio: "pipe" });
+  const commit = (subject: string, timestamp: string) => commitDatedFixture(dir, env, timestamp, subject, ["-c", "commit.gpgsign=false"]);
   commit("docs: release", "2026-11-07T10:00:00Z");
   git("tag", "v2026.11.7");
   commit("chore(deps): bump example from 1 to 2 (#7)", "2026-11-07T11:00:00Z");
@@ -201,12 +201,17 @@ test("dependency-only Unreleased occupies the same limited slot in every project
   }
 });
 
+/** Make the tagged commit before adding case-only aliases in each test. */
+function tagAliasRepository(t: Parameters<typeof gitFixtureDirectory>[0], prefix: string, subject: string): string {
+  const directory = gitFixtureDirectory(t, prefix);
+  initGitFixture(directory);
+  commitDatedFixture(directory, fixtureEnvironment(), "2026-11-07T10:00:00Z", subject,
+    ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false"]);
+  return directory;
+}
+
 test("single-release mode resolves an uppercase V tag and bounds --until like all-tags mode", (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "pm-uppercase-release-tag-"));
-  t.after(() => removeGitFixture(dir));
-  initGitFixture(dir);
-  const env = { ...fixtureEnvironment(), GIT_AUTHOR_DATE: "2026-11-07T10:00:00Z", GIT_COMMITTER_DATE: "2026-11-07T10:00:00Z" };
-  execFileSync("git", ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "release"], { cwd: dir, stdio: "pipe", env: childEnvironment(env) });
+  const dir = tagAliasRepository(t, "pm-uppercase-release-tag-", "release");
   execFileSync("git", ["tag", "V2026.11.07"], { cwd: dir, stdio: "pipe", env: fixtureEnvironment() });
   const context = resolveReleaseContext({ cwd: dir, version: "2026.11.7", untilReleaseTag: true });
   assert.equal(context.releaseTag, "V2026.11.07");
@@ -216,11 +221,7 @@ test("single-release mode resolves an uppercase V tag and bounds --until like al
 });
 
 test("a later suffix-case alias on the same commit keeps the rendered release heading", (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "pm-suffix-case-alias-"));
-  t.after(() => removeGitFixture(dir));
-  initGitFixture(dir);
-  const env = { ...fixtureEnvironment(), GIT_AUTHOR_DATE: "2026-11-07T10:00:00Z", GIT_COMMITTER_DATE: "2026-11-07T10:00:00Z" };
-  execFileSync("git", ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "rc"], { cwd: dir, stdio: "pipe", env: childEnvironment(env) });
+  const dir = tagAliasRepository(t, "pm-suffix-case-alias-", "rc");
   execFileSync("git", ["tag", "v2026.11.7-rc.1"], { cwd: dir, stdio: "pipe", env: fixtureEnvironment() });
   const headings = () => resolveReleaseTagWindows({ cwd: dir }).map((window) => window.heading);
   const before = headings();

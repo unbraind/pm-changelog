@@ -1,4 +1,4 @@
-import { parseArgs } from "node:util";
+import { parseReportCliOptions } from "./report-cli-options.ts";
 import { resolvePmRoot } from "@unbrained/pm-cli/sdk";
 import { AgentContractDriftError, formatAgentContractDrift, parseAgentContractRange, readAgentContractDrift } from "./agent-contract-drift.ts";
 
@@ -19,10 +19,7 @@ export async function runAgentContractDriftCommand(pmRoot: string, options: Reco
 export async function runAgentContractDriftCli(args: string[]): Promise<void> {
   let values: Record<string, unknown>;
   try {
-    values = parseArgs({ args, options: {
-      "pm-root": { type: "string" }, from: { type: "string" }, to: { type: "string" },
-      format: { type: "string" }, json: { type: "boolean" }, help: { type: "boolean", short: "h" },
-    } }).values;
+    values = parseReportCliOptions(args, ["from", "to"]);
   } catch { throw new AgentContractDriftError("invalid_drift_options", "Run pm-changelog drift --from 1.0.0 --to 2.0.0 [--pm-root path] [--format toon|json] [--json]; text flags need values."); }
   if (values.help) {
     process.stdout.write("pm-changelog drift --from version --to version [--pm-root path] [--format toon|json] [--json] [-h|--help]\nIndex declared agent-behavior obligations over (from,to]; no prose inference, writes or git required.\n");

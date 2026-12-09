@@ -1,12 +1,13 @@
+import { unchangedHostReceipt } from "./support/cli-fixture.ts";
+import { initTrackerFixture } from "./support/tracker-fixture.ts";
+import { installBuiltExtension } from "./support/installed-extension.ts";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { childEnvironment } from "./support/child-environment.ts";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { devNull, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test, { type TestContext } from "node:test";
-import { decode } from "@toon-format/toon";
-import { runInit } from "@unbrained/pm-cli/sdk";
 import { diagnoseCheckDrift, classifyCheckDrift, isEntryReorder } from "../src/check-drift.ts";
 import { createUnifiedDiff } from "../src/diff.ts";
 import { writeChangelog } from "../src/generator.ts";
@@ -135,20 +136,15 @@ test("CRLF preserves historical rendering matches and reorder explanations", () 
 test("installed pm host accepts CRLF-only file checks in JSON and TOON", async (t) => {
   const { cwd, output } = fixture(t);
   const root = join(cwd, ".agents/pm");
-  await runInit("eol", { path: root }, { defaults: true, agentGuidance: "skip" });
-  const installed = join(root, "extensions/pm-changelog");
-  mkdirSync(installed, { recursive: true });
-  for (const file of ["dist", "package.json", "manifest.json"]) cpSync(resolve(file), join(installed, file), { recursive: true });
-  symlinkSync(resolve("node_modules"), join(installed, "node_modules"), "junction");
+  await initTrackerFixture("eol", root);
+  installBuiltExtension(root, true);
   const checkout = writeChangelog({ ...release, output }).markdown.replaceAll("\n", "\r\n");
   writeFileSync(output, checkout);
   for (const json of [false, true]) {
     const result = spawnSync(process.execPath, [resolve("node_modules/@unbrained/pm-cli/dist/cli.js"), "--pm-path", root,
       ...(json ? ["--json"] : []), "changelog", "generate", "--output", output, "--release-version", release.version,
       "--include-empty", "--no-dependency-updates", "--check"], { cwd, env: childEnvironment(childEnv), encoding: "utf8" });
-    assert.equal(result.status, 0, result.stderr);
-    const receipt = (json ? JSON.parse(result.stdout) : decode(result.stdout)) as { changed: boolean; classification?: string };
-    assert.equal(receipt.changed, false);
+    const receipt = unchangedHostReceipt(result, json);
     assert.equal(receipt.classification, undefined);
     assert.doesNotMatch(result.stderr, /Drift classification/);
     assert.equal(readFileSync(output, "utf8"), checkout);

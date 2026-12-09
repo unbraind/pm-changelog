@@ -1,4 +1,4 @@
-import { parseArgs } from "node:util";
+import { parseReportCliOptions } from "./report-cli-options.js";
 import { resolvePmRoot } from "@unbrained/pm-cli/sdk";
 import { parseChangeAudience } from "./audience-contracts.js";
 import { ConsumerUpgradeError, formatConsumerUpgrades, readConsumerUpgrades } from "./consumer-upgrades.js";
@@ -22,10 +22,7 @@ export async function runConsumerUpgradesCommand(pmRoot, options, json = false) 
 export async function runConsumerUpgradesCli(args) {
     let values;
     try {
-        values = parseArgs({ args, options: {
-                "pm-root": { type: "string" }, audience: { type: "string" }, from: { type: "string" }, to: { type: "string" },
-                format: { type: "string" }, json: { type: "boolean" }, help: { type: "boolean", short: "h" },
-            } }).values;
+        values = parseReportCliOptions(args, ["audience", "from", "to"]);
     }
     catch {
         throw new ConsumerUpgradeError("invalid_upgrade_options", "Run pm-changelog upgrades --audience operator --from 1.0.0 --to 4.0.0 [--pm-root path] [--format toon|json] [--json]. Text flags need values.");

@@ -46,6 +46,17 @@ Type-check:
 npm run check
 ```
 
+Run the canonical fleet ESLint and duplication checks:
+
+```bash
+npm run lint
+npm run duplication
+```
+
+Both launch the policies shipped by `pm-ops`. The duplication gate scans
+authored TypeScript at a 50-token minimum with a zero-duplicate threshold.
+`release:check` runs lint before duplication in every existing release-check CI lane.
+
 Run tests:
 
 ```bash

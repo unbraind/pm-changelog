@@ -1,8 +1,9 @@
+import { buildProofArchive, copyInstalledProofExtension, packedInstallArgs, pinnedProofHost } from "./packed-proof-fixture.ts";
 /** Verify one packed artifact through real npm/Bun consumers and non-Git trackers. */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { devNull, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { decode } from "@toon-format/toon";
@@ -10,7 +11,7 @@ import { runInit } from "@unbrained/pm-cli/sdk";
 
 const repository = resolve(import.meta.dirname, "..");
 const scratch = mkdtempSync(join(tmpdir(), "pm-markdown-consumers-"));
-const pinned = (JSON.parse(readFileSync(join(repository, "package.json"), "utf8")) as { devDependencies: Record<string, string> }).devDependencies["@unbrained/pm-cli"];
+const pinned = pinnedProofHost(repository);
 const env = { PATH: process.env.PATH, HOME: scratch, NPM_CONFIG_USERCONFIG: devNull, npm_config_userconfig: devNull,
   NPM_CONFIG_AUDIT: "false", NPM_CONFIG_FUND: "false", DO_NOT_TRACK: "1", GIT_CONFIG_GLOBAL: devNull,
   GIT_CONFIG_NOSYSTEM: "1", GIT_CEILING_DIRECTORIES: dirname(scratch) };
@@ -26,20 +27,15 @@ function run(binary: string, args: string[], cwd: string): string {
 }
 
 try {
-  run("npm", ["run", "build"], repository);
-  const packed = JSON.parse(run("npm", ["pack", "--ignore-scripts", "--json", "--pack-destination", scratch], repository)) as { filename: string }[];
-  assert.equal(packed.length, 1);
-  const archive = join(scratch, packed[0]!.filename);
+  const archive = buildProofArchive(run, repository, scratch);
   const sha512 = createHash("sha512").update(readFileSync(archive)).digest("hex");
   for (const installer of ["npm", "bun"]) {
     const cwd = join(scratch, installer);
     const root = join(cwd, ".agents/pm");
     await runInit("retention", { path: root }, { defaults: true, agentGuidance: "skip" });
     writeFileSync(join(cwd, "package.json"), JSON.stringify({ name: "retention-consumer", type: "module", version: "1.0.0" }));
-    run(installer, [installer === "npm" ? "install" : "add", "--ignore-scripts", archive, `@unbrained/pm-cli@${pinned}`], cwd);
-    const extension = join(root, "extensions/pm-changelog");
-    cpSync(join(cwd, "node_modules/pm-changelog"), extension, { recursive: true });
-    symlinkSync(join(cwd, "node_modules"), join(extension, "node_modules"), "junction");
+    run(installer, packedInstallArgs(installer, archive, pinned), cwd);
+    copyInstalledProofExtension(cwd, root);
     const output = join(cwd, "CHANGELOG.md");
     const cli = join(cwd, "node_modules/pm-changelog/dist/cli.js");
     const pm = join(cwd, "node_modules/@unbrained/pm-cli/dist/cli.js");

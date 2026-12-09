@@ -1,12 +1,15 @@
+import { captureCliDiagnostics } from "./support/cli-fixture.ts";
+import { trackerFixture, initTrackerFixture } from "./support/tracker-fixture.ts";
+import { installBuiltExtension } from "./support/installed-extension.ts";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { childEnvironment } from "./support/child-environment.ts";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import test from "node:test";
 import type { TestContext } from "node:test";
-import { listAllComplete, PmClient, PmCliError, redactUrlCredentialsInText, runCreate, runInit, runUpdate, schemaAddField } from "@unbrained/pm-cli/sdk";
+import { listAllComplete, PmClient, PmCliError, redactUrlCredentialsInText, runCreate, runUpdate, schemaAddField } from "@unbrained/pm-cli/sdk";
 import { activateExtensionForTest, runRegisteredCommandForTest } from "@unbrained/pm-cli/sdk/testing";
 import { buildConsumerUpgrades, readConsumerUpgrades } from "../src/consumer-upgrades.ts";
 import { createChangelog, HISTORICAL_RENDERING_VERSIONS, RENDERING_PROFILES, mergeChangelog, PREVIOUS_RENDERING_VERSION, resolveInstalledPmCommand, RENDERING_VERSION, writeChangelog } from "../src/generator.ts";
@@ -77,7 +80,7 @@ async function fixture(t: TestContext, extra: string | readonly string[] = "pm-c
   const cwd = mkdtempSync(join(tmpdir(), prefix));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const pmRoot = join(cwd, ".agents/pm");
-  await runInit("check", { path: pmRoot }, { defaults: true, agentGuidance: "skip" });
+  await initTrackerFixture("check", pmRoot);
   const add = async (id: string) => runCreate({ id, title: `Delivered ${id}`, type: "Task", status: "closed",
     closeReason: "Implemented the documented change", completedAt: "2026-11-01T00:00:00.000Z", createMode: "progressive" }, { path: pmRoot });
   await add("check-alpha");
@@ -87,6 +90,41 @@ async function fixture(t: TestContext, extra: string | readonly string[] = "pm-c
   const run = (extra: string[] = []) => spawnSync(process.execPath, [CLI, ...args, ...extra], { cwd, encoding: "utf8" });
   assert.equal(run().status, 0);
   return { cwd, pmRoot, output, args, run, add };
+}
+
+/** Publish the same dependency-only fixture with an explicit identity. */
+function publishDependencyFixture(cwd: string, env: NodeJS.ProcessEnv, output: string): void {
+  for (const args of [["add", output], ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.test",
+    "commit", "-m", "chore(deps): bump fixture from 1.0.0 to 1.1.0 (#1)"], ["tag", "v1.0.0"]]) {
+    execFileSync("git", args, { cwd, env: childEnvironment(env), stdio: "pipe" });
+  }
+}
+
+/** Install old empty-pending rendering over a freshly generated notes file. */
+function addLegacyEmptyPending(output: string, run: () => { status: number | null }, title: string): string {
+  rmSync(output);
+  assert.equal(run().status, 0);
+  const current = readFileSync(output, "utf8");
+  const heading = `# ${title}\n`;
+  assert.ok(current.startsWith(heading));
+  writeFileSync(output, current.replace(heading, heading + "\n## Unreleased\n\nNo changes.\n"));
+  return current;
+}
+
+/** Assert the newest equivalent historical profile, then expose its diagnostics. */
+function historicalRenderingReceipt(result: { status: number | null; stdout: string; stderr: string }) {
+  assert.equal(result.status, 1, result.stderr);
+  const receipt = JSON.parse(result.stdout) as { classification: string; compared_rendering_version: string; message: string };
+  assert.equal(receipt.classification, "rendering_changed");
+  assert.equal(receipt.compared_rendering_version, "2026.11.7", "newest equivalent historical rendering wins");
+  return receipt;
+}
+
+/** Require entry blocks to move intact before classifying drift as order-only. */
+function assertOnlyWholeEntriesReorder(before: string, wrong: string, correct: string): void {
+  assert.equal(isEntryReorder(before, wrong), false);
+  assert.equal(classifyCheckDrift(before, wrong, () => "previous"), "tracker_changed");
+  assert.equal(classifyCheckDrift(before, correct, () => before), "reorder_only");
 }
 
 test("applying each printed check remedy clears the next file check", async (t) => {
@@ -178,12 +216,7 @@ test("applying each printed check remedy clears the next file check", async (t) 
 
 /** Load the packaged extension through the pinned PM host in a disposable tracker. */
 function installFixtureExtension(pmRoot: string): void {
-  const installed = join(pmRoot, "extensions/pm-changelog");
-  mkdirSync(installed, { recursive: true });
-  cpSync(resolve("dist"), join(installed, "dist"), { recursive: true });
-  cpSync(resolve("manifest.json"), join(installed, "manifest.json"));
-  writeFileSync(join(installed, "package.json"), JSON.stringify({ type: "module" }));
-  symlinkSync(resolve("node_modules"), join(installed, "node_modules"), "junction");
+  installBuiltExtension(pmRoot);
 }
 
 test("real non-git tracker: a current-rendering reorder is tracker_changed and still exits 1", async (t) => {
@@ -319,16 +352,13 @@ test("in-process checks expose all three diagnoses on the same real tracker", as
   const f = await fixture(t, ["--item-ref-style", "toon", "--item-url-base", "https://example.test/items/"]);
   const original = readFileSync(f.output, "utf8");
   const entries = original.split("\n").filter((line) => line.startsWith("- "));
-  const stdout = process.stdout.write, stderr = process.stderr.write, exitCode = process.exitCode;
-  let captured = "";
-  process.stdout.write = ((chunk: string | Uint8Array) => { captured += chunk.toString(); return true; }) as typeof process.stdout.write;
-  process.stderr.write = (() => true) as typeof process.stderr.write;
+  const capture = captureCliDiagnostics();
   try {
     const check = async (extra: string[] = []) => {
-      captured = "";
+      capture.reset();
       await cliTestSurface.main([...f.args, "--output", f.output, "--check", "--json", "--no-check-diff", "--mode=prepend", ...extra]);
       assert.equal(process.exitCode, 1);
-      return JSON.parse(captured);
+      return JSON.parse(capture.text());
     };
     writeFileSync(f.output, original.replace(entries.join("\n"), [...entries].reverse().join("\n")));
     const reorder = await check();
@@ -342,9 +372,7 @@ test("in-process checks expose all three diagnoses on the same real tracker", as
     assert.equal(membership.classification, "tracker_changed");
     assert.equal(membership.drift.membership_changed, true);
     assert.equal(membership.regeneration_command, undefined);
-  } finally {
-    process.stdout.write = stdout; process.stderr.write = stderr; process.exitCode = exitCode;
-  }
+  } finally { capture.restore(); }
 });
 
 test("package tracker catalog publishes the 2026.11.7 one-time regeneration obligation", async () => {
@@ -910,18 +938,14 @@ test("blank-separated multiline details remain attached to their entry during re
   const before = header + "- Alpha\n\n  Details for Alpha\n- Beta\n\n\n  Details for Beta\n";
   const wrong = header + "- Beta\n\n  Details for Alpha\n- Alpha\n\n\n  Details for Beta\n";
   const correct = header + "- Beta\n\n\n  Details for Beta\n- Alpha\n\n  Details for Alpha\n";
-  assert.equal(isEntryReorder(before, wrong), false);
-  assert.equal(classifyCheckDrift(before, wrong, () => "previous"), "tracker_changed");
-  assert.equal(classifyCheckDrift(before, correct, () => before), "reorder_only");
+  assertOnlyWholeEntriesReorder(before, wrong, correct);
 });
 
 test("lazy paragraph continuations travel with entries rather than their old slots", () => {
   const before = "# Changelog\n\n## 1.0.0\n\n- Alpha\ncontinued for Alpha\n- Beta\ncontinued for Beta\n";
   const wrong = before.replace("- Alpha", "- TEMP").replace("- Beta", "- Alpha").replace("- TEMP", "- Beta");
   const correct = "# Changelog\n\n## 1.0.0\n\n- Beta\ncontinued for Beta\n- Alpha\ncontinued for Alpha\n";
-  assert.equal(isEntryReorder(before, wrong), false);
-  assert.equal(classifyCheckDrift(before, wrong, () => "previous"), "tracker_changed");
-  assert.equal(classifyCheckDrift(before, correct, () => before), "reorder_only");
+  assertOnlyWholeEntriesReorder(before, wrong, correct);
   assert.equal(classifyCheckDrift("- Alpha\n- Beta\n", "- Beta\n- Alpha\n", () => "- Alpha\n- Beta\n"), "reorder_only");
   for (const boundary of ["### Next", "---", "```", "~~~", "> quoted", "1. numbered", "+ other", "<div>"]) {
     const original = `- Alpha\n${boundary}\n- Beta\n`;
@@ -931,10 +955,7 @@ test("lazy paragraph continuations travel with entries rather than their old slo
 });
 
 test("historical dependency profiles reproduce published subject-matcher bytes in both Git window modes", async (t) => {
-  const cwd = mkdtempSync(join(tmpdir(), "pm-historical-deps-"));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  const pmRoot = join(cwd, ".agents/pm");
-  await runInit("render", { path: pmRoot }, { defaults: true, agentGuidance: "skip" });
+  const { cwd, root: pmRoot } = await trackerFixture(t, "pm-historical-deps-", "render");
   initGitFixture(cwd);
   const env = { ...fixtureEnvironment(), GIT_AUTHOR_DATE: "2026-11-01T00:00:00Z", GIT_COMMITTER_DATE: "2026-11-01T00:00:00Z" };
   for (const subject of ["CHORE(deps): bump lower fixture (#1)", "chore(deps): Bump upper fixture (#2)", "build(DePs-DeV): bump mixed fixture (#3)"]) {
@@ -1269,18 +1290,13 @@ test("file-check diagnostics count TOON rows at BOM-free offsets", (t) => {
 });
 
 test("file-check preview uses the custom output for itemless tagged dependency notes", async (t) => {
-  const cwd = mkdtempSync(join(tmpdir(), "pm-check-preview-output-"));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  const pmRoot = join(cwd, ".agents/pm");
-  await runInit("preview", { path: pmRoot }, { defaults: true, agentGuidance: "skip" });
+  const { cwd, root: pmRoot } = await trackerFixture(t, "pm-check-preview-output-", "preview");
   initGitFixture(cwd);
   const output = "RELEASE_NOTES.md";
   const published = "# Changelog\n\n## 1.0.0 - 2026-11-01\n\n### Dependencies\n\n- Bump fixture from 1.0.0 to 1.1.0 (#1)\n";
   writeFileSync(join(cwd, output), published);
   const env = { ...fixtureEnvironment(), GIT_AUTHOR_DATE: "2026-11-01T00:00:00Z", GIT_COMMITTER_DATE: "2026-11-01T00:00:00Z" };
-  for (const args of [["add", output], ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "-m", "chore(deps): bump fixture from 1.0.0 to 1.1.0 (#1)"], ["tag", "v1.0.0"]]) {
-    execFileSync("git", args, { cwd, env: childEnvironment(env), stdio: "pipe" });
-  }
+  publishDependencyFixture(cwd, env, output);
   const run = (flag: string) => spawnSync(process.execPath,
     [CLI, "--pm-root", pmRoot, "--all-release-tags", "--output", output, flag], { cwd, encoding: "utf8" });
   const check = run("--check");
@@ -1352,12 +1368,7 @@ test("registered generate checks preserve scoped Windows words through host reda
     "--mode=prepend", `--output=${f.output}`, `--title=${entry}`];
   const run = (check: string[] = []) => spawnSync(host.bin, [...host.argsPrefix, ...flags, ...check],
     { cwd: f.cwd, encoding: "utf8", env: childEnvironment({ ...process.env }) });
-  rmSync(f.output);
-  assert.equal(run().status, 0);
-  const current = readFileSync(f.output, "utf8");
-  const heading = `# ${entry}\n`;
-  assert.ok(current.startsWith(heading));
-  writeFileSync(f.output, current.replace(heading, heading + "\n## Unreleased\n\nNo changes.\n"));
+  addLegacyEmptyPending(f.output, run, entry);
   const activation = await activateExtensionForTest(extension, { name: "pm-changelog", capabilities: ["commands", "schema", "importers", "renderers"] });
   const prefix = process.platform === "win32" ? [host.bin, ...host.argsPrefix] : ["pm"];
   const expected = [...prefix, "--path", f.pmRoot, "--json", "changelog", "generate"];
@@ -1394,12 +1405,7 @@ test("registered generate checks budget the structured receipt for both JSON fla
     "--mode=prepend", "--output=CHANGELOG.md", `--title=${title}`];
   const run = (format: string[] = [], check: string[] = []) => spawnSync(host.bin, [...host.argsPrefix, ...format, ...flags, ...check],
     { cwd: f.cwd, encoding: "utf8", env: childEnvironment({ ...process.env }) });
-  rmSync(f.output);
-  assert.equal(run().status, 0);
-  const current = readFileSync(f.output, "utf8");
-  const heading = `# ${title}\n`;
-  assert.ok(current.startsWith(heading));
-  writeFileSync(f.output, current.replace(heading, heading + "\n## Unreleased\n\nNo changes.\n"));
+  const current = addLegacyEmptyPending(f.output, run, title);
 
   const text = run([], ["--check-pending"]);
   assert.equal(text.status, 1, text.stderr);
@@ -1503,17 +1509,12 @@ test("registered generate checks withhold oversized replay atomically in text an
 });
 
 test("previous dependency selection uses previous heading rules on the same real tracker and Git snapshot", async (t) => {
-  const cwd = mkdtempSync(join(tmpdir(), "pm-rendering-tag-"));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  const pmRoot = join(cwd, ".agents/pm");
-  await runInit("render", { path: pmRoot }, { defaults: true, agentGuidance: "skip" });
+  const { cwd, root: pmRoot } = await trackerFixture(t, "pm-rendering-tag-", "render");
   initGitFixture(cwd);
   const output = join(cwd, "CHANGELOG.md");
   writeFileSync(output, "# Changelog\n\n```md\n## 1.0.0\n```\n");
   const env = { ...fixtureEnvironment(), GIT_AUTHOR_DATE: "2026-11-01T00:00:00Z", GIT_COMMITTER_DATE: "2026-11-01T00:00:00Z" };
-  for (const args of [["add", "CHANGELOG.md"], ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "-m", "chore(deps): bump fixture from 1.0.0 to 1.1.0 (#1)"], ["tag", "v1.0.0"]]) {
-    execFileSync("git", args, { cwd, env: childEnvironment(env), stdio: "pipe" });
-  }
+  publishDependencyFixture(cwd, env, "CHANGELOG.md");
   const options = { items: (await listAllComplete({}, { pmRoot })).items, gitCwd: cwd, output, check: true,
     releaseWindows: [{ heading: "1.0.0 - 2026-11-01", releaseTag: "v1.0.0", pending: true as const, until: "2026-11-01T23:59:59Z" }] };
   const current = writeChangelog(options).markdown;
@@ -1524,8 +1525,8 @@ test("previous dependency selection uses previous heading rules on the same real
   assert.equal(classifyCheckDrift(previous, current, () => writeChangelog(options, "2026.11.10").markdown), "rendering_changed");
   await runCreate({ id: "render-new", title: "Delivered new item", type: "Task", status: "closed", closeReason: "Implemented new item",
     completedAt: "2026-11-01T00:00:00Z", createMode: "progressive" }, { path: pmRoot });
-  options.items = (await listAllComplete({}, { pmRoot })).items;
-  assert.equal(classifyCheckDrift(previous, writeChangelog(options).markdown, () => writeChangelog(options, "2026.11.10").markdown), "tracker_changed");
+  const updatedOptions = { ...options, items: (await listAllComplete({}, { pmRoot })).items };
+  assert.equal(classifyCheckDrift(previous, writeChangelog(updatedOptions).markdown, () => writeChangelog(updatedOptions, "2026.11.10").markdown), "tracker_changed");
 });
 
 
@@ -1674,18 +1675,12 @@ test("escaped-angle category upgrade reports guidance with or without a terminal
 
 
 test("published 2026.11.6 empty-section output matches an older profile with newest-first evidence", async (t) => {
-  const cwd = mkdtempSync(join(tmpdir(), "pm-published-empty-"));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  const pmRoot = join(cwd, ".agents/pm");
-  await runInit("published", { path: pmRoot }, { defaults: true, agentGuidance: "skip" });
+  const { cwd, root: pmRoot } = await trackerFixture(t, "pm-published-empty-", "published");
   const output = join(cwd, "CHANGELOG.md");
   const committed = readFileSync(resolve("test/fixtures/changelog-2026.11.6-empty.md"), "utf8");
   writeFileSync(output, committed);
   const result = spawnSync(process.execPath, [CLI, "--pm-root", pmRoot, "--include-empty", "--output", output, "--check-pending", "--json"], { cwd, encoding: "utf8" });
-  assert.equal(result.status, 1, result.stderr);
-  const receipt = JSON.parse(result.stdout);
-  assert.equal(receipt.classification, "rendering_changed");
-  assert.equal(receipt.compared_rendering_version, "2026.11.7", "newest equivalent historical rendering wins");
+  const receipt = historicalRenderingReceipt(result);
   assert.match(receipt.message, /matches rendering profile 2026\.11\.7/);
   assert.match(receipt.message, /one-time regeneration/);
   assert.equal(readFileSync(output, "utf8"), committed);
@@ -1695,14 +1690,11 @@ test("historical empty release and milestone groups retain published fallback an
   const cwd = mkdtempSync(join(tmpdir(), "pm-empty-group-profile-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const pmRoot = join(cwd, ".agents/pm"), output = join(cwd, "CHANGELOG.md");
-  await runInit("empty", { path: pmRoot }, { defaults: true, agentGuidance: "skip" });
+  await initTrackerFixture("empty", pmRoot);
   const items = (await listAllComplete({}, { pmRoot })).items;
   assert.deepEqual(items, []);
   const published = readFileSync(resolve("test/fixtures/changelog-2026.11.6-empty.md"), "utf8");
-  const stdout = process.stdout.write, stderr = process.stderr.write, exitCode = process.exitCode;
-  let captured = "";
-  process.stdout.write = ((chunk: string | Uint8Array) => { captured += chunk.toString(); return true; }) as typeof process.stdout.write;
-  process.stderr.write = (() => true) as typeof process.stderr.write;
+  const capture = captureCliDiagnostics();
   try {
     for (const groupBy of ["release", "milestone"] as const) {
       const options: GenerateChangelogOptions = { items, groupBy, includeEmpty: true };
@@ -1716,10 +1708,10 @@ test("historical empty release and milestone groups retain published fallback an
       }
       for (const profile of ["2026.11.10", RENDERING_VERSION] as const) assert.equal(createChangelog(options, undefined, profile).markdown, "# Changelog\n");
       writeFileSync(output, published);
-      captured = "";
+      capture.reset();
       await cliTestSurface.main(["--pm-root", pmRoot, "--group-by", groupBy, "--include-empty", "--output", output, "--check-pending", "--json"]);
       assert.equal(process.exitCode, 1);
-      const receipt = JSON.parse(captured);
+      const receipt = JSON.parse(capture.text());
       assert.equal(receipt.classification, "rendering_changed");
       assert.equal(receipt.compared_rendering_version, "2026.11.7");
       assert.match(receipt.message, /rendering changed in 2026\.11\.10/);
@@ -1727,11 +1719,11 @@ test("historical empty release and milestone groups retain published fallback an
       assert.equal(readFileSync(output, "utf8"), published, "file check never writes");
     }
     rmSync(output);
-    captured = "";
+    capture.reset();
     await cliTestSurface.main(["--pm-root", pmRoot, "--output", output, "--check", "--json"]);
     assert.equal(process.exitCode, 1);
-    assert.equal(JSON.parse(captured).classification, "tracker_changed");
-  } finally { process.stdout.write = stdout; process.stderr.write = stderr; process.exitCode = exitCode; }
+    assert.equal(JSON.parse(capture.text()).classification, "tracker_changed");
+  } finally { capture.restore(); }
 });
 
 
@@ -1784,7 +1776,7 @@ test("published legacy contract formatting reproduces its own grouping and entry
   const cwd = mkdtempSync(join(tmpdir(), "pm-legacy-contract-profile-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const pmRoot = join(cwd, ".agents/pm"), output = join(cwd, "CHANGELOG.md");
-  await runInit("published", { path: pmRoot }, { defaults: true, agentGuidance: "skip" });
+  await initTrackerFixture("published", pmRoot);
   await schemaAddField("contract_change", { type: "object" }, { pmRoot });
   const declaration = { api: "listAllComplete", before: "Rows were unordered", after: "Rows use ID order", migrate: "Sort explicitly for other orders" };
   await runCreate({ id: "profile-contract", title: "Fix default order", type: "Issue", status: "closed", completedAt: "2026-11-01T00:00:00Z", closeReason: "Fixed behavior; merged PR #12", createMode: "progressive", ...{ contractChange: JSON.stringify(declaration) } }, { path: pmRoot });
@@ -1804,10 +1796,7 @@ test("published legacy contract formatting reproduces its own grouping and entry
   assert.match(writeChangelog(options).markdown, /Changed \(SDK contract\)[\s\S]*Migrate:/);
   writeFileSync(output, readFileSync(resolve("test/fixtures/changelog-2026.11.6-contract-title.md"), "utf8"));
   const result = spawnSync(process.execPath, [CLI, "--pm-root", pmRoot, "--version", "1.2.0", "--date", "2026-11-01", "--output", output, "--check", "--json", "--mode=prepend"], { cwd, encoding: "utf8" });
-  assert.equal(result.status, 1, result.stderr);
-  const receipt = JSON.parse(result.stdout);
-  assert.equal(receipt.classification, "rendering_changed");
-  assert.equal(receipt.compared_rendering_version, "2026.11.7");
+  const receipt = historicalRenderingReceipt(result);
   assert.match(receipt.message, /matches rendering profile 2026\.11\.7/);
   assert.doesNotMatch(receipt.message, /committed rendering/);
 });

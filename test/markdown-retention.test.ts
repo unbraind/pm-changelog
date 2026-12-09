@@ -97,6 +97,15 @@ test("property: a BOM leaves configured-title and release boundaries identical",
 });
 
 
+/** Check cleanup without moving Markdown examples out of their owning container. */
+function assertRetainedExample(example: string, empty: string, history: string, generated: string) {
+  const prefix = `# Changelog\n\n${example}\n\n`;
+  const clean = prefix + history;
+  const expected = prefix + generated.slice(13) + "\n" + history;
+  assertMergeFixture(prefix + empty + history, "# Changelog\n", clean, "cleanup");
+  return { prefix, clean, expected };
+}
+
 /** Verify the fixture's merge and repeat it with a checkout BOM. */
 function assertMergeFixture(existing: string, generatedMarkdown: string, expected: string, message?: string): void {
   const plain = mergeChangelog(existing, generatedMarkdown);
@@ -146,10 +155,7 @@ test("property: container fences never consume subsequent releases in any Markdo
       const example = [open + fence + "text", continuation + "sample", continuation + "## Unreleased",
         continuation + "No changes.", continuation + "# Example title", continuation + "## 9.0.0",
         continuation + fence].join(eol);
-      const prefix = `# Changelog\n\n${example}\n\n`;
-      const clean = prefix + history;
-      const expected = prefix + generated.slice(13) + "\n" + history;
-      assertMergeFixture(prefix + empty + history, "# Changelog\n", clean, "cleanup");
+      const { prefix, clean, expected } = assertRetainedExample(example, empty, history, generated);
       assertMergeFixture(clean, generated, expected, "insertion");
       assertMergeFixture(prefix + "## 2.0.0\n\nOld delivery.\n\n" + history, generated, expected, "replacement");
       assertMergeFixture(prefix + "## Unreleased\n\nPending delivery.\n\n" + history, generated, expected, "promotion");
@@ -199,10 +205,7 @@ test("property: thematic breaks never create list containers or expose fenced he
           const example = [open + indent + separator, ...(blank ? [""] : []), continued + "  " + fence + "markdown",
             continued + "# Example title", continued + "## Unreleased", continued, continued + "No changes.",
             continued, continued + "## 9.0.0", continued + fence].join(eol);
-          const prefix = `# Changelog\n\n${example}\n\n`;
-          const clean = prefix + history;
-          const expected = prefix + generated.slice(13) + "\n" + history;
-          assertMergeFixture(prefix + empty + history, "# Changelog\n", clean, "cleanup");
+          const { prefix, clean, expected } = assertRetainedExample(example, empty, history, generated);
           assertMergeFixture(clean, "# Changelog\n", clean, "no-op");
           assertMergeFixture(clean, generated, expected, "insertion");
           assertMergeFixture(prefix + "## 2.0.0\n\nOld.\n\n" + history, generated, expected, "replacement");

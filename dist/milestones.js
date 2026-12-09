@@ -181,7 +181,7 @@ async function lockPublication(directory) {
         catch (error) {
             if (error.code !== "EEXIST" || attempt === 200)
                 throw error;
-            await new Promise((resolve) => setTimeout(resolve, 10));
+            await new Promise((resolve) => { setTimeout(resolve, 10); });
         }
     }
 }

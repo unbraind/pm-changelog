@@ -1,25 +1,21 @@
+import { gitFixtureDirectory, fixtureGitIdentity, textGitFixture, commitDatedFixture, initGitFixture } from "./git-fixture.ts";
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { childEnvironment } from "./support/child-environment.ts";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { mergeChangelog } from "../src/generator.ts";
-import { initGitFixture, removeGitFixture } from "./git-fixture.ts";
 
 /** Own a real release repository with deterministic dates and no inherited tracker. */
 function fixture(t: { after: (fn: () => void) => void }) {
-  const dir = mkdtempSync(join(tmpdir(), "pm-empty-unreleased-"));
-  t.after(() => removeGitFixture(dir));
+  const dir = gitFixtureDirectory(t, "pm-empty-unreleased-");
   initGitFixture(dir);
   const env = { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_CEILING_DIRECTORIES: dirname(dir),
-    GIT_AUTHOR_NAME: "Fixture", GIT_COMMITTER_NAME: "Fixture", GIT_AUTHOR_EMAIL: "fixture@example.invalid", GIT_COMMITTER_EMAIL: "fixture@example.invalid",
+    ...fixtureGitIdentity,
     DO_NOT_TRACK: "1", PM_TELEMETRY_DISABLED: "1", PM_SENTRY_DISABLED: "1" };
-  const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, env: childEnvironment(env), encoding: "utf8", stdio: "pipe" }).trim();
-  const commit = (subject: string, date = "2026-11-10T10:00:00Z") => execFileSync("git", ["-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", subject], {
-    cwd: dir, env: childEnvironment({ ...env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date }), stdio: "pipe",
-  });
+  const git = textGitFixture(dir, env);
+  const commit = (subject: string, date = "2026-11-10T10:00:00Z") => commitDatedFixture(dir, env, date, subject, ["-c", "commit.gpgsign=false"]);
   writeFileSync(join(dir, "package.json"), JSON.stringify({ version: "2026.11.9" }));
   writeFileSync(join(dir, "items.json"), JSON.stringify({ items: [{ id: "old", title: "Older delivery", type: "Task", status: "closed", release: "2026.11.9" }] }));
   git("add", "package.json", "items.json");
@@ -95,7 +91,8 @@ for (const mode of ["replace", "prepend", "stdout"]) {
   });
 }
 
-test("later unreleased item: retains nonempty notes in replace, prepend and stdout", (t) => {
+/** Publish the delivered item before adding notes for a later window. */
+function taggedDeliveryFixture(t: Parameters<typeof fixture>[0]) {
   const { dir, git, commit, cli, read } = fixture(t);
   writeFileSync(join(dir, "items.json"), JSON.stringify({ items: [{ id: "current", title: "Released delivery", status: "closed", release: "2026.11.10" }] }));
   assert.equal(cli("--include-empty", "--mode", "replace").status, 0);
@@ -105,6 +102,22 @@ test("later unreleased item: retains nonempty notes in replace, prepend and stdo
   const tagged = cli("--include-empty", "--stdout");
   assert.equal(tagged.status, 0, tagged.stderr);
   assert.doesNotMatch(tagged.stdout, /^## Unreleased/m);
+  return { dir, git, commit, cli, read };
+}
+
+/** Exercise the same pending section across writer and stdout modes. */
+function assertLaterNotes(
+  cli: ReturnType<typeof fixture>["cli"], read: ReturnType<typeof fixture>["read"], expected: RegExp, flags: string[] = [],
+): void {
+  for (const includeEmpty of [false, true]) for (const mode of ["replace", "prepend", "stdout"]) {
+    const result = cli(...flags, ...(includeEmpty ? ["--include-empty"] : []), ...(mode === "stdout" ? ["--stdout"] : ["--mode", mode]));
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(mode === "stdout" ? result.stdout : read(), expected);
+  }
+}
+
+test("later unreleased item: retains nonempty notes in replace, prepend and stdout", (t) => {
+  const { dir, git, commit, cli, read } = taggedDeliveryFixture(t);
   writeFileSync(join(dir, "items.json"), JSON.stringify({ items: [
     { id: "current", title: "Released delivery", status: "closed", release: "2026.11.10" },
     { id: "old", title: "Older delivery", status: "closed", release: "2026.11.9" },
@@ -112,11 +125,7 @@ test("later unreleased item: retains nonempty notes in replace, prepend and stdo
   ] }));
   git("add", "items.json");
   commit("Deliver later work", "2026-11-11T10:00:00Z");
-  for (const includeEmpty of [false, true]) for (const mode of ["replace", "prepend", "stdout"]) {
-    const result = cli(...(includeEmpty ? ["--include-empty"] : []), ...(mode === "stdout" ? ["--stdout"] : ["--mode", mode]));
-    assert.equal(result.status, 0, result.stderr);
-    assert.match(mode === "stdout" ? result.stdout : read(), /## Unreleased\n\n### Other\n\n- Later unreleased delivery/);
-  }
+  assertLaterNotes(cli, read, /## Unreleased\n\n### Other\n\n- Later unreleased delivery/);
 });
 
 test("prepend cleanup: empty-only documents and normalized headings lose only empty placeholders", () => {
@@ -136,19 +145,7 @@ test("prepend cleanup: empty-only documents and normalized headings lose only em
 });
 
 test("later Dependabot entry: nonempty Unreleased survives every output mode", (t) => {
-  const { dir, git, commit, cli, read } = fixture(t);
-  writeFileSync(join(dir, "items.json"), JSON.stringify({ items: [{ id: "current", title: "Released delivery", status: "closed", release: "2026.11.10" }] }));
-  assert.equal(cli("--include-empty", "--mode", "replace").status, 0);
-  git("add", "CHANGELOG.md", "package.json", "items.json");
-  commit("Release fixture v2026.11.10");
-  git("tag", "v2026.11.10");
-  const tagged = cli("--include-empty", "--stdout");
-  assert.equal(tagged.status, 0, tagged.stderr);
-  assert.doesNotMatch(tagged.stdout, /^## Unreleased/m);
+  const { dir, git, commit, cli, read } = taggedDeliveryFixture(t);
   commit("chore(deps): bump later pin from 2 to 3 (#6)", "2026-11-11T10:00:00Z");
-  for (const includeEmpty of [false, true]) for (const mode of ["replace", "prepend", "stdout"]) {
-    const result = cli("--dependency-updates", ...(includeEmpty ? ["--include-empty"] : []), ...(mode === "stdout" ? ["--stdout"] : ["--mode", mode]));
-    assert.equal(result.status, 0, result.stderr);
-    assert.match(mode === "stdout" ? result.stdout : read(), /## Unreleased\n\n### Dependencies\n\n- Bump later pin from 2 to 3 \(#6\)/);
-  }
+  assertLaterNotes(cli, read, /## Unreleased\n\n### Dependencies\n\n- Bump later pin from 2 to 3 \(#6\)/, ["--dependency-updates"]);
 });

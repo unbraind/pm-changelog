@@ -49,6 +49,12 @@ const cases: [string, string, Partial<PmItem>][] = [
   ["Removed", "Remove an endpoint", {}],
 ];
 
+/** Check title classification with the same closed Task and optional explicit tags. */
+function assertTitleCategory(title: string, category: string, tags?: readonly string[]): void {
+  const items = [{ id: "entry", type: "Task", status: "closed", title, ...(tags ? { tags: [...tags] } : {}) }];
+  assert.equal(createChangelogSummary({ items })[0]?.category, category, title);
+}
+
 for (const [category, title, fields] of cases) {
   test(`category precedence: ${category} for ${title}`, () => {
     const options = { items: [{ id: "entry", type: "Task", status: "closed", title, ...fields }] };
@@ -147,8 +153,7 @@ test("document filtering matches complete filenames and a confirmed shorthand", 
     ["Exclude the tenant-dependency-security doc from the tarball", "Security"],
     ["Exclude the dependency-security, algorithm-portfolio, and lifecycle-reference docs from the tarball", "Other"],
   ]) {
-    const items = [{ id: "entry", type: "Task", status: "closed", title }];
-    assert.equal(createChangelogSummary({ items })[0]?.category, category, title);
+    assertTitleCategory(title, category);
   }
 });
 
@@ -161,8 +166,7 @@ test("absolute document link fragments leave only labels, titles and tags for cl
     ['Inspect [the guide](https://example.com/docs/setup.md#installation "Security")', "Security", []],
     ["Inspect [the guide](https://example.com/docs/setup.md#installation)", "Security", ["security"]],
   ] as const) {
-    const items = [{ id: "entry", type: "Task", status: "closed", title, tags: [...tags] }];
-    assert.equal(createChangelogSummary({ items })[0]?.category, expected, title);
+    assertTitleCategory(title, expected, tags);
   }
 });
 
@@ -179,8 +183,7 @@ test("document link query strings and fragments are excluded from title classifi
     ["Inspect [the guide](docs/setup.md?section=security)", "Added", ["feature"]],
     ["Inspect [the guide](docs/setup.pdf?section=security)", "Security", []],
   ] as const) {
-    const items = [{ id: "entry", type: "Task", status: "closed", title, tags: [...tags] }];
-    assert.equal(createChangelogSummary({ items })[0]?.category, expected, title);
+    assertTitleCategory(title, expected, tags);
   }
 });
 
@@ -197,8 +200,7 @@ test("escaped angles in Markdown destinations leave labels and titles visible", 
     [String.raw`Inspect [outer](<[guide](<security\>>)`, "Other"],
     ["Inspect `[guide](docs/setup.md?section=security)`", "Other"],
   ]) {
-    const items = [{ id: "entry", type: "Task", status: "closed", title }];
-    assert.equal(createChangelogSummary({ items })[0]?.category, category, title);
+    assertTitleCategory(title, category);
   }
   for (const [title, category] of [
     [escaped, "Security"],
@@ -218,8 +220,7 @@ test("escaped Markdown link title delimiters leave only title prose for classifi
     [String.raw`"Guide \"Security\""`, "Security"],
   ] as const) {
     const title = `Inspect [guide](docs/security.md#install ${linkTitle})`;
-    const items = [{ id: "entry", type: "Task", status: "closed", title }];
-    assert.equal(createChangelogSummary({ items })[0]?.category, category, title);
+    assertTitleCategory(title, category);
   }
 });
 

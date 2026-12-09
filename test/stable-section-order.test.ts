@@ -44,6 +44,14 @@ function cli(root: string, cwd: string, args: string[]): string {
   return result.stdout;
 }
 
+/** Check locale-specific wire projection without normalizing its order. */
+function assertSummaryIdOrder(ordering: PmItem[], locale: string, expected: readonly (string | undefined)[]) {
+  const bytes = localeProjection(ordering, locale);
+  const output = JSON.parse(bytes);
+  assert.deepEqual(output.summary.map((item: PmItem) => item.id), [...expected]);
+  return { bytes, output };
+}
+
 for (const mutation of ["comment", "file", "claim"] as const) {
   test(`${mutation} preserves CHANGELOG.md, release notes, JSON, summary and check bytes`, async (t) => {
     const { cwd, root, client, options } = await tracker(t);
@@ -165,9 +173,7 @@ test("open entries' ID and title ties use code-unit order across host locales", 
   let reference: string | undefined;
   for (const locale of ["en_US.UTF-8", "sv_SE.UTF-8"]) {
     for (const ordering of [items, items.slice().reverse()]) {
-      const bytes = localeProjection(ordering, locale);
-      const output = JSON.parse(bytes);
-      assert.deepEqual(output.summary.map((item: PmItem) => item.id), expected);
+      const { bytes, output } = assertSummaryIdOrder(ordering, locale, expected);
       assert.deepEqual(output.summary.slice(0, 6).map((item: PmItem) => item.title),
         ["Maintain -", "Maintain A", "Maintain _", "Maintain a", "Maintain z", "Maintain ä"]);
       reference ??= bytes;
@@ -194,9 +200,7 @@ test("completed entries retain their existing title/id ties in each locale", () 
   for (const [locale, expected] of goldens) {
     let reference: string | undefined;
     for (const ordering of [items, items.slice().reverse()]) {
-      const bytes = localeProjection(ordering, locale);
-      const output = JSON.parse(bytes);
-      assert.deepEqual(output.summary.map((item: PmItem) => item.id), [...expected]);
+      const { bytes, output } = assertSummaryIdOrder(ordering, locale, expected);
       assert.deepEqual(output.document.releases[0].sections[0].items.map((item: PmItem) => item.id), [...expected]);
       reference ??= bytes;
       assert.equal(bytes, reference, "completed-entry projections preserve the baseline locale golden");

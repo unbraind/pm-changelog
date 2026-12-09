@@ -1,23 +1,18 @@
 /** Prove the regression detects a behavioral revert in a disposable copy only. */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { fixedRunFailureSummary } from "./fixed-run-diagnostic.ts";
-import { proofEnvironment, readProofSource, restoreProofSource } from "./proof-workspace.ts";
+import { stageProofWorkspace, proofEnvironment, readProofSource, restoreProofSource } from "./proof-workspace.ts";
 
 // CI passes no arguments and proves every case. Exact local rule filters save CPU; unknown rules refuse.
 const selectedRules = process.argv.slice(2);
 const testedRules = new Set<string>();
 const scratch = mkdtempSync(join(tmpdir(), "pm-drift-revert-"));
 try {
-  for (const path of ["src", "dist"]) cpSync(resolve(path), join(scratch, path), { recursive: true });
-  cpSync(resolve("package.json"), join(scratch, "package.json"));
-  symlinkSync(resolve("node_modules"), join(scratch, "node_modules"), "junction");
-  mkdirSync(join(scratch, "test"));
-  cpSync(resolve("test", "support"), join(scratch, "test", "support"), { recursive: true });
-  for (const testFile of ["agent-contract-drift.test.ts", "contract-report-closure.test.ts", "help-parser-contract.test.ts", "unicode-contract-output.test.ts"]) cpSync(resolve("test", testFile), join(scratch, "test", testFile));
+  stageProofWorkspace(scratch, ["src", "dist", "package.json"], ["agent-contract-drift.test.ts", "contract-report-closure.test.ts", "help-parser-contract.test.ts", "unicode-contract-output.test.ts"]);
   const childEnv = proofEnvironment(scratch);
   const replayRule = "complete release replay";
   if (!selectedRules.length || selectedRules.includes(replayRule)) {

@@ -1,7 +1,7 @@
+import { scratchDirectory } from "./support/scratch.ts";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { describeCheckDrift, observeCheckDrift } from "../src/check-diagnostics.ts";
@@ -11,6 +11,29 @@ import { fixtureEnvironment, initGitFixture } from "./git-fixture.ts";
 /** Build a release with the generator's normal heading and row layout. */
 function release(name: string, ...rows: string[]): string {
   return `## ${name}\n\n### Fixed\n\n${rows.map((row) => "- " + row).join("\n")}\n\n`;
+}
+
+/** Reverse the two adjacent list entries without changing any other bytes. */
+function reverseTwoRows(markdown: string): string {
+  const rows = markdown.split("\n").filter((line) => line.startsWith("- "));
+  assert.equal(rows.length, 2);
+  return markdown.replace(rows.join("\n"), [rows[1], rows[0]].join("\n"));
+}
+
+/** Check the exact strict order-only receipt and repair guidance. */
+function assertOrderRepair(reordered: string, expected: string, options: Parameters<typeof describeCheckDrift>[2], heading: string): void {
+  const receipt = describeCheckDrift(reordered, expected, options, {}, ["pm-changelog"]);
+  assert.equal(receipt.details.drift.order_only, true);
+  assert.deepEqual(receipt.details.drift.affected_sections, [heading]);
+  assert.equal(receipt.guidance?.command, "pm-changelog");
+}
+
+/** Distinguish moved rows from a proved order-only change. */
+function assertUnprovenOrder(before: string, after: string) {
+  const { drift } = describeCheckDrift(before, after, { items: [] }, {}, ["pm-changelog"]).details;
+  assert.equal(drift.rows_moved, 2);
+  assert.equal(drift.order_only, false);
+  return drift;
 }
 
 test("shared citations in different releases remain unidentified when an occurrence disappears", () => {
@@ -87,8 +110,7 @@ test("ordinary receipts preserve content after an Unreleased section's heading b
 });
 
 test("strict order-only checks offer regeneration for pending and mutable milestone groups", (t) => {
-  const cwd = mkdtempSync(join(tmpdir(), "pm-mutable-order-"));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const cwd = scratchDirectory(t, "pm-mutable-order-");
   const items = [
     { id: "alpha", title: "Alpha", type: "Task", status: "closed", milestone: "Next" },
     { id: "beta", title: "Beta", type: "Task", status: "closed", milestone: "Next" },
@@ -97,25 +119,19 @@ test("strict order-only checks offer regeneration for pending and mutable milest
     const output = join(cwd, `${groupBy}.md`);
     const options = { items, groupBy, output };
     const generated = writeChangelog(options).markdown;
-    const rows = generated.split("\n").filter((line) => line.startsWith("- "));
-    assert.equal(rows.length, 2);
-    const reordered = generated.replace(rows.join("\n"), [...rows].reverse().join("\n"));
+    const reordered = reverseTwoRows(generated);
     writeFileSync(output, reordered);
     const check = { ...options, checkPending: true };
     const result = writeChangelog(check);
     assert.equal(result.changed, true);
-    const receipt = describeCheckDrift(reordered, result.markdown, check, {}, ["pm-changelog"]);
-    assert.equal(receipt.details.drift.order_only, true);
-    assert.deepEqual(receipt.details.drift.affected_sections, [heading]);
-    assert.equal(receipt.guidance?.command, "pm-changelog");
+    assertOrderRepair(reordered, result.markdown, check, heading);
     writeChangelog(options);
     assert.equal(writeChangelog(check).changed, false);
   }
 });
 
 test("strict prepared-release reorder guidance refreshes notes without rewriting published sections", (t) => {
-  const cwd = mkdtempSync(join(tmpdir(), "pm-prepared-order-"));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const cwd = scratchDirectory(t, "pm-prepared-order-");
   const heading = "2.0.0 - 2026-11-30";
   const published = "## 1.0.0 - 2026-11-29";
   const options = {
@@ -136,19 +152,14 @@ test("strict prepared-release reorder guidance refreshes notes without rewriting
     assert.ok(publishedStart > 0);
     const publishedBytes = fresh.slice(publishedStart);
     const pending = fresh.slice(0, publishedStart);
-    const rows = pending.split("\n").filter((line) => line.startsWith("- "));
-    assert.equal(rows.length, 2);
-    const reorderedPending = pending.replace(rows.join("\n"), [...rows].reverse().join("\n"));
+    const reorderedPending = reverseTwoRows(pending);
     const reordered = reorderedPending + publishedBytes;
     writeFileSync(write.output, reordered);
     assert.equal(writeChangelog({ ...write, check: true }).classification, "pending_only");
     const strict = { ...write, checkPending: true };
     const result = writeChangelog(strict);
     assert.equal(result.changed, true);
-    const receipt = describeCheckDrift(reordered, result.markdown, strict, {}, ["pm-changelog"]);
-    assert.equal(receipt.details.drift.order_only, true);
-    assert.deepEqual(receipt.details.drift.affected_sections, [heading]);
-    assert.equal(receipt.guidance?.command, "pm-changelog");
+    assertOrderRepair(reordered, result.markdown, strict, heading);
 
     const publishedWithHardBreak = publishedBytes.trimEnd() + "  \n";
     writeFileSync(write.output, reorderedPending + publishedWithHardBreak);
@@ -276,8 +287,7 @@ test("drift cannot call a combined preamble and release permutation order-only",
 });
 
 test("standalone refusal prints counts before capped samples and leaves JSON details independent of the diff", (t) => {
-  const cwd = mkdtempSync(join(tmpdir(), "pm-check-diagnostics-"));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const cwd = scratchDirectory(t, "pm-check-diagnostics-");
   const input = join(cwd, "items.json");
   const output = join(cwd, "CHANGELOG.md");
   const items = Array.from({ length: 10 }, (_, index) => ({
@@ -363,8 +373,7 @@ test("every affected duplicate release uses its own sampled coordinate", () => {
 });
 
 test("the standalone check scopes pending rows and reports real stdin parentheticals as unidentified", (t) => {
-  const cwd = mkdtempSync(join(tmpdir(), "pm-check-stdin-parentheses-"));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const cwd = scratchDirectory(t, "pm-check-stdin-parentheses-");
   const output = join(cwd, "CHANGELOG.md");
   const run = (title: string, extra: string[] = []) => spawnSync(process.execPath, [
     resolve("src/cli.ts"), "--stdin", "--output", output, "--version", "1.0.0", "--date", "2026-11-01", "--mode=prepend", ...extra,
@@ -429,9 +438,7 @@ test("membership compares rendered TOON pairs and reports plain reorders as unid
   for (const itemRefStyle of ["toon", "label"] as const) {
     const options = { items, version: "1.0.0", sectionBy: "type" as const, itemRefStyle, itemUrlBase: "https://example.com/items" };
     const generated = createChangelog(options).markdown;
-    const rows = generated.split("\n").filter((line) => line.startsWith("- "));
-    assert.equal(rows.length, 2);
-    const reordered = generated.replace(rows.join("\n"), [...rows].reverse().join("\n"));
+    const reordered = reverseTwoRows(generated);
     const receipt = describeCheckDrift(reordered, generated, options, {}, ["pm-changelog"]);
     assert.equal(receipt.details.drift.order_only, true);
     assert.equal(receipt.details.drift.rows_moved, 2);
@@ -462,8 +469,7 @@ test("each explicit ID contributes its own move when a row splits or joins insid
 });
 
 test("preserved Git dependency notes stay out of prepend membership counts", (t) => {
-  const cwd = mkdtempSync(join(tmpdir(), "pm-check-git-rows-"));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const cwd = scratchDirectory(t, "pm-check-git-rows-");
   initGitFixture(cwd, ["-b", "main"]);
   const git = (...args: string[]) => execFileSync("git", args, { cwd, env: fixtureEnvironment(), stdio: "pipe" });
   git("-c", "user.name=unbrained", "-c", "user.email=1153461+unbraind@users.noreply.github.com",
@@ -501,9 +507,7 @@ test("pending link definitions used by released rows prevent an order-only verdi
     release("1.0.0", "A [document][link]", "B");
   const after = "# Changelog\n\n## Unreleased\n\n[link]: https://example.com/new\n\n" +
     release("1.0.0", "B", "A [document][link]");
-  const { drift } = describeCheckDrift(before, after, { items: [] }, {}, ["pm-changelog"]).details;
-  assert.equal(drift.rows_moved, 2);
-  assert.equal(drift.order_only, false);
+  const drift = assertUnprovenOrder(before, after);
   assert.deepEqual(drift.affected_sections, ["1.0.0"]);
 });
 
@@ -522,9 +526,7 @@ test("unresolvable reference definitions cannot confirm an order-only change", (
   const reference = `[link]: https://example.com/ı\n\n${privateUseCharacters}\n\n`;
   const before = reference + release("1.0.0", "A [document][link]", "B");
   const after = reference + release("1.0.0", "B", "A [document][link]");
-  const { drift } = describeCheckDrift(before, after, { items: [] }, {}, ["pm-changelog"]).details;
-  assert.equal(drift.rows_moved, 2);
-  assert.equal(drift.order_only, false);
+  assertUnprovenOrder(before, after);
 });
 
 test("strict reorders cannot change which definition released links resolve to", () => {

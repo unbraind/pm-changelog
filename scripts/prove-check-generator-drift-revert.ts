@@ -1,7 +1,9 @@
+import { stageDriftProofTracker } from "./proof-workspace.ts";
+import { installBuiltExtension } from "../test/support/installed-extension.ts";
 /** Prove issue 339 regressions reject behavioral reverts in an owned disposable package. */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { devNull, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { normalizeDriftProofInputs, proveDriftMutation } from "./drift-proof.ts";
@@ -24,19 +26,8 @@ async function runCases(scratch: string, only?: RegExp, controlPattern?: string)
   for (const file of ["package.json", "manifest.json"]) cpSync(resolve(file), join(scratch, file));
   normalizeDriftProofInputs(scratch);
   symlinkSync(resolve("node_modules"), join(scratch, "node_modules"), "junction");
-  const pmRoot = join(scratch, ".agents/pm");
-  mkdirSync(join(pmRoot, "issues"), { recursive: true });
-  mkdirSync(join(pmRoot, "history"));
-  cpSync(resolve(".agents/pm/settings.json"), join(pmRoot, "settings.json"));
-  for (const id of ["pmc-total-item-order", "pmc-contract-changes", "pmc-stable-itemless-check", "pmc-no-empty-unreleased-337"]) {
-    for (const file of [`issues/${id}.toon`, `history/${id}.jsonl`]) cpSync(resolve(".agents/pm", file), join(pmRoot, file));
-  }
-  const extension = join(pmRoot, "extensions/pm-changelog");
-  mkdirSync(extension, { recursive: true });
-  cpSync(resolve("dist"), join(extension, "dist"), { recursive: true });
-  cpSync(resolve("manifest.json"), join(extension, "manifest.json"));
-  writeFileSync(join(extension, "package.json"), JSON.stringify({ type: "module" }));
-  symlinkSync(resolve("node_modules"), join(extension, "node_modules"), "junction");
+  const pmRoot = stageDriftProofTracker(scratch);
+  installBuiltExtension(pmRoot);
   const proofEnv = {
     PATH: process.env.PATH, HOME: scratch, GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: "1",
     PM_AUTHOR: "codex-changelog339-1111", PM_TELEMETRY_SOURCE_CONTEXT: "automation", DO_NOT_TRACK: "1",

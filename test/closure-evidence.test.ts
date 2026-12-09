@@ -1,3 +1,4 @@
+import { initializeHostFixture } from "./support/cli-fixture.ts";
 /** Evidence policy fixtures follow SDK/fleet rows; no source tracker is mutated. */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -303,8 +304,7 @@ test("no-git stdin and real tracker input apply the evidence rule without a git 
   const pmRoot = join(cwd, ".agents", "pm");
   const env = { ...process.env, PM_PATH: pmRoot, PM_GLOBAL_PATH: join(cwd, "global"), PM_AUTHOR: "fixture-agent", DO_NOT_TRACK: "1", GIT_CEILING_DIRECTORIES: dirname(cwd) };
   const pm = resolve("node_modules/@unbrained/pm-cli/dist/cli.js");
-  const init = spawnSync(process.execPath, [pm, "init", "--yes", "--agent-guidance", "skip", "--no-merge-fence"], { cwd, env: childEnvironment(env), encoding: "utf8" });
-  assert.equal(init.status, 0, init.stderr);
+  initializeHostFixture(pm, cwd, env, ["--yes", "--agent-guidance", "skip", "--no-merge-fence"]);
   const created = await runCreate({ title: incident.title, type: "Issue", status: "closed", closeReason: incident.close_reason, createMode: "progressive" }, { path: pmRoot });
   await runCreate({ title: "Ignore duplicate", type: "Issue", status: "closed", closeReason: "Cannot reproduce", createMode: "progressive" }, { path: pmRoot });
   await runCreate({ title: "Parser repair", type: "Issue", status: "closed", resolution: "The parser crash was fixed", closeReason: "Repair recorded", createMode: "progressive" }, { path: pmRoot });

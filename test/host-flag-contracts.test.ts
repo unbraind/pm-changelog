@@ -1,13 +1,9 @@
+import { activateChangelog } from "./support/manifest-activation.ts";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
 
-import { activateExtensionForTest } from "@unbrained/pm-cli/sdk/testing";
 import type {
-  ExtensionActivationResult,
-  ExtensionCapability,
+  ExtensionActivationResult
 } from "@unbrained/pm-cli/sdk/authoring";
 import {
   GLOBAL_FLAG_CONTRACTS,
@@ -15,50 +11,8 @@ import {
   type CliFlagContract,
 } from "@unbrained/pm-cli/sdk/contracts";
 
-import extension from "../src/extension.ts";
 
-/**
- * Capabilities the on-disk `manifest.json` declares.
- *
- * Read from the manifest so activation runs under the exact grant the published
- * package ships with: a surface registered without a matching declared
- * capability fails here the same way it fails in the CLI, rather than passing
- * against a permissive stub.
- */
-const parsedManifest: unknown = JSON.parse(
-  readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "manifest.json"), "utf-8"),
-);
-assert.ok(
-  parsedManifest !== null && typeof parsedManifest === "object",
-  "manifest.json must parse to an object",
-);
-const declaredCapabilities = (parsedManifest as { capabilities?: unknown }).capabilities;
-assert.ok(
-  Array.isArray(declaredCapabilities) && declaredCapabilities.every((entry) => typeof entry === "string"),
-  "manifest.json must declare capabilities as an array of strings",
-);
-const MANIFEST_CAPABILITIES = declaredCapabilities as readonly ExtensionCapability[];
 
-let cachedActivation: Promise<ExtensionActivationResult> | undefined;
-
-/**
- * Activate pm-changelog through pm's real extension loader, once per test process.
- *
- * Activation is deterministic and side-effect free, so the result is memoized
- * and shared. Asserting `failed` here means a broken activation surfaces as a
- * clear failure rather than as empty registration lists downstream.
- */
-function activateChangelog(): Promise<ExtensionActivationResult> {
-  cachedActivation ??= (async () => {
-    const activation = await activateExtensionForTest(extension, {
-      name: "pm-changelog",
-      capabilities: MANIFEST_CAPABILITIES,
-    });
-    assert.deepEqual(activation.failed, [], "extension activation must not fail");
-    return activation;
-  })();
-  return cachedActivation;
-}
 
 /**
  * Every host-owned flag string that an extension MUST NOT declare, drawn
