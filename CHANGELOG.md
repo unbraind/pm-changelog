@@ -10,8 +10,8 @@
 
 ### Fixed
 
-- CI Deep lifecycle revert proof targets a renamed tag-retention line ([pmc-tag-retention-proof-1210](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-tag-retention-proof-1210.toon))
 - Repair the standalone revert proofs and guard every proof target in PR CI ([pmc-standalone-proof-targets](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-standalone-proof-targets.toon))
+- CI Deep lifecycle revert proof targets a renamed tag-retention line ([pmc-tag-retention-proof-1210](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-tag-retention-proof-1210.toon))
 
 ## 2026.12.10 - 2026-12-10
 

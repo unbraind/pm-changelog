@@ -2,12 +2,17 @@ id: pmc-standalone-proof-targets
 title: Repair the standalone revert proofs and guard every proof target in PR CI
 description: "Outside the CI Deep and release-check invocations, prove-markdown-retention-revert.ts carries missing literal targets including list-before-thematic-break, and prove-stable-itemless-check-revert.ts has two identical targets for same-instant-counter-order-removed in src/release-context.ts. Restore the intended mutations and verify the standalone scripts without weakening proof counts."
 type: Issue
-status: open
+status: closed
 priority: 3
 tags[2]: ci,tests
 created_at: "2026-12-10T15:01:46.444Z"
-updated_at: "2026-12-10T20:36:36.176Z"
+updated_at: "2026-12-10T20:53:33.903Z"
+closed_at: "2026-12-10T20:53:33.886Z"
+completed_at: "2026-12-10T20:53:33.886Z"
 author: codex-sol
+resolution: Implemented and merged in #446 (a13ae8b).
+expected_result: The change described by this item is on main.
+actual_result: "Merged in #446 as a13ae8b; checks successful at head 28947b3: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
 comments[12]{created_at,author,text}:
   "2026-12-10T18:41:03.398Z",codex-sol,"Verified that #444 is on main and PR CI currently checks the itemless list only. Auditing every prove script for literal replacements, including secondary targets, then measuring each standalone proof before deciding CI Deep placement."
   "2026-12-10T18:50:19.525Z",codex-sol,"The Markdown text suite now reports 35 TAP passes (12 top-level tests including property subtests), not the historical 8. Its same correctness selection and 5 hostile-input controls stay intact. The proof targets the current CommonMark parser and isolates the column and long-line bounds inside the existing hostile cases so one bound cannot mask removal of the other."
@@ -59,4 +64,5 @@ tests[17]{command,scope,timeout_seconds,provenance{author,created_at,source_kind
   node --test --test-concurrency=2 test/revert-proof-targets.test.ts,project,3600,codex-sol,"2026-12-10T18:51:11.667Z",local_mutation,fix/guard-all-revert-proof-targets
 docs[1]{path,scope}:
   docs/development.md,project
+close_reason: "Delivered by #446 \"Repair the standalone revert proofs and guard every proof target in PR CI\" (merged as a13ae8b). Checks successful at the PR head 28947b3: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
 body: ""
