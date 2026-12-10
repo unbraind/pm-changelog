@@ -25,6 +25,14 @@ function runOperation(selectedOperation: string): void {
         : selectedOperation === "container-separator" ? "- ".repeat(size)
         : selectedOperation === "container-near-separator" ? "_  ".repeat(size) + "x"
         : "- ".repeat(size) + "text";
+      const limit = /Markdown container exceeds the parser work limit/;
+      // Isolate each work limit so the other one cannot mask its removal.
+      if (selectedOperation === "container-quotes") {
+        assert.throws(() => mergeChangelog(`# Changelog\n\n${"> ".repeat(140)}text\n`, "# Changelog\n"), limit);
+      }
+      if (selectedOperation === "container-near-separator") {
+        assert.throws(() => mergeChangelog(`# Changelog\n\n> ${"_  ".repeat(size)}x\n`, "# Changelog\n"), limit);
+      }
       const excessiveBreaks = selectedOperation === "container-separator" || selectedOperation === "container-near-separator";
       const example = opener + "\n".repeat(excessiveBreaks ? size : 2) + "Outside.\n\n";
       const history = "## 1.0.0\n\nRetained.\n";

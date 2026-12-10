@@ -117,7 +117,7 @@ jobs:
         run: |
           npm run changelog:check
           npm run build
-          node --test test/identity-audit.test.ts test/shipped-docs.test.ts
+          node --test --test-concurrency=2 test/identity-audit.test.ts test/shipped-docs.test.ts test/revert-proof-targets.test.ts
           npm run pack:dry-run
           npm run pack:scan
           npm run verify:release-changelog-date

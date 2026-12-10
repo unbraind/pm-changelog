@@ -104,6 +104,13 @@ Each case runs its selected test file and name pattern before the mutation,
 checks the expected assertion failure count, restores the target, and runs
 the same selection again. Use `--baseline-only` for the two whole-suite controls.
 
+PR CI checks the replacement targets shared by the standalone proofs, even for
+docs-only changes. When adding a literal revert in a `scripts/prove-*.ts` file,
+register its list or target assertion in `test/revert-proof-targets.test.ts`.
+Give each replacement enough context to match exactly once. If a case edits a
+file twice, declare both replacements in order so the guard checks the second
+against the text produced by the first. The guard does not run mutated code.
+
 Package-version lookup fixtures use `resolveReleaseContext`'s optional
 `packageSearchBoundary` to own the whole lookup tree. It is an inclusive
 ancestor of `cwd`; metadata above it is ignored and an unrelated boundary

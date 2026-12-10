@@ -66,6 +66,7 @@ jobs:
             run(process.execPath, ["scripts/verify-release-lifecycles.ts"]);
             run(process.execPath, ["scripts/prove-agent-contract-drift-revert.ts"]);
             run(process.execPath, ["scripts/prove-itemless-pending-revert.ts"]);
+            run(process.execPath, ["scripts/prove-stable-review-revert.ts"]);
             run(process.execPath, ["scripts/run-packed-acceptance.ts"]);
             run("npm", ["run", "changelog:full"]);
             run("npm", ["run", "changelog:check"]);
