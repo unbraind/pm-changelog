@@ -1,14 +1,62 @@
 id: pmc-standalone-proof-targets
-title: Repair stale targets in the standalone Markdown and stable itemless revert proofs
+title: Repair the standalone revert proofs and guard every proof target in PR CI
 description: "Outside the CI Deep and release-check invocations, prove-markdown-retention-revert.ts carries missing literal targets including list-before-thematic-break, and prove-stable-itemless-check-revert.ts has two identical targets for same-instant-counter-order-removed in src/release-context.ts. Restore the intended mutations and verify the standalone scripts without weakening proof counts."
 type: Issue
 status: open
 priority: 3
 tags[2]: ci,tests
 created_at: "2026-12-10T15:01:46.444Z"
-updated_at: "2026-12-10T15:01:46.444Z"
+updated_at: "2026-12-10T20:36:36.176Z"
 author: codex-sol
-files[2]{path,scope}:
+comments[12]{created_at,author,text}:
+  "2026-12-10T18:41:03.398Z",codex-sol,"Verified that #444 is on main and PR CI currently checks the itemless list only. Auditing every prove script for literal replacements, including secondary targets, then measuring each standalone proof before deciding CI Deep placement."
+  "2026-12-10T18:50:19.525Z",codex-sol,"The Markdown text suite now reports 35 TAP passes (12 top-level tests including property subtests), not the historical 8. Its same correctness selection and 5 hostile-input controls stay intact. The proof targets the current CommonMark parser and isolates the column and long-line bounds inside the existing hostile cases so one bound cannot mask removal of the other."
+  "2026-12-10T18:50:21.829Z",codex-sol,"Scratch negative control: independently made one target stale for each of the 10 proof scripts. In each trial the corresponding guard subtest failed with exit 1. Restored source passed 12/12 including the secondary-target ordering and ambiguity checks. The docs-only PR lane also runs the guard because proofs target shipped Markdown."
+  "2026-12-10T18:59:26.883Z",codex-sol,"Direct Markdown proof passed all 14 cases with fixed and restored controls at 35 correctness and 5 hostile tests. Measured 12m07s, so it remains outside CI Deep. Stable review passed 3/3 in 16s and is added next to the itemless proof. Empty Unreleased passed 4 mutations with 9/9 fixed and restored and 8, 2, 2 and 2 reverted failures. Its 425s runtime keeps it out of CI Deep. The linked guard passed 12/12 via the pinned CLI."
+  "2026-12-10T19:02:22.964Z",codex-sol,"Also reproduced the existing pmc-native-proof-pending-drift finding while auditing the shared visibility seam. The reverted proof still fails exactly the three tagged include-empty scenarios, but their CLI check now reports pending_only rather than Changelog is out of date. Updated the proof to require the current diagnostic without changing fixture selections or counts. The first fixed and reverted runs already took 240s, so this is not a cheap CI Deep addition."
+  "2026-12-10T19:04:13.035Z",codex-sol,"Stable itemless proof passed all six cases on Node 22 after requiring measured TAP counts. Totals were 10 fixed, 7 expected reverted failures and 10 restored. The valid-timestamp tie now includes context that excludes the invalid-timestamp tie. Full-property runs took 127s initially and 273s in the Node 22 rerun on the shared host, so the proof stays outside CI Deep."
+  "2026-12-10T19:10:25.892Z",codex-sol,"Native tracker direct rerun passed: 10 fixed, 7 passing and 3 named failures under revert, 10 restored (339s). Contract changes passed all 17 behavioral reverts (265s). Stable fixture hygiene passed all four cases (244s), including genuine npm and Bun installs with seven invariant projections each. These runtimes keep all three outside CI Deep. Lint, source typecheck, test typecheck, and duplication passed (zero clone pairs). The PR guard also passed on Node 22."
+  "2026-12-10T19:31:20.209Z",codex-sol,"Agent contract drift passed 27 complete replay and scoped mutation cases. Itemless pending passed 14 cases with 26 fixed, 26 expected reverted failures and 26 restored. The scoped edits in the agent proof preserve all five producer-bound replacements and keep the invalid-timestamp comparator branch untouched in the separate stable-itemless proof."
+  "2026-12-10T19:34:52.557Z",codex-sol,"Full-depth npm test on Node 26 passed 1,566/1,566 with no failures, cancellations, skips or todos. Running the npm and Bun release checks separately at the repository PR test depth with all coverage and duplication thresholds unchanged."
+  "2026-12-10T19:51:03.144Z",codex-sol,"Full generator-drift direct proof passed 78/78 cases in 1,227s: 76 behavioral mutations, including both two-profile edits, plus 63/63 tests in each of the whole-suite fixed and restored controls. The 76 mutation selections reported 79 fixed passes, 78 expected revert failures, and 79 restored passes. It stays outside CI Deep. All ten source-mutating proofs now have direct passing receipts."
+  "2026-12-10T20:07:23.414Z",codex-sol,"npm run release:check passed at PR depth on Node 26: 1,566 tests passed with no skips, the configured 35 source files met 100 percent line, branch and function thresholds, production audit found no vulnerabilities, and both 135-file package checks and the changelog and publication checks passed. Bun release check started after npm completed."
+  "2026-12-10T20:36:32.662Z",codex-sol,"Bun release:check passed at PR depth with the same 1,566 passing tests, no failures or skips, and 100 percent line, branch and function coverage across the 35 configured sources. Audit, both package checks, and release validation passed. The Unreleased draft is generated with the package script using the selected open item alongside completed items. The published sections are checked separately without changing this item to a done status."
+files[17]{path,scope}:
+  .github/workflows/ci-deep.yml,project
+  .github/workflows/ci.yml,project
+  CHANGELOG.md,project
+  docs/development.md,project
+  scripts/proof-targets.ts,project
+  scripts/prove-agent-contract-drift-revert.ts,project
+  scripts/prove-check-generator-drift-revert.ts,project
+  scripts/prove-contract-changes-revert.ts,project
+  scripts/prove-empty-unreleased-revert.ts,project
+  scripts/prove-include-empty-tracker-revert.ts,project
+  scripts/prove-itemless-pending-revert.ts,project
   scripts/prove-markdown-retention-revert.ts,project
+  scripts/prove-stable-fixture-hygiene.ts,project
   scripts/prove-stable-itemless-check-revert.ts,project
+  scripts/prove-stable-review-revert.ts,project
+  test/generator-redos-worker.ts,project
+  test/revert-proof-targets.test.ts,project
+tests[17]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
+  node scripts/prove-agent-contract-drift-revert.ts,project,1800,codex-sol,"2026-12-10T18:50:30.658Z",local_mutation,fix/guard-all-revert-proof-targets
+  node scripts/prove-check-generator-drift-revert.ts,project,1800,codex-sol,"2026-12-10T18:50:33.685Z",local_mutation,fix/guard-all-revert-proof-targets
+  node scripts/prove-contract-changes-revert.ts,project,1800,codex-sol,"2026-12-10T18:50:36.366Z",local_mutation,fix/guard-all-revert-proof-targets
+  node scripts/prove-empty-unreleased-revert.ts,project,1800,codex-sol,"2026-12-10T18:50:38.344Z",local_mutation,fix/guard-all-revert-proof-targets
+  node scripts/prove-include-empty-tracker-revert.ts,project,1800,codex-sol,"2026-12-10T18:50:41.420Z",local_mutation,fix/guard-all-revert-proof-targets
+  node scripts/prove-itemless-pending-revert.ts,project,1800,codex-sol,"2026-12-10T18:50:43.640Z",local_mutation,fix/guard-all-revert-proof-targets
+  node scripts/prove-markdown-retention-revert.ts,project,1800,codex-sol,"2026-12-10T18:50:46.235Z",local_mutation,fix/guard-all-revert-proof-targets
+  node scripts/prove-stable-fixture-hygiene.ts,project,1800,codex-sol,"2026-12-10T18:50:49.245Z",local_mutation,fix/guard-all-revert-proof-targets
+  node scripts/prove-stable-itemless-check-revert.ts,project,1800,codex-sol,"2026-12-10T18:50:51.598Z",local_mutation,fix/guard-all-revert-proof-targets
+  node scripts/prove-stable-review-revert.ts,project,1800,codex-sol,"2026-12-10T18:50:54.168Z",local_mutation,fix/guard-all-revert-proof-targets
+  npm run lint,project,3600,codex-sol,"2026-12-10T18:50:56.404Z",local_mutation,fix/guard-all-revert-proof-targets
+  npm run typecheck,project,3600,codex-sol,"2026-12-10T18:50:58.612Z",local_mutation,fix/guard-all-revert-proof-targets
+  npm run duplication,project,3600,codex-sol,"2026-12-10T18:51:00.679Z",local_mutation,fix/guard-all-revert-proof-targets
+  npm test,project,3600,codex-sol,"2026-12-10T18:51:03.262Z",local_mutation,fix/guard-all-revert-proof-targets
+  "npm run release:check",project,3600,codex-sol,"2026-12-10T18:51:06.394Z",local_mutation,fix/guard-all-revert-proof-targets
+  "bun run release:check",project,3600,codex-sol,"2026-12-10T18:51:09.280Z",local_mutation,fix/guard-all-revert-proof-targets
+  node --test --test-concurrency=2 test/revert-proof-targets.test.ts,project,3600,codex-sol,"2026-12-10T18:51:11.667Z",local_mutation,fix/guard-all-revert-proof-targets
+docs[1]{path,scope}:
+  docs/development.md,project
 body: ""
