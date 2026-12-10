@@ -8,6 +8,7 @@ import { devNull, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { normalizeDriftProofInputs, proveDriftMutation } from "./drift-proof.ts";
 import { isMainInvocation } from "./main-invocation.ts";
+import { committedHeadingLookup } from "./prove-itemless-pending-revert.ts";
 import { ProofRun } from "./proof-run.ts";
 import { runProofPm } from "./proof-pm-command.ts";
 import { readProofBaseline } from "./proof-baseline.ts";
@@ -97,10 +98,9 @@ async function runCases(scratch: string, only?: RegExp, controlPattern?: string)
   });
   mutationCase("remove-previous-dependency-selection", "^previous dependency selection", 1, (check) => {
     try {
-      const from = 'findMarkdownHeadings(result.stdout, "##", renderingVersion)';
-      const to = 'findMarkdownHeadings(result.stdout, "##", RENDERING_VERSION)';
-      assert.ok(fixedGenerator.includes(from));
-      writeFileSync(generator, fixedGenerator.replace(from, to));
+      assert.equal(fixedGenerator.split(committedHeadingLookup).length - 1, 1, "remove-previous-dependency-selection needs exactly one committed-heading lookup");
+      const to = committedHeadingLookup.replace("renderingVersion", "RENDERING_VERSION");
+      writeFileSync(generator, fixedGenerator.replace(committedHeadingLookup, to));
       check();
     } finally { writeFileSync(generator, fixedGenerator); }
   });

@@ -1,0 +1,63 @@
+id: pmc-tag-retention-proof-1210
+title: CI Deep lifecycle revert proof targets a renamed tag-retention line
+description: Retarget the committed release heading mutation after PR #432 and validate revert-proof source targets in regular PR tests.
+type: Issue
+status: open
+priority: 2
+tags[2]: ci,tests
+created_at: "2026-12-10T14:58:44.750Z"
+updated_at: "2026-12-10T16:51:54.311Z"
+author: codex-sol
+acceptance_criteria: Behavioral proof passes and the regular test suite reports missing or ambiguous mutation targets.
+comments[10]{created_at,author,text}:
+  "2026-12-10T14:58:48.770Z",codex-sol,Main at 8f27637 still has the obsolete result.stdout seam. Confirmed PR #432 changed the committed heading lookup to markdown. Audit the other CI-invoked mutations and run a scratch-copy negative control for the guard.
+  "2026-12-10T15:00:30.187Z",codex-sol,"Confirmed both hosted lifecycle logs fail at tag-retention-removed. The generator-drift proof also used the renamed seam, so both now share the same target. In a disposable copy changing only the from seam back to result.stdout exited 1 with tag-retention-removed from in src/generator.ts: expected exactly one match, found 0. The untouched guard passed 1/1."
+  "2026-12-10T15:01:48.299Z",codex-sol,"Audited the literal targets in the release-check proof scripts and the agent-contract lifecycle proof. The generator-drift all:true replacements deliberately match two historical rendering profiles. The agent-contract producer-bounds replaceAll operations intentionally span multiple references within one function. Standalone Markdown and stable itemless proof findings are tracked separately in pmc-standalone-proof-targets. Neither standalone script runs in the current workflow or release check."
+  "2026-12-10T15:05:42.672Z",codex-sol,"The guard passes on Node 22, 24 and 26. A second disposable check duplicated the seam and correctly failed with found 2. Lint, source and test typechecks, and duplication passed (0 duplicated lines). Generated the new Unreleased entry with the repository script in prepend mode over the default full generation, using the single active fix as explicit input plus closed items. Published sections are byte unchanged and changelog:check passes as pending_only."
+  "2026-12-10T15:16:48.816Z",codex-sol,"Pinned pm linked run passed all three commands. The itemless proof emitted all 14 mutation records (26 fixed passes, 26 expected revert failures, 26 restored passes). Tag retention was 6/6/6. The generator-drift proof emitted 76 mutation records and passed all 78 cases including controls. Previous dependency selection was 1/1/1. No test patterns or expected counts changed. After reusing the LF-normalized proof reader, the direct itemless run again passed all 14 mutations and the guard passed on CRLF scratch sources. Changing only the stale from text in that scratch copy still failed with found 0."
+  "2026-12-10T15:20:51.697Z",codex-sol,"A complete TypeScript syntax-tree audit found two additional stale literals in the contract proof, which release-check tests invoke for a selected portability case. Retargeted legacy summary formatter compatibility to the mirror-reference suffix in formatSummaryLine and Node-only contributor runtime to the positive bunAvailable probe. Their replacement behavior and test patterns are unchanged."
+  "2026-12-10T15:29:07.823Z",codex-sol,"The full linked contract proof passed. It emitted all 17 mutation records, with a fixed pass, expected revert failure and restored pass for each case. Both retargeted cases passed with their existing test patterns. The post-fix syntax-tree audit found exactly one occurrence of all 17 contract targets and all four stable-fixture targets."
+  "2026-12-10T16:03:25.913Z",codex-sol,"Full-depth npm test on Node 26.13.0 passed 1555/1555 with zero failures, cancellations or skips, including the 500-case models. The separate npm and Bun release checks use the repository PR CI depth with Bun required and unchanged lint, duplication and coverage thresholds."
+  "2026-12-10T16:29:42.556Z",codex-sol,"The npm release check passed in repository PR CI depth with Bun required. It ran 1555 tests with no failures, cancellations or skips, measured 100 percent lines, branches and functions across all 35 required source files, found zero duplicated lines and zero production audit vulnerabilities, and passed pack, changelog, date and attestation checks."
+  "2026-12-10T16:51:51.295Z",codex-sol,"The Bun release check also passed at repository PR CI depth with Bun required. Both release gates passed 1555/1555 with zero skipped, measured 100 percent lines, branches and functions across the 35 required files, found zero duplicated lines and zero production audit vulnerabilities, and passed pack, changelog, date and attestation checks. Verification is complete and the item is being returned to open for the orchestrator."
+files[5]{path,scope}:
+  CHANGELOG.md,project
+  scripts/prove-check-generator-drift-revert.ts,project
+  scripts/prove-contract-changes-revert.ts,project
+  scripts/prove-itemless-pending-revert.ts,project
+  test/revert-proof-targets.test.ts,project
+tests[4]:
+  - command: node --test --test-concurrency=2 test/revert-proof-targets.test.ts
+    scope: project
+    provenance:
+      author: codex-sol
+      created_at: "2026-12-10T15:00:34.414Z"
+      source_kind: local_mutation
+      source_ref: fix/revert-proof-tag-retention-target
+  - command: node scripts/prove-itemless-pending-revert.ts
+    scope: project
+    timeout_seconds: 600
+    provenance:
+      author: codex-sol
+      created_at: "2026-12-10T15:00:34.414Z"
+      source_kind: local_mutation
+      source_ref: fix/revert-proof-tag-retention-target
+  - command: node scripts/prove-check-generator-drift-revert.ts
+    scope: project
+    timeout_seconds: 1200
+    provenance:
+      author: codex-sol
+      created_at: "2026-12-10T15:00:34.414Z"
+      source_kind: local_mutation
+      source_ref: fix/revert-proof-tag-retention-target
+  - command: node scripts/prove-contract-changes-revert.ts
+    scope: project
+    timeout_seconds: 600
+    provenance:
+      author: codex-sol
+      created_at: "2026-12-10T15:20:46.498Z"
+      source_kind: local_mutation
+      source_ref: fix/revert-proof-tag-retention-target
+docs[1]{path,scope}:
+  docs/release.md,project
+body: ""
