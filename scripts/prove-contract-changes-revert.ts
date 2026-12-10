@@ -62,9 +62,9 @@ try {
     { rule: "contract summary field boundary", path: "src/generator.ts", pattern: "^contract projection: summary projection", testFile: "contract-projections.test.ts", rebuild: false,
       from: "if (readContractChange(item) !== undefined) {", to: "if (false) {" },
     { rule: "legacy summary formatter compatibility", path: "src/generator.ts", pattern: "^contract projection: undeclared summary formatter", testFile: "contract-projections.test.ts", rebuild: false,
-      from: "return `[${versionLabel}] ${entry.category}: ${entry.title}${idSuffix}`;", to: "return toSingleLine(`[${versionLabel}] ${entry.category}: ${entry.title}${idSuffix}`);" },
+      from: "return `[${versionLabel}] ${entry.category}: ${entry.title}${idSuffix}${references}`;", to: "return toSingleLine(`[${versionLabel}] ${entry.category}: ${entry.title}${idSuffix}${references}`);" },
     { rule: "Node-only contributor runtime", path: "test/contract-projections.test.ts", pattern: "^packed contract projections run without Bun installed", testFile: "contract-projections.test.ts", rebuild: false,
-      from: 'const runtimes = bunMissing ? [process.execPath] : [process.execPath, "bun"];', to: 'const runtimes = [process.execPath, "bun"];' },
+      from: 'const runtimes = bunAvailable ? [process.execPath, "bun"] : [process.execPath];', to: 'const runtimes = [process.execPath, "bun"];' },
     { rule: "audit shared source precedence", path: "src/claim-audit.ts", pattern: "^contract audit: only published", testFile: "contract-audit-eligibility.test.ts", rebuild: false,
       from: "const contract = readContractChange(item);", to: "const contract = item.contract_change ?? item.metadata?.contract_change ?? item.contract_change;" },
   ]) {

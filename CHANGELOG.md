@@ -6,6 +6,12 @@
 
 > Release note (issue 384): file checks now accept changes confined to Unreleased and report pending_only. Versioned sections are compared after normalizing CRLF to LF. Use --check-pending for a strict check including Unreleased.
 
+## Unreleased
+
+### Fixed
+
+- CI Deep lifecycle revert proof targets a renamed tag-retention line ([pmc-tag-retention-proof-1210](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-tag-retention-proof-1210.toon))
+
 ## 2026.12.10 - 2026-12-10
 
 No changes.
