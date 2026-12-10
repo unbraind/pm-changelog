@@ -2,13 +2,18 @@ id: pmc-tag-retention-proof-1210
 title: CI Deep lifecycle revert proof targets a renamed tag-retention line
 description: Retarget the committed release heading mutation after PR #432 and validate revert-proof source targets in regular PR tests.
 type: Issue
-status: open
+status: closed
 priority: 2
 tags[2]: ci,tests
 created_at: "2026-12-10T14:58:44.750Z"
-updated_at: "2026-12-10T16:51:54.311Z"
+updated_at: "2026-12-10T17:23:04.895Z"
+closed_at: "2026-12-10T17:23:04.760Z"
+completed_at: "2026-12-10T17:23:04.760Z"
 author: codex-sol
 acceptance_criteria: Behavioral proof passes and the regular test suite reports missing or ambiguous mutation targets.
+resolution: Implemented and merged in #444 (a117eb4).
+expected_result: The change described by this item is on main.
+actual_result: "Merged in #444 as a117eb4; checks successful at head 6734ed8: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
 comments[10]{created_at,author,text}:
   "2026-12-10T14:58:48.770Z",codex-sol,Main at 8f27637 still has the obsolete result.stdout seam. Confirmed PR #432 changed the committed heading lookup to markdown. Audit the other CI-invoked mutations and run a scratch-copy negative control for the guard.
   "2026-12-10T15:00:30.187Z",codex-sol,"Confirmed both hosted lifecycle logs fail at tag-retention-removed. The generator-drift proof also used the renamed seam, so both now share the same target. In a disposable copy changing only the from seam back to result.stdout exited 1 with tag-retention-removed from in src/generator.ts: expected exactly one match, found 0. The untouched guard passed 1/1."
@@ -60,4 +65,5 @@ tests[4]:
       source_ref: fix/revert-proof-tag-retention-target
 docs[1]{path,scope}:
   docs/release.md,project
+close_reason: "Delivered by #444 \"Retarget the tag-retention revert proof after #432 and guard proof targets in PR CI\" (merged as a117eb4). Checks successful at the PR head 6734ed8: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
 body: ""
