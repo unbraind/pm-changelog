@@ -12,7 +12,7 @@ const pmBin = resolve("node_modules/.bin/pm");
 for (const source of process.argv.slice(2)) {
   const scratch = mkdtempSync(join(tmpdir(), "pm-stable-fleet-"));
   const cwd = join(scratch, "repo");
-  const env = { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", DO_NOT_TRACK: "1" };
+  const env = { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", DO_NOT_TRACK: "1", PM_TELEMETRY_DISABLED: "1", PM_SENTRY_DISABLED: "1" };
   try {
     execFileSync("git", ["clone", "--quiet", "--shared", resolve(source), cwd], { env, stdio: "pipe" });
     const pkg = JSON.parse(readFileSync(join(cwd, "package.json"), "utf8")) as { name: string; version: string; scripts: Record<string, string> };
@@ -31,15 +31,18 @@ for (const source of process.argv.slice(2)) {
     const after = run("--stdout");
     assert.equal(after.status, 0, after.stderr);
     execFileSync("git", ["tag", "-d", context.releaseTag], { cwd, env, stdio: "pipe" });
-    const originalBefore = run("--check");
-    const before = run("--stdout");
+    // Only the disposable checkout models the pre-publication state. Its source
+    // remote still has the tag, so skip the remote comparison for this control.
+    const prePublication = "--no-verify-remote-release-tags";
+    const originalBefore = run("--check", prePublication);
+    const before = run("--stdout", prePublication);
     assert.equal(before.status, 0, before.stderr);
     writeFileSync(join(scratch, "before.md"), before.stdout);
     writeFileSync(join(scratch, "after.md"), after.stdout);
     const tagDiff = spawnSync("diff", ["-u", join(scratch, "before.md"), join(scratch, "after.md")], { encoding: "utf8" }).stdout.split("\n").filter((line) => /^[+-]/.test(line) && !/^(---|\+\+\+)/.test(line));
     // Use a separate generated baseline to distinguish generator migration drift from tag drift.
     writeFileSync(join(cwd, "CHANGELOG.md"), before.stdout);
-    const beforeCheck = run("--check");
+    const beforeCheck = run("--check", prePublication);
     assert.equal(beforeCheck.status, 0, beforeCheck.stderr);
     execFileSync("git", ["tag", context.releaseTag, tagCommit], { cwd, env, stdio: "pipe" });
     const afterCheck = run("--check");

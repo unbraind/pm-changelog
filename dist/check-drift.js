@@ -82,15 +82,16 @@ function referenceDefinitionsInUse(markdown, skipped, recordUse) {
 }
 /** Index reference destinations by section offset using the full document's
  * first definitions, not an isolated parse of the section or a write preview. */
-export function releaseReferenceTargets(markdown, sections) {
+export function releaseReferenceTargets(markdown, sections, includeDefinitions = false) {
     const targets = new Map();
     if (!markdown.includes("]:") || !sections.length)
         return targets;
     const uses = new Map();
     const preambleEnd = sections[0].index;
     const shift = Number(markdown.startsWith("\uFEFF"));
+    const source = markdown.slice(shift);
     let index = 0;
-    const parsed = referenceDefinitionsInUse(markdown.slice(shift), [], (label, offset) => {
+    const parsed = referenceDefinitionsInUse(source, [], (label, offset) => {
         const position = offset + shift;
         while (sections[index] && position >= sections[index].end)
             index++;
@@ -107,7 +108,8 @@ export function releaseReferenceTargets(markdown, sections) {
         targets.set(section, new Map([...labels].map(label => {
             const definition = parsed.firstDefinitions.get(label);
             return [parsed.restore(label), { url: parsed.restore(definition.url),
-                    preamble: definition.position.start.offset + shift < preambleEnd }];
+                    preamble: definition.position.start.offset + shift < preambleEnd,
+                    ...(includeDefinitions && { definition: serializeReferenceDefinition(source, parsed, definition) }), }];
         })));
     }
     return targets;
@@ -141,6 +143,33 @@ function formatDefinitionTitle(title) {
 function escapeDefinitionValue(value) {
     return value.replace(/[&<>"\\\t\r\n]/gu, character => `&#${character.charCodeAt(0)};`);
 }
+/** Copy top-level syntax and serialize definitions from nested Markdown containers. */
+function serializeReferenceDefinition(markdown, references, node) {
+    const { restore, topLevel, sourceLabels } = references;
+    if (topLevel.has(node))
+        return markdown.slice(node.position.start.offset, node.position.end.offset);
+    const label = restore(sourceLabels.get(node)).replace(/[ \t]*[\r\n]+[ \t\r\n]*/gu, " ");
+    const title = formatDefinitionTitle(restoreDefinitionTitle(node.title, restore));
+    return `${label}: <${escapeDefinitionValue(restore(node.url))}>${title}`;
+}
+/** Fill absent labels from published releases while preserving definitions already in the file. */
+export function missingPublishedReferenceDefinitions(markdown, releases) {
+    const missing = new Map();
+    for (const references of releases) {
+        for (const [label, { definition }] of references ?? []) {
+            if (definition !== undefined && !missing.has(label))
+                missing.set(label, definition);
+        }
+    }
+    if (missing.size === 0)
+        return [];
+    const existing = referenceDefinitionsInUse(markdown, []);
+    if (!existing)
+        return [];
+    for (const label of existing.firstDefinitions.keys())
+        missing.delete(existing.restore(label));
+    return [...missing.values()];
+}
 /** Copy original winners when a replace would remove or shadow a definition
  * used by retained Markdown. Install these ahead of new definitions. An
  * already verified preamble winner may also be retained in a check preview
@@ -154,7 +183,7 @@ export function copyDisplacedReferenceDefinitions(markdown, skipped, candidate, 
     const next = referenceDefinitionsInUse(candidate, []);
     if (!next)
         return undefined;
-    const { definitions, restore, topLevel, sourceLabels } = references;
+    const { definitions, restore } = references;
     const candidates = new Map([...next.firstDefinitions].map(([label, node]) => [next.restore(label), node]));
     return definitions
         .filter(node => {
@@ -167,13 +196,7 @@ export function copyDisplacedReferenceDefinitions(markdown, skipped, candidate, 
                 && other.position.start.offset >= equivalentPreamble.candidateEnd);
     })
         .sort((left, right) => left.position.start.offset - right.position.start.offset)
-        .map(node => {
-        if (topLevel.has(node))
-            return markdown.slice(node.position.start.offset, node.position.end.offset);
-        const label = restore(sourceLabels.get(node)).replace(/[ \t]*[\r\n]+[ \t\r\n]*/gu, " ");
-        const title = formatDefinitionTitle(restoreDefinitionTitle(node.title, restore));
-        return `${label}: <${escapeDefinitionValue(restore(node.url))}>${title}`;
-    });
+        .map(node => serializeReferenceDefinition(markdown, references, node));
 }
 /** Canonicalize complete entry blocks within each heading-delimited section.
  * Keep section order, prose, spacing, duplicate entries and fenced code exact. */

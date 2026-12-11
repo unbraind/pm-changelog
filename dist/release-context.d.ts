@@ -36,6 +36,10 @@ export interface ReleaseTagHistoryOptions {
     cwd?: string;
     /** Optional Git glob; the default accepts version tags with or without v. */
     tagPattern?: string;
+    /** Enable the command surfaces' remote preflight. Omit for local-only SDK use. */
+    remoteVerification?: {
+        remote?: string;
+    };
     /**
      * Include release tags that a rebase or history rewrite orphaned. Those tags
      * are reachable from neither direction; excluding them collapses their items
@@ -226,6 +230,17 @@ export declare function resolveGenerationReleaseWindows(resolution: ReleaseTagWi
     releaseWindows?: ChangelogReleaseWindow[];
     suppressedPendingRelease?: string;
 };
+/** Stable discriminator for a confirmed difference from the configured remote. */
+export declare const RELEASE_TAGS_STALE = "release_tags_stale";
+/** A verified mismatch blocks generation before any release window is built. */
+export declare class StaleReleaseTagsError extends Error {
+    /** Stable exit discriminator for automated consumers. */
+    readonly code = "release_tags_stale";
+    /** Explicit refresh the caller can run without changing verification policy. */
+    readonly remedy: string;
+    /** Format a bounded sample and a shell-safe tag refresh command. */
+    constructor(remote: string, differences: readonly string[]);
+}
 /**
  * Total deterministic comparator for ReleaseTag pairs. Contract:
  *  1. Valid parsed timestamps sort in descending order (newest first).

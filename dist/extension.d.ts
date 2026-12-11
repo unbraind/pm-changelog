@@ -58,12 +58,9 @@ export default _default;
  * per-item read failure is swallowed so changelog generation never breaks.
  */
 declare function enrichItemBodies(pmRoot: string, items: PmItem[], dependencies?: BodyEnrichmentDependencies): Promise<void>;
-/**
- * Missing git tag history is an environment prerequisite failure, not a usage
- * error: rethrow the structured diagnostic as a PmCliError with a non-zero
- * exit so release gates stop instead of misreporting a correct CHANGELOG.md as
- * stale (the CLI path surfaces the same message via its main() error handler).
- */
+/** Preserve Git preflight failures as nonzero host errors before checking any
+ * changelog bytes. A verified tag mismatch also carries the standalone code
+ * and recovery command through the host's structured diagnostic. */
 declare function withTagHistoryDiagnostics<T>(resolve: () => T): T;
 /** Preserve the typed release refusal and remedy across the host CLI boundary. */
 declare function withRequestedReleaseDiagnostics<T>(generate: () => T, command?: "generate" | "export"): T;

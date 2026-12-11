@@ -326,8 +326,24 @@ npx pm-changelog --all-release-tags --mode replace --output CHANGELOG.md \
 
 `--all-release-tags` creates a newest-first `Unreleased` section for closed items after the latest tag, then one section per matching git tag. Release section dates come from the tag commit timestamp. Items with a `release` field whose value matches a known tag (`v2026.05.24-7`, `2026.05.24-7`, etc.) are bucketed into that tag's section regardless of timestamps; items without a matching `release` field use each item's authoritative `completed_at`, then fall back to the inferred `closed_at`, `updated_at`, and `created_at` for legacy records. Empty versioned release windows are omitted unless `--include-empty` is passed. Empty `Unreleased` sections are always omitted.
 
+Before building any windows, both generation and `--check` verify local release
+refs against the configured `--remote` (default `origin`). A missing remote tag
+or a same-named tag that points at a different commit refuses with
+`release_tags_stale`. Recover with `git fetch --tags --force origin`, or replace
+`origin` with the selected remote. Verification never fetches. If the remote is
+missing or cannot be read within five seconds, the command warns once and uses
+local tags. An unreadable local listing also warns instead of claiming a
+mismatch. A reachable remote with no release tags is valid.
+
+Use `--no-verify-remote-release-tags` for an intentional local-only run, such as
+an isolated packaging checkout with complete local tag history. The flag skips
+the remote read, not the existing Git-history requirement. A source tarball
+without a Git repository must omit `--all-release-tags` and use tracker-only
+generation or `--milestones`.
+
 For full file generation, writing and checking select released sections together.
-The block stored at each release tag takes precedence. When a tag has no block,
+The block stored at each release tag takes precedence. Restoring a block also
+fills in any missing link definitions that its published text uses. When a tag has no block,
 a committed section from the inherited changelog may supply the published bytes.
 When neither has a block, both modes reconstruct the release from tracker evidence.
 
@@ -581,6 +597,8 @@ and its history untouched in the tracker. Both flags are reported by `--explain`
 | `--until <date>` | - | Include items changed on or before date |
 | `--until-release-tag` | false | Derive `--until` from the current release tag when it exists (`v<version>` or `<version>`). Useful after a release tag has been created so post-release tracker changes do not move the published section. Fails with an `E_MISSING_TAG_HISTORY` diagnostic when tag history is incomplete — a shallow clone, or a `--no-tags` clone regardless of local tag count — naming the exact recovery for the detected state (e.g. `git fetch --tags --unshallow`, or `git config --unset remote.origin.tagOpt && git fetch --tags` for `--no-tags`). |
 | `--all-release-tags` | false | Rebuild full changelog history from git release tag windows, including an `Unreleased` section for post-latest-tag closed items. Fails with an `E_MISSING_TAG_HISTORY` diagnostic when tag history is incomplete — a shallow clone, or a `--no-tags` clone regardless of local tag count — naming the exact recovery for the detected state (e.g. `git fetch --tags --unshallow`, or `git config --unset remote.origin.tagOpt && git fetch --tags` for `--no-tags`). |
+| `--remote <name>` | `origin` | Configured Git remote to verify before generating or checking `--all-release-tags` output. |
+| `--no-verify-remote-release-tags` | false | Intentionally trust local tags and skip the remote read. Local Git history is still required. |
 | `--release-tag-pattern <glob>` | version tags, with or without `v` | Optional Git tag glob used by `--all-release-tags`; equivalent calendar padding aliases share one window. |
 | `--no-pending-release` | false | Suppress the pending-release window `--all-release-tags` derives from an untagged `--version` / `--release-version-from-package`. Pass it when nothing is being released right now — a `package.json` version that has never been released or tagged is a placeholder, not a release — so the leading `Unreleased` window is kept instead of a heading that asserts a release that never happened. No-op when the version is already tagged, so release runs and healthy repos are unaffected |
 | `--status <list>` | `closed` | Comma-separated statuses |

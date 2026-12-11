@@ -7,7 +7,7 @@ import test from "node:test";
 import { PmCliError, runCreate, runInit } from "@unbrained/pm-cli/sdk";
 import { activateExtensionForTest, runRegisteredCommandForTest } from "@unbrained/pm-cli/sdk/testing";
 import { describeCheckDrift } from "../src/check-diagnostics.ts";
-import { copyDisplacedReferenceDefinitions, preambleReferenceChanged, releaseReferenceTargets } from "../src/check-drift.ts";
+import { copyDisplacedReferenceDefinitions, missingPublishedReferenceDefinitions, preambleReferenceChanged, releaseReferenceTargets } from "../src/check-drift.ts";
 import extension from "../src/extension.ts";
 import { createChangelog, writeChangelog, type ChangelogReleaseWindow } from "../src/index.ts";
 import { childEnvironment } from "./support/child-environment.ts";
@@ -305,6 +305,12 @@ test("the reference index follows first definitions across release boundaries", 
 
   const occupied = Array.from({ length: 0x1900 }, (_, index) => String.fromCharCode(0xE000 + index)).join("");
   assert.equal(releaseReferenceTargets(markdown + "\n[guıde]: /dotless" + occupied + "\n", sections).size, 0);
+
+  const published = releaseReferenceTargets(markdown, sections, true);
+  assert.deepEqual(missingPublishedReferenceDefinitions("", published.values()), ["[GUIDE]: /first", "[local]: /release-local"]);
+  assert.deepEqual(missingPublishedReferenceDefinitions("[guide]: /edited\n", published.values()), ["[local]: /release-local"]);
+  assert.deepEqual(missingPublishedReferenceDefinitions("ı" + occupied, published.values()), []);
+  assert.deepEqual(missingPublishedReferenceDefinitions("", targets.values()), []);
 
   // A candidate with the same winner already in the preamble needs no copy.
   const current = "[guide]: /first\n\n- [guide]\n";

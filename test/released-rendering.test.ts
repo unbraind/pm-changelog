@@ -75,6 +75,38 @@ test("file-targeted stdout and file check reuse the tagged section after a linke
   assert.equal(readFileSync(output, "utf8"), published);
 });
 
+test("restoring a tagged block restores its reference definitions and clears the next check", async (t) => {
+  const { cwd, pmRoot, output, git, commit } = await fixture(t);
+  await close(pmRoot, "published-guide", "Ship a guide", "2026-11-19T10:00:00Z", { release: RELEASE });
+  const title = "# Changelog\n\n";
+  const block = `${HEADING}\n\n### Fixed\n\n- Read [guide] and see ![diagram].\n`;
+  const guide = '[guide]: /shipped "Published guide"';
+  const diagram = "[diagram]: /diagram.svg";
+  writeFileSync(output, `${title}${guide}\n${diagram}\n[unused]: /unused\n\n${block}`);
+  commit(CUT, true);
+  git("tag", "--no-sign", `v${RELEASE}`);
+
+  const inherited = `${title}${diagram}\n\n${block.replace("[guide]", "the guide")}`;
+  writeFileSync(output, inherited);
+  commit("2026-11-20T09:00:00Z", true);
+  const { items } = await listAllComplete({ includeBody: true }, { pmRoot });
+  const options = { items, output, gitCwd: cwd, releaseWindows: resolveReleaseTagWindows({ cwd }), dependencyUpdates: false };
+  for (const mode of ["replace", "prepend"] as const) {
+    for (const [label, before] of [["edited block", inherited], ["titleless with missing definitions", block], ["missing block", title]] as const) {
+      writeFileSync(output, before);
+      const written = writeChangelog({ ...options, mode });
+      const checked = writeChangelog({ ...options, mode, checkPending: true });
+      assert.equal(checked.changed, false, `${mode} must converge after restoring reference links to a ${label}`);
+      assert.equal(checked.referenceDrift, undefined);
+      assert.equal(checked.markdown, written.markdown);
+      assert.equal(written.markdown.slice(written.markdown.indexOf(HEADING)), block);
+      assert.ok(written.markdown.includes(guide));
+      assert.equal(written.markdown.split(diagram).length, 2, "Keep exactly one diagram definition");
+      assert.doesNotMatch(written.markdown, /\[unused\]:/u);
+    }
+  }
+});
+
 test("closeout rewrites a generated tagged block when a reopened issue gains an upstream marker", async (t) => {
   const { pmRoot, output, git, commit, run } = await fixture(t);
   await close(pmRoot, "package-delivery", "Fix package behavior", "2026-11-19T10:00:00Z", { release: RELEASE });

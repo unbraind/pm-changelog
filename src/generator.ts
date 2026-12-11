@@ -1,6 +1,7 @@
 import { fromMarkdown, type Options as MarkdownOptions } from "mdast-util-from-markdown";
 import { linkedMirror, linkedIssueFields, projectLinkedDeliveries, type DeliveryEntry } from "./linked-deliveries.ts";
-import { comparePendingDrift, copyDisplacedReferenceDefinitions, preambleReferenceChanged, preparedReleaseHeading, releaseReferenceTargets,
+import { comparePendingDrift, copyDisplacedReferenceDefinitions, missingPublishedReferenceDefinitions,
+  preambleReferenceChanged, preparedReleaseHeading, releaseReferenceTargets,
   retainedReferenceDefinitions, type PendingDriftProjection, type ReleaseReferenceTargets } from "./check-drift.ts";
 import { isLineTerminator, isMarkdownWhitespace, sameChangelogText, trimMarkdownBlankLinesAtEnd } from "./line-endings.ts";
 import { formatPendingReleaseHeadingDate, tryCalendarDateFromVersion } from "./release-context.ts";
@@ -1174,7 +1175,7 @@ function planTaggedReleases(sections: ChangelogSection[], options: WriteChangelo
       if (markdown === undefined) return [];
       const blocks = changelogBlocks(markdown, renderingVersion, configuredTitleEnd(markdown, options.title, renderingVersion), keys);
       if (!verifyTagged) return blocks;
-      const targets = releaseReferenceTargets(markdown, blocks);
+      const targets = releaseReferenceTargets(markdown, blocks, taggedFirst);
       return blocks.map(block => ({ ...block, referenceTargets: targets.get(block.index) }));
     };
     // The release's own tag records what shipped. Older tags with no notes
@@ -2188,6 +2189,14 @@ function isEmptyUnreleasedBody(markdown: string): boolean {
   return trimmed === "" || trimmed === "No changes.";
 }
 
+/** Place definitions ahead of other preamble text and outside every release. */
+function insertPreambleReferenceDefinitions(preamble: string, definitions: readonly string[], ending: string, version: RenderingVersion): string {
+  const titleEnd = findMarkdownHeadings(preamble, "#", version)[0]?.end ?? 0;
+  const title = titleEnd ? preamble.slice(0, titleEnd) + ending.repeat(2) : "";
+  const references = definitions.map(definition => definition.replace(/\r\n|[\n\r]/gu, ending)).join(ending);
+  return title + references + ending.repeat(2) + trimMarkdownStart(preamble.slice(titleEnd), version);
+}
+
 /** Split once at release headings and merge new headings around the published
  * blocks. Refresh prepared notes while published blocks keep their order and bytes. */
 function updateChangelogBlocks(
@@ -2362,6 +2371,7 @@ function updateChangelogBlocks(
     }
   }
   while (index < additions.length) insert(index + 1 < additions.length);
+  let displacedDefinitions: string[] = [];
   if (mode === "replace" || skipped.length > 0) {
     const definitions = copyDisplacedReferenceDefinitions(existing, skipped, parts.join(""), {
       labels: verifiedPreambleLabels, candidateEnd: preamble.length,
@@ -2373,14 +2383,14 @@ function updateChangelogBlocks(
       parts[0] = priorTitle
         ? retainedPreamble.slice(0, priorTitle.index) + titleLine + retainedPreamble.slice(priorTitle.end)
         : titleLine + ending.repeat(2) + retainedPreamble;
-    } else if (definitions?.length) {
-      // Replace supplies a title. In prepend, only an added section can
-      // displace definitions, and the planner ensures a title before adding it.
-      const titleEnd = findMarkdownHeadings(preamble, "#", version)[0]!.end;
-      parts[0] = preamble.slice(0, titleEnd) + ending.repeat(2)
-        + definitions.map(withFileEnding).join(ending) + ending.repeat(2)
-        + trimMarkdownStart(preamble.slice(titleEnd), version);
-    }
+    } else if (definitions) displacedDefinitions = definitions;
+  }
+  const definitionPreamble = parts[0]!;
+  if (displacedDefinitions.length) parts[0] = insertPreambleReferenceDefinitions(definitionPreamble, displacedDefinitions, ending, version);
+  const missingDefinitions = missingPublishedReferenceDefinitions(parts.join(""),
+    Array.from(publishedBlocks.values(), block => block.referenceTargets));
+  if (missingDefinitions.length) {
+    parts[0] = insertPreambleReferenceDefinitions(definitionPreamble, [...displacedDefinitions, ...missingDefinitions], ending, version);
   }
   const markdown = parts.join("");
   const emitted = new Map(findMarkdownHeadings(markdown, "##", version).map(match => [match.index, match.heading]));

@@ -18,21 +18,24 @@ export interface PendingDriftProjection {
 export declare function comparePendingDrift(committed: string | undefined, generated: string, withoutPending: (markdown: string) => PendingDriftProjection): {
     preparedChanged: boolean;
 } | undefined;
-/** Effective destinations and whether their winning definitions come before the first release. */
+/** Effective destinations, their preamble origin, and optional reusable definitions. */
 export type ReleaseReferenceTargets = ReadonlyMap<string, {
     url: string;
     preamble: boolean;
+    definition?: string;
 }>;
 /** Index reference destinations by section offset using the full document's
  * first definitions, not an isolated parse of the section or a write preview. */
 export declare function releaseReferenceTargets(markdown: string, sections: readonly {
     index: number;
     end: number;
-}[]): ReadonlyMap<number, ReleaseReferenceTargets>;
+}[], includeDefinitions?: boolean): ReadonlyMap<number, ReleaseReferenceTargets>;
 /** Only a winning preamble definition can cause preamble-induced drift. */
 export declare function preambleReferenceChanged(actual?: ReleaseReferenceTargets, expected?: ReleaseReferenceTargets): boolean;
 /** Compare the effective definitions independently of layout or shadowed definitions. */
 export declare function retainedReferenceDefinitions(markdown: string, pending: readonly (readonly [number, number])[]): string | undefined;
+/** Fill absent labels from published releases while preserving definitions already in the file. */
+export declare function missingPublishedReferenceDefinitions(markdown: string, releases: Iterable<ReleaseReferenceTargets | undefined>): string[];
 /** Copy original winners when a replace would remove or shadow a definition
  * used by retained Markdown. Install these ahead of new definitions. An
  * already verified preamble winner may also be retained in a check preview

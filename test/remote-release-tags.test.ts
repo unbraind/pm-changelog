@@ -1,0 +1,329 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { delimiter, join, resolve } from "node:path";
+import { once } from "node:events";
+import test, { type TestContext } from "node:test";
+import { PmCliError, runInit } from "@unbrained/pm-cli/sdk";
+import { runRegisteredCommandForTest } from "@unbrained/pm-cli/sdk/testing";
+import { cliTestSurface, runCliEntry } from "../src/cli.ts";
+import { StaleReleaseTagsError } from "../src/index.ts";
+import extension from "../src/extension.ts";
+import { childEnvironment } from "./support/child-environment.ts";
+import { activateChangelogFixture, captureConsoleErrors } from "./support/cli-fixture.ts";
+import { cloneGitFixture, commitDatedFixture, fixtureEnvironment, fixtureGitIdentity, gitFixtureDirectory, initGitFixture, textGitFixture } from "./git-fixture.ts";
+
+/** Publish two releases, then give the consumer full history and the current package version. */
+function releaseFixture(t: TestContext) {
+  const root = gitFixtureDirectory(t, "pm-remote-tags-");
+  const upstream = join(root, "upstream.git");
+  mkdirSync(upstream);
+  initGitFixture(upstream, ["--bare", "-b", "main"]);
+  const cwd = join(root, "consumer");
+  cloneGitFixture(cwd, ["--quiet", upstream]);
+  const env = fixtureEnvironment();
+  const git = textGitFixture(cwd, { ...env, ...fixtureGitIdentity });
+  const tag = "v2026.12.10";
+  commitDatedFixture(cwd, { ...env, ...fixtureGitIdentity }, "2026-12-09T12:00:00Z", "Previous release", ["-c", "commit.gpgsign=false"]);
+  git("tag", "--no-sign", "v2026.12.9");
+  commitDatedFixture(cwd, { ...env, ...fixtureGitIdentity }, "2026-12-10T12:00:00Z", "Newest release", ["-c", "commit.gpgsign=false"]);
+  git("tag", "--no-sign", "-a", tag, "-m", "Release");
+  git("push", "--tags", "origin", "main");
+  // Re-annotating the same commit locally must not count as a moved tag.
+  git("tag", "--no-sign", "-f", "-a", tag, "-m", "Different annotation");
+  const items = [9, 10].flatMap((day) => [1, 2, 3].map((number) => ({
+    id: `release-${day}-${number}`, title: `Deliver item ${day}-${number}`, status: "closed", type: "Task",
+    completed_at: `2026-12-${String(day).padStart(2, "0")}T10:00:00Z`, release: `2026.12.${day}`,
+  })));
+  const input = join(cwd, "items.json");
+  const output = join(cwd, "CHANGELOG.md");
+  writeFileSync(input, JSON.stringify(items));
+  const args = ["--all-release-tags", "--include-empty", "--no-dependency-updates", `--pm-cwd=${cwd}`, `--input=${input}`, `--output=${output}`];
+  /** Invoke the standalone generator in-process for coverage and typed errors. */
+  const generate = (...extra: string[]) => cliTestSurface.main([...args, ...extra]);
+  return { args, generate, git, tag, output, cwd, upstream, env };
+}
+
+/** Assert the refusal type, stable code, mismatch name, and recovery command. */
+function isStale(tag: string, remote = "origin") {
+  return (error: unknown) => {
+    assert.ok(error instanceof StaleReleaseTagsError);
+    assert.equal(error.code, "release_tags_stale");
+    assert.ok(error.message.includes(tag));
+    assert.equal(error.remedy, `git fetch --tags --force ${remote}`);
+    return true;
+  };
+}
+
+test("refuses generation and checks with a missing newest release tag", async (t) => {
+  const { args, generate, git, tag, output } = releaseFixture(t);
+  git("tag", "-d", tag);
+  await generate("--no-verify-remote-release-tags");
+  await generate("--check", "--no-verify-remote-release-tags");
+  const stale = readFileSync(output, "utf8");
+  assert.match(stale, /^## Unreleased$/mu);
+  assert.doesNotMatch(stale, /^## 2026\.12\.10/mu);
+  await assert.rejects(() => generate(), isStale(tag));
+  await assert.rejects(() => generate("--check"), isStale(tag));
+  assert.equal(readFileSync(output, "utf8"), stale, "refusal must not write");
+  assert.equal(git("tag", "--list", tag), "", "verification must not fetch tags");
+
+  const errors: string[] = [];
+  captureConsoleErrors(t, errors);
+  const exitCode = process.exitCode;
+  try {
+    await runCliEntry([process.execPath, resolve("src/cli.ts"), ...args]);
+    assert.equal(process.exitCode, 1);
+    assert.deepEqual(JSON.parse(errors[0]).error, {
+      code: "release_tags_stale",
+      message: `Local release tags are stale against the configured remote: ${tag} (missing).`,
+      remedy: "git fetch --tags --force origin",
+    });
+  } finally {
+    process.exitCode = exitCode;
+  }
+  git("fetch", "--tags", "--force", "origin");
+  await generate();
+  await generate("--check");
+  assert.match(readFileSync(output, "utf8"), /^## 2026\.12\.10 - 2026-12-10$/mu);
+});
+
+test("refuses generation and checks with a moved release tag", async (t) => {
+  const { generate, git, tag } = releaseFixture(t);
+  git("tag", "--no-sign", "-f", tag, "HEAD^");
+  await assert.rejects(() => generate(), isStale(tag));
+  await assert.rejects(() => generate("--check"), isStale(tag));
+});
+
+/** Golden bytes captured with the pre-verification generator on a complete checkout. */
+const BASELINE = `# Changelog
+
+## 2026.12.10 - 2026-12-10
+
+### Other
+
+- Deliver item 10-1 (release-10-1)
+- Deliver item 10-2 (release-10-2)
+- Deliver item 10-3 (release-10-3)
+
+## 2026.12.9 - 2026-12-09
+
+### Other
+
+- Deliver item 9-1 (release-9-1)
+- Deliver item 9-2 (release-9-2)
+- Deliver item 9-3 (release-9-3)
+`;
+
+test("complete release refs preserve the rendered bytes despite annotation differences and unrelated tags", async (t) => {
+  const { generate, git, output } = releaseFixture(t);
+  git("tag", "--no-sign", "internal-marker");
+  git("push", "origin", "internal-marker");
+  git("tag", "-d", "internal-marker");
+  await generate();
+  await generate("--check");
+  assert.equal(readFileSync(output, "utf8"), BASELINE);
+});
+
+test("no configured remote gives one warning and keeps generation and checking usable", async (t) => {
+  const { generate, git, output } = releaseFixture(t);
+  git("remote", "remove", "origin");
+  const errors: string[] = [];
+  captureConsoleErrors(t, errors);
+  await generate();
+  await generate("--check");
+  assert.deepEqual(errors.filter((message) => message.startsWith("Warning:")), Array(2).fill("Warning: Release tag set was not verified because the selected remote is not configured."));
+  assert.equal(readFileSync(output, "utf8"), BASELINE);
+});
+
+test("unreachable and stalled Git remotes warn once and proceed, and opt-out does not read them", async (t) => {
+  const { args, generate, git, output, env } = releaseFixture(t);
+  const errors: string[] = [];
+  captureConsoleErrors(t, errors);
+  git("remote", "set-url", "origin", "file://" + join(output, "..", "nonexistent.git"));
+  await generate();
+  const warning = "Warning: Release tag set was not verified because Git could not read tags from the selected remote.";
+  assert.deepEqual(errors.filter((message) => message.startsWith("Warning:")), [warning]);
+  assert.equal(readFileSync(output, "utf8"), BASELINE);
+
+  let connections = 0;
+  const server = createServer((socket) => { connections++; t.after(() => socket.destroy()); });
+  t.after(() => { server.close(); });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  git("remote", "set-url", "origin", `git://127.0.0.1:${address.port}/upstream`);
+  const trace = join(output, "..", "verify.trace");
+  const started = Date.now();
+  const result = spawnSync(process.execPath, [resolve("src/cli.ts"), ...args, "--check"], {
+    env: childEnvironment({ ...env, GIT_TRACE: trace }), encoding: "utf8", timeout: 12_000,
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(result.stderr.split("\n").filter((line) => line.startsWith("Warning:")), [warning]);
+  assert.ok(Date.now() - started < 12_000, "the stalled Git subprocess must finish within its time budget");
+  assert.match(readFileSync(trace, "utf8"), /ls-remote --tags -- origin/);
+  const optedOut = spawnSync(process.execPath, [resolve("src/cli.ts"), ...args, "--no-verify-remote-release-tags"], {
+    env: childEnvironment({ ...env, GIT_TRACE: trace }), encoding: "utf8", timeout: 8000,
+  });
+  assert.equal(optedOut.status, 0, optedOut.stderr);
+  assert.doesNotMatch(optedOut.stderr, /not verified/);
+  assert.equal(readFileSync(trace, "utf8").match(/ls-remote --tags -- origin/g)?.length, 1);
+  // The TCP handshake proves Git reached the server and then received no reply.
+  await once(server, "connection", { signal: AbortSignal.timeout(2000) });
+  assert.equal(connections, 1);
+});
+
+test("SSH verification preserves configured SSH arguments and appends BatchMode", async (t) => {
+  const { cwd, generate, git } = releaseFixture(t);
+  const saved = process.env.GIT_SSH_COMMAND;
+  t.after(() => {
+    if (saved === undefined) delete process.env.GIT_SSH_COMMAND;
+    else process.env.GIT_SSH_COMMAND = saved;
+  });
+  delete process.env.GIT_SSH_COMMAND;
+  writeFileSync(join(cwd, "record-ssh.sh"), 'printf "%s\\n" "$@" > ssh-args\nexit 1\n');
+  git("config", "ssh.variant", "ssh");
+  git("config", "core.sshCommand", 'sh ./record-ssh.sh -o "User=configured user"');
+  git("remote", "set-url", "origin", "ssh://git@fixture.invalid/upstream.git");
+  const errors: string[] = [];
+  captureConsoleErrors(t, errors);
+
+  await generate();
+  const trace = join(cwd, "ssh-args");
+  assert.deepEqual(readFileSync(trace, "utf8").split(/\r?\n/).slice(0, 4), ["-o", "User=configured user", "-o", "BatchMode=yes"]);
+  assert.equal(process.env.GIT_SSH_COMMAND, undefined);
+
+  const override = 'sh ./record-ssh.sh -o "User=environment user"';
+  process.env.GIT_SSH_COMMAND = override;
+  await generate("--check");
+  assert.deepEqual(readFileSync(trace, "utf8").split(/\r?\n/).slice(0, 4), ["-o", "User=environment user", "-o", "BatchMode=yes"]);
+  assert.equal(process.env.GIT_SSH_COMMAND, override);
+  assert.equal(errors.filter((message) => message.includes("was not verified")).length, 2);
+});
+
+test("SSH verification invokes the selected GIT_SSH wrapper", async (t) => {
+  const { cwd, generate, git, tag } = releaseFixture(t);
+  const wrapper = join(cwd, "record ssh.sh");
+  writeFileSync(wrapper, '#!/bin/sh\nprintf "%s\\n" "${GIT_TERMINAL_PROMPT-}" "$@" > wrapper-args\nexec git upload-pack ../upstream.git\n', { mode: 0o755 });
+  // Keep the revert's plain SSH call off the network as well.
+  writeFileSync(join(cwd, "ssh"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  const globalConfig = join(cwd, "empty-gitconfig");
+  writeFileSync(globalConfig, "");
+  const overrides = {
+    GIT_SSH: wrapper, GIT_SSH_COMMAND: undefined, GIT_SSH_VARIANT: "simple",
+    GIT_CONFIG_GLOBAL: globalConfig, GIT_CONFIG_NOSYSTEM: "1",
+    PATH: [cwd, process.env.PATH].join(delimiter),
+  };
+  for (const [key, value] of Object.entries(overrides)) {
+    const saved = process.env[key];
+    t.after(() => {
+      if (saved === undefined) delete process.env[key];
+      else process.env[key] = saved;
+    });
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  git("remote", "set-url", "origin", "ssh://git@fixture.invalid/upstream.git");
+  const errors: string[] = [];
+  captureConsoleErrors(t, errors);
+  await generate();
+  const trace = join(cwd, "wrapper-args");
+  assert.ok(existsSync(trace), "Git must invoke the recording GIT_SSH wrapper");
+  assert.deepEqual(readFileSync(trace, "utf8").trimEnd().split(/\r?\n/), [
+    "0", "git@fixture.invalid", "git-upload-pack '/upstream.git'",
+  ]);
+  git("tag", "-d", tag);
+  await assert.rejects(() => generate("--check"), isStale(tag));
+  assert.equal(errors.filter((message) => message.includes("was not verified")).length, 0);
+});
+
+test("the selected remote and explicit Git tag glob control verification", async (t) => {
+  const { generate, git, upstream } = releaseFixture(t);
+  git("remote", "rename", "origin", "releases");
+  git("remote", "add", "origin", ".");
+  git("tag", "--no-sign", "-a", "train-2026.12.10", "-m", "Release train");
+  git("push", upstream, "train-2026.12.10");
+  git("tag", "-d", "train-2026.12.10");
+  const pattern = "--release-tag-pattern=train-*";
+  await generate("--remote=releases");
+  await generate(pattern);
+  await assert.rejects(() => generate("--remote=releases", pattern), isStale("train-2026.12.10", "releases"));
+});
+
+test("the host extension shares stale refusal, recovery, remote selection and the opt-out", async (t) => {
+  const { cwd, git, tag, output } = releaseFixture(t);
+  const pmRoot = join(cwd, ".agents/pm");
+  await runInit("tags", { path: pmRoot }, { defaults: true, agentGuidance: "skip" });
+  const { commands } = await activateChangelogFixture(extension);
+  git("remote", "rename", "origin", "releases");
+  git("tag", "-d", tag);
+  /** Execute the registered command against a real fixture tracker. */
+  const run = (check: boolean, optOut: boolean) => runRegisteredCommandForTest(commands, {
+    command: "changelog generate", pmRoot,
+    options: { "all-release-tags": true, "no-verify-remote-release-tags": optOut, remote: "releases", check, output },
+  });
+  for (const check of [false, true]) {
+    await assert.rejects(() => run(check, false), (error: unknown) => {
+      assert.ok(error instanceof PmCliError);
+      assert.equal(error.code, "release_tags_stale");
+      assert.match(error.message, /v2026\.12\.10.*git fetch --tags --force releases/);
+      return true;
+    });
+    await run(check, true);
+  }
+});
+
+test("mismatch diagnostics bound both the number and length of names", async (t) => {
+  const { generate, git } = releaseFixture(t);
+  const remote = "release's";
+  git("remote", "rename", "origin", remote);
+  const names = ["v0-" + "a".repeat(150), ...Array.from({ length: 10 }, (_, index) => `v9-${index}`)];
+  for (const name of names) git("tag", "--no-sign", name);
+  git("push", remote, ...names);
+  git("tag", "-d", ...names);
+  await assert.rejects(() => generate("--remote", remote), (error: unknown) => {
+    assert.ok(error instanceof StaleReleaseTagsError);
+    assert.match(error.message, /v0-a+… \(missing\)/);
+    assert.match(error.message, /and 1 more/);
+    assert.doesNotMatch(error.message, /v9-9/);
+    assert.equal(error.remedy, String.raw`git fetch --tags --force -- 'release'\''s'`);
+    return true;
+  });
+});
+
+
+test("an empty advertised tag set is valid, but a newly published tag missing from an empty local set is stale", async (t) => {
+  const { generate, git, tag, upstream } = releaseFixture(t);
+  git("push", "origin", "--delete", tag, "v2026.12.9");
+  git("tag", "-d", tag, "v2026.12.9");
+  const errors: string[] = [];
+  captureConsoleErrors(t, errors);
+  await generate();
+  assert.ok(errors.every((line) => !line.startsWith("Warning:")));
+  const remoteGit = textGitFixture(upstream, fixtureEnvironment());
+  remoteGit("tag", "--no-sign", tag, "main");
+  await assert.rejects(() => generate(), isStale(tag));
+});
+
+
+test("an unreadable or oversized local tag listing cannot be mistaken for missing tags", async (t) => {
+  const { cwd, generate, git } = releaseFixture(t);
+  const errors: string[] = [];
+  captureConsoleErrors(t, errors);
+  const badRef = join(cwd, ".git/refs/tags/broken-ref");
+  writeFileSync(badRef, "not an object id\n");
+  await generate();
+  unlinkSync(badRef);
+
+  // The packed refs still go through real Git, but avoid creating thousands of
+  // individual fixture files just to exercise the subprocess output limit.
+  const oid = git("rev-parse", "HEAD");
+  const refs = Array.from({ length: 10_000 }, (_, i) =>
+    `${oid} refs/tags/internal-${"marker".repeat(16)}-${String(i).padStart(5, "0")}\n`);
+  writeFileSync(join(cwd, ".git/packed-refs"), "# pack-refs with: sorted\n" + refs.join(""));
+  await generate();
+  assert.deepEqual(errors.filter((line) => line.startsWith("Warning:")),
+    Array(2).fill("Warning: Release tag set was not verified because Git could not read local tags."));
+});

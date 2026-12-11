@@ -112,7 +112,8 @@ test("real non-git tracker permits delivered unassigned work and diagnoses still
 
 /** Stage the previous release and emit the shared historical item input. */
 function stageRequestedReleaseHistory(scratch: string, gitEnv: NodeJS.ProcessEnv, subjects: string[]): string {
-  const commands = [["init"]];
+  // Keep the intended requested-release JSON diagnostic independent of remote availability.
+  const commands = [["init"], ["remote", "add", "origin", scratch]];
   for (const [index, subject] of subjects.entries()) {
     commands.push(["-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", subject], ["tag", `v2026.10.${28 + index}`]);
   }
