@@ -121,7 +121,7 @@
     "@unbrained/pm-cli": "2026.12.3",
     "eslint": "10.16.0",
     "jscpd": "5.4.3",
-    "marked": "18.4.0",
+    "marked": "18.4.1",
     "pm-ops": "2026.11.27",
     "typescript": "7.0.2",
     "typescript5": "npm:typescript@5.9.3",
