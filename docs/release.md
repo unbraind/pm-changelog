@@ -36,6 +36,22 @@ The changelog check derives its release window from git tags, so release
 validation requires a checkout with full tag history. Both repository
 workflows use `actions/checkout` with `fetch-depth: 0`.
 
+An `actions/checkout` that omits release tags now refuses full-history
+`--all-release-tags` generation and checks when the missing tags can be verified
+on the remote. Configure `fetch-depth: 0` to fetch the full history and tags.
+Setting `fetch-tags: true` alone does not make a shallow checkout complete. For
+an already full checkout with missing or moved tags, run
+`git fetch --tags --force origin`. For intentionally offline packaging, use
+`--no-verify-remote-release-tags` if the checkout already has local tag history.
+If the remote is not configured, unreachable, or times out, the command emits
+one warning and proceeds with local history.
+
+Remote verification disables Git terminal prompts and applies a five-second
+timeout. It appends `-o BatchMode=yes` to `GIT_SSH_COMMAND`, `core.sshCommand`,
+or the default SSH command. When Git selects a `GIT_SSH` wrapper, the wrapper
+controls its SSH options. If the wrapper waits for input, verification times
+out and uses the same warning and local-history fallback.
+
 When `--since-previous-tag`, `--until-release-tag`, or `--all-release-tags`
 run in a shallow clone — or in a full clone made with `git clone --no-tags`
 (detected via `remote.<name>.tagOpt`, regardless of how many tags were later

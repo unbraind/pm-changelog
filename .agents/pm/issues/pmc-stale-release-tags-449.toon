@@ -1,0 +1,46 @@
+id: pmc-stale-release-tags-449
+title: Refuse changelog generation and checks when local release tags are stale
+description: ""
+type: Issue
+status: open
+priority: 2
+tags[1]: "gh:unbraind/pm-changelog#449"
+created_at: "2026-12-11T11:16:24.488Z"
+updated_at: "2026-12-11T21:54:18.399Z"
+author: codex-agent
+comments[12]{created_at,author,text}:
+  "2026-12-11T11:18:26.634Z",codex-agent,"Read the issue and its comment. Confirmed both missing and moved newest-tag fixtures are silently accepted on origin/main. The two command surfaces both resolve full history before reading items or checking output. Plan: insert a shared comparison at that resolver, keep existing Git history preflight and rendering, and expose the same flags and typed refusal on both surfaces."
+  "2026-12-11T11:24:32.744Z",codex-agent,"Revert proof: removed only the verifier invocation in resolveReleaseTagWindowResolution and ran the two missing/moved-tag regressions. Both failed with Missing expected rejection, because generation silently accepted the stale refs. Restored the invocation and reran the focused file: 9 passed, 0 failed. With verification explicitly disabled, the missing-tag fixture puts the newest entries under Unreleased and its own check accepts those bytes; after a forced tag refresh, generation and check agree on the versioned heading."
+  "2026-12-11T11:32:27.264Z",codex-agent,"Downstream reproduction: copied the three published December 10 pm-cli items, release dates, and their published section into a real bare-remote and clone fixture. The old local-only path duplicated all three across Unreleased and December 10, and its own check passed. The new check refused with release_tags_stale. After fetching, the reduced fixture classified the duplicated Unreleased notes as pending_only (not a strict CI drift failure), and regeneration produced only the December 10 copies. The full historical tracker run exceeded its local proof budget. Audited 35 package wrapper check workflows: all fetch full history, and 33 explicitly enable fetch-tags as well. The explicit pm-rust release workflow fetches both."
+  "2026-12-11T11:40:21.779Z",codex-agent,"Installed host smoke verified generate, check, remote selection, the typed failure, and opt-out through the pinned CLI parser. The actual pm-beads, pm-ts-starter and pm-csv wrappers each passed generation and check in a full-tag real-repo fixture, produced byte-identical verified and local-only output, and refused after the tag was dropped. An older pm-ts-starter release snapshot separately exhibited the documented rendering migration even with verification off. The hardened verifier now also treats subprocess output errors and unreadable local refs as unverified, never as evidence of missing tags. The first full run exposed the fixture telemetry-helper convention. The corrected focused run, including that gate, passed 13 tests."
+  "2026-12-11T11:59:51.791Z",codex-agent,"Historical CI corroboration: the downstream PR 1844 static job at https://github.com/unbraind/pm-cli/actions/runs/48471011073/job/148895396816 fetched the explicit tag refspec and received v2026.12.10, then pnpm changelog:pm:check exited 1 with tracker_changed in December 10. Its diagnostic named the same three items and reported their positions moving within that section, not confirmed cross-section membership. The reduced fixture independently reproduces duplication and the false local pass. The later downstream static job at https://github.com/unbraind/pm-cli/actions/runs/48526452643/job/149094230915 succeeded after the branch regeneration."
+  "2026-12-11T13:09:07.099Z",codex-agent,"Final verification: the isolated npm release:check ran all 1576 tests with 1566 passing, 10 failing, no skips or cancellations, and 100% lines, branches and functions. All ten failures were exact-JSON assertions from two local-only fixtures that now received the required stderr warning. No production code changed after that run started. Configured real on-disk origins for those fixtures without changing their JSON assertions. The complete reruns of test/itemless-pending.test.ts and test/pending-version.test.ts passed 30 and 8 tests respectively. The linked remote regression command passed all 10. Typecheck, lint, duplication (0%), docstrings (456 declarations), production audit, package allowlist and content scans, changelog, and the two release metadata gates passed separately. The built CLI passed direct Bun generation/check, stale refusal and opt-out, and node scripts/bun-packed-smoke.ts passed real packed Bun install and bunx. The full Node suite was not repeated through the Bun wrapper."
+  "2026-12-11T18:53:17.687Z",codex-agent,"Verified review thread PRRT_kwDOSfkApc7C5PNE against the existing remote preflight. Git terminal prompting is disabled, but the child SSH transport has no BatchMode option. Add it to the effective SSH command for the ls-remote child and exercise configured and environment commands with real Git and an argument-recording script."
+  "2026-12-11T18:54:47.380Z",codex-agent,"SSH revert proof: the fake-SSH argument test on 734c670 retained the configured user option but got Git protocol arguments in place of BatchMode=yes. After appending BatchMode to the effective child-only SSH command, both configured and environment-precedence modes pass and the parent environment is unchanged. Typecheck, lint, and 14 targeted tests passed."
+  "2026-12-11T19:22:50.919Z",codex-agent,"SSH follow-up verification passed typecheck, lint, duplication (0%), docstrings (456), the changelog check, and npm run coverage at the repository CI depth (1577 tests with no skips, 100% measured lines, branches and functions across 35 files). The existing linked remote-tag test file passed all 11 tests. The changelog was already current."
+  "2026-12-11T21:29:56.377Z",codex-agent,Greptile on PR 452 identified a transport-precedence regression in the SSH preflight. Reproduce the bypass with a recording GIT_SSH wrapper and real Git. Preserve wrapper selection and bound that transport with the existing timeout and warning.
+  "2026-12-11T21:31:28.110Z",codex-agent,"Greptile revert proof: on 82c533f the real-Git test fails at the assertion that the recording GIT_SSH wrapper was invoked. With the fix the wrapper observes GIT_TERMINAL_PROMPT=0, exchanges refs with a local bare repository, and the same transport refuses a missing tag during --check. Preserve Git-selected wrapper options and rely on the five-second timeout and warning fallback. Command-based SSH still receives BatchMode=yes."
+  "2026-12-11T21:54:14.714Z",codex-agent,"Wrapper follow-up gates passed: typecheck, test typecheck, lint, duplication (0%), docstrings (456), and build. The pinned PM linked remote-tag test passed 12 of 12. Focused Node coverage measured src/release-context.ts at 100% lines, branches, and functions with 172 tests passing and no skips. The wider targeted run passed 485 tests and diagnosed a missed coverage branch addressed by adding the existing matching fixtures to the focused gate."
+files[13]{path,scope}:
+  dist/cli.js,project
+  dist/extension.js,project
+  dist/index.js,project
+  dist/release-context.js,project
+  scripts/project-changelog.ts,project
+  scripts/verify-stable-check-fleet.ts,project
+  src/cli.ts,project
+  src/extension.ts,project
+  src/index.ts,project
+  src/release-context.ts,project
+  test/itemless-pending.test.ts,project
+  test/pending-version.test.ts,project
+  test/remote-release-tags.test.ts,project
+tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-concurrency=2 test/remote-release-tags.test.ts,project,codex-agent,"2026-12-11T11:24:29.841Z",local_mutation,fix/stale-release-tags-449
+docs[3]{path,scope}:
+  CHANGELOG.md,project
+  docs/release.md,project
+  docs/usage.md,project
+github_number: 449
+github_url: "https://github.com/unbraind/pm-changelog/issues/449"
+body: ""

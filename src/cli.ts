@@ -52,6 +52,7 @@ import {
   resolveGenerationReleaseWindows,
   resolveReleaseContext,
   resolveReleaseTagWindowResolution,
+  StaleReleaseTagsError,
 } from "./release-context.ts";
 import { resolveGitReleaseHistory, resolveLateRecordedClosures } from "./release-membership.ts";
 import type {
@@ -89,6 +90,8 @@ interface CliOptions {
   until?: string;
   untilReleaseTag: boolean;
   allReleaseTags: boolean;
+  remote?: string;
+  noVerifyRemoteReleaseTags: boolean;
   releaseTagPattern?: string;
   pendingRelease: boolean;
   statuses?: string[];
@@ -163,6 +166,7 @@ const VALUE_OPTIONS = new Set<string>([
   "--pm-root",
   "--release-tag-pattern",
   "--release-version",
+  "--remote",
   "--entry-from",
   "--section-by",
   "--since",
@@ -217,6 +221,7 @@ const KNOWN_OPTIONS = [
   "--no-check-diff",
   "--no-links",
   "--no-pending-release",
+  "--no-verify-remote-release-tags",
   "--output",
   "--pm-arg",
   "--pm-bin",
@@ -225,6 +230,7 @@ const KNOWN_OPTIONS = [
   "--release-tag-pattern",
   "--release-version",
   "--release-version-from-package",
+  "--remote",
   "--respect-item-release",
   "--entry-from",
   "--section-by",
@@ -271,6 +277,8 @@ function cliRegenerationOptions(options: CliOptions): RegenerationOptions {
     ["until", "until"],
     ["untilReleaseTag", "until-release-tag"],
     ["allReleaseTags", "all-release-tags"],
+    ["remote", "remote"],
+    ["noVerifyRemoteReleaseTags", "no-verify-remote-release-tags"],
     ["releaseTagPattern", "release-tag-pattern"],
     ["statuses", "statuses"],
     ["groupBy", "group-by"],
@@ -562,6 +570,7 @@ function parseArgs(args: string[]): CliOptions {
     sincePreviousTag: false,
     untilReleaseTag: false,
     allReleaseTags: false,
+    noVerifyRemoteReleaseTags: false,
     pendingRelease: true,
     respectItemRelease: false,
     excludeTags: [],
@@ -673,6 +682,12 @@ function parseArgs(args: string[]): CliOptions {
         break;
       case "--all-release-tags":
         options.allReleaseTags = true;
+        break;
+      case "--remote":
+        options.remote = requireValue(normalizedArgs, ++i, rawArg);
+        break;
+      case "--no-verify-remote-release-tags":
+        options.noVerifyRemoteReleaseTags = true;
         break;
       case "--release-tag-pattern":
         options.releaseTagPattern = requireValue(normalizedArgs, ++i, rawArg);
@@ -885,6 +900,7 @@ function applyReleaseContext(options: CliOptions): void {
     const resolution = resolveReleaseTagWindowResolution({
       cwd,
       tagPattern: options.releaseTagPattern,
+      remoteVerification: options.noVerifyRemoteReleaseTags ? undefined : { remote: options.remote },
       includeOrphaned: true,
       pendingVersion: options.version,
       pendingTimestamp: options.until ?? options.date ?? context.date,
@@ -1280,6 +1296,9 @@ Options:
       --until-release-tag   Derive --until from the current release tag when it exists
       --milestones           Generate from immutable tracker release milestones (no git)
       --all-release-tags    Rebuild full history from git release tag windows
+      --remote <name>       Remote for release tag verification (default: origin)
+      --no-verify-remote-release-tags
+                            Use local tags without a remote read
       --release-tag-pattern <glob>
                             Git tag glob (default: v-prefixed or unprefixed versions)
       --no-pending-release  Nothing is being released right now: suppress the pending
@@ -1395,7 +1414,7 @@ function errorMessage(error: unknown): string {
     code: error.code, message: error.message, remedy: error.remedy, version: error.version,
     selection_report: { filters: error.report.filters, stage_counts: error.report.stage_counts, excluded_counts: error.report.excluded_counts },
   } })!;
-  if (error instanceof UnicodeOutputError || error instanceof AgentContractDriftError || error instanceof ReleaseCorrectionError || error instanceof ReleaseMilestoneError || error instanceof AudienceContractError || error instanceof ConsumerUpgradeError) return stringifyUnicodeOutput({ error: { code: error.code, message: error.message, remedy: error.remedy } })!;
+  if (error instanceof StaleReleaseTagsError || error instanceof UnicodeOutputError || error instanceof AgentContractDriftError || error instanceof ReleaseCorrectionError || error instanceof ReleaseMilestoneError || error instanceof AudienceContractError || error instanceof ConsumerUpgradeError) return stringifyUnicodeOutput({ error: { code: error.code, message: error.message, remedy: error.remedy } })!;
   return error instanceof Error ? error.message : String(error);
 }
 

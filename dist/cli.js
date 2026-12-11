@@ -21,7 +21,7 @@ import { createUnifiedDiff, DEFAULT_MAX_DIFF_LINES } from "./diff.js";
 import { PENDING_ONLY_MESSAGE, PENDING_ONLY_REMEDY } from "./check-drift.js";
 import { describeCheckDrift } from "./check-diagnostics.js";
 import { RENDERING_VERSION, PREVIOUS_RENDERING_VERSION, assertRequestedRelease, requestedReleaseSuppressed, MissingRequestedReleaseError, buildChangelogDocument, buildPmListArgs, createChangelog, createChangelogSummary, explainChangelogSelection, formatInferredSources, formatSummaryLine, lintChangelogEntries, parseChangelogEntryFrom, mergeChangelog, parsePmItemsJson, readPmItems, suggestSemver, writeChangelog, } from "./generator.js";
-import { resolveGenerationReleaseWindows, resolveReleaseContext, resolveReleaseTagWindowResolution, } from "./release-context.js";
+import { resolveGenerationReleaseWindows, resolveReleaseContext, resolveReleaseTagWindowResolution, StaleReleaseTagsError, } from "./release-context.js";
 import { resolveGitReleaseHistory, resolveLateRecordedClosures } from "./release-membership.js";
 // Compatibility aliases for value-taking options. Kept intentionally small and
 // explicit so default behavior remains stable.
@@ -51,6 +51,7 @@ const VALUE_OPTIONS = new Set([
     "--pm-root",
     "--release-tag-pattern",
     "--release-version",
+    "--remote",
     "--entry-from",
     "--section-by",
     "--since",
@@ -104,6 +105,7 @@ const KNOWN_OPTIONS = [
     "--no-check-diff",
     "--no-links",
     "--no-pending-release",
+    "--no-verify-remote-release-tags",
     "--output",
     "--pm-arg",
     "--pm-bin",
@@ -112,6 +114,7 @@ const KNOWN_OPTIONS = [
     "--release-tag-pattern",
     "--release-version",
     "--release-version-from-package",
+    "--remote",
     "--respect-item-release",
     "--entry-from",
     "--section-by",
@@ -157,6 +160,8 @@ function cliRegenerationOptions(options) {
         ["until", "until"],
         ["untilReleaseTag", "until-release-tag"],
         ["allReleaseTags", "all-release-tags"],
+        ["remote", "remote"],
+        ["noVerifyRemoteReleaseTags", "no-verify-remote-release-tags"],
         ["releaseTagPattern", "release-tag-pattern"],
         ["statuses", "statuses"],
         ["groupBy", "group-by"],
@@ -460,6 +465,7 @@ function parseArgs(args) {
         sincePreviousTag: false,
         untilReleaseTag: false,
         allReleaseTags: false,
+        noVerifyRemoteReleaseTags: false,
         pendingRelease: true,
         respectItemRelease: false,
         excludeTags: [],
@@ -570,6 +576,12 @@ function parseArgs(args) {
                 break;
             case "--all-release-tags":
                 options.allReleaseTags = true;
+                break;
+            case "--remote":
+                options.remote = requireValue(normalizedArgs, ++i, rawArg);
+                break;
+            case "--no-verify-remote-release-tags":
+                options.noVerifyRemoteReleaseTags = true;
                 break;
             case "--release-tag-pattern":
                 options.releaseTagPattern = requireValue(normalizedArgs, ++i, rawArg);
@@ -773,6 +785,7 @@ function applyReleaseContext(options) {
         const resolution = resolveReleaseTagWindowResolution({
             cwd,
             tagPattern: options.releaseTagPattern,
+            remoteVerification: options.noVerifyRemoteReleaseTags ? undefined : { remote: options.remote },
             includeOrphaned: true,
             pendingVersion: options.version,
             pendingTimestamp: options.until ?? options.date ?? context.date,
@@ -1131,6 +1144,9 @@ Options:
       --until-release-tag   Derive --until from the current release tag when it exists
       --milestones           Generate from immutable tracker release milestones (no git)
       --all-release-tags    Rebuild full history from git release tag windows
+      --remote <name>       Remote for release tag verification (default: origin)
+      --no-verify-remote-release-tags
+                            Use local tags without a remote read
       --release-tag-pattern <glob>
                             Git tag glob (default: v-prefixed or unprefixed versions)
       --no-pending-release  Nothing is being released right now: suppress the pending
@@ -1248,7 +1264,7 @@ function errorMessage(error) {
                 code: error.code, message: error.message, remedy: error.remedy, version: error.version,
                 selection_report: { filters: error.report.filters, stage_counts: error.report.stage_counts, excluded_counts: error.report.excluded_counts },
             } });
-    if (error instanceof UnicodeOutputError || error instanceof AgentContractDriftError || error instanceof ReleaseCorrectionError || error instanceof ReleaseMilestoneError || error instanceof AudienceContractError || error instanceof ConsumerUpgradeError)
+    if (error instanceof StaleReleaseTagsError || error instanceof UnicodeOutputError || error instanceof AgentContractDriftError || error instanceof ReleaseCorrectionError || error instanceof ReleaseMilestoneError || error instanceof AudienceContractError || error instanceof ConsumerUpgradeError)
         return stringifyUnicodeOutput({ error: { code: error.code, message: error.message, remedy: error.remedy } });
     return error instanceof Error ? error.message : String(error);
 }

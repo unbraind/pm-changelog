@@ -27,6 +27,8 @@ export {
   assertReleaseTagHistory,
   MISSING_TAG_HISTORY_ERROR_CODE,
   MissingTagHistoryError,
+  RELEASE_TAGS_STALE,
+  StaleReleaseTagsError,
   resolveGenerationReleaseWindows,
   resolveReleaseContext,
   resolveReleaseTagWindowResolution,
