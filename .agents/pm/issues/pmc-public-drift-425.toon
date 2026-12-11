@@ -2,14 +2,17 @@ id: pmc-public-drift-425
 title: Export the changelog drift diagnostic as public API
 description: Expose the shared Markdown drift diagnostic and its check text from the package entry so downstream wrapper checks can adopt them.
 type: Issue
-status: open
+status: closed
 priority: 2
 tags[1]: "gh:unbraind/pm-changelog#425"
 created_at: "2026-12-08T18:58:18.972Z"
-updated_at: "2026-12-08T19:10:11.200Z"
+updated_at: "2026-12-11T21:01:28.976Z"
+closed_at: "2026-12-08T19:53:01Z"
+completed_at: "2026-12-08T19:53:01Z"
 author: codex-agent
 acceptance_criteria: "Package-root imports expose a typed JSON receipt and a formatter with byte-identical check diagnostic text, covered by order and membership regressions."
-comments[3]{created_at,author,text}:
+comments[4]{created_at,author,text}:
+  "2026-12-07T10:24:39Z","coderabbitai[bot]","<!-- coderabbit-ai-generated:v1 -->\n\n<!-- This is an auto-generated issue plan by CodeRabbit -->\n<details>\n<summary>🔗 Related PRs</summary>\n<dl>\n<dd>\n<br>\n\nunbraind/pm-changelog#402 - Explain section and item drift in changelog checks [merged]\n</dd>\n</dl>\n</details>\n\n---\n<details>\n<summary>📝 Issue Planner</summary>\n<dl>\n<dd>\n<br>\n\n<sub>Check the box below or use the `@coderabbitai plan` command to generate an implementation plan and prompts that you can use with your favorite coding assistant.</sub>\n\n- [ ] <!-- {\"checkboxId\":\"8d4f2b9c-3e1a-4f7c-a9b2-d5e8f1c4a7b9\"} --> Create Plan\n</dd>\n</dl>\n</details>\n\n\n---\n<details>\n<summary> 🧪 Issue enrichment is currently in open beta.</summary>\n<dl>\n<dd>\n<br>\n\n\nYou can configure auto-planning by selecting labels in the issue_enrichment configuration.\n\nTo disable automatic issue enrichment, add the following to your `.coderabbit.yaml`:\n```yaml\nissue_enrichment:\n  auto_enrich:\n    enabled: false\n```\n</dd>\n</dl>\n</details>\n\n💬 Have feedback or questions? Drop into our [discord](https://discord.gg/coderabbit)!\n\n<!-- pm-github:comment:7479033315 -->"
   "2026-12-08T18:58:29.655Z",codex-agent,"Implement a small Markdown-only public receipt and share the built-in diagnostic formatter. Keep classification, recovery commands, and tagged-writer metadata internal."
   "2026-12-08T19:06:50.736Z",codex-agent,Negative controls ran in a disposable copy with a fresh build for each mutation. Omitting only the built describeChangelogDrift root export stopped package-name import with a missing named export. Forcing the public verdict to other failed the order-only fixture. Adding a final newline to the public formatter failed the byte comparison (225 vs 224 bytes). The package worktree was not mutated.
   "2026-12-08T19:10:04.022Z",codex-agent,"The linked public API, diagnostics, and tagged checks passed 107 of 107 with no skips. The built standalone diagnostic was byte-identical for both an order-only swap and an equal-count membership replacement on a real non-Git tracker. Build, test typecheck, typecheck, and docstring gates passed. No npm lint script is defined. The restored control passed after the three isolated negative controls. Full release gates are delegated to CI under the task test budget."
@@ -29,6 +32,14 @@ tests[6]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   "npm run changelog:check",project,codex-agent,"2026-12-08T19:03:01.100Z",local_mutation,feat/public-drift-diagnostic-425
 docs[1]{path,scope}:
   docs/usage.md,project
+github_close_reason: "Closed on GitHub as completed on 2026-12-08T19:53:01Z; closing PR https://github.com/unbraind/pm-changelog/pull/435 (\"Export the changelog drift diagnostic API\")"
+github_closed_at: "2026-12-08T19:53:01Z"
+github_created_at: "2026-12-07T10:24:09Z"
+github_link_only: false
 github_number: 425
+github_release: v2026.12.09
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-12-08T19:53:01Z"
 github_url: "https://github.com/unbraind/pm-changelog/issues/425"
 body: ""

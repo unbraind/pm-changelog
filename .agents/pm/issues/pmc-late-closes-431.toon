@@ -2,17 +2,22 @@ id: pmc-late-closes-431
 title: Keep late-recorded closures out of published changelog sections
 description: "Use the tracker transition time for late-recorded closures and preserve published section bytes, including release headings."
 type: Issue
-status: open
+status: closed
 priority: 2
 tags[1]: "gh:unbraind/pm-changelog#431"
 created_at: "2026-12-08T11:47:32.393Z"
-updated_at: "2026-12-08T12:48:43.921Z"
+updated_at: "2026-12-11T21:01:28.527Z"
+closed_at: "2026-12-08T13:24:38Z"
+completed_at: "2026-12-08T13:24:38Z"
 author: codex-sol
-comments[12]{created_at,author,text}:
+comments[16]{created_at,author,text}:
+  "2026-12-08T11:44:47Z",unbraind,"Same class, second shape: released header DATES are recomputed too. pm-http CI Deep at 56c93f1 failed with `-## 2026.12.4 - 2026-12-04` / `+## 2026.12.4 - 2026-12-05`, because the release commit for v2026.12.04 (#79) merged on 2026-12-05 (a stranded release recovered the next day). pm-graph shows the same for 2026.12.1 (prepared 12-01, release commit #245 merged 12-02). The invariant covers the whole released section: header line and date are byte-identical after regeneration. Earlier per-repo report: unbraind/pm-beads#258.\n\n<!-- pm-github:comment:7515847068 -->"
   "2026-12-08T11:49:29.895Z",codex-sol,The writer already retains release blocks; the tagged checker still re-renders from mutable state and tag dates. Reuse that checker with independently committed release bytes and carry verified tracker close-transition timestamps through the shared release window selector. Keep tracker milestone captures authoritative in non-Git mode.
+  "2026-12-08T11:52:47Z",unbraind,"Third shape, same invariant: pm-unit CI Deep (run 47813433244, failing 4 days) regenerates an ENTRY inside the released 2026.11.6 section with a late-resolved PR link: `-- Bump the dependencies group with 3 updates` / `+- Bump the dependencies group with 3 updates ([#65](…/pull/65))`. Copying released sections verbatim (header, entries and links) covers all three shapes: late closes, recomputed header dates, late link enrichment. Acceptance should include a fixture where an entry's PR link becomes resolvable only after the release.\n\n<!-- pm-github:comment:7516031866 -->"
   "2026-12-08T12:01:07.554Z",codex-sol,"Replay of the pinned gated GitHub import against a disposable copy of pm-beads origin/main b184924 updated #192, #204 and #220 with backdated dates and stale release declarations. The pinned generator reproduced all three historical insertions. The fixed generator put all three exclusively under Unreleased, preserved every one of the 88 released sections byte-for-byte, and passed the caller changelog:check. No changes were made to pm-beads."
   "2026-12-08T12:05:53.904Z",codex-sol,"Behavioral mutation proof in a disposable copy: disabling only resolveLateRecordedClosures made the existing-close, already-closed import, and non-Git history-order fixtures fail. Disabling only the committed-block lookup made the date-only fixture fail, with no row changes and a proposed rewrite from the prepared date to the following tag date. The package worktree kept both implementations intact."
   "2026-12-08T12:05:58.479Z",codex-sol,Linked fixture execution passed through the pinned pm CLI. The checker uses the tracked commit base or tag bytes and rereads frozen tracker milestone content without Git; the item is left open for orchestrator verification.
+  "2026-12-08T12:12:41Z","coderabbitai[bot]","<!-- coderabbit-ai-generated:v1 -->\n\n<!-- This is an auto-generated issue plan by CodeRabbit -->\n<details>\n<summary>🔗 Related PRs</summary>\n<dl>\n<dd>\n<br>\n\nunbraind/pm-changelog#362 - Keep published release sections stable when late-closed items land [merged]\nunbraind/pm-changelog#428 - Verify tagged release sections in changelog checks [merged]\n</dd>\n</dl>\n</details>\n\n---\n<details>\n<summary>📝 Issue Planner</summary>\n<dl>\n<dd>\n<br>\n\n<sub>Check the box below or use the `@coderabbitai plan` command to generate an implementation plan and prompts that you can use with your favorite coding assistant.</sub>\n\n- [ ] <!-- {\"checkboxId\":\"8d4f2b9c-3e1a-4f7c-a9b2-d5e8f1c4a7b9\"} --> Create Plan\n</dd>\n</dl>\n</details>\n\n\n---\n<details>\n<summary> 🧪 Issue enrichment is currently in open beta.</summary>\n<dl>\n<dd>\n<br>\n\n\nYou can configure auto-planning by selecting labels in the issue_enrichment configuration.\n\nTo disable automatic issue enrichment, add the following to your `.coderabbit.yaml`:\n```yaml\nissue_enrichment:\n  auto_enrich:\n    enabled: false\n```\n</dd>\n</dl>\n</details>\n\n💬 Have feedback or questions? Drop into our [discord](https://discord.gg/coderabbit)!\n\n<!-- pm-github:comment:7516525634 -->"
   "2026-12-08T12:18:49.812Z",codex-sol,"Pushed-head review identified two valid cases: a reopened item must be matched to the published close occurrence rather than only its id, and an explicit since cutoff must still apply to the tracker-recorded timestamp. Address both on the same PR with focused regressions."
   "2026-12-08T12:22:56.324Z",codex-sol,Review regressions verified independently. Reinstating id-only publication matching loses the reopened occurrence while its earlier release bytes remain intact. Reinstating blanket lower-bound bypass wrongly includes between-release backlog in the bounded notes. The fix checks the latest citing release against the reclose transition and admits backlog past a lower bound only when that bound came from a tag.
   "2026-12-08T12:23:35.952Z",codex-sol,"The revised fixtures passed through the pinned linked-test runner. The same three pm-beads sync updates still appear exclusively under Unreleased, all 88 released sections are byte-identical, and the caller changelog:check passes."
@@ -21,6 +26,7 @@ comments[12]{created_at,author,text}:
   "2026-12-08T12:31:24.615Z",codex-sol,The custom-path fixture now starts the check from the published bytes after testing the standalone export projection. Package regeneration removes the restore-only duplicate and leaves the changelog identical to the base.
   "2026-12-08T12:45:57.318Z",codex-sol,The revised hosted Node 26 run passed 1491 tests but stopped at 99.95 percent generator branch coverage (99.98 percent aggregate). Keep the 100 percent gate and exercise recovery ordering when the newest published snapshot is absent from the fresh render.
   "2026-12-08T12:48:40.157Z",codex-sol,"The focused Node 26 coverage run now executes both recovery-sort outcomes, one with an empty release included in the fresh render and one with the snapshot added after the older survivor. Disabling sorting for restored snapshots alone makes the newer published section appear after the older release and fails the fixture. The coverage threshold was not changed."
+  "2026-12-08T13:24:15Z",unbraind,"Correction to my third-shape comment: pm-unit's late PR link in the released 2026.11.6 section was pin lag, not a separate gap. pm-changelog v2026.12.04 already preserves published blocks from committed bytes, and pm-unit's CI Deep passed again once its 12-07 toolchain bump to 2026.12.4 landed. #432 covers the remaining two shapes: late-recorded closes and released header dates.\n\n<!-- pm-github:comment:7518354741 -->"
 files[12]{path,scope}:
   src/cli.ts,project
   src/extension.ts,project
@@ -90,6 +96,14 @@ tests[7]:
       source_ref: fix/late-closes-stay-unreleased-431
 docs[1]{path,scope}:
   docs/usage.md,project
+github_close_reason: "Closed on GitHub as completed on 2026-12-08T13:24:38Z; closing PR https://github.com/unbraind/pm-changelog/pull/432 (\"Keep late-recorded closes out of published changelogs\")"
+github_closed_at: "2026-12-08T13:24:38Z"
+github_created_at: "2026-12-08T11:42:47Z"
+github_link_only: false
 github_number: 431
+github_release: v2026.12.08
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-12-08T13:24:38Z"
 github_url: "https://github.com/unbraind/pm-changelog/issues/431"
 body: ""

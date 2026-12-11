@@ -1,0 +1,33 @@
+id: pmc-github-7ddbccc1c082-413
+title: "Changelog writer edge cases: BOM before the configured title, escaped angle-bracket destinations, U+2028/2029, check-preview release validation"
+description: "GH issue #413: https://github.com/unbraind/pm-changelog/issues/413 · author @unbraind · state reason completed · created 2026-12-03T20:24:09Z · updated 2026-12-04T01:23:51Z"
+type: Issue
+pm_format_version: 4
+status: closed
+priority: 2
+tags[2]: "gh:unbraind/pm-changelog#413","github_author:unbraind"
+created_at: "2026-12-03T20:24:09Z"
+updated_at: "2026-12-11T21:01:27.054Z"
+closed_at: "2026-12-04T01:23:51Z"
+completed_at: "2026-12-04T01:23:51Z"
+author: pm-github
+deferred_fields[4]{field,reason}:
+  acceptance_criteria,Imported from GitHub issue #413. Required fields can be filled after triage.
+  assignee,Imported from GitHub issue #413. Required fields can be filled after triage.
+  deadline,Imported from GitHub issue #413. Required fields can be filled after triage.
+  estimated_minutes,Imported from GitHub issue #413. Required fields can be filled after triage.
+release: v2026.12.04
+dependencies[1]{id,kind,created_at,author,source_kind,author_source}:
+  pmc-changelog-writer-413,related,"2026-12-11T21:01:27.028Z",pm-github,"cli:update:dep",detected
+close_reason: "Closed on GitHub as completed on 2026-12-04T01:23:51Z; closing PR https://github.com/unbraind/pm-changelog/pull/414 (\"Fix changelog writer and preview edge cases\")"
+github_close_reason: "Closed on GitHub as completed on 2026-12-04T01:23:51Z; closing PR https://github.com/unbraind/pm-changelog/pull/414 (\"Fix changelog writer and preview edge cases\")"
+github_closed_at: "2026-12-04T01:23:51Z"
+github_created_at: "2026-12-03T20:24:09Z"
+github_link_only: false
+github_number: 413
+github_release: v2026.12.04
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-12-04T01:23:51Z"
+github_url: "https://github.com/unbraind/pm-changelog/issues/413"
+body: "Five edge cases in the changelog writer and CLI, left by CodeRabbit's final review of the replace-mode writer/check unification. Each needs a regression that fails on revert.\n\n1. **UTF-8 BOM and configured title** (CodeRabbit thread PRRT_kwDOSfkApc6_XTQE, `src/generator.ts` `configuredTitleBounds`): title matching compares against the raw text, so a file that starts with a BOM does not match. A configured title containing `##` lines is then parsed as releases, and a replace write can drop a release. Strip or account for the BOM before title matching, and preserve it on write. This is the most important of the five.\n2. **Escaped `>` in angle-bracket link destinations** (PRRT_kwDOSfkApc6_XTQN, `src/generator.ts`): for `Inspect [guide](<security\\>>)`, the scanner stops at the escaped `>`, so `security` leaks into keyword classification. Honor CommonMark escapes inside `<...>` destinations, or reuse the mdast parse the writer now uses.\n3. **Unicode line separators** (PRRT_kwDOSfkApc6_XTQY, `src/line-endings.ts`): U+2028 and U+2029 are treated as Markdown line endings and stripped together with the trailing spaces. Use only CR and LF boundaries.\n4. **Requested-release validation with `--check-preview`** (PRRT_kwDOSfkApc6_XTQA, `src/cli.ts`): `--all-release-tags --stdout --summary --version 2.0.0 --check-preview` skips `assertRequestedRelease` when 2.0.0 has no visible items. Keep the validation for non-Markdown projections.\n5. **README line-ending guarantee** (PRRT_kwDOSfkApc6_XTP0): scope the CRLF preservation sentence to retained-block updates, because a replace write with `--group-by milestone` and no explicit version or windows writes a fresh LF render. Or extend preservation to that path."

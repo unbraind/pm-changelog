@@ -2,13 +2,16 @@ id: pmc-released-check-429
 title: Detect tagged changelog drift in SDK headings and preamble links
 description: ""
 type: Issue
-status: open
+status: closed
 priority: 2
 tags[1]: "gh:unbraind/pm-changelog#429"
 created_at: "2026-12-08T17:46:28.657Z"
-updated_at: "2026-12-08T17:59:15.714Z"
+updated_at: "2026-12-11T21:01:28.653Z"
+closed_at: "2026-12-08T18:51:46Z"
+completed_at: "2026-12-08T18:51:46Z"
 author: codex-sol
-comments[4]{created_at,author,text}:
+comments[5]{created_at,author,text}:
+  "2026-12-07T21:19:12Z","coderabbitai[bot]","<!-- coderabbit-ai-generated:v1 -->\n\n<!-- This is an auto-generated issue plan by CodeRabbit -->\n<details>\n<summary>🔗 Related PRs</summary>\n<dl>\n<dd>\n<br>\n\nunbraind/pm-changelog#402 - Explain section and item drift in changelog checks [merged]\nunbraind/pm-changelog#386 - Treat Unreleased-only changelog drift as pending [merged]\n</dd>\n</dl>\n</details>\n\n---\n<details>\n<summary>📝 Issue Planner</summary>\n<dl>\n<dd>\n<br>\n\n<sub>Check the box below or use the `@coderabbitai plan` command to generate an implementation plan and prompts that you can use with your favorite coding assistant.</sub>\n\n- [ ] <!-- {\"checkboxId\":\"8d4f2b9c-3e1a-4f7c-a9b2-d5e8f1c4a7b9\"} --> Create Plan\n</dd>\n</dl>\n</details>\n\n\n---\n<details>\n<summary> 🧪 Issue enrichment is currently in open beta.</summary>\n<dl>\n<dd>\n<br>\n\n\nYou can configure auto-planning by selecting labels in the issue_enrichment configuration.\n\nTo disable automatic issue enrichment, add the following to your `.coderabbit.yaml`:\n```yaml\nissue_enrichment:\n  auto_enrich:\n    enabled: false\n```\n</dd>\n</dl>\n</details>\n\n💬 Have feedback or questions? Drop into our [discord](https://discord.gg/coderabbit)!\n\n<!-- pm-github:comment:7496453951 -->"
   "2026-12-08T17:46:32.238Z",codex-sol,"Read issue #429 and both findings in #428. Add real-Git regressions for SDK window heading whitespace and first-definition-wins preamble link drift, then verify both independent behavioral reverts."
   "2026-12-08T17:51:39.474Z",codex-sol,"Current main already shares canonical tagged heading keys via #432. The new SDK rows exercise both flag equivalents and assert exact repaired bytes. The preamble check compares effective destinations with the authoritative full document before merge preservation, using committed release content when available and a fresh render otherwise. The check names affected releases even when their bytes do not change."
   "2026-12-08T17:59:12.078Z",codex-sol,"Independent behavioral reversions both rebuilt dist with npm run build and ran node --test --test-concurrency=2 --test-skip-pattern=\"heading suffix|date changed|date removed|body bullet replaced|link definition changed|version changed|Unreleased only|prepared untagged section|tag-date heading|version-date heading|arbitrary date|tag now renders no section|SDK tag evidence\" test/check-tagged-release.test.ts. Raw key only for whitespace-padded headings: exit 1, 17 passing and 4 failing including parent tests. Both edited SDK checks missed drift, while both untouched SDK controls and the preamble cases passed. Suppressing only the preamble verdict: exit 1, 11 passing and 10 failing including parent tests. Both edited CLI preamble checks, the SDK prepend check and the committed CLI and host drift checks missed the destination change. The unchanged preamble and SDK heading rows still passed. Restored source and rebuilt dist after each variant."
@@ -28,6 +31,14 @@ tests[4]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   "npm run changelog:check",project,codex-sol,"2026-12-08T17:55:30.072Z",local_mutation,fix/released-check-headings-preamble-429
 docs[1]{path,scope}:
   docs/usage.md,project
+github_close_reason: "Closed on GitHub as completed on 2026-12-08T18:51:46Z; closing PR https://github.com/unbraind/pm-changelog/pull/434 (\"Detect preamble link drift in tagged changelog checks\")"
+github_closed_at: "2026-12-08T18:51:46Z"
+github_created_at: "2026-12-07T21:18:40Z"
+github_link_only: false
 github_number: 429
+github_release: v2026.12.09
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-12-08T18:51:46Z"
 github_url: "https://github.com/unbraind/pm-changelog/issues/429"
 body: ""
