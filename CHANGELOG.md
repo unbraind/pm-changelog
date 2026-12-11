@@ -8,6 +8,12 @@
 
 > Release note (issue 449): generation and checks with `--all-release-tags` now refuse with `release_tags_stale` when a release tag advertised by the configured remote (default `origin`) is missing locally or points at a different commit. Run `git fetch --tags --force origin` (or use your selected remote), or pass `--no-verify-remote-release-tags` to intentionally use local tags only. An unavailable remote warns and does not block generation or checks.
 
+## Unreleased
+
+### Fixed
+
+- Refuse changelog generation and checks when local release tags are stale ([pmc-stale-release-tags-449](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-stale-release-tags-449.toon))
+
 ## 2026.12.11 - 2026-12-11
 
 ### Fixed
