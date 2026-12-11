@@ -1,0 +1,27 @@
+id: pmc-github-7ddbccc1c082-449
+title: "--all-release-tags trusts the local tag set: a clone missing the newest release tag regenerates wrong section membership and --check passes locally"
+description: "GH issue #449: https://github.com/unbraind/pm-changelog/issues/449 · author @unbraind · created 2026-12-11T07:28:54Z · updated 2026-12-11T13:11:40Z"
+type: Issue
+pm_format_version: 4
+status: open
+priority: 2
+tags[2]: "gh:unbraind/pm-changelog#449","github_author:unbraind"
+created_at: "2026-12-11T07:28:54Z"
+updated_at: "2026-12-11T21:01:25.765Z"
+author: pm-github
+deferred_fields[4]{field,reason}:
+  acceptance_criteria,Imported from GitHub issue #449. Required fields can be filled after triage.
+  assignee,Imported from GitHub issue #449. Required fields can be filled after triage.
+  deadline,Imported from GitHub issue #449. Required fields can be filled after triage.
+  estimated_minutes,Imported from GitHub issue #449. Required fields can be filled after triage.
+github_close_reason: ""
+github_closed_at: ""
+github_created_at: "2026-12-11T07:28:54Z"
+github_link_only: false
+github_number: 449
+github_release: ""
+github_state: open
+github_state_reason: unspecified
+github_updated_at: "2026-12-11T13:11:40Z"
+github_url: "https://github.com/unbraind/pm-changelog/issues/449"
+body: "## Problem\n\n`changelog generate --all-release-tags` (and `--check`) compute every release window from the **local** git tag set. When a clone has not fetched the newest release tag, generation silently produces wrong section membership, and `--check` passes locally on that wrong output because it reads the same local tags. Only a CI checkout that fetches all tags notices, as changelog drift.\n\n## Reproduction (downstream: unbraind/pm-cli)\n\n1. The daily release cut pushes `v2026.12.10` and its release commit to `main`.\n2. A clone that has not fetched tags merges `main` into a feature branch, then runs `pnpm changelog:pm` (`changelog generate --output CHANGELOG.md --mode replace --all-release-tags --status closed ...`).\n3. The three items released in 2026.12.10 are listed under both `## Unreleased` and `## 2026.12.10`, and `pnpm changelog:pm:check` passes locally.\n4. CI fetches tags, computes different membership, and fails the static gate with changelog drift.\n\nAfter `git fetch --tags`, both commands agree with CI.\n\n## Expected\n\nWith `--all-release-tags`, the generator does not trust a stale local tag set without saying so. Either of these would satisfy the downstream need:\n\n- Refuse, with a typed code and a recovery that names `git fetch --tags --force <remote>`, when the configured remote (default `origin`) carries a release-shaped tag (the same grammar `--all-release-tags` admits) that is missing locally. The remote read is bounded. When there is no remote or it cannot be read, report that explicitly in the verdict (for example `remote_tags: \"unverified\"`) instead of failing closed, so offline and sandboxed runs keep working.\n- Or an explicit opt-in flag (for example `--verify-remote-release-tags`) with the same refusal. Downstream wrappers and CI then turn it on.\n\nA regression test simulates a clone missing the newest release tag and shows the refusal, plus a control with the complete tag set.\n\nDownstream tracker item: pm-dyl398 in unbraind/pm-cli. The downstream merge-after-cut procedure is documented in that repository's `docs/RELEASING.md`.\n\n\n---\n\n### GitHub comments (1)\n\n> **@coderabbitai[bot]** (2026-12-11T07:29:13Z)\n>\n> <!-- coderabbit-ai-generated:v1 -->\n> \n> <!-- This is an auto-generated issue plan by CodeRabbit -->\n> <details>\n> <summary>🔗 Related PRs</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> unbraind/pm-changelog#428 - Verify tagged release sections in changelog checks [merged]\n> unbraind/pm-changelog#333 - Keep changelog checks stable after empty release tags [closed]\n> </dd>\n> </dl>\n> </details>\n> \n> ---\n> <details>\n> <summary>📝 Issue Planner</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> <sub>Check the box below or use the `@coderabbitai plan` command to generate an implementation plan and prompts that you can use with your favorite coding assistant.</sub>\n> \n> - [ ] <!-- {\"checkboxId\":\"8d4f2b9c-3e1a-4f7c-a9b2-d5e8f1c4a7b9\"} --> Create Plan\n> </dd>\n> </dl>\n> </details>\n> \n> \n> ---\n> <details>\n> <summary> 🧪 Issue enrichment is currently in open beta.</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> \n> You can configure auto-planning by selecting labels in the issue_enrichment configuration.\n> \n> To disable automatic issue enrichment, add the following to your `.coderabbit.yaml`:\n> ```yaml\n> issue_enrichment:\n>   auto_enrich:\n>     enabled: false\n> ```\n> </dd>\n> </dl>\n> </details>\n> \n> 💬 Have feedback or questions? Drop into our [discord](https://discord.gg/coderabbit)!"

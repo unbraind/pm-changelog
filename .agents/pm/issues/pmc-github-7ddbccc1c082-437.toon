@@ -1,0 +1,27 @@
+id: pmc-github-7ddbccc1c082-437
+title: Registered changelog drift check omits regeneration argv for a scoped Windows path
+description: "GH issue #437: https://github.com/unbraind/pm-changelog/issues/437 · author @unbraind · created 2026-12-09T07:35:47Z · updated 2026-12-09T07:36:17Z"
+type: Issue
+pm_format_version: 4
+status: open
+priority: 2
+tags[2]: "gh:unbraind/pm-changelog#437","github_author:unbraind"
+created_at: "2026-12-09T07:35:47Z"
+updated_at: "2026-12-11T21:01:24.958Z"
+author: pm-github
+deferred_fields[4]{field,reason}:
+  acceptance_criteria,Imported from GitHub issue #437. Required fields can be filled after triage.
+  assignee,Imported from GitHub issue #437. Required fields can be filled after triage.
+  deadline,Imported from GitHub issue #437. Required fields can be filled after triage.
+  estimated_minutes,Imported from GitHub issue #437. Required fields can be filled after triage.
+github_close_reason: ""
+github_closed_at: ""
+github_created_at: "2026-12-09T07:35:47Z"
+github_link_only: false
+github_number: 437
+github_release: ""
+github_state: open
+github_state_reason: unspecified
+github_updated_at: "2026-12-09T07:36:17Z"
+github_url: "https://github.com/unbraind/pm-changelog/issues/437"
+body: "The registered changelog drift check returns the correct `rendering_changed` refusal, but the existing synthetic Windows-path case has no structured `details.regeneration_argv` array. The consumer cannot reconstruct the scoped retry. This is a recovery usability issue, not evidence of a disclosure or of accepting drift.\n\nReproduced after locked install and build on Node 24.22.3 in separate disposable copies of [main 9f5558b](https://github.com/unbraind/pm-changelog/commit/9f5558b13f9859ce73355ba0891ea291ac714d1c) (CLI 2026.12.3, Ops 2026.11.27) and [PR #430](https://github.com/unbraind/pm-changelog/pull/430) merge preview `1b918a0be5dfb69eb09f4272c15dfb420eaaceeb` (CLI 2026.12.6, Ops 2026.12.5). The ordinary typed-receipt control passed in both. The scoped case failed identically on the byte-identical [existing test](https://github.com/unbraind/pm-changelog/blob/9f5558b13f9859ce73355ba0891ea291ac714d1c/test/check-generator-drift.test.ts#L1344-L1385), so this is not attributable to the grouped upgrade. Re-run: `node --test --test-name-pattern='registered generate checks preserve scoped Windows words' test/check-generator-drift.test.ts`.\n\nThe [candidate Node 22](https://github.com/unbraind/pm-changelog/actions/runs/48244702582/job/148100173828) and [Windows](https://github.com/unbraind/pm-changelog/actions/runs/48244702582/job/148100173958) jobs contain the same assertion. Windows also has a different standard-receipt failure not reproduced on Linux. The independent publish-attestation gate remains tracked in [pm-ops#409](https://github.com/unbraind/pm-ops/issues/409).\n\nAcceptance: preserve the typed refusal and correctly scoped replay for the existing non-secret fixture at the handler and CLI boundaries, keeping existing protections and withholding cases for sensitive or unprovable recovery arguments. Recheck the existing controls on Linux and Windows.\n\n---\n\n### GitHub comments (1)\n\n> **@coderabbitai[bot]** (2026-12-09T07:36:17Z)\n>\n> <!-- coderabbit-ai-generated:v1 -->\n> \n> <!-- This is an auto-generated issue plan by CodeRabbit -->\n> <details>\n> <summary>🔗 Related PRs</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> unbraind/pm-changelog#404 - Fix Windows regeneration and CRLF proof execution [merged]\n> unbraind/pm-changelog#402 - Explain section and item drift in changelog checks [merged]\n> unbraind/pm-changelog#341 - Explain generator upgrades separately from tracker drift in --check [closed]\n> unbraind/pm-changelog#398 - Prefer changelog type and tags over title keywords [merged]\n> </dd>\n> </dl>\n> </details>\n> \n> ---\n> <details>\n> <summary>📝 Issue Planner</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> <sub>Check the box below or use the `@coderabbitai plan` command to generate an implementation plan and prompts that you can use with your favorite coding assistant.</sub>\n> \n> - [ ] <!-- {\"checkboxId\":\"8d4f2b9c-3e1a-4f7c-a9b2-d5e8f1c4a7b9\"} --> Create Plan\n> </dd>\n> </dl>\n> </details>\n> \n> \n> ---\n> <details>\n> <summary> 🧪 Issue enrichment is currently in open beta.</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> \n> You can configure auto-planning by selecting labels in the issue_enrichment configuration.\n> \n> To disable automatic issue enrichment, add the following to your `.coderabbit.yaml`:\n> ```yaml\n> issue_enrichment:\n>   auto_enrich:\n>     enabled: false\n> ```\n> </dd>\n> </dl>\n> </details>\n> \n> 💬 Have feedback or questions? Drop into our [discord](https://discord.gg/coderabbit)!"
