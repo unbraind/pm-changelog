@@ -175,6 +175,34 @@ test("unreachable and stalled Git remotes warn once and proceed, and opt-out doe
   assert.equal(connections, 1);
 });
 
+test("SSH verification preserves configured SSH arguments and appends BatchMode", async (t) => {
+  const { cwd, generate, git } = releaseFixture(t);
+  const saved = process.env.GIT_SSH_COMMAND;
+  t.after(() => {
+    if (saved === undefined) delete process.env.GIT_SSH_COMMAND;
+    else process.env.GIT_SSH_COMMAND = saved;
+  });
+  delete process.env.GIT_SSH_COMMAND;
+  writeFileSync(join(cwd, "record-ssh.sh"), 'printf "%s\\n" "$@" > ssh-args\nexit 1\n');
+  git("config", "ssh.variant", "ssh");
+  git("config", "core.sshCommand", 'sh ./record-ssh.sh -o "User=configured user"');
+  git("remote", "set-url", "origin", "ssh://git@fixture.invalid/upstream.git");
+  const errors: string[] = [];
+  captureConsoleErrors(t, errors);
+
+  await generate();
+  const trace = join(cwd, "ssh-args");
+  assert.deepEqual(readFileSync(trace, "utf8").split(/\r?\n/).slice(0, 4), ["-o", "User=configured user", "-o", "BatchMode=yes"]);
+  assert.equal(process.env.GIT_SSH_COMMAND, undefined);
+
+  const override = 'sh ./record-ssh.sh -o "User=environment user"';
+  process.env.GIT_SSH_COMMAND = override;
+  await generate("--check");
+  assert.deepEqual(readFileSync(trace, "utf8").split(/\r?\n/).slice(0, 4), ["-o", "User=environment user", "-o", "BatchMode=yes"]);
+  assert.equal(process.env.GIT_SSH_COMMAND, override);
+  assert.equal(errors.filter((message) => message.includes("was not verified")).length, 2);
+});
+
 test("the selected remote and explicit Git tag glob control verification", async (t) => {
   const { generate, git, upstream } = releaseFixture(t);
   git("remote", "rename", "origin", "releases");

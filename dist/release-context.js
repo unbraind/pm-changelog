@@ -517,9 +517,12 @@ function verifyRemoteReleaseTags(cwd, remote, pattern) {
     }
     // Ask Git to apply a user-supplied glob to the tag ref and its peeled variant.
     const patterns = pattern === undefined ? [] : [`refs/tags/${pattern}`, `refs/tags/${pattern}^{}`];
+    // Git's terminal-prompt setting does not govern SSH host or key prompts.
+    const sshCommand = process.env.GIT_SSH_COMMAND ?? runGit(cwd, ["config", "--get", "core.sshCommand"]) ?? "ssh";
     const listed = spawnSync("git", ["-c", "credential.interactive=false", "ls-remote", "--tags", "--", remote, ...patterns], {
         cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
-        env: { ...process.env, GIT_TERMINAL_PROMPT: "0" }, timeout: 5000, killSignal: "SIGKILL",
+        env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_SSH_COMMAND: `${sshCommand} -o BatchMode=yes` },
+        timeout: 5000, killSignal: "SIGKILL",
     });
     if (listed.error || listed.status !== 0) {
         // Git's stderr can contain URLs or credential-helper diagnostics. Never relay it.
