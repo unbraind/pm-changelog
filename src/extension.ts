@@ -34,6 +34,7 @@ import { describeCheckDrift } from "./check-diagnostics.ts";
 import { RENDERING_VERSION, PREVIOUS_RENDERING_VERSION, assertRequestedRelease, requestedReleaseSuppressed, MissingRequestedReleaseError, buildChangelogDocument, createChangelog, createChangelogSummary, explainChangelogSelection, formatSummaryLine, lintChangelogEntries, parseChangelogEntryFrom, mergeChangelog, resolveInstalledPmCommand, suggestSemver, writeChangelog } from "./generator.ts";
 import {
   MissingTagHistoryError,
+  StaleReleaseTagsError,
   resolveGenerationReleaseWindows,
   resolveReleaseContext,
   resolveReleaseTagWindowResolution,
@@ -276,6 +277,8 @@ export default defineExtension({
         ...releaseContextFlags.map((flag) => ({ ...flag })),
         { long: "--milestones", description: "Use immutable tracker release milestones instead of git boundaries" },
         { long: "--all-release-tags", description: "Rebuild full history from git release tag windows" },
+        { long: "--remote", value_name: "name", description: "Remote for release tag verification (default: origin)" },
+        { long: "--no-verify-remote-release-tags", description: "Use local tags without a remote read" },
         { long: "--release-tag-pattern", value_name: "glob", description: "Git tag glob (default: v-prefixed or unprefixed versions)" },
         { long: "--status", value_name: "list", description: "Comma-separated status IDs/aliases (default: done roles)" },
         { long: "--entry-from", value_name: "field", description: "Prefer title (default) or close_reason; blank resolution falls back to title" },
@@ -381,6 +384,8 @@ export default defineExtension({
           ? withTagHistoryDiagnostics(() => resolveReleaseTagWindowResolution({
               cwd: ctx.pm_root,
               tagPattern: stringOption(ctx.options, "release-tag-pattern", "releaseTagPattern"),
+              remoteVerification: booleanOption(ctx.options, "no-verify-remote-release-tags", "noVerifyRemoteReleaseTags")
+                ? undefined : { remote: stringOption(ctx.options, "remote", "remote") },
               includeOrphaned: true,
               pendingVersion: releaseContext.version,
               pendingTimestamp: untilOption ?? dateOption ?? releaseContext.date,
@@ -822,16 +827,16 @@ async function enrichItemBodies(
   }
 }
 
-/**
- * Missing git tag history is an environment prerequisite failure, not a usage
- * error: rethrow the structured diagnostic as a PmCliError with a non-zero
- * exit so release gates stop instead of misreporting a correct CHANGELOG.md as
- * stale (the CLI path surfaces the same message via its main() error handler).
- */
+/** Preserve Git preflight failures as nonzero host errors before checking any
+ * changelog bytes. A verified tag mismatch also carries the standalone code
+ * and recovery command through the host's structured diagnostic. */
 function withTagHistoryDiagnostics<T>(resolve: () => T): T {
   try {
     return resolve();
   } catch (error) {
+    if (error instanceof StaleReleaseTagsError) {
+      throw new PmCliError(`${error.message} Run ${error.remedy} and retry.`, EXIT_CODE.GENERIC_FAILURE, { code: error.code, required: error.remedy });
+    }
     if (error instanceof MissingTagHistoryError) {
       throw new PmCliError(error.message, EXIT_CODE.GENERIC_FAILURE);
     }

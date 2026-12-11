@@ -26,6 +26,8 @@ interface CliOptions {
     until?: string;
     untilReleaseTag: boolean;
     allReleaseTags: boolean;
+    remote?: string;
+    noVerifyRemoteReleaseTags: boolean;
     releaseTagPattern?: string;
     pendingRelease: boolean;
     statuses?: string[];

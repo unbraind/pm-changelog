@@ -239,6 +239,8 @@ export function resolveReleaseTagWindows(options = {}) {
 export function resolveReleaseTagWindowResolution(options = {}) {
     const cwd = resolve(options.cwd ?? process.cwd());
     assertReleaseTagHistory({ cwd, requiredBy: ["--all-release-tags"] });
+    if (options.remoteVerification)
+        verifyRemoteReleaseTags(cwd, options.remoteVerification.remote ?? "origin", options.tagPattern);
     const tags = listReleaseTags(cwd, options.tagPattern, options.includeOrphaned);
     const pending = resolvePendingReleaseTag(options, tags);
     // `pendingRelease: false` asserts no release is being cut, so an untagged
@@ -458,7 +460,7 @@ function listReleaseTags(cwd, pattern, includeOrphaned = false) {
         .map(parseTagLine)
         .filter((tag) => Boolean(tag))
         .filter((tag) => !later.has(tag.name))
-        .filter((tag) => pattern !== undefined || /^v/i.test(tag.name) || /^\d+\.\d+\.\d+(?:[-+].+)?$/.test(tag.name))
+        .filter((tag) => admitsReleaseTagName(tag.name, pattern))
         .sort(compareReleaseTags);
     const seen = new Set();
     return tags.filter((tag) => {
@@ -468,6 +470,81 @@ function listReleaseTags(cwd, pattern, includeOrphaned = false) {
         seen.add(key);
         return true;
     });
+}
+/** Admit the legacy release-shaped names unless Git has applied an explicit glob. */
+function admitsReleaseTagName(name, pattern) {
+    return pattern !== undefined || /^v/i.test(name) || /^\d+\.\d+\.\d+(?:[-+].+)?$/.test(name);
+}
+/** Stable discriminator for a confirmed difference from the configured remote. */
+export const RELEASE_TAGS_STALE = "release_tags_stale";
+/** A verified mismatch blocks generation before any release window is built. */
+export class StaleReleaseTagsError extends Error {
+    /** Stable exit discriminator for automated consumers. */
+    code = RELEASE_TAGS_STALE;
+    /** Explicit refresh the caller can run without changing verification policy. */
+    remedy;
+    /** Format a bounded sample and a shell-safe tag refresh command. */
+    constructor(remote, differences) {
+        const sample = differences.slice(0, 10).join(", ");
+        const suffix = differences.length > 10 ? `, and ${differences.length - 10} more` : "";
+        super(`Local release tags are stale against the configured remote: ${sample}${suffix}.`);
+        this.name = "StaleReleaseTagsError";
+        const remoteArg = /^[a-zA-Z0-9_][a-zA-Z0-9_./-]*$/.test(remote) ? remote : `-- '${remote.replaceAll("'", "'\\''")}'`;
+        this.remedy = `git fetch --tags --force ${remoteArg}`;
+    }
+}
+/** Decode Git's direct and peeled tag refs, preferring the target over the annotation. */
+function tagTargets(output) {
+    const prefix = "refs/tags/";
+    const direct = new Map();
+    const peeled = new Map();
+    for (const line of output.split(/\r?\n/).filter(Boolean)) {
+        // show-ref uses a space, ls-remote uses a tab. Ref names contain neither.
+        const [oid, ref] = line.split(/[ \t]/, 2);
+        const isPeeled = ref.endsWith("^{}");
+        const name = ref.slice(prefix.length, isPeeled ? -3 : undefined);
+        (isPeeled ? peeled : direct).set(name, oid);
+    }
+    for (const [name, oid] of direct)
+        direct.set(name, peeled.get(name) ?? oid);
+    return direct;
+}
+/** Compare raw ref names before reachability, alias folding or window limits hide them. */
+function verifyRemoteReleaseTags(cwd, remote, pattern) {
+    if (!runGit(cwd, ["remote", "get-url", "--", remote])) {
+        console.error("Warning: Release tag set was not verified because the selected remote is not configured.");
+        return;
+    }
+    // Ask Git to apply a user-supplied glob to the tag ref and its peeled variant.
+    const patterns = pattern === undefined ? [] : [`refs/tags/${pattern}`, `refs/tags/${pattern}^{}`];
+    const listed = spawnSync("git", ["-c", "credential.interactive=false", "ls-remote", "--tags", "--", remote, ...patterns], {
+        cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
+        env: { ...process.env, GIT_TERMINAL_PROMPT: "0" }, timeout: 5000, killSignal: "SIGKILL",
+    });
+    if (listed.error || listed.status !== 0) {
+        // Git's stderr can contain URLs or credential-helper diagnostics. Never relay it.
+        console.error("Warning: Release tag set was not verified because Git could not read tags from the selected remote.");
+        return;
+    }
+    const localRefs = spawnSync("git", ["show-ref", "--tags", "--dereference"], {
+        cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
+    });
+    // show-ref returns 1 for an empty tag set. Other failures cannot establish
+    // that a tag is missing, even if the remote listing itself succeeded.
+    if (localRefs.error || (localRefs.status !== 0 && localRefs.status !== 1)) {
+        console.error("Warning: Release tag set was not verified because Git could not read local tags.");
+        return;
+    }
+    const local = tagTargets(localRefs.stdout);
+    const differences = [];
+    for (const [name, target] of tagTargets(listed.stdout)) {
+        if (!admitsReleaseTagName(name, pattern) || local.get(name) === target)
+            continue;
+        const label = name.length > 128 ? `${name.slice(0, 128)}…` : name;
+        differences.push(`${label} (${local.has(name) ? "different target" : "missing"})`);
+    }
+    if (differences.length > 0)
+        throw new StaleReleaseTagsError(remote, differences);
 }
 /**
  * Total deterministic comparator for ReleaseTag pairs. Contract:

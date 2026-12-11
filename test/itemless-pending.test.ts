@@ -17,6 +17,8 @@ function fixture(t: { after: (fn: () => void) => void }) {
   initGitFixture(dir);
   const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", ...fixtureGitIdentity, GIT_AUTHOR_DATE: "2026-11-01T10:00:00Z", GIT_COMMITTER_DATE: "2026-11-01T10:00:00Z" };
   const git = textGitFixture(dir, env);
+  // Use an on-disk origin with the same refs so these tests isolate rendering and JSON errors.
+  git("remote", "add", "origin", dir);
   const commit = (subject: string, date = "2026-11-01T10:00:00Z") => execFileSync("git", ["-c", "commit.gpgsign=false", "commit", "--allow-empty", "--allow-empty-message", "-m", subject], { cwd: dir, env: childEnvironment({ ...env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date }), stdio: "pipe" });
   commit("initial", "2026-10-30T10:00:00Z"); git("tag", "v2026.10.30");
   commit("chore(deps): bump historical action (#10)", "2026-10-31T10:00:00Z"); git("tag", "v2026.10.31");

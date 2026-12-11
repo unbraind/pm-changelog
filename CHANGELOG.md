@@ -6,6 +6,8 @@
 
 > Release note (issue 384): file checks now accept changes confined to Unreleased and report pending_only. Versioned sections are compared after normalizing CRLF to LF. Use --check-pending for a strict check including Unreleased.
 
+> Release note (issue 449): generation and checks with `--all-release-tags` now refuse with `release_tags_stale` when a release tag advertised by the configured remote (default `origin`) is missing locally or points at a different commit. Run `git fetch --tags --force origin` (or use your selected remote), or pass `--no-verify-remote-release-tags` to intentionally use local tags only. An unavailable remote warns and does not block generation or checks.
+
 ## 2026.12.11 - 2026-12-11
 
 ### Fixed
