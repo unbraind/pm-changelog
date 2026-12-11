@@ -1236,10 +1236,13 @@ test("writeChangelog check mode does not overwrite stale files", () => {
 });
 
 test("writing mutable milestone groups refreshes their entries", (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "pm-mutable-milestone-"));
-  t.after(() => removeGitFixture(dir));
+  const dir = releaseGitFixture(t, "pm-mutable-milestone-");
   const first: PmItem = { id: "first", title: "First delivery", status: "closed", milestone: "Sprint 1", release: "2.0.0" };
   const second: PmItem = { ...first, id: "second", title: "Second delivery" };
+  const publishedPath = "PUBLISHED.md";
+  const tagged = createChangelog({ items: [first], version: "2.0.0", groupBy: "milestone" }).markdown;
+  commitReleaseFile(dir, publishedPath, tagged, "Record the release notes");
+  execFileSync("git", ["tag", "--no-sign", "v2.0.0"], { cwd: dir });
   for (const mode of ["replace", "prepend"] as const) {
     const options = { output: join(dir, `${mode}.md`), mode, groupBy: "milestone" as const };
     const saved = writeChangelog({ ...options, items: [first] });
@@ -1251,7 +1254,7 @@ test("writing mutable milestone groups refreshes their entries", (t) => {
 
     for (const release of [
       { version: "2.0.0" },
-      { releaseWindows: [{ heading: "2.0.0", releaseTag: "v2.0.0" }] },
+      { releaseWindows: [{ heading: "2.0.0", releaseTag: "v2.0.0" }], gitCwd: dir, changelogPath: publishedPath },
     ]) {
       const versioned = { ...options, output: join(dir, `${mode}-${release.version ?? "window"}.md`), ...release };
       const published = writeChangelog({ ...versioned, items: [first] });

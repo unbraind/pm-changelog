@@ -147,9 +147,10 @@ fails the check and names the release, even if the release block itself is
 unchanged. Markdown uses the first definition for each label. Ordinary writes
 still preserve the effective definitions used by retained releases.
 Use `--check-pending` (SDK `checkPending: true`) to include pending notes in the
-same read-only check. `--stdout` takes precedence:
-even with `--check`, it prints the generated output without comparing or writing
-the file and exits **0** when generation succeeds.
+same read-only check. `--stdout` takes precedence over `--check`. It exits
+**0** when generation succeeds and leaves the file untouched. With standalone
+`--all-release-tags --mode replace --output <file> --stdout` and full Markdown
+history, stdout previews the same file a write would generate.
 
 The remedy is based on whether the writer can clear the check. When it can,
 the receipt includes a regeneration invocation built from parsed options with
@@ -324,6 +325,11 @@ npx pm-changelog --all-release-tags --mode replace --output CHANGELOG.md \
 ```
 
 `--all-release-tags` creates a newest-first `Unreleased` section for closed items after the latest tag, then one section per matching git tag. Release section dates come from the tag commit timestamp. Items with a `release` field whose value matches a known tag (`v2026.05.24-7`, `2026.05.24-7`, etc.) are bucketed into that tag's section regardless of timestamps; items without a matching `release` field use each item's authoritative `completed_at`, then fall back to the inferred `closed_at`, `updated_at`, and `created_at` for legacy records. Empty versioned release windows are omitted unless `--include-empty` is passed. Empty `Unreleased` sections are always omitted.
+
+For full file generation, writing and checking select released sections together.
+The block stored at each release tag takes precedence. When a tag has no block,
+a committed section from the inherited changelog may supply the published bytes.
+When neither has a block, both modes reconstruct the release from tracker evidence.
 
 On the next regeneration, callers' committed changelogs drop any legacy empty
 `Unreleased` / `No changes.` block. Prepend mode also removes a pending heading

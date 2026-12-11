@@ -136,7 +136,7 @@ test("prepared release notes are advisory until a matching tag publishes the ver
   assert.equal(f.read(), prepared);
 });
 
-test("replace writes preserve legacy history while both checks verify selected tags", async (t) => {
+test("replace writes and both checks agree on published history around prepared releases", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "pm-replace-parity-"));
   t.after(() => removeGitFixture(dir));
   initGitFixture(dir, ["-b", "main"]);
@@ -144,18 +144,26 @@ test("replace writes preserve legacy history while both checks verify selected t
     cwd: dir, stdio: "pipe", env: childEnvironment({ ...fixtureEnvironment(), GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date,
       ...fixtureGitIdentity, }),
   });
+  const header = "# Changelog\n\n";
+  const output = join(dir, "RELEASE_NOTES.md");
+  const releaseNotes = ["- Older notes\n\n", "- Retained notes  \n", "- Manual release note\n\n"];
   const publishedWindows = ["1.7.0", "1.8.0", "2.0.0", "1.9.1"].map((version, index) => {
     const date = `2026-11-${20 + index}`;
+    const heading = `${version} - ${date}`;
+    const notes = releaseNotes[index];
+    if (notes !== undefined) {
+      writeFileSync(output, `${header}## ${heading}\n\n${notes}`);
+      git(["add", "RELEASE_NOTES.md"]);
+    }
     git(["commit", "--allow-empty", "-m", `Release ${version}`], `${date}T12:00:00Z`);
     git(["tag", `v${version}`]);
-    return { release: version, heading: `${version} - ${date}` };
+    return { release: version, heading };
   });
   const [older, old, major, backport] = publishedWindows;
   assert.ok(older && old && major && backport);
   const items = publishedWindows.map(({ release }) => ({ id: `work-${release}`, title: `Deliver ${release}`, type: "Feature", status: "closed", release }));
-  const header = "# Changelog\n\n";
-  const oldBlock = `## ${old.heading}\n\n- Retained notes  \n`;
-  const olderBlock = `## ${older.heading}\n\n- Older notes\n\n`;
+  const oldBlock = `## ${old.heading}\n\n${releaseNotes[1]}`;
+  const olderBlock = `## ${older.heading}\n\n${releaseNotes[0]}`;
   const fencedTail = "~~~md\n## 0.1.0\n- Retain this example";
   const staleDraft = "## 3.0.0 - 2026-11-29\n\n- Stale draft notes\n\n";
   const draftFlags = ["--version=3.0.0", "--date=2026-11-30"];
@@ -169,14 +177,13 @@ test("replace writes preserve legacy history while both checks verify selected t
       expected: [], headings: [backport.heading, major.heading, older.heading, old.heading] },
     { name: "existing major release anchors a newer backport", before: header + `## ${major.heading}\n\n- Manual release note\n\n` + oldBlock, flags: [],
       expected: [], headings: [backport.heading, major.heading, old.heading, older.heading] },
-    { name: "backfill after an open published fence", before: header + oldBlock + "\n" + fencedTail, flags: [],
-      expected: [], headings: [backport.heading, major.heading, old.heading, "0.1.0", older.heading] },
+    { name: "backfill after an uncommitted fence inside a recorded release", before: header + oldBlock + "\n" + fencedTail, flags: [],
+      expected: [/Retain this example/u], headings: [backport.heading, major.heading, old.heading, older.heading] },
     { name: "stale prepared date and notes with a CRLF published hard break", before: (header + staleDraft + oldBlock).replaceAll("\n", "\r\n"),
       flags: draftFlags, draftItem: true, expected: [/3\.0\.0 - 2026-11-29/u, /Stale draft notes/u],
       headings: ["3.0.0 - 2026-11-30", backport.heading, major.heading, old.heading, older.heading] },
   ]) {
     await t.test(fixture.name, () => {
-      const output = join(dir, "RELEASE_NOTES.md");
       const input = JSON.stringify(fixture.draftItem
         ? [...items, { id: "draft", title: "Current draft notes", type: "Feature", status: "closed", release: "3.0.0" }]
         : items);
@@ -194,14 +201,12 @@ test("replace writes preserve legacy history while both checks verify selected t
       for (const removed of fixture.expected) assert.doesNotMatch(markdown, removed);
       assert.ok(markdown.includes(fixture.before.includes("\r\n") ? oldBlock.replaceAll("\n", "\r\n") : oldBlock));
       if (fixture.before.includes(olderBlock)) assert.ok(markdown.includes(olderBlock));
-      if (fixture.before.includes(fencedTail)) assert.ok(markdown.includes(fencedTail + "\n~~~\n\n"));
-      for (const flag of ["--check", "--check-pending"]) {
+        for (const flag of ["--check", "--check-pending"]) {
         const check = run(flag, "--json");
-        assert.equal(check.status, 1, check.stderr);
-        assert.equal(JSON.parse(check.stdout).classification, "tracker_changed");
+        assert.equal(check.status, 0, check.stderr);
         assert.deepEqual(readFileSync(output), first);
       }
-      assert.notEqual(preview.stdout, markdown);
+      assert.equal(preview.stdout, markdown);
       const repeat = run("--json");
       assert.equal(repeat.status, 0, repeat.stderr);
       assert.equal(JSON.parse(repeat.stdout).action, "unchanged");
@@ -340,12 +345,14 @@ test("the repair preview keeps the file check scope when the newest tag has no s
   { cwd: dirname(f.output), encoding: "utf8" });
   const result = run("--check", "--json");
   assert.equal(result.status, 1, result.stderr);
-  assert.match(JSON.parse(result.stdout).remedy, /Manual repair required/u);
+  assert.ok(JSON.parse(result.stdout).regeneration_argv.includes("--mode=prepend"));
   const preview = run("--check-preview");
   assert.equal(preview.status, 0, preview.stderr);
   assert.match(preview.stdout, /- pending-shipped/u);
   assert.doesNotMatch(preview.stdout, /^## 2026\.11\.13/mu);
-  writeFileSync(f.output, preview.stdout);
+  const write = run();
+  assert.equal(write.status, 0, write.stderr);
+  assert.equal(readFileSync(f.output, "utf8"), preview.stdout);
   const recheck = run("--check");
   assert.equal(recheck.status, 0, recheck.stderr);
 });

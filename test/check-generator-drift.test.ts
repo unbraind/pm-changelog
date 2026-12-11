@@ -969,7 +969,7 @@ test("historical dependency profiles reproduce published subject-matcher bytes i
   const modern = published.replace("- Bump lower fixture", "- Bump mixed fixture (#3)\n- Bump upper fixture (#2)\n- Bump lower fixture");
   for (const extra of [{}, { releaseWindows: [{ heading: "1.0.0", releaseTag: "v1.0.0" }] }]) {
     const options = { items, gitCwd: cwd, version: "1.0.0", dependencyUpdates: true, ...extra };
-    for (const profile of HISTORICAL_RENDERING_VERSIONS) assert.equal(createChangelog(options, undefined, profile).markdown, ["2026.11.29-1", "2026.11.29", "2026.11.12"].includes(profile) ? modern : published, profile);
+    for (const profile of HISTORICAL_RENDERING_VERSIONS) assert.equal(createChangelog(options, undefined, profile).markdown, ["2026.12.4", "2026.11.29-1", "2026.11.29", "2026.11.12"].includes(profile) ? modern : published, profile);
     const current = createChangelog(options).markdown;
     assert.equal(current, modern);
     assert.deepEqual(diagnoseCheckDrift(published, current, RENDERING_VERSION, HISTORICAL_RENDERING_VERSIONS.map((version) => ({ version,
@@ -1297,17 +1297,22 @@ test("file-check preview uses the custom output for itemless tagged dependency n
   writeFileSync(join(cwd, output), published);
   const env = { ...fixtureEnvironment(), GIT_AUTHOR_DATE: "2026-11-01T00:00:00Z", GIT_COMMITTER_DATE: "2026-11-01T00:00:00Z" };
   publishDependencyFixture(cwd, env, output);
-  const run = (flag: string) => spawnSync(process.execPath,
-    [CLI, "--pm-root", pmRoot, "--all-release-tags", "--output", output, flag], { cwd, encoding: "utf8" });
-  const check = run("--check");
+  const run = (...flags: string[]) => spawnSync(process.execPath,
+    [CLI, "--pm-root", pmRoot, "--all-release-tags", ...flags], { cwd, encoding: "utf8" });
+  const selectFile = ["--output", output];
+  const check = run(...selectFile, "--check");
   assert.equal(check.status, 0, check.stderr);
-  const preview = run("--check-preview");
-  assert.equal(preview.status, 0, preview.stderr);
-  assert.equal(preview.stdout, published);
-  assert.equal(readFileSync(join(cwd, output), "utf8"), published);
-  const extract = run("--stdout");
-  assert.equal(extract.status, 0, extract.stderr);
-  assert.doesNotMatch(extract.stdout, /Bump fixture/u);
+  for (const flag of ["--check-preview", "--stdout"]) {
+    const preview = run(...selectFile, flag);
+    assert.equal(preview.status, 0, preview.stderr);
+    assert.equal(preview.stdout, published);
+    assert.equal(readFileSync(join(cwd, output), "utf8"), published);
+  }
+  for (const flags of [[], [...selectFile, "--limit=1"]]) {
+    const extract = run(...flags, "--stdout");
+    assert.equal(extract.status, 0, extract.stderr);
+    assert.doesNotMatch(extract.stdout, /Bump fixture/u);
+  }
 });
 
 test("registered generate checks keep long replay receipts inside the pinned host diagnostic budget", async (t) => {
@@ -1548,7 +1553,7 @@ test("stdout checks emit output without comparing files; usage scopes the exit g
   assert.equal(readFileSync(f.output, "utf8"), before);
   const usage = readFileSync(resolve("docs/usage.md"), "utf8");
   assert.match(usage, /File-output checks \(`--check` with `--output`/);
-  assert.match(usage, /`--stdout` takes precedence:[\s\S]*exits \*\*0\*\*/);
+  assert.match(usage, /`--stdout` takes precedence over `--check`\. It exits\s+\*\*0\*\*/);
   assert.doesNotMatch(usage, /`reorder_only`/);
 });
 
@@ -1625,12 +1630,12 @@ test("rendering history survives later version bumps and never upgrades equal or
     { classification: "rendering_changed", changedIn: "2026.11.7", comparedVersion: "2026.11.6" });
   assert.deepEqual(diagnoseCheckDrift(current, current, "2026.11.12", [profile]), { classification: "tracker_changed" });
   assert.deepEqual(diagnoseCheckDrift(old, current, "2026.11.12", [{ ...profile, version: "2026.11.12" }]), { classification: "tracker_changed" });
-  assert.deepEqual(HISTORICAL_RENDERING_VERSIONS, ["2026.11.29-1", "2026.11.29", "2026.11.12", "2026.11.11", "2026.11.10", "2026.11.7", "2026.11.6"]);
+  assert.deepEqual(HISTORICAL_RENDERING_VERSIONS, ["2026.12.4", "2026.11.29-1", "2026.11.29", "2026.11.12", "2026.11.11", "2026.11.10", "2026.11.7", "2026.11.6"]);
   const tried: string[] = [];
   const profiles = HISTORICAL_RENDERING_VERSIONS.map((version) => ({ version, changedIn: RENDERING_PROFILES[version].changedIn,
-    render: () => { tried.push(version); return ["2026.11.29-1", "2026.11.29", "2026.11.12", "2026.11.11", "2026.11.10"].includes(version) ? current : old; } }));
+    render: () => { tried.push(version); return ["2026.12.4", "2026.11.29-1", "2026.11.29", "2026.11.12", "2026.11.11", "2026.11.10"].includes(version) ? current : old; } }));
   assert.equal(diagnoseCheckDrift(old, current, RENDERING_VERSION, profiles).comparedVersion, "2026.11.7");
-  assert.deepEqual(tried, ["2026.11.29-1", "2026.11.29", "2026.11.12", "2026.11.11", "2026.11.10", "2026.11.7"]);
+  assert.deepEqual(tried, ["2026.12.4", "2026.11.29-1", "2026.11.29", "2026.11.12", "2026.11.11", "2026.11.10", "2026.11.7"]);
   assert.equal(diagnoseCheckDrift("different", current, RENDERING_VERSION, profiles).classification, "tracker_changed");
 });
 
@@ -1646,7 +1651,7 @@ test("escaped-angle category upgrade reports guidance with or without a terminal
       { id: "older", type: "Feature", status: "closed", title: "Deprecated client", release: "1.0.0" },
     ],
   };
-  const prior = createChangelog(options, undefined, PREVIOUS_RENDERING_VERSION).markdown;
+  const prior = createChangelog(options, undefined, "2026.11.29-1").markdown;
   writeFileSync(input, JSON.stringify(options.items));
   for (const [mode, committed, classification] of [
     ["prepend", prior + "\n \t\n", "rendering_changed"],
@@ -1662,8 +1667,8 @@ test("escaped-angle category upgrade reports guidance with or without a terminal
     const receipt = JSON.parse(result.stdout);
     assert.equal(receipt.classification, classification);
     if (classification === "rendering_changed") {
-      assert.equal(receipt.compared_rendering_version, PREVIOUS_RENDERING_VERSION);
-      assert.equal(receipt.rendering_changed_in, RENDERING_VERSION);
+      assert.equal(receipt.compared_rendering_version, "2026.11.29-1");
+      assert.equal(receipt.rendering_changed_in, "2026.12.4");
       assert.ok(receipt.regeneration_argv.includes(`--mode=${mode}`));
       assert.ok(!receipt.regeneration_argv.includes("--check-pending"));
     } else {

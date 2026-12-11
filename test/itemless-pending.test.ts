@@ -372,14 +372,18 @@ for (const state of ["pending", "tagged"]) {
     if (state === "pending") context.commit("docs: no dependency delivery");
     const expected = createChangelog({ ...options, limit: undefined, dependencyUpdates: false }).markdown;
     writeFileSync(join(context.dir, "CHANGELOG.md"), expected);
-    const args = [resolve("src/cli.ts"), "--input", context.input, "--version", "2026.11.1", "--all-release-tags", "--date-from-version", "--mode", "replace", "--output", "CHANGELOG.md"];
+    const args = [resolve("src/cli.ts"), "--input", context.input, "--version", "2026.11.1", "--all-release-tags", "--date-from-version", "--mode", "replace"];
+    const file = ["--output", "CHANGELOG.md"];
     const run = (extra: string[]) => spawnSync(process.execPath, [...args, ...extra], { cwd: context.dir, env: childEnvironment(context.env), encoding: "utf8" });
-    const checked = run(["--check"]);
+    const checked = run([...file, "--check"]);
     assert.equal(checked.status, 0, checked.stderr);
     assert.match(checked.stderr, /Changelog is up to date/);
-    assert.equal(run([]).status, 0);
+    assert.equal(run(file).status, 0);
+    const preview = run([...file, "--stdout"]);
+    assert.equal(preview.status, 0, preview.stderr);
+    assert.equal(preview.stdout, expected);
     assert.equal(readFileSync(join(context.dir, "CHANGELOG.md"), "utf8"), expected);
-    for (const subset of [["--stdout"], ["--limit", "1"], ["--since-version", "2026.10.31"]]) {
+    for (const subset of [["--stdout"], [...file, "--limit", "1"], [...file, "--since-version", "2026.10.31"]]) {
       const refused = run(["--check", ...subset]);
       assert.equal(refused.status, 1, refused.stderr);
       assert.equal(JSON.parse(refused.stderr).error.code, "MISSING_REQUESTED_RELEASE");

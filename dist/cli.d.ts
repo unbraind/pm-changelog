@@ -7,6 +7,7 @@ interface CliOptions {
     auditEvidence: boolean;
     auditReceipts?: string;
     output: string;
+    explicitOutput: boolean;
     stdout: boolean;
     json: boolean;
     input?: string;
@@ -127,7 +128,7 @@ declare function parseFormat(value: string): "md" | "json";
 /** Project parsed CLI options plus the loaded items onto the generator's option
  * shape. An empty `--exclude-tag` list is passed as `undefined` so the filter
  * stays entirely inert rather than running against nothing. */
-declare function buildGenerationOptions(options: CliOptions, items: PmItem[]): {
+declare function buildGenerationOptions(options: CliOptions, items: PmItem[], filePreview?: boolean): {
     items: PmItem[];
     title: string | undefined;
     version: string | undefined;

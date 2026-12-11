@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import test from "node:test";
 import { describeCheckDrift, observeCheckDrift } from "../src/check-diagnostics.ts";
 import { createChangelog, writeChangelog } from "../src/generator.ts";
-import { fixtureEnvironment, initGitFixture } from "./git-fixture.ts";
+import { fixtureEnvironment, initGitFixture, textGitFixture } from "./git-fixture.ts";
 
 /** Build a release with the generator's normal heading and row layout. */
 function release(name: string, ...rows: string[]): string {
@@ -134,7 +134,17 @@ test("strict prepared-release reorder guidance refreshes notes without rewriting
   const cwd = scratchDirectory(t, "pm-prepared-order-");
   const heading = "2.0.0 - 2026-11-30";
   const published = "## 1.0.0 - 2026-11-29";
+  const taggedBlock = `${published}\n\n### Other\n\n- Published entry  \n`;
+  initGitFixture(cwd, ["-b", "main"]);
+  const git = textGitFixture(cwd, fixtureEnvironment());
+  writeFileSync(join(cwd, "CHANGELOG.md"), "# Changelog\n\n" + taggedBlock);
+  git("add", "CHANGELOG.md");
+  git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false",
+    "commit", "-m", "Record the published notes");
+  git("tag", "--no-sign", "v1.0.0");
   const options = {
+    gitCwd: cwd,
+    changelogPath: "CHANGELOG.md",
     items: [
       { title: "First feature", type: "Feature", status: "closed", completed_at: "2026-11-30T10:00:00Z" },
       { title: "Another feature", type: "Feature", status: "closed", completed_at: "2026-11-30T11:00:00Z" },
@@ -151,6 +161,7 @@ test("strict prepared-release reorder guidance refreshes notes without rewriting
     const publishedStart = fresh.indexOf(published);
     assert.ok(publishedStart > 0);
     const publishedBytes = fresh.slice(publishedStart);
+    assert.equal(publishedBytes, taggedBlock);
     const pending = fresh.slice(0, publishedStart);
     const reorderedPending = reverseTwoRows(pending);
     const reordered = reorderedPending + publishedBytes;
@@ -161,10 +172,10 @@ test("strict prepared-release reorder guidance refreshes notes without rewriting
     assert.equal(result.changed, true);
     assertOrderRepair(reordered, result.markdown, strict, heading);
 
-    const publishedWithHardBreak = publishedBytes.trimEnd() + "  \n";
-    writeFileSync(write.output, reorderedPending + publishedWithHardBreak);
-    assert.equal(writeChangelog(write).markdown, pending + publishedWithHardBreak);
-    assert.equal(readFileSync(write.output, "utf8"), pending + publishedWithHardBreak);
+    writeFileSync(write.output, reorderedPending + publishedBytes.replace(/  \n$/u, "\n"));
+    assert.equal(writeChangelog(strict).markdown, fresh);
+    assert.equal(writeChangelog(write).markdown, fresh);
+    assert.equal(readFileSync(write.output, "utf8"), fresh);
 
     const staleHeading = reorderedPending.replace(heading, "2.0.0 - 2026-11-28");
     writeFileSync(write.output, staleHeading + publishedBytes);
