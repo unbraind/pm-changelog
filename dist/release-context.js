@@ -517,11 +517,16 @@ function verifyRemoteReleaseTags(cwd, remote, pattern) {
     }
     // Ask Git to apply a user-supplied glob to the tag ref and its peeled variant.
     const patterns = pattern === undefined ? [] : [`refs/tags/${pattern}`, `refs/tags/${pattern}^{}`];
-    // Git's terminal-prompt setting does not govern SSH host or key prompts.
-    const sshCommand = process.env.GIT_SSH_COMMAND ?? runGit(cwd, ["config", "--get", "core.sshCommand"]) ?? "ssh";
+    const env = { ...process.env, GIT_TERMINAL_PROMPT: "0" };
+    const sshCommand = env.GIT_SSH_COMMAND ?? runGit(cwd, ["config", "--get", "core.sshCommand"]);
+    // Git prefers GIT_SSH_COMMAND over GIT_SSH. When a wrapper is selected,
+    // leave its SSH options to the wrapper and use the preflight timeout.
+    if (sshCommand !== undefined || env.GIT_SSH === undefined) {
+        env.GIT_SSH_COMMAND = `${sshCommand ?? "ssh"} -o BatchMode=yes`;
+    }
     const listed = spawnSync("git", ["-c", "credential.interactive=false", "ls-remote", "--tags", "--", remote, ...patterns], {
         cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
-        env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_SSH_COMMAND: `${sshCommand} -o BatchMode=yes` },
+        env,
         timeout: 5000, killSignal: "SIGKILL",
     });
     if (listed.error || listed.status !== 0) {

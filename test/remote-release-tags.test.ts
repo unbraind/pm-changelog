@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
-import { join, resolve } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 import { once } from "node:events";
 import test, { type TestContext } from "node:test";
 import { PmCliError, runInit } from "@unbrained/pm-cli/sdk";
@@ -201,6 +201,42 @@ test("SSH verification preserves configured SSH arguments and appends BatchMode"
   assert.deepEqual(readFileSync(trace, "utf8").split(/\r?\n/).slice(0, 4), ["-o", "User=environment user", "-o", "BatchMode=yes"]);
   assert.equal(process.env.GIT_SSH_COMMAND, override);
   assert.equal(errors.filter((message) => message.includes("was not verified")).length, 2);
+});
+
+test("SSH verification invokes the selected GIT_SSH wrapper", async (t) => {
+  const { cwd, generate, git, tag } = releaseFixture(t);
+  const wrapper = join(cwd, "record ssh.sh");
+  writeFileSync(wrapper, '#!/bin/sh\nprintf "%s\\n" "${GIT_TERMINAL_PROMPT-}" "$@" > wrapper-args\nexec git upload-pack ../upstream.git\n', { mode: 0o755 });
+  // Keep the revert's plain SSH call off the network as well.
+  writeFileSync(join(cwd, "ssh"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  const globalConfig = join(cwd, "empty-gitconfig");
+  writeFileSync(globalConfig, "");
+  const overrides = {
+    GIT_SSH: wrapper, GIT_SSH_COMMAND: undefined, GIT_SSH_VARIANT: "simple",
+    GIT_CONFIG_GLOBAL: globalConfig, GIT_CONFIG_NOSYSTEM: "1",
+    PATH: [cwd, process.env.PATH].join(delimiter),
+  };
+  for (const [key, value] of Object.entries(overrides)) {
+    const saved = process.env[key];
+    t.after(() => {
+      if (saved === undefined) delete process.env[key];
+      else process.env[key] = saved;
+    });
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  git("remote", "set-url", "origin", "ssh://git@fixture.invalid/upstream.git");
+  const errors: string[] = [];
+  captureConsoleErrors(t, errors);
+  await generate();
+  const trace = join(cwd, "wrapper-args");
+  assert.ok(existsSync(trace), "Git must invoke the recording GIT_SSH wrapper");
+  assert.deepEqual(readFileSync(trace, "utf8").trimEnd().split(/\r?\n/), [
+    "0", "git@fixture.invalid", "git-upload-pack '/upstream.git'",
+  ]);
+  git("tag", "-d", tag);
+  await assert.rejects(() => generate("--check"), isStale(tag));
+  assert.equal(errors.filter((message) => message.includes("was not verified")).length, 0);
 });
 
 test("the selected remote and explicit Git tag glob control verification", async (t) => {

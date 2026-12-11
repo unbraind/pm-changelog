@@ -46,6 +46,12 @@ an already full checkout with missing or moved tags, run
 If the remote is not configured, unreachable, or times out, the command emits
 one warning and proceeds with local history.
 
+Remote verification disables Git terminal prompts and applies a five-second
+timeout. It appends `-o BatchMode=yes` to `GIT_SSH_COMMAND`, `core.sshCommand`,
+or the default SSH command. When Git selects a `GIT_SSH` wrapper, the wrapper
+controls its SSH options. If the wrapper waits for input, verification times
+out and uses the same warning and local-history fallback.
+
 When `--since-previous-tag`, `--until-release-tag`, or `--all-release-tags`
 run in a shallow clone — or in a full clone made with `git clone --no-tags`
 (detected via `remote.<name>.tagOpt`, regardless of how many tags were later
