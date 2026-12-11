@@ -6,12 +6,16 @@
 
 > Release note (issue 384): file checks now accept changes confined to Unreleased and report pending_only. Versioned sections are compared after normalizing CRLF to LF. Use --check-pending for a strict check including Unreleased.
 
-## Unreleased
+## 2026.12.11 - 2026-12-11
 
 ### Fixed
 
 - Repair the standalone revert proofs and guard every proof target in PR CI ([pmc-standalone-proof-targets](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-standalone-proof-targets.toon))
 - CI Deep lifecycle revert proof targets a renamed tag-retention line ([pmc-tag-retention-proof-1210](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-tag-retention-proof-1210.toon))
+
+### Dependencies
+
+- Bump marked ([#448](https://github.com/unbraind/pm-changelog/pull/448))
 
 ## 2026.12.10 - 2026-12-10
 
