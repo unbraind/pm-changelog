@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import test, { type TestContext } from "node:test";
 import { listAllComplete, runCreate, runInit, runUpdate, schemaAddField } from "@unbrained/pm-cli/sdk";
 import { resolveReleaseTagWindows, writeChangelog } from "../src/index.ts";
+import { describeCheckDrift } from "../src/check-diagnostics.ts";
 import { PREVIOUS_RENDERING_VERSION } from "../src/generator.ts";
 import { commitDatedFixture, fixtureEnvironment, fixtureGitIdentity, gitFixtureDirectory, initGitFixture, textGitFixture } from "./git-fixture.ts";
 import { runNodeFixture } from "./support/cli-fixture.ts";
@@ -175,6 +176,29 @@ test("the previous renderer can recover a self-contained tag without an inherite
   const options = await afterCutOptions(f);
   assert.equal(writeChangelog(options, PREVIOUS_RENDERING_VERSION).markdown, published);
   assert.equal(writeChangelog({ ...options, checkPending: true }, PREVIOUS_RENDERING_VERSION).changed, false);
+});
+
+test("a committed preamble that shadows a self-contained tag's destination is reported as manual reference drift", async (t) => {
+  const f = await fixture(t);
+  await close(f.pmRoot, "published-guide", "Ship a guide", "2026-11-19T10:00:00Z", { release: RELEASE });
+  const block = HEADING + "\n\n- Read [guide].\n\n[guide]: /shipped\n";
+  writeFileSync(f.output, TITLE + block);
+  f.commit(CUT, true);
+  f.git("tag", "--no-sign", `v${RELEASE}`);
+  // Markdown keeps the first definition of a label, so this preamble line moves the tagged link to /elsewhere.
+  const shadowed = TITLE + "[guide]: /elsewhere\n\n" + block;
+  writeFileSync(f.output, shadowed);
+  const options = await afterCutOptions(f);
+
+  const checked = writeChangelog({ ...options, mode: "replace", checkPending: true });
+  assert.deepEqual(checked.referenceDrift, [HEADING.slice("## ".length)]);
+  assert.equal(checked.changed, true);
+  const { classification, message, guidance } = describeCheckDrift(shadowed, checked.markdown, { ...options, mode: "replace", checkPending: true },
+    {}, ["pm-changelog"], undefined, checked.referenceDrift);
+  assert.equal(classification, "tracker_changed");
+  assert.equal(guidance, undefined, "regeneration cannot repair a shadowed destination");
+  assert.match(message, /Preamble reference definitions change tagged link destinations\./u);
+  assert.match(message, /Remedy: Manual repair required\./u);
 });
 
 test("closeout rewrites a generated tagged block when a reopened issue gains an upstream marker", async (t) => {
