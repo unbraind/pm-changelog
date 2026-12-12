@@ -10,7 +10,7 @@
 
 > Release note (issue 451): writing and checking full tag history now use the same released sections. A self-contained section from the release tag takes precedence over the inherited committed section. Regeneration refreshes reconstructed history after tracker corrections only when neither committed source supplies a usable section.
 
-## Unreleased
+## 2026.12.12 - 2026-12-12
 
 ### Fixed
 
