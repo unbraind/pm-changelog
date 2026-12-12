@@ -6,9 +6,9 @@ import { formatPendingReleaseHeadingDate, tryCalendarDateFromVersion } from "./r
 import { normalizeUnicodeText } from "./output-unicode.js";
 import { readContractChange } from "./contract-changes.js";
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, extname, isAbsolute, relative, resolve, sep } from "node:path";
+import { basename, dirname, extname, isAbsolute, relative, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { inspectCompleteListResult, resolveCompletionTimestamp } from "@unbrained/pm-cli/sdk";
 import { certifyCompleteListResult } from "@unbrained/pm-cli/sdk/runtime";
@@ -187,9 +187,18 @@ function formatDependencyBullets(commits, itemUrlBase) {
         return `- ${description}`;
     });
 }
+/** Resolve an existing directory's symlinks and Windows short names. */
+function physicalChangelogDirectory(path) {
+    return existsSync(path) ? realpathSync.native(path) : resolve(path);
+}
+/** Preserve the Git filename while normalizing aliases in its parent directory. */
+function physicalChangelogPath(path) {
+    return resolve(physicalChangelogDirectory(dirname(path)), basename(path));
+}
 /** Read a committed changelog, not the working-tree output under verification. */
 function readCommittedChangelog(gitCwd, revision, changelogPath) {
-    const path = changelogPath === undefined ? "CHANGELOG.md" : "./" + relative(gitCwd, resolve(gitCwd, changelogPath)).split(sep).join("/");
+    const directory = physicalChangelogDirectory(gitCwd);
+    const path = changelogPath === undefined ? "CHANGELOG.md" : "./" + relative(directory, physicalChangelogPath(resolve(directory, changelogPath))).split(sep).join("/");
     const result = spawnSync("git", ["show", `${revision}:${path}`], {
         cwd: gitCwd, encoding: "utf8", maxBuffer: DEFAULT_PM_JSON_MAX_BUFFER, stdio: ["ignore", "pipe", "ignore"],
     });
@@ -224,7 +233,7 @@ export function resolveChangelogHistory(options, requested, output) {
     const root = spawnSync("git", ["rev-parse", "--show-toplevel"], {
         cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
     });
-    const repository = root.status === 0 ? root.stdout.trimEnd() : cwd;
+    const repository = root.status === 0 ? physicalChangelogDirectory(root.stdout.trimEnd()) : cwd;
     const canonical = resolve(repository, "CHANGELOG.md");
     const source = resolve(repository, requested ?? "CHANGELOG.md");
     const tags = new Set(options.releaseWindows?.filter(window => !window.pending && !window.trackerMilestone)
@@ -237,19 +246,22 @@ export function resolveChangelogHistory(options, requested, output) {
     const base = committedChangelogBase(repository);
     /** A source may first appear after the inherited base, at a selected tag. */
     const isCommitted = (filename) => {
-        const path = relative(repository, filename);
+        const path = relative(repository, physicalChangelogPath(filename));
         if (!path || path === ".." || path.startsWith(`..${sep}`) || isAbsolute(path))
             return false;
         const gitPath = path.split(sep).join("/");
-        return [base, ...tags].some(ref => spawnSync("git", ["cat-file", "-t", `${ref}:${gitPath}`], {
-            cwd: repository, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
-        }).stdout?.trim() === "blob");
+        return [base, ...tags].some(ref => {
+            const result = spawnSync("git", ["cat-file", "-t", `${ref}:${gitPath}`], {
+                cwd: repository, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
+            });
+            return result.status === 0 && result.stdout.trim() === "blob";
+        });
     };
     if (isCommitted(source))
         return source;
     if (requested === undefined) {
         // Bootstrap a canonical changelog even when the repository already has tags.
-        if (output === undefined || output === canonical)
+        if (output === undefined || relative(canonical, physicalChangelogPath(output)) === "")
             return source;
         if (isCommitted(output))
             return output;
@@ -1009,11 +1021,11 @@ function withoutPublishedDependencyNotes(markdown) {
             continue;
         }
         const label = heading.children[0];
-        if (!inRelease || heading.children.length !== 1 || label?.type !== "text" || label.value !== "Dependencies")
+        if (!inRelease || heading.children.length !== 1 || label.type !== "text" || label.value !== "Dependencies")
             continue;
         const start = heading.position.start;
         parts.push(markdown.slice(cursor, start.offset + shift - start.column + 1));
-        const next = headings[index + 1]?.position?.start;
+        const next = headings[index + 1]?.position.start;
         cursor = next ? next.offset + shift - next.column + 1 : markdown.length;
     }
     return parts.join("") + markdown.slice(cursor);
@@ -1160,8 +1172,8 @@ function acceptedPendingDrift(existing, merged, options, renderingVersion) {
 /** Find the file whose worktree document supplies the staged merge baseline. */
 function stagedChangelogSource(options, output) {
     const source = options.changelogPath && resolve(options.gitCwd ?? process.cwd(), options.changelogPath);
-    return source && source !== output && options.releaseWindows?.some(window => window.releaseTag && !window.pending && !window.trackerMilestone)
-        ? source : undefined;
+    const tagged = options.releaseWindows?.some(window => window.releaseTag && !window.pending && !window.trackerMilestone);
+    return tagged && source && relative(physicalChangelogPath(source), physicalChangelogPath(output)) !== "" ? source : undefined;
 }
 /** Read the current document if present, leaving errors on unreadable files visible. */
 function localChangelog(path) {

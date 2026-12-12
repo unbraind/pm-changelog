@@ -838,6 +838,9 @@ function withTagHistoryDiagnostics<T>(resolve: () => T): T {
     if (error instanceof StaleReleaseTagsError) {
       throw new PmCliError(`${error.message} Run ${error.remedy} and retry.`, EXIT_CODE.GENERIC_FAILURE, { code: error.code, required: error.remedy });
     }
+    if (error instanceof MissingChangelogHistoryError) {
+      throw new PmCliError(error.message, EXIT_CODE.GENERIC_FAILURE, { code: error.code, required: error.remedy });
+    }
     if (error instanceof MissingTagHistoryError) {
       throw new PmCliError(error.message, EXIT_CODE.GENERIC_FAILURE);
     }
@@ -847,12 +850,8 @@ function withTagHistoryDiagnostics<T>(resolve: () => T): T {
 
 /** Resolve the shared publication source and preserve its refusal through the host boundary. */
 function withChangelogHistory(options: GenerateChangelogOptions, flags: Record<string, unknown>, output: string | undefined): void {
-  try {
-    options.changelogPath = resolveChangelogHistory(options, stringOption(flags, "history-path", "historyPath"), output && resolve(output));
-  } catch (error) {
-    if (!(error instanceof MissingChangelogHistoryError)) throw error;
-    throw new PmCliError(error.message, EXIT_CODE.GENERIC_FAILURE, { code: error.code, required: error.remedy });
-  }
+  options.changelogPath = withTagHistoryDiagnostics(() =>
+    resolveChangelogHistory(options, stringOption(flags, "history-path", "historyPath"), output && resolve(output)));
 }
 
 /** Preserve the typed release refusal and remedy across the host CLI boundary. */

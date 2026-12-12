@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import test, { type TestContext } from "node:test";
+import { PmCliError } from "@unbrained/pm-cli/sdk";
+import { runRegisteredCommandForTest } from "@unbrained/pm-cli/sdk/testing";
+import extension from "../src/extension.ts";
 import { commitDatedFixture, fixtureEnvironment, fixtureGitIdentity, gitFixtureDirectory, initGitFixture, textGitFixture } from "./git-fixture.ts";
-import { decodeReport, runNodeFixture } from "./support/cli-fixture.ts";
+import { activateChangelogFixture, decodeReport, runNodeFixture } from "./support/cli-fixture.ts";
 import { initializeInstalledReportTracker } from "./support/tracker-fixture.ts";
 
 const title = "# Changelog\n\n";
@@ -46,7 +49,7 @@ async function fixture(t: TestContext, source = "CHANGELOG.md") {
   const hosted = (command: string, args: string[], json = false, runFrom = cwd) =>
     runNodeFixture([resolve("node_modules/@unbrained/pm-cli/dist/cli.js"),
       "--path", pmRoot, ...(json ? ["--json"] : []), "changelog", command, ...args], runFrom, vars);
-  return { cwd, stage, history, standalone, hosted };
+  return { cwd, pmRoot, stage, history, standalone, hosted };
 }
 
 /** Assert that a real command completed, returning its protocol payload. */
@@ -125,7 +128,14 @@ test("staged history previews and JSON or TOON receipts use the tracked source",
 
 test("staged history accepts a repository-relative custom source and refuses a missing or invalid source before writing", async (t) => {
   const source = "notes/RELEASES.md";
-  const { cwd, stage, history, hosted, standalone } = await fixture(t, source);
+  const { cwd, pmRoot, stage, history, hosted, standalone } = await fixture(t, source);
+  const { commands } = await activateChangelogFixture(extension);
+  await assert.rejects(runRegisteredCommandForTest(commands, {
+    command: "changelog generate", pmRoot,
+    options: { "all-release-tags": true, "no-verify-remote-release-tags": true, "history-path": "notes/missing.md", output: stage },
+  }), (error: unknown) => error instanceof PmCliError && error.context?.code === "MISSING_CHANGELOG_HISTORY");
+  assert.equal(existsSync(stage), false);
+
   const target = ["--output", stage];
   const options = [...windows, ...target];
   for (const command of [
@@ -133,8 +143,8 @@ test("staged history accepts a repository-relative custom source and refuses a m
     (extra: string[]) => hosted("generate", [...options, ...extra], true),
     (extra: string[]) => hosted("export", [...single, ...target, ...extra], true),
   ]) {
-    for (const invalid of [[], ["--history-path", "notes/missing.md"], ["--history-path", "notes"],
-      ["--history-path", "../missing.md"], ["--history-path", stage]]) {
+    for (const invalid of [[], ["--history-path", "notes/missing.md"], ["--history-path", "absent/missing.md"],
+      ["--history-path", "notes"], ["--history-path", "."], ["--history-path", "../missing.md"], ["--history-path", stage]]) {
       const result = command(invalid);
       assert.equal(result.status, 1, result.stdout);
       assert.match(result.stderr, /MISSING_CHANGELOG_HISTORY|Cannot read changelog history/);
@@ -160,4 +170,20 @@ test("staged history accepts a repository-relative custom source and refuses a m
   assert.equal(rejected.status, 1, rejected.stderr);
   assert.deepEqual(readFileSync(stage), Buffer.from(full));
   assert.equal(readFileSync(history, "utf8"), stale);
+});
+
+
+test("staged history permits an in-place bootstrap through a directory alias", async (t) => {
+  const { cwd, stage, standalone } = await fixture(t, "notes/RELEASES.md");
+  const alias = join(dirname(stage), "checkout");
+  symlinkSync(cwd, alias, "junction");
+
+  success(standalone(...windows, "--output", join(alias, "CHANGELOG.md")));
+  assert.ok(existsSync(join(cwd, "CHANGELOG.md")));
+  const refused = standalone(...windows, "--output", stage);
+  assert.equal(refused.status, 1, refused.stderr);
+  assert.match(refused.stderr, /MISSING_CHANGELOG_HISTORY/);
+
+  success(standalone(...windows, "--pm-cwd", alias, "--output", stage, "--history-path=notes/RELEASES.md"));
+  assert.deepEqual(readFileSync(stage), Buffer.from(full));
 });

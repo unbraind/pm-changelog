@@ -7,19 +7,21 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#441","github_author:unbraind"
 created_at: "2026-12-09T16:44:24Z"
-updated_at: "2026-12-12T06:06:32.061Z"
+updated_at: "2026-12-12T06:31:21.678Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #441. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #441. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #441. Required fields can be filled after triage.
-comments[6]{created_at,author,text}:
+comments[8]{created_at,author,text}:
   "2026-12-12T04:53:14.900Z",codex-agent,"Tracing the publication path across hosted generate and export, standalone file and preview, and structured output. Comparing staged and in-place rendering on real Git tags before changing behavior."
   "2026-12-12T04:58:07.515Z",codex-agent,"Real Git before the fix: the in-place render retained three published headings (hand-written, item-less and dependency-only); rendering to a temporary output lost all three. The new source resolver gives the tracked root changelog priority, supports --history-path for custom sources, and rejects tagged staging with no committed source. Tagged Markdown exports and structured dependencies share that source."
   "2026-12-12T05:05:43.084Z",codex-agent,"Packed artifact smoke passed for one npm install and one Bun install. Each installed binary rendered to an external staging file, preserved the exact published bytes, and passed a strict check after the copy."
   "2026-12-12T05:54:25.254Z",codex-agent,"Kept the hosted stdout projection contract and used the existing --check-preview path for staged file plans. Preserved explicit --no-dependency-updates through the shared Markdown plan, including already-published dependency subsections, while keeping the surrounding published text and fenced examples. The rebuilt npm and Bun consumers each passed stage, byte comparison, copy, check and opt-out."
   "2026-12-12T06:06:21.254Z",codex-agent,"Disposable behavioral reverts rebuilt dist. Reading the output instead of the canonical source failed both staged-copy tests. Disabling the explicit dependency opt-out failed both staged-copy tests. Ignoring the custom path, allowing an unreadable history source, reconstructing an export instead of using its tag, and using the stage seed for regeneration each failed their focused test. The five retargeted pre-existing mutation checks had six expected failures in total and returned to passing after restoration."
   "2026-12-12T06:06:24.718Z",codex-agent,"Local gates passed. The broad quick run recorded 1,313 passes and two compatibility findings across 1,315 tests, with zero skips. Both findings passed their revised-code reruns. The follow-up suite passed 154/154 and the real project wrapper recheck passed 1/1. The linked pm test passed all four staged-history tests. Typecheck, test compilation, lint, docstrings, duplication and package privacy scan passed. Packed npm and Bun consumers passed byte comparison, strict check after copy and explicit dependency opt-out."
+  "2026-12-12T06:15:51.309Z",codex-agent,"Windows portability CI reported MISSING_CHANGELOG_HISTORY for an in-place CHANGELOG.md bootstrap through a short directory alias. Reproducing the alias mismatch locally and normalizing Git and file paths before determining whether the output is staged. https://github.com/unbraind/pm-changelog/actions/runs/48940048410/job/150522541271"
+  "2026-12-12T06:31:16.908Z",codex-agent,"Follow-up local gates passed. The directory-alias reproduction failed before the fix and succeeded afterward. Two isolated reverts independently restored the alias bootstrap refusal and the failed tagged read. The focused set passed 156/156 including the CRLF packed proof, and the linked test passed 5/5. The first Node 26 run passed 1,589/1,589 tests and reported missing source coverage for the hosted history error. The real source registration now asserts the typed refusal. Its focused test passed 1/1 and reverting the shared host translation failed 1/1. Thresholds remain unchanged. https://github.com/unbraind/pm-changelog/actions/runs/48940048410/job/150522541618"
 files[6]{path,scope}:
   scripts/prove-itemless-pending-revert.ts,project
   src/cli.ts,project
