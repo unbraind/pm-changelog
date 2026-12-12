@@ -141,8 +141,8 @@ File-output checks (`--check` with `--output`, including its default
 Both modes use the writer's release matching and planned output. When the tag
 supplies a release block, the check compares its stored heading and body,
 including the date prepared for release even if the tag landed later. A
-preamble definition that changes a selected tagged link's effective destination
-also fails the check and names the release. Markdown uses the first definition
+preamble definition that changes the effective link destination in a selected
+tagged or inherited section also fails the check and names the release. Markdown uses the first definition
 for each label.
 Use `--check-pending` (SDK `checkPending: true`) to include pending notes in the
 same read-only check. `--stdout` takes precedence over `--check`. It exits
@@ -352,9 +352,9 @@ npx pm-changelog --all-release-tags --mode replace --output CHANGELOG.md \
 `--all-release-tags` creates a newest-first `Unreleased` section for closed items after the latest tag, then one section per matching git tag. Release section dates come from the tag commit timestamp. Items with a `release` field whose value matches a known tag (`v2026.05.24-7`, `2026.05.24-7`, etc.) are bucketed into that tag's section regardless of timestamps; items without a matching `release` field use each item's authoritative `completed_at`, then fall back to the inferred `closed_at`, `updated_at`, and `created_at` for legacy records. Empty versioned release windows are omitted unless `--include-empty` is passed. Empty `Unreleased` sections are always omitted.
 
 Before building any windows, both generation and `--check` verify local release
-refs against the configured `--remote` (default `origin`). A missing remote tag
-or a same-named tag that points at a different commit refuses with
-`release_tags_stale`. Recover with `git fetch --tags --force origin`, or replace
+refs against the configured `--remote` (default `origin`). A release tag advertised by the remote
+but missing locally, or a same-named tag that points at a different commit, causes
+a `release_tags_stale` refusal. Local-only tags are accepted. Recover with `git fetch --tags --force origin`, or replace
 `origin` with the selected remote. Verification never fetches. If the remote is
 missing or cannot be read within five seconds, the command warns once and uses
 local tags. An unreadable local listing also warns instead of claiming a
@@ -368,9 +368,11 @@ generation or `--milestones`.
 
 Full file writes, checks, and previews use the same release selection. A block
 from a release tag is eligible only when its reference-style links, images, and
-footnotes resolve to definitions inside that block. Otherwise the inherited
-committed section takes precedence, with tracker reconstruction as the final
-fallback. The merge treats definitions as part of their containing block or preamble.
+footnotes resolve to definitions inside that block. The inherited committed
+section is the next source. Replace mode and standalone exports require that
+section to be self-contained too. Prepend mode keeps the file's preamble and
+checks inherited link destinations against the committed file. When neither committed
+source supplies a usable section, regeneration reconstructs it from the tracker.
 
 On the next regeneration, callers' committed changelogs drop any legacy empty
 `Unreleased` / `No changes.` block. Prepend mode also removes a pending heading
@@ -858,9 +860,9 @@ Unknown custom types without folder metadata fail with a diagnostic instead of
 emitting a guessed link. JSON input can carry `itemFolder` on each custom row.
 
 Use `--check-links` together with `--item-url-base` to verify every emitted
-tracker link points to an existing file inside the pm root. It also checks
-retained history in prepend mode, rejects paths and symlinks outside the root,
-and fails before writing output. The package's `changelog:check` runs this check.
+tracker link points to an existing file inside the pm root. File writes, checks,
+and previews include the links in retained release sections. Validation rejects
+paths and symlinks outside the root and runs before output. The package's `changelog:check` runs this check.
 Public GitHub issue references and neutral labels have no tracker links to check.
 The exported `checkItemLinks(markdown, pmRoot, itemUrlBase)` performs the same
 validation for programmatic consumers.

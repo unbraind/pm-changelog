@@ -149,7 +149,7 @@ test("tag-based file checks verify released bytes without checking pending notes
           assert.equal(receipt.changed, expected[0] !== 0, flag);
           if (row.namesRelease) {
             assert.deepEqual(receipt.drift.affected_sections, [tagHeading.slice(3)]);
-            assert.match(receipt.message, /Preamble reference definitions change tagged link destinations/u);
+            assert.match(receipt.message, /Preamble reference definitions change published release link destinations/u);
             assert.equal(receipt.regeneration_command, undefined);
           }
           assert.equal(readFileSync(output, "utf8"), row.markdown, `${flag} is read-only`);

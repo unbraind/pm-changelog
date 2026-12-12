@@ -5,7 +5,7 @@ import test, { type TestContext } from "node:test";
 import { listAllComplete, runCreate, runInit, runUpdate, schemaAddField } from "@unbrained/pm-cli/sdk";
 import { resolveReleaseTagWindows, writeChangelog } from "../src/index.ts";
 import { describeCheckDrift } from "../src/check-diagnostics.ts";
-import { PREVIOUS_RENDERING_VERSION } from "../src/generator.ts";
+import { createChangelogExport, PREVIOUS_RENDERING_VERSION } from "../src/generator.ts";
 import { commitDatedFixture, fixtureEnvironment, fixtureGitIdentity, gitFixtureDirectory, initGitFixture, textGitFixture } from "./git-fixture.ts";
 import { runNodeFixture } from "./support/cli-fixture.ts";
 
@@ -66,7 +66,7 @@ test("file-targeted stdout and file check reuse the tagged section after a linke
   const { items } = await listAllComplete({ includeBody: true }, { pmRoot });
   const legacy = writeChangelog({
     items, output, gitCwd: cwd, releaseWindows: resolveReleaseTagWindows({ cwd }), dependencyUpdates: false,
-  }, PREVIOUS_RENDERING_VERSION);
+  }, "2026.12.4");
   assert.equal(legacy.markdown, working);
   const projection = run("--stdout");
   assert.equal(projection.status, 0, projection.stderr);
@@ -197,7 +197,7 @@ test("a committed preamble that shadows a self-contained tag's destination is re
     {}, ["pm-changelog"], undefined, checked.referenceDrift);
   assert.equal(classification, "tracker_changed");
   assert.equal(guidance, undefined, "regeneration cannot repair a shadowed destination");
-  assert.match(message, /Preamble reference definitions change tagged link destinations\./u);
+  assert.match(message, /Preamble reference definitions change published release link destinations\./u);
   assert.match(message, /Remedy: Manual repair required\./u);
 });
 
@@ -244,4 +244,113 @@ test("write then strict check converges for generated trackers and tag sets", as
       assert.equal(readFileSync(output, "utf8"), written.markdown);
     }
   }
+});
+
+test("full-file link checks validate the retained tag before writing or emitting anything", async (t) => {
+  const f = await fixture(t);
+  const { item } = await close(f.pmRoot, "linked-guide", "Ship a guide", "2026-11-19T10:00:00Z", { release: RELEASE });
+  const base = "https://example.invalid/items";
+  const working = TITLE + "Working file.\n";
+  const flags = ["--output=CHANGELOG.md", "--check-links", `--item-url-base=${base}`];
+  for (const exists of [false, true]) {
+    const target = exists ? item.id : "absent-preview-item";
+    const published = TITLE + HEADING + `\n\n- Read [the guide](${base}/issues/${target}.toon).\n`;
+    writeFileSync(f.output, published);
+    f.commit(CUT, true);
+    f.git("tag", "--no-sign", "-f", `v${RELEASE}`);
+    writeFileSync(f.output, working);
+    for (const outputArgs of [["--stdout"], ["--stdout", "--json"], ["--check-preview", "--mode=prepend"], ["--check"], []]) {
+      const result = f.run(...flags, ...outputArgs);
+      const isWrite = outputArgs.length === 0;
+      if (exists) {
+        const checking = outputArgs.includes("--check");
+        assert.equal(result.status, checking ? 1 : 0, result.stderr);
+        assert.doesNotMatch(result.stderr, /no tracker file/u);
+        if (outputArgs.includes("--json")) assert.equal(JSON.parse(result.stdout).markdown, published);
+        else if (!checking && !isWrite) assert.match(result.stdout, /Read \[the guide\]/u);
+      } else {
+        assert.equal(result.status, 1, result.stdout);
+        assert.match(result.stderr, /no tracker file.*absent-preview-item|absent-preview-item.*no tracker file/su);
+        assert.equal(result.stdout, "");
+      }
+      assert.equal(readFileSync(f.output, "utf8"), exists && isWrite ? published : working);
+    }
+  }
+});
+
+for (const source of ["inherited", "tracker", "tag"] as const) {
+  test(`project regeneration advice matches the ${source} release source`, async (t) => {
+    const f = await fixture(t);
+    writeFileSync(join(f.cwd, "package.json"), JSON.stringify({ name: "release-fixture", version: RELEASE }));
+    await close(f.pmRoot, "corrected-history", "Old title", "2026-11-19T10:00:00Z", { release: RELEASE });
+    const inherited = TITLE + HEADING + "\n\n- Published title.\n";
+    const outsideReference = TITLE + "[guide]: /outside\n\n" + HEADING + "\n\n- Read [guide].\n";
+    if (source !== "inherited") writeFileSync(f.output, source === "tag" ? inherited : outsideReference);
+    f.commit(CUT, source !== "inherited");
+    f.git("tag", "--no-sign", `v${RELEASE}`);
+    await runUpdate("corrected-history", { title: "Corrected title" }, { path: f.pmRoot });
+    if (source === "inherited") writeFileSync(f.output, inherited);
+    if (source === "tracker") writeFileSync(f.output, TITLE);
+    f.commit("2026-11-20T09:00:00Z", true);
+
+    const result = runNodeFixture([resolve("scripts/project-changelog.ts"), "--no-dependency-updates", "--pm-bin", resolve("node_modules/.bin/pm")],
+      f.cwd, fixtureEnvironment());
+    assert.equal(result.status, 0, result.stderr);
+    const markdown = readFileSync(f.output, "utf8");
+    assert.match(markdown, source === "tracker" ? /Corrected title/u : /Published title/u);
+    assert.match(markdown, /when neither committed source supplies a usable section/u);
+    if (source === "tracker") assert.match(markdown, /self-contained section from the release tag takes precedence/u);
+  });
+}
+
+test("inherited links keep their committed destinations in prepend checks", async (t) => {
+  const f = await fixture(t);
+  await close(f.pmRoot, "published-guide", "Ship a guide", "2026-11-19T10:00:00Z", { release: RELEASE });
+  const document = (destination: string) => TITLE + `[guide]: /${destination}\n\n` + HEADING + "\n\n- Read [guide].\n";
+  writeFileSync(f.output, document("tag"));
+  f.commit(CUT, true);
+  f.git("tag", "--no-sign", `v${RELEASE}`);
+  const inherited = document("published");
+  writeFileSync(f.output, inherited);
+  const options = { ...await afterCutOptions(f), mode: "prepend" as const };
+  assert.equal(writeChangelog(options).markdown, inherited);
+  assert.equal(writeChangelog({ ...options, checkPending: true }).changed, false);
+  const edited = document("edited");
+  writeFileSync(f.output, edited);
+  const checked = writeChangelog({ ...options, check: true });
+  assert.equal(checked.changed, true);
+  assert.deepEqual(checked.referenceDrift, [HEADING.slice(3)]);
+  assert.equal(readFileSync(f.output, "utf8"), edited);
+  const cli = f.run("--mode=prepend", "--check", "--json");
+  assert.equal(cli.status, 1, cli.stderr);
+  const receipt = JSON.parse(cli.stdout);
+  assert.deepEqual(receipt.drift.affected_sections, [HEADING.slice(3)]);
+  assert.match(receipt.message, /Preamble reference definitions change published release link destinations/u);
+  assert.equal(receipt.regeneration_command, undefined);
+});
+
+test("replace reconstructs a release when both committed sections use outside definitions", async (t) => {
+  const f = await fixture(t);
+  await close(f.pmRoot, "published-guide", "Reconstructed guide", "2026-11-19T10:00:00Z", { release: RELEASE });
+  const block = HEADING + "\n\n- Read [guide] and see ![image][diagram].[^note]\n";
+  const preamble = (source: string) => TITLE + `[guide]: /${source}\n[diagram]: /${source}.png\n\n[^note]: ${source} footnote.\n\n`;
+  writeFileSync(f.output, preamble("tag") + block);
+  f.commit(CUT, true);
+  f.git("tag", "--no-sign", `v${RELEASE}`);
+  const inherited = preamble("inherited") + block;
+  writeFileSync(f.output, inherited);
+  const options = await afterCutOptions(f);
+  assert.equal(writeChangelog({ ...options, mode: "prepend" }).markdown, inherited);
+  assert.equal(writeChangelog({ ...options, mode: "prepend", checkPending: true }).changed, false);
+  const legacy = writeChangelog({ ...options, mode: "replace", check: true }, PREVIOUS_RENDERING_VERSION);
+  assert.match(legacy.markdown, /Read \[guide\]/u, "the previous renderer remains available for diagnostics");
+  assert.doesNotMatch(legacy.markdown, /\[guide\]:/u);
+  const exported = createChangelogExport(options);
+  const written = writeChangelog({ ...options, mode: "replace" });
+  assert.match(written.markdown, /Reconstructed guide/u);
+  assert.equal(exported.markdown, written.markdown);
+  assert.doesNotMatch(written.markdown, /\[guide\]|\[diagram\]|\[\^note\]/u);
+  const checked = writeChangelog({ ...options, mode: "replace", checkPending: true });
+  assert.equal(checked.changed, false);
+  assert.equal(checked.markdown, written.markdown);
 });

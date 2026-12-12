@@ -271,8 +271,8 @@ test("workflow writers reject absent environment targets and helper projections 
     excluded_non_change_count: 0,
     bytes: 8,
     check: false,
-    rendering_version: "2026.12.11-1",
-    previous_rendering_version: "2026.12.4",
+    rendering_version: "2026.12.12-1",
+    previous_rendering_version: "2026.12.11-1",
     markdown: undefined,
   });
   assert.equal(cliTestSurface.errorMessage(new Error("failure")), "failure");

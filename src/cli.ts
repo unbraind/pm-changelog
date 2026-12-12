@@ -390,13 +390,15 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
   if (options.check) {
     for (const warning of lintChangelogEntries(generationOptions)) console.error(`Warning: ${warning}`);
   }
-  if (options.checkLinks) {
-    if (!options.itemUrlBase) throw new Error("--check-links requires --item-url-base");
+  const linkBase = options.itemUrlBase;
+  if (options.checkLinks && !linkBase) throw new Error("--check-links requires --item-url-base");
+  const validateMarkdown = options.checkLinks ? (markdown: string) => checkItemLinks(markdown, trackerRoot, linkBase!) : undefined;
+  if (validateMarkdown && projectedOutput) {
     const generated = createChangelog(generationOptions);
     const markdown = options.mode === "prepend" && existsSync(outputPath)
       ? mergeChangelog(readFileSync(outputPath, "utf-8"), generated.markdown, { title: options.title }).markdown
       : generated.markdown;
-    checkItemLinks(markdown, trackerRoot, options.itemUrlBase);
+    validateMarkdown(markdown);
   }
   const selectionReport = options.explain ? explainChangelogSelection(generationOptions) : undefined;
 
@@ -464,6 +466,7 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
       mode: options.mode,
       check: options.check,
       checkPending: options.checkPending,
+      validateMarkdown,
     });
     const summary = buildSummary(options, result, outputPath, selectionReport);
     let driftMessage: string | undefined;
@@ -519,6 +522,8 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
   const merged = preview ?? (options.mode === "prepend"
     ? mergeChangelog(existing, generated.markdown, { title: options.title })
     : { markdown: generated.markdown, action: "replaced" as const, changed: true });
+
+  validateMarkdown?.(merged.markdown);
 
   if (options.json) {
     const summary = buildSummary(options, {
