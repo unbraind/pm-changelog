@@ -239,6 +239,59 @@ test("SSH verification invokes the selected GIT_SSH wrapper", async (t) => {
   assert.equal(errors.filter((message) => message.includes("was not verified")).length, 0);
 });
 
+test("the timeout stops a GIT_SSH wrapper and its child before warning", (t) => {
+  const { args, cwd, env, git, output } = releaseFixture(t);
+  const wrapper = join(cwd, "stall-ssh.sh");
+  const trace = join(cwd, "transport-pids");
+  const globalConfig = join(cwd, "empty-gitconfig");
+  writeFileSync(globalConfig, "");
+  writeFileSync(wrapper, '#!/bin/sh\nexec "$FIXTURE_NODE" stall-ssh.cjs\n', { mode: 0o755 });
+  writeFileSync(join(cwd, "stall-ssh.cjs"), [
+    'const { spawn } = require("node:child_process");',
+    'const { writeFileSync } = require("node:fs");',
+    'const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 20_000)"], { stdio: "ignore" });',
+    'writeFileSync("transport-pids", [process.pid, child.pid].join(" "));',
+  ].join("\n"));
+  git("remote", "set-url", "origin", "ssh://git@fixture.invalid/upstream.git");
+  const result = spawnSync(process.execPath, [resolve("src/cli.ts"), ...args], {
+    env: childEnvironment({ ...env, GIT_SSH: wrapper, GIT_SSH_COMMAND: undefined, GIT_SSH_VARIANT: "simple",
+      GIT_CONFIG_GLOBAL: globalConfig, GIT_CONFIG_NOSYSTEM: "1", FIXTURE_NODE: process.execPath }),
+    encoding: "utf8", timeout: 14_000,
+  });
+  assert.ok(existsSync(trace), "Git must start the disposable SSH transport");
+  const pids = readFileSync(trace, "utf8").split(" ").map(Number);
+  assert.equal(pids.length, 2);
+  assert.ok(pids.every(pid => Number.isSafeInteger(pid) && pid > 0));
+  try {
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(result.stderr.split("\n").filter(line => line.startsWith("Warning:")),
+      ["Warning: Release tag set was not verified because Git could not read tags from the selected remote."]);
+    for (const pid of pids) {
+      if (process.platform === "win32") {
+        assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+      } else {
+        const status = spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" });
+        assert.match(status.stdout.trim(), /^(?:Z.*)?$/u, "the timed-out transport process must have exited");
+      }
+    }
+    assert.equal(readFileSync(output, "utf8"), BASELINE);
+  } finally {
+    for (const pid of pids) {
+      try { process.kill(pid, "SIGKILL"); }
+      catch (error) { assert.equal((error as NodeJS.ErrnoException).code, "ESRCH"); }
+    }
+  }
+});
+
+test("usage describes the remote-advertised missing local tag refusal", async (t) => {
+  const { generate, git, tag } = releaseFixture(t);
+  git("tag", "--no-sign", "v2026.12.8");
+  await generate();
+  git("tag", "-d", tag);
+  await assert.rejects(() => generate("--check"), isStale(tag));
+  assert.match(readFileSync("docs/usage.md", "utf8"), /release tag advertised by the remote\s+but missing locally/u);
+});
+
 test("the selected remote and explicit Git tag glob control verification", async (t) => {
   const { generate, git, upstream } = releaseFixture(t);
   git("remote", "rename", "origin", "releases");

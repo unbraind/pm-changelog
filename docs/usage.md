@@ -352,9 +352,9 @@ npx pm-changelog --all-release-tags --mode replace --output CHANGELOG.md \
 `--all-release-tags` creates a newest-first `Unreleased` section for closed items after the latest tag, then one section per matching git tag. Release section dates come from the tag commit timestamp. Items with a `release` field whose value matches a known tag (`v2026.05.24-7`, `2026.05.24-7`, etc.) are bucketed into that tag's section regardless of timestamps; items without a matching `release` field use each item's authoritative `completed_at`, then fall back to the inferred `closed_at`, `updated_at`, and `created_at` for legacy records. Empty versioned release windows are omitted unless `--include-empty` is passed. Empty `Unreleased` sections are always omitted.
 
 Before building any windows, both generation and `--check` verify local release
-refs against the configured `--remote` (default `origin`). A missing remote tag
-or a same-named tag that points at a different commit refuses with
-`release_tags_stale`. Recover with `git fetch --tags --force origin`, or replace
+refs against the configured `--remote` (default `origin`). A release tag advertised by the remote
+but missing locally, or a same-named tag that points at a different commit, causes
+a `release_tags_stale` refusal. Local-only tags are accepted. Recover with `git fetch --tags --force origin`, or replace
 `origin` with the selected remote. Verification never fetches. If the remote is
 missing or cannot be read within five seconds, the command warns once and uses
 local tags. An unreadable local listing also warns instead of claiming a
