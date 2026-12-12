@@ -8,11 +8,47 @@
 
 > Release note (issue 449): generation and checks with `--all-release-tags` now refuse with `release_tags_stale` when a release tag advertised by the configured remote (default `origin`) is missing locally or points at a different commit. Run `git fetch --tags --force origin` (or use your selected remote), or pass `--no-verify-remote-release-tags` to intentionally use local tags only. An unavailable remote warns and does not block generation or checks.
 
+> Release note (issue 451): writing and checking full tag history now use the same released sections. The section stored at the release tag takes precedence. For tags with no committed changelog section, regenerate to refresh reconstructed history after tracker corrections.
+
 ## Unreleased
 
 ### Fixed
 
 - Refuse changelog generation and checks when local release tags are stale ([pmc-stale-release-tags-449](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-stale-release-tags-449.toon))
+
+### Closed
+
+- Closed: Pending items render inside the already-published release section when package.json still holds the tagged version ([pmc-github-7ddbccc1c082-349](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-349.toon))
+- Closed: Dependency-only releases reject capitalized Bump squash subjects ([pmc-github-7ddbccc1c082-343](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-343.toon))
+- Closed: 2026.11.7 re-sorted section entries by completed_at with no release note or consumer upgrade, so every consumer's toolchain PR failed changelog:check ([pmc-github-7ddbccc1c082-339](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-339.toon))
+- Closed: --include-empty renders an empty Unreleased section only after tagging, so every release's committed CHANGELOG.md fails the post-tag check ([pmc-github-7ddbccc1c082-337](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-337.toon))
+- Closed: Section order follows updated_at for in-progress items, so any pm comment fails changelog:check ([pmc-github-7ddbccc1c082-323](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-323.toon))
+- Closed: Release timeout reports stale workflow approval after successful automatic approvals ([pmc-github-7ddbccc1c082-320](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-320.toon))
+- Closed: Render declared SDK/CLI contract changes under a Changed section with their migration line ([pmc-github-7ddbccc1c082-317](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-317.toon))
+- Closed: Include drift in the standalone help/parser contract matrix; PR298 full gate currently fails ([pmc-github-7ddbccc1c082-299](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-299.toon))
+- Closed: PR291 lifecycle CI refuses linked tests before model execution in fresh trust context ([pmc-github-7ddbccc1c082-295](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-295.toon))
+- Closed: Package scan diagnostics echo credential-shaped archive filenames ([pmc-github-7ddbccc1c082-287](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-287.toon))
+- Closed: Point the npm homepage at the package's website and link the author ([pmc-github-7ddbccc1c082-281](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-281.toon))
+- Closed: Release verification blocks on ENOTEMPTY in node-entrypoint test teardown ([pmc-github-7ddbccc1c082-226](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-226.toon))
+- Closed: Expose or refuse explicit partial-read receipts on stdin and input JSON ([pmc-github-7ddbccc1c082-224](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-224.toon))
+- Closed: Keep installed usage documentation links portable and dependency table valid ([pmc-github-7ddbccc1c082-219](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-219.toon))
+- Closed: Pass unbounded universal output controls to whole-tracker pm reads ([pmc-github-7ddbccc1c082-147](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-147.toon))
+- Closed: Release-gated packages have no way to pin a date without overriding real tag dates ([pmc-github-7ddbccc1c082-120](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-120.toon))
+- Closed: Generate release dates in UTC to avoid timezone-dependent changelog drift ([pmc-github-7ddbccc1c082-115](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-115.toon))
+- Closed: Base semver suggestion on visible release sections ([pmc-github-7ddbccc1c082-28](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-28.toon))
+- Closed: Load item bodies for body-preview in CLI and extension paths ([pmc-github-7ddbccc1c082-27](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-27.toon))
+- Closed: Avoid treating non-breaking text as breaking ([pmc-github-7ddbccc1c082-26](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-26.toon))
+- Closed: Stabilize full-history release windows for release automation ([pmc-github-7ddbccc1c082-12](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-12.toon))
+- Closed: Batch git tag timestamp lookup for full-history changelog ([pmc-github-7ddbccc1c082-11](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-11.toon))
+- Closed: Support full historical changelog generation from git release tags ([pmc-github-7ddbccc1c082-10](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-10.toon))
+- Closed: Prepend mode should replace Keep a Changelog bracketed release headings ([pmc-github-7ddbccc1c082-9](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-9.toon))
+- Closed: Default release changelog mode can pass while CHANGELOG.md is assigned to Unreleased/all history ([pmc-github-7ddbccc1c082-8](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-8.toon))
+- Closed: Expose item-url-base through pm extension command ([pmc-github-7ddbccc1c082-7](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-7.toon))
+- Closed: Changelog sections generated out of version order when items have different updated_at times ([pmc-github-7ddbccc1c082-6](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-6.toon))
+- Closed: Published docs include absolute home path ([pmc-github-7ddbccc1c082-5](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-5.toon))
+- Closed: Published package sourcemaps point to missing source files ([pmc-github-7ddbccc1c082-4](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-4.toon))
+- Closed: Extension command fails in CI when no global pm binary exists ([pmc-github-7ddbccc1c082-3](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-3.toon))
+- Closed: pm changelog generate fails on large pm tracker JSON (spawnSync ENOBUFS) ([pmc-github-7ddbccc1c082-1](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-1.toon))
 
 ## 2026.12.11 - 2026-12-11
 
@@ -71,15 +107,13 @@ No changes.
 - Bump the pm-toolchain group across 1 directory with 2 updates ([#399](https://github.com/unbraind/pm-changelog/pull/399))
 - Bump the dependencies group across 1 directory with 2 updates ([#389](https://github.com/unbraind/pm-changelog/pull/389))
 
-## 2026.11.27 - 2026-11-28
+## 2026.11.27 - 2026-11-27
 
 No changes.
 
-## 2026.11.24 - 2026-11-25
+## 2026.11.24 - 2026-11-24
 
-### Closed
-
-- Closed: Release timeout reports stale workflow approval after successful automatic approvals ([pmc-github-7ddbccc1c082-320](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-320.toon))
+No changes.
 
 ## 2026.11.20 - 2026-11-20
 
@@ -96,15 +130,9 @@ No changes.
 - Apply Fleet CI v2 and bound lifecycle validation ([pmc-lifecycle-test-budget](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/tasks/pmc-lifecycle-test-budget.toon))
 - Verify native tracker publication stability for issue 337 ([pmc-native-tag-stability-337](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/tasks/pmc-native-tag-stability-337.toon))
 
-### Closed
-
-- Closed: Pending items render inside the already-published release section when package.json still holds the tagged version ([pmc-github-7ddbccc1c082-349](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-349.toon))
-
 ## 2026.11.16 - 2026-11-16
 
-### Closed
-
-- Closed: --include-empty renders an empty Unreleased section only after tagging, so every release's committed CHANGELOG.md fails the post-tag check ([pmc-github-7ddbccc1c082-337](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-337.toon))
+No changes.
 
 ## 2026.11.14 - 2026-11-14
 
@@ -118,19 +146,11 @@ No changes.
 
 - Recognize capitalized Dependabot bump subjects in dependency-only releases ([pmc-dependency-bump-case](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-dependency-bump-case.toon))
 
-### Closed
-
-- Closed: 2026.11.7 re-sorted section entries by completed_at with no release note or consumer upgrade, so every consumer's toolchain PR failed changelog:check ([pmc-github-7ddbccc1c082-339](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-339.toon))
-
 ### Dependencies
 
 - Bump marked ([#350](https://github.com/unbraind/pm-changelog/pull/350))
 
 ## 2026.11.12 - 2026-11-12
-
-### Closed
-
-- Closed: Dependency-only releases reject capitalized Bump squash subjects ([pmc-github-7ddbccc1c082-343](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-343.toon))
 
 ### Dependencies
 
@@ -144,29 +164,12 @@ No changes.
 
 ## 2026.11.10 - 2026-11-10
 
-### Changed
-
-- Render declared contract changes with migration guidance ([pmc-contract-changes](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-contract-changes.toon))
-- Keep changelog checks stable when an empty release is tagged ([pmc-stable-itemless-check](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-stable-itemless-check.toon))
-
-### Closed
-
-- Closed: Render declared SDK/CLI contract changes under a Changed section with their migration line ([pmc-github-7ddbccc1c082-317](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-317.toon))
-
 ### Dependencies
 
 - Bump the pm-toolchain group with 2 updates ([#335](https://github.com/unbraind/pm-changelog/pull/335))
 - Bump the pm-toolchain group with 2 updates ([#334](https://github.com/unbraind/pm-changelog/pull/334))
 
 ## 2026.11.7 - 2026-11-07
-
-### Changed
-
-- Order section entries by completion time; regenerate CHANGELOG.md once after upgrading ([pmc-total-item-order](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-total-item-order.toon))
-
-### Closed
-
-- Closed: Section order follows updated_at for in-progress items, so any pm comment fails changelog:check ([pmc-github-7ddbccc1c082-323](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-323.toon))
 
 ### Dependencies
 
@@ -193,17 +196,6 @@ No changes.
 
 - Preserve itemless Dependabot release notes across tagging ([pmc-itemless-pending](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-itemless-pending.toon))
 
-### Closed
-
-- Closed: PR291 lifecycle CI refuses linked tests before model execution in fresh trust context ([pmc-github-7ddbccc1c082-295](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-295.toon))
-
-### Dependencies
-
-- Bump the pm-toolchain group with 2 updates ([#318](https://github.com/unbraind/pm-changelog/pull/318))
-- Bump @unbrained/pm-cli ([#315](https://github.com/unbraind/pm-changelog/pull/315))
-- Bump the pm-toolchain group across 1 directory with 2 updates ([#312](https://github.com/unbraind/pm-changelog/pull/312))
-- Bump @types/node ([#313](https://github.com/unbraind/pm-changelog/pull/313))
-
 ## 2026.10.31 - 2026-10-31
 
 ### Added
@@ -217,27 +209,11 @@ No changes.
 - Use configured done status roles for immutable milestone generation ([pmc-milestone-status-roles](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-milestone-status-roles.toon))
 - Use supported lifecycle transitions in the empty-title fixture ([pmc-lifecycle-repeat-closure](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-lifecycle-repeat-closure.toon))
 
-### Closed
-
-- Closed: Include drift in the standalone help/parser contract matrix; PR298 full gate currently fails ([pmc-github-7ddbccc1c082-299](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-299.toon))
-
-### Dependencies
-
-- Bump unbraind/pm-github/.github/workflows/pm-github-sync.yml ([#308](https://github.com/unbraind/pm-changelog/pull/308))
-- Bump unbraind/pm-github/.github/workflows/pm-github-closeout.yml ([#309](https://github.com/unbraind/pm-changelog/pull/309))
-- Bump the pm-toolchain group across 1 directory with 2 updates ([#304](https://github.com/unbraind/pm-changelog/pull/304))
-- Bump marked ([#305](https://github.com/unbraind/pm-changelog/pull/305))
-- Bump the pm-toolchain group with 2 updates ([#300](https://github.com/unbraind/pm-changelog/pull/300))
-
 ## 2026.10.28 - 2026-10-28
 
 ### Other
 
 - Stop Hound from linting generated dist/ output ([pmc-hound-generated-dist](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/chores/pmc-hound-generated-dist.toon))
-
-### Dependencies
-
-- Bump the pm-toolchain group with 2 updates ([#296](https://github.com/unbraind/pm-changelog/pull/296))
 
 ## 2026.10.27 - 2026-10-27
 
@@ -245,34 +221,11 @@ No changes.
 
 - Use the pm SDK for whole-tracker completeness validation ([pmc-sdk-completeness-1025](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/chores/pmc-sdk-completeness-1025.toon))
 
-### Dependencies
-
-- Bump the pm-toolchain group with 2 updates ([#292](https://github.com/unbraind/pm-changelog/pull/292))
-
 ## 2026.10.26 - 2026-10-26
 
 ### Added
 
 - Compile ordered consumer upgrade obligations across releases ([pmc-consumer-upgrades](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/features/pmc-consumer-upgrades.toon))
-
-### Fixed
-
-- Redact every package-scan diagnostic and reject sensitive member names ([pmc-scan-redaction](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-scan-redaction.toon))
-- Keep internal certification records and local paths out of the npm package ([pmc-package-files](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-package-files.toon))
-- Document exactly the flags accepted by every standalone command ([pmc-help-parser](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-help-parser.toon))
-
-### Other
-
-- Point the npm homepage at the package catalog and link the author ([pmc-mb4e](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/chores/pmc-mb4e.toon))
-
-### Closed
-
-- Closed: Package scan diagnostics echo credential-shaped archive filenames ([pmc-github-7ddbccc1c082-287](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-287.toon))
-- Closed: Point the npm homepage at the package's website and link the author ([pmc-github-7ddbccc1c082-281](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-281.toon))
-
-### Dependencies
-
-- Bump the pm-toolchain group with 2 updates ([#282](https://github.com/unbraind/pm-changelog/pull/282))
 
 ## 2026.10.25 - 2026-10-25
 
@@ -285,8 +238,8 @@ No changes.
 ### Other
 
 - Correct tracker reconciliation review evidence ([pmc-review-266](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/chores/pmc-review-266.toon))
-- Bump @unbrained/pm-cli SDK to \>=2026.5.24 ([pmc-cfhf](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/tasks/pmc-cfhf.toon))
 - Release readiness hardening for pm-changelog ([pmc-14cx](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/tasks/pmc-14cx.toon))
+- Bump @unbrained/pm-cli SDK to \>=2026.5.24 ([pmc-cfhf](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/tasks/pmc-cfhf.toon))
 
 ## 2026.10.24 - 2026-10-24
 
@@ -323,11 +276,6 @@ No changes.
 
 - Record pi-land-a merge-readiness verification pass for PR 215 ([pmc-wgte](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/chores/pmc-wgte.toon))
 - Certify pm-changelog on PM CLI/SDK 2026.10.4 and consolidate pending dependency updates ([pmc-38z4](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/chores/pmc-38z4.toon))
-
-### Dependencies
-
-- Bump the pm-toolchain group with 2 updates ([#268](https://github.com/unbraind/pm-changelog/pull/268))
-- Bump pm-ops from 2026.10.16 to 2026.10.18 in the pm-toolchain group across 1 directory ([#263](https://github.com/unbraind/pm-changelog/pull/263))
 
 ## 2026.10.21 - 2026-10-21
 
@@ -377,10 +325,6 @@ No changes.
 
 - Preserve shipped entries when completed items are reopened and closed again ([pmc-reopened-history](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-reopened-history.toon))
 
-### Dependencies
-
-- Bump @unbrained/pm-cli ([#242](https://github.com/unbraind/pm-changelog/pull/242))
-
 ## 2026.10.13 - 2026-10-13
 
 ### Dependencies
@@ -399,17 +343,6 @@ No changes.
 - Refuse explicit partial-read envelopes supplied to changelog generation ([pmc-n4qu](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-n4qu.toon))
 - Make node-entrypoint fixture teardown reliable ([pmc-node-teardown-226](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/tasks/pmc-node-teardown-226.toon))
 
-### Closed
-
-- Closed: Expose or refuse explicit partial-read receipts on stdin and input JSON ([pmc-github-7ddbccc1c082-224](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-224.toon))
-- Closed: Release verification blocks on ENOTEMPTY in node-entrypoint test teardown ([pmc-github-7ddbccc1c082-226](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-226.toon))
-
-### Dependencies
-
-- Bump marked ([#234](https://github.com/unbraind/pm-changelog/pull/234))
-- Bump pm-ops ([#233](https://github.com/unbraind/pm-changelog/pull/233))
-- Bump @unbrained/pm-cli ([#232](https://github.com/unbraind/pm-changelog/pull/232))
-
 ## 2026.10.5 - 2026-10-05
 
 ### Fixed
@@ -419,10 +352,6 @@ No changes.
 ### Other
 
 - Auto-merge green Dependabot updates and group the pm toolchain into one daily PR ([pmc-y0a5](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/tasks/pmc-y0a5.toon))
-
-### Closed
-
-- Closed: Keep installed usage documentation links portable and dependency table valid ([pmc-github-7ddbccc1c082-219](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-219.toon))
 
 ## 2026.10.4 - 2026-10-04
 
@@ -472,12 +401,6 @@ No changes.
 - Group the codeql-action init and analyze updates so Dependabot stops splitting a pair that must match ([pmc-fi6u](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/chores/pmc-fi6u.toon))
 - Certify pm CLI 2026.9.12 and the pm-ops 2026.9.11 auditor ([pmc-s7bi](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/chores/pmc-s7bi.toon))
 
-### Dependencies
-
-- Bump @types/node from 26.5.0 to 26.5.1 ([#197](https://github.com/unbraind/pm-changelog/pull/197))
-- Bump the codeql-action group with 2 updates ([#198](https://github.com/unbraind/pm-changelog/pull/198))
-- Bump @types/node from 26.4.1 to 26.5.0 ([#191](https://github.com/unbraind/pm-changelog/pull/191))
-
 ## 2026.9.11 - 2026-09-11
 
 No changes.
@@ -510,15 +433,6 @@ No changes.
 
 - Pin pm-cli 2026.9.5 and rename extension --explain ([pmc-662o](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/chores/pmc-662o.toon))
 
-### Closed
-
-- Closed: Pass unbounded universal output controls to whole-tracker pm reads ([pmc-github-7ddbccc1c082-147](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-147.toon))
-
-### Dependencies
-
-- Bump @types/node from 26.3.0 to 26.4.1 ([#180](https://github.com/unbraind/pm-changelog/pull/180))
-- Bump pm-ops from 2026.8.17 to 2026.8.31 ([#181](https://github.com/unbraind/pm-changelog/pull/181))
-
 ## 2026.9.2 - 2026-09-02
 
 ### Fixed
@@ -526,8 +440,6 @@ No changes.
 - Suppressed pending release can relocate or drop an item (Greptile issue 2, PR \#174) ([pmc-hox8](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-hox8.toon))
 - Pending release windows must not claim a never-released package version ([pmc-1vma](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-1vma.toon))
 - Extension surface has no --no-pending-release equivalent (Greptile issue 1, PR \#174) ([pmc-zj2w](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-zj2w.toon))
-- The installed pm resolver's memo makes three untested failures appear and disappear from exact coverage ([pmc-kd73](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-kd73.toon))
-- The empty-windows fallback re-fabricates a dated placeholder heading on the library path ([pmc-zgnm](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-zgnm.toon))
 
 ## 2026.9.1 - 2026-09-01
 
@@ -547,51 +459,28 @@ No changes.
 
 - Pending release windows clamp work to the display date ([pmc-n7fl](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-n7fl.toon))
 
-### Dependencies
-
-- Bump @types/node from 26.2.0 to 26.3.0 ([#165](https://github.com/unbraind/pm-changelog/pull/165))
-
 ## 2026.8.29 - 2026-08-29
 
 ### Other
 
 - Enable GitHub CodeQL code scanning ([pmc-n72l](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/chores/pmc-n72l.toon))
 
-## 2026.8.22 - 2026-08-27
+## 2026.8.22 - 2026-08-22
 
 ### Fixed
 
-- The version-derived release date refuses the same-day suffix the release workflow actually emits ([pmc-lnyt](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-lnyt.toon))
-- Read the pm workspace with canonical complete reads instead of default budgets ([pmc-n07l](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-n07l.toon))
 - Raise pm-changelog source coverage gates to 100/100/100 ([pmc-wvnz](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-wvnz.toon))
 - Use canonical unbounded list reads with pm CLI 2026.8.20 ([pmc-6j4o](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-6j4o.toon))
 
 ### Security
 
-- The identity gate deadlocks the one remediation its own failure message prescribes ([pmc-s92t](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-s92t.toon))
-
-### Other
-
-- Align CI+release workflows with peer pm-\* packages (Node 22 + Bun) ([pmc-078v](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/tasks/pmc-078v.toon))
-
-### Closed
-
-- Closed: Remove historical host paths and non-public Git identities before release approval ([pmc-t8tj](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-t8tj.toon))
-
-### Dependencies
-
-- Bump @types/node from 26.1.2 to 26.2.0 ([#155](https://github.com/unbraind/pm-changelog/pull/155))
-- Bump pm-ops from 2026.8.10 to 2026.8.17 ([#154](https://github.com/unbraind/pm-changelog/pull/154))
+- Remove historical host paths and non-public Git identities before release approval ([pmc-t8tj](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-t8tj.toon))
 
 ## 2026.8.17 - 2026-08-17
 
 ### Fixed
 
 - Add tag-aware fallback dates for release-gated changelogs ([pmc-x49u](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-x49u.toon))
-
-### Closed
-
-- Closed: Release-gated packages have no way to pin a date without overriding real tag dates ([pmc-github-7ddbccc1c082-120](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-120.toon))
 
 ## 2026.8.16 - 2026-08-16
 
@@ -619,14 +508,14 @@ No changes.
 
 ### Fixed
 
+- Node 22 exact branch coverage is nondeterministic across identical CI reruns ([pmc-v18w](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-v18w.toon))
+- Repository-local pm 2026.8.6 prepare removes the 2026.8.7 extension merge fence ([pmc-rdc3](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-rdc3.toon))
 - Propagate the docstring gate entry guard fix ([pmc-g5f7](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-g5f7.toon))
 - changelog:check verified in prepend mode against a replace-mode CHANGELOG, making the gate unsatisfiable ([pmc-s2bk](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-s2bk.toon))
 - The release merge-wait read branch protection which the workflow token can never read ([pmc-o58h](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-o58h.toon))
 - Retire the vendored docstring gate for the canonical pm-ops analyzer ([pmc-j0dx](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-j0dx.toon))
 - Self-referential release-context test freezes the package version the release bump mutates ([pmc-iygx](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-iygx.toon))
-- Node 22 exact branch coverage is nondeterministic across identical CI reruns ([pmc-v18w](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-v18w.toon))
 - Node-CLI acceptance test assumes pmc-or-pm item prefixes and leaks the invoking PM tracker ([pmc-femy](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-femy.toon))
-- Repository-local pm 2026.8.6 prepare removes the 2026.8.7 extension merge fence ([pmc-rdc3](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-rdc3.toon))
 
 ### Other
 
@@ -664,14 +553,6 @@ No changes.
 
 - Generate default changelog heading dates in UTC ([pmc-vdss](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-vdss.toon))
 
-### Closed
-
-- Closed: Generate release dates in UTC to avoid timezone-dependent changelog drift ([pmc-github-7ddbccc1c082-115](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-115.toon))
-
-### Dependencies
-
-- Bump @types/node to 26.1.2 ([#114](https://github.com/unbraind/pm-changelog/pull/114))
-
 ## 2026.8.1 - 2026-08-01
 
 No changes.
@@ -681,7 +562,6 @@ No changes.
 ### Added
 
 - Adopt authoritative completion-timestamp contract from pm-cli SDK ([pmc-366b](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/features/pmc-366b.toon))
-- Enforce a real coverage gate by running tests against TypeScript sources ([pmc-6jr4](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/features/pmc-6jr4.toon))
 
 ## 2026.7.29 - 2026-07-28
 
@@ -717,10 +597,6 @@ No changes.
 
 - Enable governance duplicate-detection advisory mode and adopt pm-cli 2026.7.25 ([pmc-zbj2](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/chores/pmc-zbj2.toon))
 
-### Dependencies
-
-- Bump @unbrained/pm-cli from 2026.7.24 to 2026.7.25 ([#96](https://github.com/unbraind/pm-changelog/pull/96))
-
 ## 2026.7.25 - 2026-07-25
 
 ### Fixed
@@ -736,14 +612,11 @@ No changes.
 ### Fixed
 
 - Single-window generation ignores an item release field, retro-dating already-shipped work ([pmc-52px](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-52px.toon))
+- Support public changelog labels or issue links for generated pm item references ([pmc-vl87](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-vl87.toon))
 
 ### Other
 
 - Adopt scoped renderer ownership for changelog JSON output ([pmc-dkmm](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/tasks/pmc-dkmm.toon))
-
-### Closed
-
-- Closed: Support public changelog labels or issue links for generated pm item references ([pmc-vl87](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-vl87.toon))
 
 ## 2026.7.23 - 2026-07-23
 
@@ -771,11 +644,6 @@ No changes.
 - Daily Release publish step runs prepublishOnly post-tag: align npm publish with --ignore-scripts ([pmc-xioo](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/tasks/pmc-xioo.toon))
 - Harden release bun-verify so registry-mirror lag cannot block the GitHub release ([pmc-pr0j](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/chores/pmc-pr0j.toon))
 
-### Dependencies
-
-- Bump actions/setup-node from 6 to 7 ([#78](https://github.com/unbraind/pm-changelog/pull/78))
-- Bump @unbrained/pm-cli from 2026.7.13 to 2026.7.18 ([#79](https://github.com/unbraind/pm-changelog/pull/79))
-
 ## 2026.7.15-1 - 2026-07-15
 
 ### Fixed
@@ -790,9 +658,9 @@ No changes.
 
 ## 2026.7.14-2 - 2026-07-14
 
-### Closed
+### Fixed
 
-- Closed: changelog --format json emits TOON on stdout without global --json ([pmc-nagj](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-nagj.toon))
+- changelog --format json emits TOON on stdout without global --json ([pmc-nagj](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-nagj.toon))
 
 ## 2026.7.14-1 - 2026-07-14
 
@@ -839,7 +707,9 @@ No changes.
 
 ## 2026.7.11 - 2026-07-11
 
-No changes.
+### Fixed
+
+- Isolate package-install integration tests from the user's pm home ([pmc-09bu](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-09bu.toon))
 
 ## 2026.7.10 - 2026-07-10
 
@@ -862,12 +732,6 @@ No changes.
 - Align Node engine with pm CLI runtime ([pmc-hlr7](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/tasks/pmc-hlr7.toon))
 - Refresh pm-changelog to latest pm CLI peer and dev toolchain ([pmc-pgt7](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/tasks/pmc-pgt7.toon))
 
-### Dependencies
-
-- Bump @unbrained/pm-cli from 2026.6.19 to 2026.7.4 ([#55](https://github.com/unbraind/pm-changelog/pull/55))
-- Bump @types/node from 25.9.4 to 26.1.0 ([#54](https://github.com/unbraind/pm-changelog/pull/54))
-- Bump actions/checkout from 6 to 7 ([#51](https://github.com/unbraind/pm-changelog/pull/51))
-
 ## 2026.6.30 - 2026-06-30
 
 ### Fixed
@@ -879,6 +743,10 @@ No changes.
 No changes.
 
 ## 2026.6.20 - 2026-06-20
+
+### Fixed
+
+- Relax changelog title escaping for readable Markdown ([pmc-8t9f](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-8t9f.toon))
 
 ### Security
 
@@ -894,11 +762,7 @@ No changes.
 
 ### Fixed
 
-- Prepend merge promotes a stale Unreleased section into the released version instead of duplicating it (GH \#47) ([pmc-8ssd](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-8ssd.toon))
-
-### Dependencies
-
-- Bump @types/node from 25.9.2 to 25.9.3 ([#45](https://github.com/unbraind/pm-changelog/pull/45))
+- Prepend merge promotes a stale Unreleased section into the released version instead of duplicating it \(GH \#47\) ([pmc-8ssd](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-8ssd.toon))
 
 ## 2026.6.13 - 2026-06-13
 
@@ -934,30 +798,19 @@ No changes.
 
 - Align package dependencies to pm CLI/SDK 2026.6.6 ([pmc-rr5l](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/chores/pmc-rr5l.toon))
 
-### Dependencies
-
-- Bump @unbrained/pm-cli from 2026.6.5 to 2026.6.6 ([#33](https://github.com/unbraind/pm-changelog/pull/33))
-- Bump @types/node from 25.9.1 to 25.9.2 ([#32](https://github.com/unbraind/pm-changelog/pull/32))
-
 ## 2026.6.6 - 2026-06-06
 
 ### Fixed
 
 - Make body enrichment registry resolution best-effort ([pmc-xl7x](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-xl7x.toon))
 
-### Closed
-
-- Closed: Base semver suggestion on visible release sections ([pmc-github-7ddbccc1c082-28](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-28.toon))
-- Closed: Avoid treating non-breaking text as breaking ([pmc-github-7ddbccc1c082-26](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-26.toon))
-- Closed: Load item bodies for body-preview in CLI and extension paths ([pmc-github-7ddbccc1c082-27](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-27.toon))
-
 ## 2026.6.5-1 - 2026-06-05
 
 ### Fixed
 
-- suggest-semver computed over all items not visible release sections (GH \#28) ([pmc-isyx](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-isyx.toon))
-- body-preview silently empty for real pm items: body not loaded (GH \#27) ([pmc-ztt5](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-ztt5.toon))
-- Breaking-change detector substring-matches non-breaking as breaking (GH \#26) ([pmc-18yz](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-18yz.toon))
+- suggest-semver computed over all items not visible release sections \(GH \#28\) ([pmc-isyx](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-isyx.toon))
+- body-preview silently empty for real pm items: body not loaded \(GH \#27\) ([pmc-ztt5](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-ztt5.toon))
+- Breaking-change detector substring-matches non-breaking as breaking \(GH \#26\) ([pmc-18yz](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-18yz.toon))
 
 ## 2026.6.5 - 2026-06-05
 
@@ -967,6 +820,10 @@ No changes.
 
 ## 2026.6.4 - 2026-06-04
 
+### Added
+
+- Add opt-in breaking-changes, suggest-semver, body-preview, and emoji-prefix flags ([pmc-se5c](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/features/pmc-se5c.toon))
+
 ### Fixed
 
 - Deduplicate label grouping tags in changelog sections ([pmc-an10](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-an10.toon))
@@ -975,12 +832,12 @@ No changes.
 
 ### Added
 
+- Opt-in changelog enhancements ([pmc-emx6](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/features/pmc-emx6.toon))
 - Add --changelog-json structured document output ([pmc-gl6b](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/tasks/pmc-gl6b.toon))
 - Add --limit and --since-version release windowing ([pmc-xtwa](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/tasks/pmc-xtwa.toon))
 - Add --contributors per-release contributor list ([pmc-imsu](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/tasks/pmc-imsu.toon))
 - Add --conventional Conventional-Commits heading mapping ([pmc-91hn](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/tasks/pmc-91hn.toon))
 - Add --section-by type\|status\|label within-release grouping ([pmc-qro6](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/tasks/pmc-qro6.toon))
-- Opt-in changelog enhancements ([pmc-emx6](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/features/pmc-emx6.toon))
 
 ### Fixed
 
@@ -995,7 +852,7 @@ No changes.
 
 ### Fixed
 
-- changelog generate returned {error} (exit 0) on bad flags; plain throw on --check ([pmc-qw3g](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-qw3g.toon))
+- changelog generate returned {error} \(exit 0\) on bad flags; plain throw on --check ([pmc-qw3g](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-qw3g.toon))
 
 ## 2026.5.30 - 2026-05-30
 
@@ -1005,11 +862,17 @@ No changes.
 
 ### Added
 
-- Hands-on functional test pass 2026-05-29 (real data) ([pmc-7rd8](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/features/pmc-7rd8.toon))
+- Hands-on functional test pass 2026-05-29 \(real data\) ([pmc-7rd8](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/features/pmc-7rd8.toon))
+
+### Fixed
+
+- Committed CHANGELOG.md stale vs current history \(orphaned release tags\) ([pmc-e3sy](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-e3sy.toon))
 
 ## 2026.5.29-1 - 2026-05-29
 
-No changes.
+### Fixed
+
+- Classifier misroutes Issues with CLI command-name titles \(update/change\) to Changed not Fixed ([pmc-874d](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-874d.toon))
 
 ## 2026.5.29 - 2026-05-28
 
@@ -1021,108 +884,98 @@ No changes.
 
 - Add publish retry + provenance fallback to release workflow ([pmc-ermk](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/tasks/pmc-ermk.toon))
 
-## 2026.5.27 - 2026-05-27
+## 2026.05.27 - 2026-05-27
 
-No changes.
+### Other
 
-## 2026.5.26 - 2026-05-25
+- Bump @unbrained/pm-cli SDK to \>=2026.5.24 ([pmc-cfhf](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/tasks/pmc-cfhf.toon))
+- Align CI+release workflows with peer pm-\* packages \(Node 22 + Bun\) ([pmc-078v](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/tasks/pmc-078v.toon))
+
+## 2026.05.26 - 2026-05-25
 
 ### Fixed
 
 - Fix release tag date drift in changelog checks ([pmc-7dm6](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-7dm6.toon))
 
-## 2026.5.25 - 2026-05-25
+## 2026.05.25 - 2026-05-25
 
 ### Added
 
-- Bucket items by release field in full-history changelog ([pmc-dfue](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/features/pmc-dfue.toon))
 - Auto-generate full-history CHANGELOG.md in CI without duplicates ([pmc-iuqg](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/features/pmc-iuqg.toon))
+- Bucket items by release field in full-history changelog ([pmc-dfue](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/features/pmc-dfue.toon))
 
 ### Other
 
-- Bump @types/node to ^25.9.1 and rewire CI to full-history changelog ([pmc-w8iu](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/chores/pmc-w8iu.toon))
-- Cut and publish pm-changelog 2026.5.25-1 release to npm and GitHub ([pmc-9wvl](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/tasks/pmc-9wvl.toon))
+- Production readiness audit and release for pm-changelog 2026-05-25 ([pmc-9mck](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/epics/pmc-9mck.toon))
 - Verify pm-changelog install and CLI work in a clean temp folder ([pmc-3jj2](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/tasks/pmc-3jj2.toon))
 - Replace inline node -e JavaScript with TypeScript helper ([pmc-vvpy](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/chores/pmc-vvpy.toon))
-- Production readiness audit and release for pm-changelog 2026-05-25 ([pmc-9mck](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/epics/pmc-9mck.toon))
-
-### Closed
-
-- Closed: Stabilize full-history release windows for release automation ([pmc-github-7ddbccc1c082-12](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-12.toon))
-- Closed: Batch git tag timestamp lookup for full-history changelog ([pmc-github-7ddbccc1c082-11](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-11.toon))
-- Closed: Support full historical changelog generation from git release tags ([pmc-github-7ddbccc1c082-10](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-10.toon))
-- Closed: Prepend mode should replace Keep a Changelog bracketed release headings ([pmc-github-7ddbccc1c082-9](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-9.toon))
-- Closed: Default release changelog mode can pass while CHANGELOG.md is assigned to Unreleased/all history ([pmc-github-7ddbccc1c082-8](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-8.toon))
-- Closed: Expose item-url-base through pm extension command ([pmc-github-7ddbccc1c082-7](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-7.toon))
-- Closed: Changelog sections generated out of version order when items have different updated_at times ([pmc-github-7ddbccc1c082-6](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-6.toon))
-- Closed: Published package sourcemaps point to missing source files ([pmc-github-7ddbccc1c082-4](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-4.toon))
-- Closed: Published docs include absolute home path ([pmc-github-7ddbccc1c082-5](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-5.toon))
+- Bump @types/node to ^25.9.1 and rewire CI to full-history changelog ([pmc-w8iu](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/chores/pmc-w8iu.toon))
 
 ## 2026.5.24-15 - 2026-05-24
 
-### Fixed
+### Other
 
 - Stabilize full-history release windows for release automation ([pmc-s1c1](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-s1c1.toon))
 
 ## 2026.5.24-14 - 2026-05-24
 
-### Fixed
+### Other
 
 - Batch git tag timestamp lookup for full-history changelog ([pmc-99tc](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-99tc.toon))
 
 ## 2026.5.24-13 - 2026-05-24
 
-### Fixed
+### Other
 
 - Support full historical changelog generation from git release tags ([pmc-qm7s](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-qm7s.toon))
 
 ## 2026.5.24-12 - 2026-05-24
 
-No changes.
-
 ## 2026.5.24-11 - 2026-05-24
 
-### Fixed
+### Other
 
 - Prepend mode duplicates Keep a Changelog bracketed release sections ([pmc-nh7q](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-nh7q.toon))
 
 ## 2026.5.24-10 - 2026-05-24
 
-### Fixed
+### Added
 
 - Add package-owned release context flags ([pmc-34gb](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-34gb.toon))
+
+### Other
+
+- Expose item-url-base through pm changelog extension command ([pmc-f4yg](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-f4yg.toon))
 
 ## 2026.5.24-9 - 2026-05-24
 
 No changes.
 
-## 2026.5.24-8 - 2026-05-24
+## v2026.05.24-8
 
 ### Added
 
 - Add --item-url-base to release.yml changelog generation steps ([pmc-ew5n](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/chores/pmc-ew5n.toon))
 
-## 2026.5.24-7 - 2026-05-24
+## v2026.05.24-7
 
 ### Added
 
-- Add --item-url-base option to make pm item IDs clickable links ([pmc-w906](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/features/pmc-w906.toon))
+- Add --item-url-base option to make pm item IDs clickable links (pmc-w906)
 
 ### Changed
 
-- Update @unbrained/pm-cli dev dependency to 2026.5.24 ([pmc-x3cf](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/chores/pmc-x3cf.toon))
+- Update @unbrained/pm-cli dev dependency to 2026.5.24 (pmc-x3cf)
 
 ### Fixed
 
-- Expose item-url-base through pm changelog extension command ([pmc-f4yg](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-f4yg.toon))
-- Fix stale file path references in pm items (mjs → ts, dist → dist/cli.js) ([pmc-gn92](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/chores/pmc-gn92.toon))
-- Fix large tracker generation buffer limit ([pmc-2lzr](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-2lzr.toon))
+- Fix stale file path references in pm items \(mjs → ts, dist → dist/cli.js\) (pmc-gn92)
 
-## 2026.5.24-6 - 2026-05-24
+## v2026.05.24-6
 
 ### Fixed
 
-- Changelog sections out of version order when items have different updated_at times ([pmc-36lr](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-36lr.toon))
+- Changelog sections out of version order when items have different updated\_at times (pmc-36lr)
 
 ## 2026.5.24-5 - 2026-05-24
 
@@ -1152,87 +1005,81 @@ No changes.
 
 - Remove host-specific path from published docs ([pmc-sz4m](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-sz4m.toon))
 
-## 2026.5.24-1 - 2026-05-23
+## v2026.05.24-1
 
-### Fixed
+### Other
 
-- Published npm package missed runtime pm SDK dependency ([pmc-xif2](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-xif2.toon))
+- Published npm package missed runtime pm SDK dependency (pmc-xif2)
 
-## 2026.5.24 - 2026-05-23
+## v2026.05.24
 
-### Fixed
+### Other
 
-- Release workflow used UTC date for local 2026-05-24 release ([pmc-e1jy](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-e1jy.toon))
+- Release workflow used UTC date for local 2026-05-24 release (pmc-e1jy)
 
-### Closed
-
-- Closed: Extension command fails in CI when no global pm binary exists ([pmc-github-7ddbccc1c082-3](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-3.toon))
-- Closed: pm changelog generate fails on large pm tracker JSON (spawnSync ENOBUFS) ([pmc-github-7ddbccc1c082-1](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-1.toon))
-
-## 2026.5.23-7 - 2026-05-23
+## v2026.05.23-7
 
 ### Added
 
-- Restructure documentation for agent progressive disclosure ([pmc-nuci](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/features/pmc-nuci.toon))
-- Use official pm SDK without local extension shims ([pmc-0jm1](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/features/pmc-0jm1.toon))
+- Restructure documentation for agent progressive disclosure (pmc-nuci)
+- Use official pm SDK without local extension shims (pmc-0jm1)
 
 ### Security
 
-- Verify release readiness with GitHub npm pm and history checks ([pmc-scof](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/tasks/pmc-scof.toon))
+- Verify release readiness with GitHub npm pm and history checks (pmc-scof)
 
 ### Other
 
-- Convert test source to typed TypeScript ([pmc-yzeq](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/tasks/pmc-yzeq.toon))
-- Production readiness refresh for pm-changelog v2026.05.23-7 ([pmc-t7ie](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/epics/pmc-t7ie.toon))
+- Production readiness refresh for pm-changelog v2026.05.23-7 (pmc-t7ie)
+- Convert test source to typed TypeScript (pmc-yzeq)
 
-## 2026.5.23-6 - 2026-05-23
+## v2026.05.23-6
 
 ### Added
 
-- Enable scheduled npm and GitHub auto release workflow ([pmc-mklv](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/features/pmc-mklv.toon))
+- Enable scheduled npm and GitHub auto release workflow (pmc-mklv)
 
 ### Other
 
-- Verify pm-changelog release workflow and package install path ([pmc-6zxg](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/tasks/pmc-6zxg.toon))
-- Refresh production readiness governance for v2026.05.23-6 ([pmc-l1h7](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/chores/pmc-l1h7.toon))
+- Verify pm-changelog release workflow and package install path (pmc-6zxg)
+- Refresh production readiness governance for v2026.05.23-6 (pmc-l1h7)
 
-## 2026.5.23-5 - 2026-05-23
-
-### Other
-
-- Production release readiness pass for pm-changelog 2026.5.23-5 ([pmc-qjl9](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/chores/pmc-qjl9.toon))
-
-## 2026.5.23-1 - 2026-05-23
+## v2026.05.23-5
 
 ### Other
 
-- Fresh production readiness verification for pm-changelog ([pmc-nv97](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/chores/pmc-nv97.toon))
+- Production release readiness pass for pm-changelog 2026.5.23-5 (pmc-qjl9)
 
-## 2026.5.23 - 2026-05-23
+## v2026.05.23-1
 
 ### Other
 
-- Post-release production readiness continuation audit ([pmc-ry1j](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/chores/pmc-ry1j.toon))
+- Fresh production readiness verification for pm-changelog (pmc-nv97)
 
-## 0.1.0 - 2026-05-23
+## v2026.05.23
+
+### Other
+
+- Post-release production readiness continuation audit (pmc-ry1j)
+
+## 0.1.0 - 2026-05-17
 
 ### Added
 
-- Regenerate release changelog from pm items ([pmc-a6qg](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/features/pmc-a6qg.toon))
-- Harden npm package metadata and CI release gates ([pmc-otpe](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/features/pmc-otpe.toon))
-
-### Fixed
-
-- Publish pm-changelog to npm after registry authentication ([pmc-ek6t](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-ek6t.toon))
+- Initial `pm-changelog` CLI for generating `CHANGELOG.md` from pm item JSON or `pm list-all --json`.
+- Programmatic APIs for creating, merging, reading, and writing changelogs from Node.js scripts and CI runners.
+- Package metadata for `pm install github.com/unbraind/pm-changelog --project`, `pm install npm:pm-changelog --project`, and catalog discovery.
+- `--release-version` for the pm extension command so release headings do not collide with the global `pm --version` flag.
+- Custom pm executable support via `--pm-bin` and `readPmItems({ pmBin })`.
+- Programmatic runner wrapper support with `readPmItems({ pmArgs, cwd, env })`.
+- pm-cli extension command: `pm changelog generate`.
+- GitHub Actions support with JSON summaries, check mode, prepend mode, and `$GITHUB_OUTPUT` fields.
+- Optional `$GITHUB_STEP_SUMMARY` publishing via `--github-step-summary`.
+- GitHub Actions CI workflow for validating package builds and tests.
+- Release and milestone grouping for projects that store release metadata on pm items.
+- Tracked built runtime output so GitHub and local pm package installs work without a separate build step.
 
 ### Security
 
-- Audit git history for private data exposure ([pmc-91po](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-91po.toon))
-
-### Other
-
-- Final release verification and npm publication audit ([pmc-jk1a](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/chores/pmc-jk1a.toon))
-- Document pm governance for the package lifecycle ([pmc-xl68](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/chores/pmc-xl68.toon))
-- Align GitHub repository settings for public package release ([pmc-w1sp](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/chores/pmc-w1sp.toon))
-- Verify pm-changelog in a clean temporary project ([pmc-800h](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/tasks/pmc-800h.toon))
-- Release pm-changelog 0.1.0 as a production-ready pm package ([pmc-ysps](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/epics/pmc-ysps.toon))
+- Item URLs are omitted by default.
+- Opt-in item links strip credentials, query strings, and fragments before markdown output.

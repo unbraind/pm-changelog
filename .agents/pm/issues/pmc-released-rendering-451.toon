@@ -1,0 +1,54 @@
+id: pmc-released-rendering-451
+title: Render released sections identically in write and check modes
+description: ""
+type: Issue
+status: open
+priority: 2
+tags[1]: "gh:unbraind/pm-changelog#451"
+created_at: "2026-12-11T19:25:27.245Z"
+updated_at: "2026-12-12T00:45:41.962Z"
+author: codex-agent
+comments[16]{created_at,author,text}:
+  "2026-12-11T19:25:34.140Z",codex-agent,"Exact pm-review 7349a34 artifact control reproduced 2026.12.7 full/check 0/0 and 2026.12.8 0/1 with the workflow flags, including the moved issue mirror. The wrapper writes standalone stdout directly, while its check forwards to file checking. Inspect the shared file plan and the wrapper stdout projection to make released rendering converge."
+  "2026-12-11T19:38:03.926Z",codex-agent,"Revert proof on origin/main: the native delivery and late issue-mirror fixture fails the follow-up check with exit 1, the reopened upstream fixture retains the stale host mitigation, and the write/check property fails for replace on the third generated tag. The initial candidate passed all 76 targeted tagged-release and released-rendering tests. The packed candidate in pm-review at 7349a34 passed full/check 0/0 and its 2026.11.19 section matched all 13,187 tag bytes (SHA-256 083de3cbf4c639a81f5f27838a3782b5c6a8e736b5e72e555c748ac595dfc38a)."
+  "2026-12-11T19:42:45.203Z",codex-agent,"pm-presets PR 269 exact head 6017064 with pm CLI 2026.12.11: pm-changelog 2026.11.27 passed the closeout test; 2026.11.30 and 2026.12.3 cleared upstream attribution and reached the CRLF expectation. 2026.12.4 is the first tested version retaining the stale upstream closeout, continuing through 2026.12.11. The writer retention introduced by #414 preserved reconstructed blocks that the fresh check planner would replace. The packed candidate clears attribution on the unmodified consumer. The full consumer test passes after accepting unchanged CRLF bytes and using --check-pending in its explicit publication hook. The documented attribution contract is covered by the native regression here."
+  "2026-12-11T19:42:50.297Z",codex-agent,"The rebuilt candidate reproduced pm-review full/check 0/0 and the exact 13,187-byte tagged 2026.11.19 block. The PM-linked test passed 3/3. Project regeneration preserves all 141 normalized release headings; the 63 changed release blocks all match their own tags. The current rendering revision is 2026.12.11-1, with earlier comparison profiles retained."
+  "2026-12-11T19:47:15.693Z",codex-agent,"Confirmed each released npm build 2026.12.8, .9, .10 and .11 reproduces full/check 0/1 on pm-review, with 2026.11.20 and 2026.11.19 drift. The 2026.12.7 control and the candidate converge. After advancing the rendering revision, historical category tests explicitly select the version they exercise. The prepared release fixture reads an actual frozen tag and preserves its hard-break bytes during regeneration. The three targeted assertions pass."
+  "2026-12-11T19:58:07.467Z",codex-agent,"Compatibility coverage now checks actual tagged legacy notes, backport order, hard breaks, removal of an uncommitted fence inside a recorded release, and strict convergence around prepared sections. The updated subtest matrix passed 10/10. The repair preview and write converge with an itemless newest tag, and a standalone file-targeted stdout preview retains notes at the chosen path while a bare or limited projection keeps its existing scope. Packed Bun install and bunx help also passed."
+  "2026-12-11T20:43:37.198Z",codex-agent,"Full-depth npm release check ran 1,569 tests and measured 100% line, branch, and function coverage. The first run reached obsolete fixture expectations and two stale itemless mutation seams. Updated targeted runs passed for tag and hard-break preservation, prepared history, file previews, mutable milestones, sectionless versions, historical rendering indices, and all 12 revert-target assertions. The CI-depth release gate is running at the same coverage thresholds."
+  "2026-12-11T21:21:23.165Z",codex-agent,"CI-depth release gate passed: PM_TEST_DEPTH=quick bun run release:check ran all 1,569 tests without skips, met 100% measured line, branch, and function coverage across 35 files, and passed typecheck, lint, duplication (0%), docstrings (442 declarations), production audit, package scans, changelog check, and release metadata checks. Both updated itemless mutations passed their fixed, reverted, and restored controls at 0/1/0. Packed Bun install and bunx help passed separately."
+  "2026-12-11T22:00:10.743Z",codex-agent,"Investigating the Greptile report on PR 453. Reproduce a release restored from its Git tag with a preamble link definition missing from the inherited file, then verify write/check convergence and the exact published pm-review bytes."
+  "2026-12-11T22:05:06.582Z",codex-agent,"Greptile revert proof: with generator sources from bf68d07 the real-Git fixture restores the released block but its next strict check fails because the guide definition is missing. The new path carries needed definitions from published snapshots into the preamble after checking the merged file for existing labels. Tagged headings and body bytes stay intact. The SDK fixture passes in replace and prepend for an edited block, a titleless block with missing definitions, and an absent block."
+  "2026-12-11T22:06:21.535Z",codex-agent,"Packed-build proof repeated on pm-review at 7349a34. Full and check passed and the entire 2026.11.19 section matches the tag at 13,187 bytes, SHA-256 083de3cbf4c639a81f5f27838a3782b5c6a8e736b5e72e555c748ac595dfc38a. The reference index test now also covers label deduplication across releases and existing definitions."
+  "2026-12-11T23:07:30.682Z",codex-agent,"Greptile follow-up verified on the merged source. Typecheck, lint, test build, duplication (0%) and docstrings passed. The focused Node coverage run passed 1,263 tests. A separate parser guard run and raw V8 range checks covered its three remaining generator branches, yielding 4,010/4,010 lines, 1,891/1,891 branches and 304/304 functions across measurements. One existing parser timing test exceeded its CPU budget under coverage; all 16 parser stress tests passed without instrumentation on retry. Packed pm-review at 7349a34 passed full then check, and the 2026.11.19 section matched all 13,187 tagged bytes. Latest main also carries the tracker closure for the merged remote-tag fix."
+  "2026-12-11T23:25:01.271Z",codex-agent,Resuming PR #453 review. The fleet scan found zero reference definition lines across 40 changelogs. Keep restoration at the section boundary and use the same inherited or generated fallback when a tagged section depends on outside reference definitions.
+  "2026-12-11T23:30:28.205Z",codex-agent,"Real-Git revert at 2050eaa failed all three required cases: a preamble guide restored the wrong bytes, two tags sharing a label failed the next check, and a replaced body left a stale definition and failed the next check. Both Minor findings reproduced separately and are tracked in GitHub #456 and pmc-release-preview-456."
+  "2026-12-11T23:32:31.517Z",codex-agent,"Packed pm-changelog verified in disposable pm-review at 7349a34. Both changelog:full and changelog:check passed. The entire 2026.11.19 section matched all 13,187 bytes from its tag (SHA-256 083de3cbf4c639a81f5f27838a3782b5c6a8e736b5e72e555c748ac595dfc38a). Pinned PM linked tests passed 10 real-Git and planner cases plus one reference index case. Typecheck, lint, duplication (0%) and docstrings (460 declarations) passed. The two Minor threads were linked to the open follow-up #456 and resolved."
+  "2026-12-12T00:45:38.640Z",codex-agent,"Final focused Node V8 coverage across measurements on the same production sources: generator 3,975/3,975 lines, 1,879/1,879 branches and 303/303 functions; check-drift 548/548 lines, 363/363 branches and 60/60 functions. The broad run passed 1,582 of 1,583 tests at full property depth. Its one stale definition-hoisting expectation was updated, and all 36 tests in check-pending.test.ts passed on the rerun. The real-Git previous-renderer fixture hit the last unmeasured generator branch; the final released-rendering file passed all 11 tests. Project changelog regeneration and check follow tracker release."
+files[17]{path,scope}:
+  CHANGELOG.md,project
+  package-lock.json,project
+  package.json,project
+  scripts/project-changelog.ts,project
+  scripts/prove-itemless-pending-revert.ts,project
+  src/check-drift.ts,project
+  src/cli.ts,project
+  src/generator.ts,project
+  test/category-precedence.test.ts,project
+  test/check-diagnostics.test.ts,project
+  test/check-generator-drift.test.ts,project
+  test/check-pending.test.ts,project
+  test/check-tagged-release.test.ts,project
+  test/cli-coverage.test.ts,project
+  test/generator.test.ts,project
+  test/itemless-pending.test.ts,project
+  test/released-rendering.test.ts,project
+tests[3]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-concurrency=2 test/released-rendering.test.ts,project,codex-agent,"2026-12-11T19:37:56.661Z",local_mutation,fix/released-rendering-451
+  node --test --test-concurrency=2 --test-name-pattern='reference index' test/check-tagged-release.test.ts,project,codex-agent,"2026-12-11T22:06:18.887Z",local_mutation,fix/released-rendering-451
+  node --test --test-concurrency=1 --test-name-pattern='removing a pending definition' test/check-pending.test.ts,project,codex-agent,"2026-12-11T23:57:28.715Z",local_mutation,fix/released-rendering-451
+docs[1]{path,scope}:
+  docs/usage.md,project
+github_number: 451
+github_url: "https://github.com/unbraind/pm-changelog/issues/451"
+body: ""

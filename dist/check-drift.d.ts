@@ -18,6 +18,11 @@ export interface PendingDriftProjection {
 export declare function comparePendingDrift(committed: string | undefined, generated: string, withoutPending: (markdown: string) => PendingDriftProjection): {
     preparedChanged: boolean;
 } | undefined;
+/** Identify tagged sections whose effective link, image or footnote definitions lie outside the section. */
+export declare function externallyDefinedReleaseBlocks(markdown: string, sections: readonly {
+    index: number;
+    end: number;
+}[]): ReadonlySet<number>;
 /** Effective destinations and whether their winning definitions come before the first release. */
 export type ReleaseReferenceTargets = ReadonlyMap<string, {
     url: string;
@@ -33,14 +38,6 @@ export declare function releaseReferenceTargets(markdown: string, sections: read
 export declare function preambleReferenceChanged(actual?: ReleaseReferenceTargets, expected?: ReleaseReferenceTargets): boolean;
 /** Compare the effective definitions independently of layout or shadowed definitions. */
 export declare function retainedReferenceDefinitions(markdown: string, pending: readonly (readonly [number, number])[]): string | undefined;
-/** Copy original winners when a replace would remove or shadow a definition
- * used by retained Markdown. Install these ahead of new definitions. An
- * already verified preamble winner may also be retained in a check preview
- * when its equivalent candidate is inside a release. */
-export declare function copyDisplacedReferenceDefinitions(markdown: string, skipped: readonly (readonly [number, number])[], candidate: string, equivalentPreamble: {
-    labels: ReadonlySet<string>;
-    candidateEnd: number;
-}): string[] | undefined;
 /** Rendering revisions belonging to the two renderings being compared. */
 export interface RenderingRevisions {
     current: string;

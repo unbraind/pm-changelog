@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { listAllComplete } from "@unbrained/pm-cli/sdk";
 import { buildConsumerUpgrades } from "../src/consumer-upgrades.ts";
-import { buildChangelogDocument, createChangelog, createChangelogSummary, lintChangelogEntries, PREVIOUS_RENDERING_VERSION, suggestSemver, writeChangelog } from "../src/generator.ts";
+import { buildChangelogDocument, createChangelog, createChangelogSummary, lintChangelogEntries, suggestSemver, writeChangelog } from "../src/generator.ts";
 import type { PmItem } from "../src/types.ts";
 
 // Exercise the public projections with a single row so duplicate or missing
@@ -208,7 +208,7 @@ test("escaped angles in Markdown destinations leave labels and titles visible", 
     ["Inspect [outer](<[guide](<docs/setup.md?filter=security>)", "Other"],
   ]) {
     const options = { items: [{ id: "entry", type: "Task", status: "closed", title }] };
-    assert.deepEqual(createChangelog(options, undefined, PREVIOUS_RENDERING_VERSION).markdown.match(/^### .+$/gm), [`### ${category}`]);
+    assert.deepEqual(createChangelog(options, undefined, "2026.11.29-1").markdown.match(/^### .+$/gm), [`### ${category}`]);
   }
 });
 
@@ -390,8 +390,8 @@ test("category precedence upgrade action covers document-only changes and existi
   const item = items.find(entry => entry.id === "pmc-github-7ddbccc1c082-340");
   assert.ok(item);
   const report = buildConsumerUpgrades({
-    items: [{ ...item, status: "closed", close_reason: "Fixed category precedence", release: PREVIOUS_RENDERING_VERSION }],
-    audience: "operator", from: "2026.11.29", to: PREVIOUS_RENDERING_VERSION,
+    items: [{ ...item, status: "closed", close_reason: "Fixed category precedence", release: "2026.11.29-1" }],
+    audience: "operator", from: "2026.11.29", to: "2026.11.29-1",
   });
   const step = report.steps.find(action => action.id === "regenerate-category-precedence-340");
   assert.ok(step);

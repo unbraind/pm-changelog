@@ -1236,10 +1236,13 @@ test("writeChangelog check mode does not overwrite stale files", () => {
 });
 
 test("writing mutable milestone groups refreshes their entries", (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "pm-mutable-milestone-"));
-  t.after(() => removeGitFixture(dir));
+  const dir = releaseGitFixture(t, "pm-mutable-milestone-");
   const first: PmItem = { id: "first", title: "First delivery", status: "closed", milestone: "Sprint 1", release: "2.0.0" };
   const second: PmItem = { ...first, id: "second", title: "Second delivery" };
+  const publishedPath = "PUBLISHED.md";
+  const tagged = createChangelog({ items: [first], version: "2.0.0", groupBy: "milestone" }).markdown;
+  commitReleaseFile(dir, publishedPath, tagged, "Record the release notes");
+  execFileSync("git", ["tag", "--no-sign", "v2.0.0"], { cwd: dir });
   for (const mode of ["replace", "prepend"] as const) {
     const options = { output: join(dir, `${mode}.md`), mode, groupBy: "milestone" as const };
     const saved = writeChangelog({ ...options, items: [first] });
@@ -1251,7 +1254,7 @@ test("writing mutable milestone groups refreshes their entries", (t) => {
 
     for (const release of [
       { version: "2.0.0" },
-      { releaseWindows: [{ heading: "2.0.0", releaseTag: "v2.0.0" }] },
+      { releaseWindows: [{ heading: "2.0.0", releaseTag: "v2.0.0" }], gitCwd: dir, changelogPath: publishedPath },
     ]) {
       const versioned = { ...options, output: join(dir, `${mode}-${release.version ?? "window"}.md`), ...release };
       const published = writeChangelog({ ...versioned, items: [first] });
@@ -1564,7 +1567,7 @@ test("writes refresh pending notes interleaved with a configured title", (t) => 
   for (const mode of ["prepend", "replace"] as const) {
     const options = { output, items, title, mode };
     const generated = createChangelog(options).markdown.slice((heading + continuation).length);
-    const expected = heading + guide + "\n\n" + continuation + generated + "\n" + published;
+    const expected = heading + continuation + generated + "\n" + published;
     writeFileSync(output, heading + stale + continuation + published);
     assertWriterConverges(options, expected);
   }
@@ -1605,7 +1608,7 @@ test("title continuation lookup skips matches inside pending blocks", (t) => {
   }
 });
 
-test("copied reference definitions preserve a multiline Appendix title on subsequent writes", (t) => {
+test("multiline Appendix titles remain stable without moving a preamble definition", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "pm-appendix-reference-title-"));
   t.after(() => removeGitFixture(dir));
   const output = join(dir, "CHANGELOG.md");
@@ -1613,7 +1616,7 @@ test("copied reference definitions preserve a multiline Appendix title on subseq
   const title = "Release notes\n\n# Appendix notes\n\n[guide]: /new";
   const options = { output, title, version: "2.0.0", includeEmpty: true, items: [] };
   writeFileSync(output, "# Changelog\n\n[guide]: /published\n\n" + released);
-  const expected = "# Release notes\n\n[guide]: /published\n\n# Appendix notes\n\n[guide]: /new\n\n" + released;
+  const expected = "# Release notes\n\n# Appendix notes\n\n[guide]: /new\n\n" + released;
   assert.equal(writeChangelog(options).markdown, expected);
   assert.equal(writeChangelog({ ...options, checkPending: true }).changed, false);
   assert.equal(writeChangelog(options).markdown, expected);
@@ -1664,7 +1667,7 @@ test("prepend checks and writes share ATX release identity", (t) => {
   assert.equal(stale.markdown, header + matching + literal);
 });
 
-test("replace keeps source spelling for nested reference labels", (t) => {
+test("replace leaves nested preamble definitions behind when it replaces the preamble", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "pm-nested-definition-"));
   t.after(() => removeGitFixture(dir));
   const output = join(dir, "CHANGELOG.md");
@@ -1677,11 +1680,11 @@ test("replace keeps source spelling for nested reference labels", (t) => {
   const checked = writeChangelog({ ...options, checkPending: true });
   const result = writeChangelog(options);
   assert.deepEqual(result, checked);
-  assert.equal(result.markdown, `# Release notes\n\n[${longLabel}]: </handbook>\n[${rawLabel}]: </diagram>\n\n` + published);
-  assert.equal(fromMarkdown(result.markdown).children.filter(node => node.type === "definition").length, 2);
+  assert.equal(result.markdown, "# Release notes\n\n" + published);
+  assert.equal(fromMarkdown(result.markdown).children.filter(node => node.type === "definition").length, 0);
 });
 
-test("replace retains only discarded Unreleased definitions needed by surviving notes", (t) => {
+test("replace removes discarded Unreleased definitions without relocating them", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "pm-pending-definition-"));
   t.after(() => removeGitFixture(dir));
   const output = join(dir, "CHANGELOG.md");
@@ -1696,15 +1699,14 @@ test("replace retains only discarded Unreleased definitions needed by surviving 
     const result = writeChangelog(options);
     assert.deepEqual(result, checked);
     const definitions = fromMarkdown(result.markdown).children.filter(node => node.type === "definition");
-    assert.deepEqual(definitions.slice(0, 2).map(({ identifier, url, title }) => [identifier, url, title]),
-      [["guide", "/manual", "Published guide"], ["image", "/diagram", "Published diagram"]]);
+    assert.deepEqual(definitions.map(({ identifier, url }) => [identifier, url]), [["guide", "/shadow"]]);
     assert.doesNotMatch(result.markdown, /\[draft\]:/);
     assert.ok(result.markdown.endsWith(published));
     assert.equal(writeChangelog({ ...options, checkPending: true }).changed, false);
   }
 });
 
-test("prepend preserves displaced definitions only when retained links need them", (t) => {
+test("prepend never copies definitions out of replaced pending notes", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "pm-prepend-reference-retention-"));
   t.after(() => removeGitFixture(dir));
   const output = join(dir, "CHANGELOG.md");
@@ -1715,21 +1717,16 @@ test("prepend preserves displaced definitions only when retained links need them
   const items = [{ id: "new", title: "New draft work", status: "closed" }];
   const options = { items, output, mode: "prepend" as const };
   const fresh = createChangelog(options).markdown;
-  for (const [trailingDefinition, needsCopy] of [
-    ["", true],
-    ["\n[GUIDE]: </manual> 'Published guide'\n", false],
-    ["\n[guide]: /shadow\n", true],
-  ] as const) {
+  for (const trailingDefinition of ["", "\n[GUIDE]: </manual> 'Published guide'\n", "\n[guide]: /shadow\n"]) {
     const release = published + trailingDefinition;
     const before = header + pending + release;
-    const expected = header + (needsCopy ? guide + "\n\n" : "")
-      + fresh.slice(header.length) + "\n" + release;
+    const expected = fresh + "\n" + release;
     assertPreviewMatchesWrite(options, before, expected);
     assert.equal(writeChangelog({ ...options, check: true }).changed, false);
   }
 });
 
-test("replacement title definitions cannot redirect links in retained release notes", (t) => {
+test("replacement title and retained release definitions stay in their original blocks", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "pm-title-definition-"));
   t.after(() => removeGitFixture(dir));
   const output = join(dir, "CHANGELOG.md");
@@ -1743,14 +1740,15 @@ test("replacement title definitions cannot redirect links in retained release no
     const result = writeChangelog(options);
     assert.deepEqual(result, preview);
     const definitions = fromMarkdown(result.markdown).children.filter(node => node.type === "definition");
-    assert.deepEqual(definitions.slice(0, 4).map(({ identifier, url, title }) => [identifier, url, title]),
-      [["guide", "/manual", "Published guide"], ["guide", conflicting, "Overview"], ["new", "/new", null], ["unused", "/new-unused", null]]);
+    assert.deepEqual(definitions.map(({ identifier, url, title }) => [identifier, url, title]),
+      [["guide", conflicting, "Overview"], ["new", "/new", null], ["unused", "/new-unused", null],
+        ["guide", "/manual", "Published guide"], ["unused", "/old", null]]);
     assert.ok(result.markdown.endsWith(published));
     assert.equal(writeChangelog({ ...options, checkPending: true }).changed, false);
   }
 });
 
-test("replace preserves preamble definitions used by published notes", (t) => {
+test("replace leaves definitions in the blocks that contain them", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "pm-published-references-"));
   t.after(() => removeGitFixture(dir));
   const output = join(dir, "CHANGELOG.md");
@@ -1759,8 +1757,7 @@ test("replace preserves preamble definitions used by published notes", (t) => {
     + "[guide]: /shadow\n[local]: /release-local\n\n`[unused]`\n";
   const before = "# Changelog\n\nOld introductory text.\n\n" + guide + "\n"
     + "[unused]: /unused\n\n> [image]:\n>   <docs/diagram.svg> 'Published diagram'\n> [details]: </details?a=1&b=2>\n\n" + published;
-  const expected = "# Release notes\n\n" + guide
-    + "\n[image]: <docs/diagram.svg> \"Published diagram\"\n[details]: </details?a=1&#38;b=2>\n\n" + published;
+  const expected = "# Release notes\n\n" + published;
   const options = { output, title: "Release notes", items: [] };
   for (const ending of ["\n", "\r\n"]) {
     const checkout = before.replaceAll("\n", ending);
@@ -1777,26 +1774,11 @@ test("replace preserves preamble definitions used by published notes", (t) => {
   writeFileSync(output, before);
   const multiline = { ...options, title: options.title + "\n\n[guide]: /new-title-shadow" };
   const replaced = writeChangelog(multiline).markdown;
-  assert.ok(replaced.indexOf(guide) < replaced.indexOf("[guide]: /new-title-shadow"));
+  assert.ok(replaced.includes("[guide]: /new-title-shadow"));
+  assert.ok(!replaced.includes(guide));
   assert.ok(replaced.endsWith(published));
   assert.equal(writeChangelog({ ...multiline, checkPending: true }).changed, false);
 
-  // With every case-folding marker occupied, keep the full preamble content.
-  const occupied = Array.from({ length: 0x1900 }, (_, index) => String.fromCharCode(0xE000 + index)).join("");
-  const originalPreambleBody = "Old introductory text.\n\n[guide]: /published\n\n";
-  const occupiedRelease = `## 2.0.0\n\n- [guide] \`ı${occupied}\`\n`;
-  for (const originalTitle of ["# Changelog\n\n", ""]) {
-    writeFileSync(output, originalTitle + originalPreambleBody + occupiedRelease);
-    assert.equal(writeChangelog(options).markdown, "# Release notes\n\n" + originalPreambleBody + occupiedRelease);
-    assert.equal(writeChangelog({ ...options, checkPending: true }).changed, false);
-  }
-
-  // A new title may exhaust the available markers while the old labels still parse.
-  const dotlessRelease = "## 2.0.0\n\n- [Guide][guıde]\n";
-  const dotlessPreamble = "# Changelog\n\n[guıde]: /published\n\n";
-  writeFileSync(output, dotlessPreamble + dotlessRelease);
-  assert.equal(writeChangelog({ ...options, title: `Release notes\n\n${occupied}` }).markdown,
-    "# Release notes\n\n[guıde]: /published\n\n" + dotlessRelease);
 });
 
 test("backfill inserts CRLF blocks in version order around published bytes", (t) => {

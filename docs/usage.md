@@ -138,18 +138,17 @@ Unreleased and prepared untagged rows. `--check-pending` includes them.
 
 File-output checks (`--check` with `--output`, including its default
 `CHANGELOG.md`) exit **1** for a missing file or required changes to the file.
-Both modes use the writer's release matching and planned output. For tagged
-releases with a committed changelog block, the check compares the stored heading
-and body, including the date prepared for release even if the tag landed later.
-Fresh rendering is only a fallback when a tagged block was never recorded.
-A preamble definition that changes a tagged link's effective destination also
-fails the check and names the release, even if the release block itself is
-unchanged. Markdown uses the first definition for each label. Ordinary writes
-still preserve the effective definitions used by retained releases.
+Both modes use the writer's release matching and planned output. When the tag
+supplies a release block, the check compares its stored heading and body,
+including the date prepared for release even if the tag landed later. A
+preamble definition that changes a selected tagged link's effective destination
+also fails the check and names the release. Markdown uses the first definition
+for each label.
 Use `--check-pending` (SDK `checkPending: true`) to include pending notes in the
-same read-only check. `--stdout` takes precedence:
-even with `--check`, it prints the generated output without comparing or writing
-the file and exits **0** when generation succeeds.
+same read-only check. `--stdout` takes precedence over `--check`. It exits
+**0** when generation succeeds and leaves the file untouched. With standalone
+`--all-release-tags --mode replace --output <file> --stdout` and full Markdown
+history, stdout previews the same file a write would generate.
 
 The remedy is based on whether the writer can clear the check. When it can,
 the receipt includes a regeneration invocation built from parsed options with
@@ -325,7 +324,6 @@ npx pm-changelog --all-release-tags --mode replace --output CHANGELOG.md \
 
 `--all-release-tags` creates a newest-first `Unreleased` section for closed items after the latest tag, then one section per matching git tag. Release section dates come from the tag commit timestamp. Items with a `release` field whose value matches a known tag (`v2026.05.24-7`, `2026.05.24-7`, etc.) are bucketed into that tag's section regardless of timestamps; items without a matching `release` field use each item's authoritative `completed_at`, then fall back to the inferred `closed_at`, `updated_at`, and `created_at` for legacy records. Empty versioned release windows are omitted unless `--include-empty` is passed. Empty `Unreleased` sections are always omitted.
 
-
 Before building any windows, both generation and `--check` verify local release
 refs against the configured `--remote` (default `origin`). A missing remote tag
 or a same-named tag that points at a different commit refuses with
@@ -340,6 +338,12 @@ an isolated packaging checkout with complete local tag history. The flag skips
 the remote read, not the existing Git-history requirement. A source tarball
 without a Git repository must omit `--all-release-tags` and use tracker-only
 generation or `--milestones`.
+
+Full file writes, checks, and previews use the same release selection. A block
+from a release tag is eligible only when its reference-style links, images, and
+footnotes resolve to definitions inside that block. Otherwise the inherited
+committed section takes precedence, with tracker reconstruction as the final
+fallback. The merge treats definitions as part of their containing block or preamble.
 
 On the next regeneration, callers' committed changelogs drop any legacy empty
 `Unreleased` / `No changes.` block. Prepend mode also removes a pending heading

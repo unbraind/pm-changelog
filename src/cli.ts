@@ -71,6 +71,7 @@ interface CliOptions {
   auditEvidence: boolean;
   auditReceipts?: string;
   output: string;
+  explicitOutput: boolean;
   stdout: boolean;
   json: boolean;
   input?: string;
@@ -327,6 +328,12 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
   if (args[0] === "upgrades") return runConsumerUpgradesCli(args.slice(1));
   const options = parseArgs(args[0] === "audit" ? ["--audit-evidence", ...args.slice(1)] : args);
   const regenerationOptions = cliRegenerationOptions(options);
+  const projectedOutput = options.auditEvidence || options.summary || options.changelogJson
+    || options.suggestSemver || options.format === "json";
+  const unboundedHistory = options.allReleaseTags && !projectedOutput
+    && options.limit === undefined && options.sinceVersion === undefined;
+  const filePreview = options.checkPreview
+    || (unboundedHistory && options.stdout && options.explicitOutput && options.mode === "replace");
   const dateFromVersion = options.dateFromVersion && options.date === undefined;
   const explicitSince = options.since !== undefined;
   if (options.milestones) assertTrackerMilestoneOptions([
@@ -342,7 +349,7 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
   const items = milestoneRoot ? [...(await readTrackerReleaseSnapshot(milestoneRoot)).items] : await loadItems(options);
   const outputPath = resolve(options.output);
   const generationOptions: GenerateChangelogOptions = {
-    ...buildGenerationOptions(options, items),
+    ...buildGenerationOptions(options, items, filePreview),
     dateFromVersion,
     admitLateBacklog: !explicitSince && Boolean(options.dependencySinceRef),
     versionDateHeadingTimestamp: options.allReleaseTags ? options.until : undefined,
@@ -362,12 +369,8 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
       generationOptions, trackerRoot,
     ));
   }
-  // The full-file history exception also applies to a Markdown check preview.
-  // Read-only projections and limited history still require the requested version.
-  const projectedOutput = options.auditEvidence || options.summary || options.changelogJson
-    || options.suggestSemver || options.format === "json";
-  const fullFileHistory = options.allReleaseTags && (!options.stdout || options.checkPreview)
-    && !projectedOutput && options.limit === undefined && options.sinceVersion === undefined;
+  // A full-file preview uses the same visibility contract as writing that file.
+  const fullFileHistory = unboundedHistory && (!options.stdout || filePreview);
   if (!fullFileHistory && !requestedReleaseSuppressed(generationOptions)) assertRequestedRelease(generationOptions);
   if (options.auditEvidence) {
     const receipts = options.auditReceipts === undefined ? [] : parseClaimTestReceipts(readFileSync(options.auditReceipts, "utf-8"));
@@ -498,7 +501,7 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
     return;
   }
 
-  const preview = options.checkPreview
+  const preview = filePreview
     ? writeChangelog({ ...generationOptions, output: outputPath, mode: options.mode, check: true, checkPending: options.checkPending })
     : undefined;
   const generated = preview ?? createChangelog(generationOptions);
@@ -539,6 +542,7 @@ function parseArgs(args: string[]): CliOptions {
   const options: CliOptions = {
     auditEvidence: false,
     output: "CHANGELOG.md",
+    explicitOutput: false,
     stdout: false,
     json: false,
     stdin: false,
@@ -587,6 +591,7 @@ function parseArgs(args: string[]): CliOptions {
       case "--output":
       case "-o":
         options.output = requireValue(normalizedArgs, ++i, rawArg);
+        options.explicitOutput = true;
         break;
       case "--audit-evidence":
         options.auditEvidence = true;
@@ -1044,7 +1049,7 @@ function parseFormat(value: string): "md" | "json" {
 /** Project parsed CLI options plus the loaded items onto the generator's option
  * shape. An empty `--exclude-tag` list is passed as `undefined` so the filter
  * stays entirely inert rather than running against nothing. */
-function buildGenerationOptions(options: CliOptions, items: PmItem[]) {
+function buildGenerationOptions(options: CliOptions, items: PmItem[], filePreview = options.checkPreview) {
   return {
     items,
     title: options.title,
@@ -1075,7 +1080,7 @@ function buildGenerationOptions(options: CliOptions, items: PmItem[]) {
     excludeTags: options.excludeTags.length > 0 ? options.excludeTags : undefined,
     dependencyUpdates: options.dependencyUpdates,
     // Absolute, because the generator resolves relative paths against gitCwd (--pm-cwd), not this process cwd.
-    changelogPath: options.stdout && !options.checkPreview ? "CHANGELOG.md" : resolve(options.output),
+    changelogPath: options.stdout && !filePreview ? "CHANGELOG.md" : resolve(options.output),
     pendingRelease: options.pendingReleaseWindow,
     gitCwd: options.pmCwd ? resolve(options.pmCwd) : process.cwd(),
     dependencySinceRef: options.dependencySinceRef,
@@ -1258,6 +1263,7 @@ Options:
   -h, --help                Show this help text
   -o, --output <file>       Write changelog to a file (default: CHANGELOG.md)
       --stdout              Print markdown instead of writing a file
+                            Full replace history with --output previews the selected file.
       --json                Print a JSON summary for CI/runners
       --format <md|json>    Output format: md (default) or json for machine-readable output
       --audit-evidence      Audit exact generated lines (also: pm-changelog audit); default TOON, --json for JSON
@@ -1320,7 +1326,7 @@ Options:
                             subjects (<type>(deps|deps-dev): bump ...) as ### Dependencies.
                             Tagged itemless windows retain notes only if the changelog at that
                             tag contains ## <version> followed by end of line or " - ".
-                            Reads --output relative to git cwd; --stdout reads CHANGELOG.md.
+                            Projections without an output file use CHANGELOG.md.
                             Git failures mean no committed section. Windows with items stay
                             unchanged. No Dependabot commits means no default section.
                             PR links for Dependabot subjects come from --item-url-base.
