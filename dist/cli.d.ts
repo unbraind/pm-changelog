@@ -7,6 +7,7 @@ interface CliOptions {
     auditEvidence: boolean;
     auditReceipts?: string;
     output: string;
+    historyPath?: string;
     explicitOutput: boolean;
     stdout: boolean;
     json: boolean;
@@ -130,7 +131,7 @@ declare function parseFormat(value: string): "md" | "json";
 /** Project parsed CLI options plus the loaded items onto the generator's option
  * shape. An empty `--exclude-tag` list is passed as `undefined` so the filter
  * stays entirely inert rather than running against nothing. */
-declare function buildGenerationOptions(options: CliOptions, items: PmItem[], filePreview?: boolean): {
+declare function buildGenerationOptions(options: CliOptions, items: PmItem[]): {
     items: PmItem[];
     title: string | undefined;
     version: string | undefined;
@@ -159,7 +160,6 @@ declare function buildGenerationOptions(options: CliOptions, items: PmItem[], fi
     respectItemRelease: boolean;
     excludeTags: string[] | undefined;
     dependencyUpdates: boolean | undefined;
-    changelogPath: string;
     pendingRelease: boolean | undefined;
     gitCwd: string;
     dependencySinceRef: string | undefined;

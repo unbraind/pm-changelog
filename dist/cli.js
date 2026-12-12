@@ -20,7 +20,7 @@ import { checkItemLinks } from "./item-links.js";
 import { createUnifiedDiff, DEFAULT_MAX_DIFF_LINES } from "./diff.js";
 import { PENDING_ONLY_MESSAGE, PENDING_ONLY_REMEDY } from "./check-drift.js";
 import { describeCheckDrift } from "./check-diagnostics.js";
-import { RENDERING_VERSION, PREVIOUS_RENDERING_VERSION, assertRequestedRelease, requestedReleaseSuppressed, MissingRequestedReleaseError, buildChangelogDocument, buildPmListArgs, createChangelog, createChangelogSummary, explainChangelogSelection, formatInferredSources, formatSummaryLine, lintChangelogEntries, parseChangelogEntryFrom, mergeChangelog, parsePmItemsJson, readPmItems, suggestSemver, writeChangelog, } from "./generator.js";
+import { RENDERING_VERSION, PREVIOUS_RENDERING_VERSION, assertRequestedRelease, requestedReleaseSuppressed, MissingRequestedReleaseError, MissingChangelogHistoryError, resolveChangelogHistory, buildChangelogDocument, buildPmListArgs, createChangelog, createChangelogSummary, explainChangelogSelection, formatInferredSources, formatSummaryLine, lintChangelogEntries, parseChangelogEntryFrom, mergeChangelog, parsePmItemsJson, readPmItems, suggestSemver, writeChangelog, } from "./generator.js";
 import { resolveGenerationReleaseWindows, resolveReleaseContext, resolveReleaseTagWindowResolution, StaleReleaseTagsError, } from "./release-context.js";
 import { resolveGitReleaseHistory, resolveLateRecordedClosures } from "./release-membership.js";
 // Compatibility aliases for value-taking options. Kept intentionally small and
@@ -39,6 +39,7 @@ const VALUE_OPTIONS = new Set([
     "--exclude-tags",
     "--format",
     "--group-by",
+    "--history-path",
     "--input",
     "--item-ref-style",
     "--item-url-base",
@@ -95,6 +96,7 @@ const KNOWN_OPTIONS = [
     "--include-empty",
     "--include-links",
     "--include-metadata",
+    "--history-path",
     "--input",
     "--item-ref-style",
     "--item-url-base",
@@ -141,6 +143,7 @@ function cliRegenerationOptions(options) {
         ["auditEvidence", "audit-evidence"],
         ["auditReceipts", "audit-receipts"],
         ["output", "output"],
+        ["historyPath", "history-path"],
         ["stdout", "stdout"],
         ["json", "json"],
         ["input", "input"],
@@ -240,11 +243,13 @@ async function main(args = process.argv.slice(2)) {
     const items = milestoneRoot ? [...(await readTrackerReleaseSnapshot(milestoneRoot)).items] : await loadItems(options);
     const outputPath = resolve(options.output);
     const generationOptions = {
-        ...buildGenerationOptions(options, items, filePreview),
+        ...buildGenerationOptions(options, items),
         dateFromVersion,
         admitLateBacklog: !explicitSince && Boolean(options.dependencySinceRef),
         versionDateHeadingTimestamp: options.allReleaseTags ? options.until : undefined,
     };
+    const historyDestination = options.explicitOutput && (!options.stdout || filePreview || projectedOutput) ? outputPath : undefined;
+    generationOptions.changelogPath = resolveChangelogHistory(generationOptions, options.historyPath, historyDestination);
     if ((!options.input && !options.stdin) || options.pmRoot) {
         generationOptions.statusRegistry = resolveRuntimeStatusRegistry((await readSettings(trackerRoot)).schema);
     }
@@ -261,7 +266,7 @@ async function main(args = process.argv.slice(2)) {
     // A full-file preview uses the same visibility contract as writing that file.
     const fullFileHistory = unboundedHistory && (!options.stdout || filePreview);
     if (!fullFileHistory && !requestedReleaseSuppressed(generationOptions))
-        assertRequestedRelease(generationOptions);
+        assertRequestedRelease(generationOptions, !projectedOutput && (!options.stdout || filePreview));
     if (options.auditEvidence) {
         const receipts = options.auditReceipts === undefined ? [] : parseClaimTestReceipts(readFileSync(options.auditReceipts, "utf-8"));
         const report = auditChangelogClaims(generationOptions, receipts);
@@ -485,6 +490,9 @@ function parseArgs(args) {
             case "-o":
                 options.output = requireValue(normalizedArgs, ++i, rawArg);
                 options.explicitOutput = true;
+                break;
+            case "--history-path":
+                options.historyPath = requireValue(normalizedArgs, ++i, rawArg);
                 break;
             case "--audit-evidence":
                 options.auditEvidence = true;
@@ -924,7 +932,7 @@ function parseFormat(value) {
 /** Project parsed CLI options plus the loaded items onto the generator's option
  * shape. An empty `--exclude-tag` list is passed as `undefined` so the filter
  * stays entirely inert rather than running against nothing. */
-function buildGenerationOptions(options, items, filePreview = options.checkPreview) {
+function buildGenerationOptions(options, items) {
     return {
         items,
         title: options.title,
@@ -954,8 +962,6 @@ function buildGenerationOptions(options, items, filePreview = options.checkPrevi
         respectItemRelease: options.respectItemRelease,
         excludeTags: options.excludeTags.length > 0 ? options.excludeTags : undefined,
         dependencyUpdates: options.dependencyUpdates,
-        // Absolute, because the generator resolves relative paths against gitCwd (--pm-cwd), not this process cwd.
-        changelogPath: options.stdout && !filePreview ? "CHANGELOG.md" : resolve(options.output),
         pendingRelease: options.pendingReleaseWindow,
         gitCwd: options.pmCwd ? resolve(options.pmCwd) : process.cwd(),
         dependencySinceRef: options.dependencySinceRef,
@@ -1109,6 +1115,7 @@ Usage:
 Options:
   -h, --help                Show this help text
   -o, --output <file>       Write changelog to a file (default: CHANGELOG.md)
+      --history-path <file> Repository-relative committed changelog (default: CHANGELOG.md)
       --stdout              Print markdown instead of writing a file
                             Full replace history with --output previews the selected file.
       --json                Print a JSON summary for CI/runners
@@ -1173,7 +1180,7 @@ Options:
                             subjects (<type>(deps|deps-dev): bump ...) as ### Dependencies.
                             Tagged itemless windows retain notes only if the changelog at that
                             tag contains ## <version> followed by end of line or " - ".
-                            Projections without an output file use CHANGELOG.md.
+                            Publication history comes from --history-path.
                             Git failures mean no committed section. Windows with items stay
                             unchanged. No Dependabot commits means no default section.
                             PR links for Dependabot subjects come from --item-url-base.
@@ -1269,7 +1276,7 @@ function errorMessage(error) {
                 code: error.code, message: error.message, remedy: error.remedy, version: error.version,
                 selection_report: { filters: error.report.filters, stage_counts: error.report.stage_counts, excluded_counts: error.report.excluded_counts },
             } });
-    if (error instanceof StaleReleaseTagsError || error instanceof UnicodeOutputError || error instanceof AgentContractDriftError || error instanceof ReleaseCorrectionError || error instanceof ReleaseMilestoneError || error instanceof AudienceContractError || error instanceof ConsumerUpgradeError)
+    if (error instanceof MissingChangelogHistoryError || error instanceof StaleReleaseTagsError || error instanceof UnicodeOutputError || error instanceof AgentContractDriftError || error instanceof ReleaseCorrectionError || error instanceof ReleaseMilestoneError || error instanceof AudienceContractError || error instanceof ConsumerUpgradeError)
         return stringifyUnicodeOutput({ error: { code: error.code, message: error.message, remedy: error.remedy } });
     return error instanceof Error ? error.message : String(error);
 }

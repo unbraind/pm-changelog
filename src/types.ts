@@ -277,10 +277,9 @@ export interface GenerateChangelogOptions extends ChangelogStatusContext {
    * root or `process.cwd()` suffices. Absent → dependency commits cannot be
    * read even when `dependencyUpdates` is set. */
   gitCwd?: string;
-  /** Changelog path read at a release tag to retain an existing itemless section.
-   * Defaults to CHANGELOG.md relative to gitCwd. Absolute paths are supported.
-   * Only `## <version>` followed by end of line or ` - ` qualifies; missing
-   * files, missing headings and Git failures do not opt historical windows in. */
+  /** Publication source used for exact committed release blocks and dependency notes.
+   * Defaults to the repository's CHANGELOG.md, independent of the output path.
+   * Explicit relative SDK paths are relative to gitCwd. Absolute paths are supported. */
   changelogPath?: string;
   /** Git ref (the previous release tag) the single-window `--dependency-updates`
    * range starts after, from `--since-previous-tag`. Absent → the range falls

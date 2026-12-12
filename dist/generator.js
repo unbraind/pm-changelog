@@ -1,14 +1,14 @@
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { linkedMirror, linkedIssueFields, projectLinkedDeliveries } from "./linked-deliveries.js";
-import { comparePendingDrift, externallyDefinedReleaseBlocks, preambleReferenceChanged, preparedReleaseHeading, releaseReferenceTargets, retainedReferenceDefinitions } from "./check-drift.js";
+import { comparePendingDrift, externallyDefinedReleaseBlocks, preambleReferenceChanged, preparedReleaseHeading, releaseReferenceTargets, markdownDefinitionBlocks, retainedReferenceDefinitions } from "./check-drift.js";
 import { isLineTerminator, isMarkdownWhitespace, sameChangelogText, trimMarkdownBlankLinesAtEnd } from "./line-endings.js";
 import { formatPendingReleaseHeadingDate, tryCalendarDateFromVersion } from "./release-context.js";
 import { normalizeUnicodeText } from "./output-unicode.js";
 import { readContractChange } from "./contract-changes.js";
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, extname, relative, resolve, sep } from "node:path";
+import { basename, dirname, extname, isAbsolute, relative, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { inspectCompleteListResult, resolveCompletionTimestamp } from "@unbrained/pm-cli/sdk";
 import { certifyCompleteListResult } from "@unbrained/pm-cli/sdk/runtime";
@@ -187,10 +187,19 @@ function formatDependencyBullets(commits, itemUrlBase) {
         return `- ${description}`;
     });
 }
+/** Resolve an existing directory's symlinks and Windows short names. */
+function physicalChangelogDirectory(path) {
+    return existsSync(path) ? realpathSync.native(path) : resolve(path);
+}
+/** Preserve the Git filename while normalizing aliases in its parent directory. */
+function physicalChangelogPath(path) {
+    return resolve(physicalChangelogDirectory(dirname(path)), basename(path));
+}
 /** Read a committed changelog, not the working-tree output under verification. */
-function readCommittedChangelog(gitCwd, revision, changelogPath = "CHANGELOG.md") {
-    const path = relative(gitCwd, resolve(gitCwd, changelogPath)).split(sep).join("/");
-    const result = spawnSync("git", ["show", `${revision}:./${path}`], {
+function readCommittedChangelog(gitCwd, revision, changelogPath) {
+    const directory = physicalChangelogDirectory(gitCwd);
+    const path = changelogPath === undefined ? "CHANGELOG.md" : "./" + relative(directory, physicalChangelogPath(resolve(directory, changelogPath))).split(sep).join("/");
+    const result = spawnSync("git", ["show", `${revision}:${path}`], {
         cwd: gitCwd, encoding: "utf8", maxBuffer: DEFAULT_PM_JSON_MAX_BUFFER, stdio: ["ignore", "pipe", "ignore"],
     });
     return result.status === 0 ? result.stdout : undefined;
@@ -207,8 +216,60 @@ function committedChangelogBase(gitCwd) {
     }
     return "HEAD";
 }
+/** Tagged regeneration could not establish a committed changelog source. */
+export class MissingChangelogHistoryError extends Error {
+    /** Stable diagnostic shared by the standalone CLI and the pm host. */
+    code = "MISSING_CHANGELOG_HISTORY";
+    /** Tell the caller how to select a committed custom changelog. */
+    remedy = "Pass --history-path with the repository-relative path of the committed changelog.";
+    constructor(path) {
+        super(`Cannot read changelog history at the base commit or selected release tags: ${JSON.stringify(path)}. Pass --history-path to select the committed changelog.`);
+        this.name = "MissingChangelogHistoryError";
+    }
+}
+/** Resolve history independently of the destination, allowing legacy in-place custom changelogs. */
+export function resolveChangelogHistory(options, requested, output) {
+    const cwd = options.gitCwd;
+    const root = spawnSync("git", ["rev-parse", "--show-toplevel"], {
+        cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
+    });
+    const repository = root.status === 0 ? physicalChangelogDirectory(root.stdout.trimEnd()) : cwd;
+    const canonical = resolve(repository, "CHANGELOG.md");
+    const source = resolve(repository, requested ?? "CHANGELOG.md");
+    const tags = new Set(options.releaseWindows?.filter(window => !window.pending && !window.trackerMilestone)
+        .map(window => window.releaseTag));
+    tags.add(options.dependencyUntilRef);
+    tags.add(options.dependencySinceRef);
+    tags.delete(undefined);
+    if (root.status !== 0 || !tags.size)
+        return source;
+    const base = committedChangelogBase(repository);
+    /** A source may first appear after the inherited base, at a selected tag. */
+    const isCommitted = (filename) => {
+        const path = relative(repository, physicalChangelogPath(filename));
+        if (!path || path === ".." || path.startsWith(`..${sep}`) || isAbsolute(path))
+            return false;
+        const gitPath = path.split(sep).join("/");
+        return [base, ...tags].some(ref => {
+            const result = spawnSync("git", ["cat-file", "-t", `${ref}:${gitPath}`], {
+                cwd: repository, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
+            });
+            return result.status === 0 && result.stdout.trim() === "blob";
+        });
+    };
+    if (isCommitted(source))
+        return source;
+    if (requested === undefined) {
+        // Bootstrap a canonical changelog even when the repository already has tags.
+        if (output === undefined || relative(canonical, physicalChangelogPath(output)) === "")
+            return source;
+        if (isCommitted(output))
+            return output;
+    }
+    throw new MissingChangelogHistoryError(requested ?? "CHANGELOG.md");
+}
 /** Whether the changelog in the tag already contains this version's heading. */
-function hasCommittedReleaseSection(gitCwd, tag, heading, changelogPath = "CHANGELOG.md", renderingVersion = RENDERING_VERSION) {
+function hasCommittedReleaseSection(gitCwd, tag, heading, changelogPath, renderingVersion = RENDERING_VERSION) {
     if (!tag)
         return false;
     const markdown = readCommittedChangelog(gitCwd, tag, changelogPath);
@@ -491,12 +552,14 @@ export function requestedReleaseSuppressed(options) {
     return Boolean(options.version && suppressed && normalizeReleaseKey(suppressed) === normalizeReleaseKey(options.version));
 }
 /** Validate before output or side effects, using the renderers' canonical selector. */
-export function assertRequestedRelease(options) {
+export function assertRequestedRelease(options, allowPublished = false) {
     if (!options.version)
         return;
     const version = normalizeReleaseKey(options.version);
-    const { visibleSections } = selectChangelogSections(options);
+    const { sections, visibleSections } = selectChangelogSections(options);
     if (visibleSections.some((section) => normalizeReleaseHeadingKey(section.heading) === version))
+        return;
+    if (allowPublished && planTaggedReleases(sections, options, RENDERING_VERSION, false).published.has(version))
         return;
     const report = explainChangelogSelection(options);
     const missingRelease = filterItemsByStatus(options).filter((item) => !getStringField(item, "release")).length;
@@ -943,6 +1006,38 @@ function splitChangelogBom(markdown) {
         ? { bom: "\uFEFF", markdown: markdown.slice(1) }
         : { bom: "", markdown };
 }
+/** Remove rendered dependency subsections without touching neighboring prose or fenced examples. */
+function withoutPublishedDependencyNotes(markdown) {
+    if (!markdown.includes("Dependencies"))
+        return markdown;
+    const { blocks, shift } = parseMarkdownBlocks(markdown);
+    const headings = blocks.filter(node => node.type === "heading").filter(heading => heading.depth <= 3);
+    const parts = [];
+    let cursor = 0;
+    let inRelease = false;
+    for (const [index, heading] of headings.entries()) {
+        if (heading.depth <= 2) {
+            inRelease = heading.depth === 2;
+            continue;
+        }
+        const label = heading.children[0];
+        if (!inRelease || heading.children.length !== 1 || label.type !== "text" || label.value !== "Dependencies")
+            continue;
+        const start = heading.position.start;
+        const marker = start.offset + shift - start.column + 1;
+        const retained = markdown.slice(cursor, marker);
+        parts.push(retained);
+        const next = headings[index + 1]?.position.start;
+        cursor = next ? next.offset + shift - next.column + 1 : markdown.length;
+        const dependencyNotes = markdown.slice(marker, cursor);
+        const definitions = markdownDefinitionBlocks(dependencyNotes);
+        if (definitions.length) {
+            const ending = dependencyNotes.match(/\r\n|[\r\n]/u)[0];
+            parts.push(separatorBeforeRelease(retained, ending) + definitions.join(ending.repeat(2)) + ending.repeat(2));
+        }
+    }
+    return parts.join("") + markdown.slice(cursor);
+}
 /** Plan the same merge for a file write, file check, or regeneration preview. */
 function planChangelogMerge(existing, generated, options, renderingVersion, checking) {
     const mode = options.mode ?? "replace";
@@ -966,6 +1061,13 @@ function planChangelogMerge(existing, generated, options, renderingVersion, chec
         result = mode === "prepend"
             ? mergeChangelogContent(existing, generated.markdown, { title: options.title }, renderingVersion)
             : replaceChangelog(existing, generated.markdown);
+    }
+    if (options.dependencyUpdates === false && releases?.published.size) {
+        const markdown = withoutPublishedDependencyNotes(result.markdown);
+        if (markdown !== result.markdown) {
+            const changed = existing === undefined || !sameChangelogText(existing, markdown) || Boolean(result.referenceDrift);
+            result = { ...result, markdown, changed, action: existing === undefined ? "created" : changed ? "replaced" : "unchanged" };
+        }
     }
     if (RENDERING_PROFILES[renderingVersion].metadataFirst) {
         verifyGeneratedReleaseHeadings(result.markdown, generated.sections, options, renderingVersion);
@@ -996,7 +1098,7 @@ function planTaggedReleases(sections, options, renderingVersion, checking) {
     const gitTagged = tagged.filter(window => !window.trackerMilestone);
     if (options.gitCwd && gitTagged.length) {
         const keys = new Set(headings.keys());
-        const path = options.changelogPath ?? options.output;
+        const path = options.changelogPath;
         /** Read version blocks from a committed file without recomputing dates or prose. */
         const committed = (revision, fromTag = false) => {
             const markdown = readCommittedChangelog(options.gitCwd, revision, path);
@@ -1041,6 +1143,12 @@ function planTaggedReleases(sections, options, renderingVersion, checking) {
     }
     return { published, headings, omittedKeys };
 }
+/** Render a standalone export with the same published release bytes as a file write. */
+export function createChangelogExport(options) {
+    const generated = createChangelog(options);
+    const planned = planChangelogMerge(undefined, generated, options, RENDERING_VERSION, false);
+    return { ...generated, markdown: planned.markdown };
+}
 /** Confirm the intended rendered releases survived the plan, including when
  * the configured title or release Markdown hid a heading in the fresh render. */
 function verifyGeneratedReleaseHeadings(markdown, sections, options, version) {
@@ -1069,10 +1177,23 @@ function acceptedPendingDrift(existing, merged, options, renderingVersion) {
     const heading = preparedReleaseHeading(options.releaseWindows);
     return comparePendingDrift(existing, merged.markdown, (markdown) => withoutPendingNotes(markdown, mode, renderingVersion, heading, configuredTitleBounds(markdown, options.title, renderingVersion)));
 }
+/** Find the file whose worktree document supplies the staged merge baseline. */
+function stagedChangelogSource(options, output) {
+    if ((options.limit ?? 0) > 0 || options.sinceVersion?.trim())
+        return undefined;
+    const source = options.changelogPath && resolve(options.gitCwd ?? process.cwd(), options.changelogPath);
+    const tagged = options.releaseWindows?.some(window => window.releaseTag && !window.pending && !window.trackerMilestone);
+    return tagged && source && relative(physicalChangelogPath(source), physicalChangelogPath(output)) !== "" ? source : undefined;
+}
+/** Read the current document if present, leaving errors on unreadable files visible. */
+function localChangelog(path) {
+    return existsSync(path) ? readFileSync(path, "utf-8") : undefined;
+}
 /** Test whether normal regeneration can produce the expected check output. */
 export function regenerationClearsCheck(existing, expected, options) {
     const generated = createChangelog(options);
-    const { bom, markdown } = splitChangelogBom(existing);
+    const source = stagedChangelogSource(options, resolve(options.output ?? "CHANGELOG.md"));
+    const { bom, markdown } = splitChangelogBom(source ? localChangelog(source) : existing);
     const write = planChangelogMerge(markdown, generated, options, RENDERING_VERSION, false);
     const written = write.changed ? write.markdown : markdown;
     if (options.mode !== "prepend")
@@ -1086,21 +1207,28 @@ export function regenerationClearsCheck(existing, expected, options) {
 export function writeChangelog(options, renderingVersion = RENDERING_VERSION) {
     const output = resolve(options.output ?? "CHANGELOG.md");
     const generated = createChangelog(options, undefined, renderingVersion);
-    const { bom, markdown: existing } = splitChangelogBom(existsSync(output) ? readFileSync(output, "utf-8") : undefined);
+    const destination = localChangelog(output);
+    const source = stagedChangelogSource(options, output);
+    const baseline = source ? localChangelog(source) : destination;
+    const { bom, markdown: existing } = splitChangelogBom(baseline);
     const checking = Boolean(options.check || options.checkPending);
     const currentFile = RENDERING_PROFILES[renderingVersion].metadataFirst && existing !== undefined;
     const merged = planChangelogMerge(existing, generated, options, renderingVersion, checking);
-    const pendingOnly = options.check && !options.checkPending && merged.changed && !merged.referenceDrift
-        && acceptedPendingDrift(existing, merged, options, renderingVersion);
     const markdown = bom + (currentFile && !merged.changed ? existing : merged.markdown);
+    const changed = source ? destination === undefined || !sameChangelogText(destination, markdown) || Boolean(merged.referenceDrift) : merged.changed;
+    const action = source
+        ? destination === undefined ? "created" : changed ? (options.mode === "prepend" ? "inserted" : "replaced") : "unchanged"
+        : merged.action;
+    const pendingOnly = options.check && !options.checkPending && changed && !merged.referenceDrift
+        && acceptedPendingDrift(splitChangelogBom(destination).markdown, merged, options, renderingVersion);
     if (!checking) {
         writeFileSync(output, markdown, "utf-8");
     }
     return {
         output,
         markdown,
-        action: merged.action,
-        changed: merged.changed && !pendingOnly,
+        action,
+        changed: changed && !pendingOnly,
         ...(merged.referenceDrift && { referenceDrift: merged.referenceDrift }),
         ...(pendingOnly ? { classification: "pending_only" } : {}),
         ...(pendingOnly && pendingOnly.preparedChanged ? {

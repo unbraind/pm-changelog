@@ -318,10 +318,11 @@ heading keep their previous output byte for byte. Git failures mean no committed
 Windows with items keep their existing output unless `--dependency-updates` is passed.
 `--no-dependency-updates` disables all git dependency notes, including this default.
 
-The CLI reads `--output` relative to the git working directory for that tag lookup; `--stdout` uses
-`CHANGELOG.md`. The extension uses its output option (default `CHANGELOG.md`). SDK callers set
-`changelogPath`, which defaults to `CHANGELOG.md` relative to `gitCwd` and also accepts absolute paths.
-The lookup reads the immutable tag blob, never the current working file.
+With tagged history, both CLI entry points use the repository's `CHANGELOG.md` by default.
+Use `--history-path notes/RELEASES.md` for a different committed changelog. `--output` can
+point to a staging file outside the worktree. Staged renders with tags require a readable
+history source at the inherited base or a selected release tag. The SDK's `changelogPath`
+sets the same source and accepts paths relative to `gitCwd` or absolute paths.
 
 A pending window is resolved by `--all-release-tags` with the requested untagged version, or by
 `--since-previous-tag` / `--until-release-tag` with that version. SDK callers provide `gitCwd` and
