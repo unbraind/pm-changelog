@@ -5,13 +5,16 @@ import test, { type TestContext } from "node:test";
 import { PmCliError } from "@unbrained/pm-cli/sdk";
 import { runRegisteredCommandForTest } from "@unbrained/pm-cli/sdk/testing";
 import extension from "../src/extension.ts";
+import { regenerationClearsCheck } from "../src/generator.ts";
+import { resolveReleaseTagWindows, writeChangelog } from "../src/index.ts";
 import { commitDatedFixture, fixtureEnvironment, fixtureGitIdentity, gitFixtureDirectory, initGitFixture, textGitFixture } from "./git-fixture.ts";
 import { activateChangelogFixture, decodeReport, runNodeFixture } from "./support/cli-fixture.ts";
 import { initializeInstalledReportTracker } from "./support/tracker-fixture.ts";
 
 const title = "# Changelog\n\n";
 const handwritten = "## [1.0.0]\n\nAn older hand-written section.  \nSecond line.\n\n~~~md\n### Dependencies\n~~~\n";
-const itemless = "## 1.0.1 - 2026-10-02\n\n- Item-less release, preserved as shipped.  \n";
+const itemless = "## 1.0.1 - 2026-10-02\n\n- Item-less release, preserved as shipped.  \n\n"
+  + "### Manual **details**\n\nA hand-written subsection.\n\n### **Appendix**\n\nMore release history.\n";
 const dependabot = "## 1.0.2 - 2026-10-03\n\n### Dependencies\n\n- Hand-edited dependency note.  \n";
 const full = title + dependabot + "\n" + itemless + "\n" + handwritten;
 const stale = full.replace(/Hand-edited dependency note\.|Item-less release, preserved as shipped\.|An older hand-written section\./g, "Changed after tagging.");
@@ -76,12 +79,28 @@ for (const command of ["standalone", "hosted"] as const) {
     writeFileSync(f.history, preamble + stale.slice(title.length));
     const withoutDependencies = full.replace(/### Dependencies\n\n- Hand-edited dependency note\.  \n\n/u, "");
     success(run("--output", f.stage, "--mode=prepend", "--no-dependency-updates"));
-    assert.deepEqual(readFileSync(f.stage), Buffer.from(preamble + withoutDependencies.slice(title.length)));
+    const prepended = preamble + withoutDependencies.slice(title.length);
+    assert.deepEqual(readFileSync(f.stage), Buffer.from(prepended));
+    const sdk = { items: [], gitCwd: f.cwd, changelogPath: f.history, dependencyUpdates: false,
+      releaseWindows: resolveReleaseTagWindows({ cwd: f.cwd }), output: f.stage };
+    const sourcePreview = writeChangelog({ ...sdk, mode: "prepend", checkPending: true });
+    assert.equal(sourcePreview.markdown, prepended);
+    assert.equal(sourcePreview.changed, false);
+    const missingDestination = join(dirname(f.stage), "preview-only.md");
+    assert.equal(writeChangelog({ ...sdk, output: missingDestination, checkPending: true }).action, "created");
+    assert.equal(existsSync(missingDestination), false);
+    const seed = "# Unrelated staging document\n\n## [0.9.9]\n\nDiscard.\n";
+    writeFileSync(f.stage, seed);
+    assert.equal(writeChangelog({ ...sdk, mode: "prepend" }).action, "inserted");
+    writeFileSync(f.stage, seed);
+    assert.equal(writeChangelog(sdk).action, "replaced");
+    assert.ok(regenerationClearsCheck(seed, withoutDependencies, sdk));
     success(run("--output", f.stage, "--no-dependency-updates"));
     assert.deepEqual(readFileSync(f.stage), Buffer.from(withoutDependencies));
     success(run("--output", f.stage, "--no-dependency-updates", "--check-pending"));
     copyFileSync(f.stage, f.history);
     success(run("--no-dependency-updates", "--check-pending"));
+    assert.equal(writeChangelog({ ...sdk, output: f.history, checkPending: true }).changed, false);
     success(run("--output", f.stage));
     success(run("--output", f.stage, "--check-pending"));
     copyFileSync(f.stage, f.history);
@@ -97,7 +116,7 @@ for (const command of ["standalone", "hosted"] as const) {
 }
 
 test("staged history previews and JSON or TOON receipts use the tracked source", async (t) => {
-  const { cwd, stage, history, hosted, standalone } = await fixture(t);
+  const { cwd, pmRoot, stage, history, hosted, standalone } = await fixture(t);
   const target = ["--output", stage];
   assert.equal(success(standalone(...windows, ...target, "--stdout")), full);
   const nested = join(cwd, "notes");
@@ -115,7 +134,14 @@ test("staged history previews and JSON or TOON receipts use the tracked source",
   assert.equal(readFileSync(stage, "utf8"), title + dependabot + "\n");
   assert.equal(readFileSync(history, "utf8"), stale);
   const optedOut = success(hosted("export", [...single, "--no-dependency-updates"], true));
-  assert.equal((decodeReport(optedOut, true) as { changelog: string }).changelog, title + "## 1.0.2 - 2026-10-03\n\n");
+  const optedOutMarkdown = title + "## 1.0.2 - 2026-10-03\n\n";
+  assert.equal((decodeReport(optedOut, true) as { changelog: string }).changelog, optedOutMarkdown);
+  const { commands } = await activateChangelogFixture(extension);
+  const sourceExport = await runRegisteredCommandForTest(commands, {
+    command: "changelog export", pmRoot,
+    options: { "release-version": "1.0.2", "until-release-tag": true, "no-dependency-updates": true },
+  });
+  assert.equal((sourceExport.result as { changelog: string }).changelog, optedOutMarkdown);
   const manual = success(hosted("export", ["--release-version=1.0.1", "--until-release-tag"], true));
   assert.equal((decodeReport(manual, true) as { changelog: string }).changelog, title + itemless + "\n");
   const document = JSON.parse(success(standalone(...single, ...target, "--changelog-json"))) as
@@ -130,11 +156,13 @@ test("staged history accepts a repository-relative custom source and refuses a m
   const source = "notes/RELEASES.md";
   const { cwd, pmRoot, stage, history, hosted, standalone } = await fixture(t, source);
   const { commands } = await activateChangelogFixture(extension);
-  await assert.rejects(runRegisteredCommandForTest(commands, {
-    command: "changelog generate", pmRoot,
-    options: { "all-release-tags": true, "no-verify-remote-release-tags": true, "history-path": "notes/missing.md", output: stage },
-  }), (error: unknown) => error instanceof PmCliError && error.context?.code === "MISSING_CHANGELOG_HISTORY");
-  assert.equal(existsSync(stage), false);
+  for (const invalid of ["notes/missing.md", "absent/missing.md", "notes", ".", "..", "../missing.md"]) {
+    await assert.rejects(runRegisteredCommandForTest(commands, {
+      command: "changelog generate", pmRoot,
+      options: { "all-release-tags": true, "no-verify-remote-release-tags": true, "history-path": invalid, output: stage },
+    }), (error: unknown) => error instanceof PmCliError && error.context?.code === "MISSING_CHANGELOG_HISTORY");
+    assert.equal(existsSync(stage), false);
+  }
 
   const target = ["--output", stage];
   const options = [...windows, ...target];
@@ -174,11 +202,18 @@ test("staged history accepts a repository-relative custom source and refuses a m
 
 
 test("staged history permits an in-place bootstrap through a directory alias", async (t) => {
-  const { cwd, stage, standalone } = await fixture(t, "notes/RELEASES.md");
+  const { cwd, pmRoot, stage, standalone } = await fixture(t, "notes/RELEASES.md");
   const alias = join(dirname(stage), "checkout");
   symlinkSync(cwd, alias, "junction");
 
-  success(standalone(...windows, "--output", join(alias, "CHANGELOG.md")));
+  const output = join(alias, "CHANGELOG.md");
+  const { commands } = await activateChangelogFixture(extension);
+  const initial = await runRegisteredCommandForTest(commands, {
+    command: "changelog generate", pmRoot,
+    options: { "all-release-tags": true, "no-verify-remote-release-tags": true, output },
+  });
+  assert.equal((initial.result as { file: string }).file, output);
+  success(standalone(...windows, "--output", output));
   assert.ok(existsSync(join(cwd, "CHANGELOG.md")));
   const refused = standalone(...windows, "--output", stage);
   assert.equal(refused.status, 1, refused.stderr);

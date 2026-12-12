@@ -7,13 +7,13 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#441","github_author:unbraind"
 created_at: "2026-12-09T16:44:24Z"
-updated_at: "2026-12-12T06:31:21.678Z"
+updated_at: "2026-12-12T06:50:52.393Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #441. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #441. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #441. Required fields can be filled after triage.
-comments[8]{created_at,author,text}:
+comments[10]{created_at,author,text}:
   "2026-12-12T04:53:14.900Z",codex-agent,"Tracing the publication path across hosted generate and export, standalone file and preview, and structured output. Comparing staged and in-place rendering on real Git tags before changing behavior."
   "2026-12-12T04:58:07.515Z",codex-agent,"Real Git before the fix: the in-place render retained three published headings (hand-written, item-less and dependency-only); rendering to a temporary output lost all three. The new source resolver gives the tracked root changelog priority, supports --history-path for custom sources, and rejects tagged staging with no committed source. Tagged Markdown exports and structured dependencies share that source."
   "2026-12-12T05:05:43.084Z",codex-agent,"Packed artifact smoke passed for one npm install and one Bun install. Each installed binary rendered to an external staging file, preserved the exact published bytes, and passed a strict check after the copy."
@@ -22,6 +22,8 @@ comments[8]{created_at,author,text}:
   "2026-12-12T06:06:24.718Z",codex-agent,"Local gates passed. The broad quick run recorded 1,313 passes and two compatibility findings across 1,315 tests, with zero skips. Both findings passed their revised-code reruns. The follow-up suite passed 154/154 and the real project wrapper recheck passed 1/1. The linked pm test passed all four staged-history tests. Typecheck, test compilation, lint, docstrings, duplication and package privacy scan passed. Packed npm and Bun consumers passed byte comparison, strict check after copy and explicit dependency opt-out."
   "2026-12-12T06:15:51.309Z",codex-agent,"Windows portability CI reported MISSING_CHANGELOG_HISTORY for an in-place CHANGELOG.md bootstrap through a short directory alias. Reproducing the alias mismatch locally and normalizing Git and file paths before determining whether the output is staged. https://github.com/unbraind/pm-changelog/actions/runs/48940048410/job/150522541271"
   "2026-12-12T06:31:16.908Z",codex-agent,"Follow-up local gates passed. The directory-alias reproduction failed before the fix and succeeded afterward. Two isolated reverts independently restored the alias bootstrap refusal and the failed tagged read. The focused set passed 156/156 including the CRLF packed proof, and the linked test passed 5/5. The first Node 26 run passed 1,589/1,589 tests and reported missing source coverage for the hosted history error. The real source registration now asserts the typed refusal. Its focused test passed 1/1 and reverting the shared host translation failed 1/1. Thresholds remain unchanged. https://github.com/unbraind/pm-changelog/actions/runs/48940048410/job/150522541618"
+  "2026-12-12T06:47:34.384Z",codex-agent,"Windows portability, Node 22 and CodeQL passed on d24684e. The Node 26 suite passed all 1,590 tests and measured 100 percent line and function coverage. Branch coverage remained at 99.92 percent. Adding real Git source-entry coverage for missing and aliased paths and the explicit dependency opt-out. https://github.com/unbraind/pm-changelog/actions/runs/48942245484/job/150529733813"
+  "2026-12-12T06:50:48.570Z",codex-agent,"Source coverage follow-up passed the five tracker-linked real Git regressions plus both final staged-copy reruns. The source assertions exercise missing directories and invalid history files, an in-place alias bootstrap, exact staging actions and regeneration guidance, and the explicit dependency opt-out through the SDK and hosted export. Production code and coverage thresholds are unchanged in this follow-up."
 files[6]{path,scope}:
   scripts/prove-itemless-pending-revert.ts,project
   src/cli.ts,project
