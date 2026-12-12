@@ -166,11 +166,13 @@ keep using it when the canonical source is absent. A tagged staged render or
 an explicit history path must resolve to a file at the inherited base or one
 of the selected tags. A missing source fails with `MISSING_CHANGELOG_HISTORY`
 before any output file is written. The first in-place render to the canonical
-path can still bootstrap a changelog in a repository that has tags.
+path can still bootstrap a changelog in a repository that has tags. Bounded
+staged renders with `--limit` or `--since-version` apply the selection before
+publishing to the destination.
 
 Markdown writes and file previews recover published blocks from their tags.
 Use `--no-dependency-updates` to omit dependency subsections, including in
-published release blocks.
+published release blocks. Link, image, and footnote definitions remain available to retained text.
 Markdown and JSON exports use the same tagged blocks for the exported release.
 The structured `--changelog-json` document uses the same history source for
 dependency notes and represents tracker entries and dependency commits.

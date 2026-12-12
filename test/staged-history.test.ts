@@ -240,3 +240,33 @@ test("staged history permits an in-place bootstrap through a directory alias", a
   assert.equal((checked.result as { changed: boolean }).changed, false);
   assert.deepEqual(readFileSync(output), Buffer.from(full));
 });
+
+test("bounded staged history keeps only the selected published releases", async (t) => {
+  const { cwd, stage, history } = await fixture(t);
+  const options = { items: [], gitCwd: cwd, changelogPath: history, output: stage,
+    releaseWindows: resolveReleaseTagWindows({ cwd, includeUnreleased: false }) };
+  for (const bound of [{ limit: 1 }, { sinceVersion: "1.0.2" }]) {
+    const written = writeChangelog({ ...options, ...bound });
+    assert.match(written.markdown, /Hand-edited dependency note/);
+    assert.doesNotMatch(written.markdown, /^## (?:\[1\.0\.0\]|1\.0\.1)/mu);
+    assert.equal(writeChangelog({ ...options, ...bound, checkPending: true }).changed, false);
+  }
+  assert.equal(readFileSync(history, "utf8"), stale);
+});
+
+test("dependency opt-out keeps definitions used by retained published release text", async (t) => {
+  const { cwd, stage, history, git, vars } = await fixture(t);
+  const heading = "## 1.0.3 - 2026-10-05\n\n### Added\n\nRead [the guide][guide] and see ![the diagram][diagram].[^note]\n\n";
+  const definitions = "[guide]: /guide\n[diagram]: /diagram.png\n\n[^note]: Retain this release footnote.\n";
+  writeFileSync(history, title + heading + "### Dependencies\n\n- Bump a published dependency ([upgrade][guide]).\n\n" + definitions);
+  git("add", "CHANGELOG.md");
+  commitDatedFixture(cwd, vars, "2026-10-05T12:00:00Z", "Publish a release with references after dependency notes");
+  git("tag", "--no-sign", "v1.0.3");
+
+  const options = { items: [], gitCwd: cwd, changelogPath: history, output: stage,
+    version: "1.0.3", dependencyUntilRef: "v1.0.3", dependencyUpdates: false };
+  const rendered = writeChangelog(options);
+  assert.doesNotMatch(rendered.markdown, /### Dependencies|Bump a published dependency/u);
+  for (const definition of definitions.trim().split("\n").filter(Boolean)) assert.ok(rendered.markdown.includes(definition), definition);
+  assert.equal(writeChangelog({ ...options, checkPending: true }).changed, false);
+});

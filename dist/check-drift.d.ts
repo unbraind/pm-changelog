@@ -18,6 +18,8 @@ export interface PendingDriftProjection {
 export declare function comparePendingDrift(committed: string | undefined, generated: string, withoutPending: (markdown: string) => PendingDriftProjection): {
     preparedChanged: boolean;
 } | undefined;
+/** Recover the original link, image and footnote definitions from a Markdown section. */
+export declare function markdownDefinitionBlocks(markdown: string): string[];
 /** Identify tagged sections whose effective link, image or footnote definitions lie outside the section. */
 export declare function externallyDefinedReleaseBlocks(markdown: string, sections: readonly {
     index: number;

@@ -67,6 +67,18 @@ function* referenceNodes(markdown: string, footnotes: boolean) {
   }
 }
 
+/** Recover the original link, image and footnote definitions from a Markdown section. */
+export function markdownDefinitionBlocks(markdown: string): string[] {
+  if (!markdown.includes("]:")) return [];
+  const definitions: string[] = [];
+  for (const node of referenceNodes(markdown, true)) {
+    if (node.type !== "definition" && node.type !== "footnoteDefinition") continue;
+    const { start, end } = node.position!;
+    definitions.push(markdown.slice(start.offset!, end.offset!));
+  }
+  return definitions;
+}
+
 /** Protect reference labels from CommonMark's case folding of dotless i. */
 function referenceSource(markdown: string) {
   const marker = markdown.includes("ı") ? dotlessIMarker(markdown) : "";

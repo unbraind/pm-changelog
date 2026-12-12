@@ -2,7 +2,7 @@ import { fromMarkdown, type Options as MarkdownOptions } from "mdast-util-from-m
 import { linkedMirror, linkedIssueFields, projectLinkedDeliveries, type DeliveryEntry } from "./linked-deliveries.ts";
 import { comparePendingDrift, externallyDefinedReleaseBlocks,
   preambleReferenceChanged, preparedReleaseHeading, releaseReferenceTargets,
-  retainedReferenceDefinitions, type PendingDriftProjection, type ReleaseReferenceTargets } from "./check-drift.ts";
+  markdownDefinitionBlocks, retainedReferenceDefinitions, type PendingDriftProjection, type ReleaseReferenceTargets } from "./check-drift.ts";
 import { isLineTerminator, isMarkdownWhitespace, sameChangelogText, trimMarkdownBlankLinesAtEnd } from "./line-endings.ts";
 import { formatPendingReleaseHeadingDate, tryCalendarDateFromVersion } from "./release-context.ts";
 import { normalizeUnicodeText } from "./output-unicode.ts";
@@ -1185,9 +1185,17 @@ function withoutPublishedDependencyNotes(markdown: string): string {
     const label = heading.children[0];
     if (!inRelease || heading.children.length !== 1 || label.type !== "text" || label.value !== "Dependencies") continue;
     const start = heading.position!.start;
-    parts.push(markdown.slice(cursor, start.offset! + shift - start.column + 1));
+    const marker = start.offset! + shift - start.column + 1;
+    const retained = markdown.slice(cursor, marker);
+    parts.push(retained);
     const next = headings[index + 1]?.position!.start;
     cursor = next ? next.offset! + shift - next.column + 1 : markdown.length;
+    const dependencyNotes = markdown.slice(marker, cursor);
+    const definitions = markdownDefinitionBlocks(dependencyNotes);
+    if (definitions.length) {
+      const ending = dependencyNotes.match(/\r\n|[\r\n]/u)![0];
+      parts.push(separatorBeforeRelease(retained, ending) + definitions.join(ending.repeat(2)) + ending.repeat(2));
+    }
   }
   return parts.join("") + markdown.slice(cursor);
 }
@@ -1346,6 +1354,7 @@ function acceptedPendingDrift(existing: string | undefined, merged: MergeChangel
 
 /** Find the file whose worktree document supplies the staged merge baseline. */
 function stagedChangelogSource(options: WriteChangelogOptions, output: string): string | undefined {
+  if ((options.limit ?? 0) > 0 || options.sinceVersion?.trim()) return undefined;
   const source = options.changelogPath && resolve(options.gitCwd ?? process.cwd(), options.changelogPath);
   const tagged = options.releaseWindows?.some(window => window.releaseTag && !window.pending && !window.trackerMilestone);
   return tagged && source && relative(physicalChangelogPath(source), physicalChangelogPath(output)) !== "" ? source : undefined;
