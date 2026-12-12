@@ -14,6 +14,7 @@
 
 ### Fixed
 
+- A staged --output silently drops published sections of item-less tagged releases (history is read from the output path) ([pmc-github-7ddbccc1c082-441](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-441.toon))
 - Render released sections identically in write and check modes ([pmc-released-rendering-451](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-released-rendering-451.toon))
 - Refuse changelog generation and checks when local release tags are stale ([pmc-stale-release-tags-449](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-stale-release-tags-449.toon))
 
@@ -50,6 +51,11 @@
 - Closed: Published package sourcemaps point to missing source files ([pmc-github-7ddbccc1c082-4](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-4.toon))
 - Closed: Extension command fails in CI when no global pm binary exists ([pmc-github-7ddbccc1c082-3](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-3.toon))
 - Closed: pm changelog generate fails on large pm tracker JSON (spawnSync ENOBUFS) ([pmc-github-7ddbccc1c082-1](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-1.toon))
+
+### Dependencies
+
+- Bump unbraind/pm-ops/.github/workflows/daily-release.yml ([#461](https://github.com/unbraind/pm-changelog/pull/461))
+- Bump the pm-github-workflows group with 2 updates ([#460](https://github.com/unbraind/pm-changelog/pull/460))
 
 ## 2026.12.11 - 2026-12-11
 
