@@ -2,13 +2,17 @@ id: pmc-wh9g
 title: Descendant release tags must not retitle an older checkout
 description: "A release tag that contains HEAD but is not merged into HEAD is a later publication, not an orphaned tag. --all-release-tags still lists it because includeOrphaned drops the merged-HEAD filter, so changelog:check at an older commit rewrites the committed heading to that later release after the tag is published."
 type: Issue
-status: in_progress
+status: closed
 priority: 1
 tags[3]: changelog,ci,"gh:unbraind/pm-changelog#365"
 created_at: "2026-11-17T18:28:24.638Z"
-updated_at: "2026-11-18T00:15:26.739Z"
+updated_at: "2026-12-12T19:25:27.122Z"
+closed_at: "2026-12-12T19:25:27.074Z"
+completed_at: "2026-11-18T04:26:00.000Z"
 author: pi-glm
+release: v2026.11.18
 repro_steps: "Check out a commit that predates a published release tag, fetch tags, and run changelog:check with --all-release-tags."
+resolution: Implemented and merged in #365 (ca0ca22).
 expected_result: A release whose tag is not reachable from HEAD never changes that checkout. --check at the older commit stays stable after the later release is published. Rebase-orphaned tags still remain available.
 actual_result: "Scheduled CI Deep at a pre-release commit failed changelog:check as tracker_changed, replacing the committed heading with the later release heading once that tag existed."
 comments[7]{created_at,author,text}:
@@ -77,4 +81,5 @@ tests[7]:
 docs[2]{path,scope}:
   CHANGELOG.md,project
   docs/stable-check-evidence.md,project
+close_reason: "Delivered by #365 (ca0ca22c71), released in v2026.11.18; closed late by the fleet in_progress sweep (pm-cli-website-46u4)."
 body: "Root cause is in release-tag window discovery. The CLI sets includeOrphaned, which omits git tag --merged HEAD. That correctly keeps rebase-orphaned tags, but it also admits descendant tags. The newest descendant becomes the leading window and claims work closed after the previous reachable tag."
