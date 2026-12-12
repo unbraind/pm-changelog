@@ -1,0 +1,163 @@
+import assert from "node:assert/strict";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import test, { type TestContext } from "node:test";
+import { commitDatedFixture, fixtureEnvironment, fixtureGitIdentity, gitFixtureDirectory, initGitFixture, textGitFixture } from "./git-fixture.ts";
+import { decodeReport, runNodeFixture } from "./support/cli-fixture.ts";
+import { initializeInstalledReportTracker } from "./support/tracker-fixture.ts";
+
+const title = "# Changelog\n\n";
+const handwritten = "## [1.0.0]\n\nAn older hand-written section.  \nSecond line.\n\n~~~md\n### Dependencies\n~~~\n";
+const itemless = "## 1.0.1 - 2026-10-02\n\n- Item-less release, preserved as shipped.  \n";
+const dependabot = "## 1.0.2 - 2026-10-03\n\n### Dependencies\n\n- Hand-edited dependency note.  \n";
+const full = title + dependabot + "\n" + itemless + "\n" + handwritten;
+const stale = full.replace(/Hand-edited dependency note\.|Item-less release, preserved as shipped\.|An older hand-written section\./g, "Changed after tagging.");
+const subject = "chore(deps): bump example from 1.0.0 to 1.0.1 (#123)";
+
+/** Build separate tag, committed base, worktree, and staging inputs in an owned fixture. */
+async function fixture(t: TestContext, source = "CHANGELOG.md") {
+  const cwd = gitFixtureDirectory(t, "pm-staged-history-");
+  const scratch = gitFixtureDirectory(t, "pm-staged-destination-");
+  const stage = join(scratch, "candidate.md");
+  const history = join(cwd, source);
+  mkdirSync(dirname(history), { recursive: true });
+  const pmRoot = await initializeInstalledReportTracker(cwd, "staged");
+  const vars = { ...fixtureEnvironment(), ...fixtureGitIdentity, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
+  initGitFixture(cwd, ["-b", "main"]);
+  const git = textGitFixture(cwd, vars);
+  git("add", ".agents/pm/settings.json");
+  commitDatedFixture(cwd, vars, "2026-09-30T12:00:00Z", "Tracker baseline");
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
+  for (const [index, [committed, message]] of [[title + handwritten, "Hand-written release"],
+    [title + itemless + "\n" + handwritten, "Item-less release"], [full, subject]].entries()) {
+    writeFileSync(history, committed);
+    git("add", source);
+    commitDatedFixture(cwd, vars, `2026-10-0${index + 1}T12:00:00Z`, message);
+    git("tag", "--no-sign", `v1.0.${index}`);
+  }
+  writeFileSync(history, stale);
+  git("add", source);
+  commitDatedFixture(cwd, vars, "2026-10-04T12:00:00Z", "Edit already published Markdown");
+
+  /** Use the installed package bin and the real tracker CLI entry. */
+  const standalone = (...args: string[]) => runNodeFixture([resolve("dist/cli.js"), "--pm-root", pmRoot,
+    "--pm-bin", resolve("node_modules/.bin/pm"), "--no-verify-remote-release-tags", ...args], cwd, vars);
+  /** Run through the actual pm host and the installed extension distribution. */
+  const hosted = (command: string, args: string[], json = false, runFrom = cwd) =>
+    runNodeFixture([resolve("node_modules/@unbrained/pm-cli/dist/cli.js"),
+      "--path", pmRoot, ...(json ? ["--json"] : []), "changelog", command, ...args], runFrom, vars);
+  return { cwd, stage, history, standalone, hosted };
+}
+
+/** Assert that a real command completed, returning its protocol payload. */
+function success(result: ReturnType<typeof runNodeFixture>): string {
+  assert.equal(result.status, 0, result.stderr);
+  return result.stdout;
+}
+
+const windows = ["--all-release-tags", "--mode=replace", "--no-verify-remote-release-tags"];
+const single = ["--release-version=1.0.2", "--since-previous-tag", "--until-release-tag"];
+
+for (const command of ["standalone", "hosted"] as const) {
+  test(`staged history preserves the three published sections through ${command} and a real copy`, async (t) => {
+    const f = await fixture(t);
+    const run = (...args: string[]) => command === "standalone"
+      ? f.standalone(...windows, ...args)
+      : f.hosted("generate", [...windows, ...args]);
+
+    writeFileSync(f.stage, "# Seeded staging file\n\n## 1.0.0\n\nDiscard this.\n");
+    success(run("--output", f.stage));
+    assert.deepEqual(readFileSync(f.stage), Buffer.from(full));
+    assert.equal(readFileSync(f.history, "utf8"), stale);
+    const preamble = title + "### Dependencies\n\nChangelog preamble.\n\n";
+    writeFileSync(f.history, preamble + stale.slice(title.length));
+    const withoutDependencies = full.replace(/### Dependencies\n\n- Hand-edited dependency note\.  \n\n/u, "");
+    success(run("--output", f.stage, "--mode=prepend", "--no-dependency-updates"));
+    assert.deepEqual(readFileSync(f.stage), Buffer.from(preamble + withoutDependencies.slice(title.length)));
+    success(run("--output", f.stage, "--no-dependency-updates"));
+    assert.deepEqual(readFileSync(f.stage), Buffer.from(withoutDependencies));
+    success(run("--output", f.stage, "--no-dependency-updates", "--check-pending"));
+    copyFileSync(f.stage, f.history);
+    success(run("--no-dependency-updates", "--check-pending"));
+    success(run("--output", f.stage));
+    success(run("--output", f.stage, "--check-pending"));
+    copyFileSync(f.stage, f.history);
+    success(run("--check-pending"));
+    assert.deepEqual(readFileSync(f.history), Buffer.from(full));
+    if (command === "standalone") {
+      unlinkSync(f.history);
+      writeFileSync(f.stage, "# Stale seed\n\n## 0.9.9\n\nDiscard.\n");
+      success(run("--output", f.stage, "--mode=prepend"));
+      assert.deepEqual(readFileSync(f.stage), Buffer.from(full));
+    }
+  });
+}
+
+test("staged history previews and JSON or TOON receipts use the tracked source", async (t) => {
+  const { cwd, stage, history, hosted, standalone } = await fixture(t);
+  const target = ["--output", stage];
+  assert.equal(success(standalone(...windows, ...target, "--stdout")), full);
+  const nested = join(cwd, "notes");
+  mkdirSync(nested);
+  for (const json of [true, false]) {
+    const preview = success(hosted("generate", [...windows, ...target, "--check-preview"], json, nested));
+    assert.equal((decodeReport(preview, json) as { changelog: string }).changelog, full);
+    const exported = success(hosted("export", single, json, nested));
+    assert.equal((decodeReport(exported, json) as { changelog: string }).changelog, title + dependabot + "\n");
+  }
+
+  success(hosted("export", [...single, "--format=json", ...target]));
+  assert.equal(JSON.parse(readFileSync(stage, "utf8")).markdown, title + dependabot + "\n");
+  success(hosted("export", [...single, ...target]));
+  assert.equal(readFileSync(stage, "utf8"), title + dependabot + "\n");
+  assert.equal(readFileSync(history, "utf8"), stale);
+  const optedOut = success(hosted("export", [...single, "--no-dependency-updates"], true));
+  assert.equal((decodeReport(optedOut, true) as { changelog: string }).changelog, title + "## 1.0.2 - 2026-10-03\n\n");
+  const manual = success(hosted("export", ["--release-version=1.0.1", "--until-release-tag"], true));
+  assert.equal((decodeReport(manual, true) as { changelog: string }).changelog, title + itemless + "\n");
+  const document = JSON.parse(success(standalone(...single, ...target, "--changelog-json"))) as
+    { releases: { dependencies: { subject: string }[] }[] };
+  assert.equal(document.releases[0]?.dependencies[0]?.subject, subject);
+  const result = JSON.parse(success(hosted("generate", [...single, ...target, "--changelog-json"], true))) as
+    { document: typeof document };
+  assert.deepEqual(result.document, document);
+});
+
+test("staged history accepts a repository-relative custom source and refuses a missing or invalid source before writing", async (t) => {
+  const source = "notes/RELEASES.md";
+  const { cwd, stage, history, hosted, standalone } = await fixture(t, source);
+  const target = ["--output", stage];
+  const options = [...windows, ...target];
+  for (const command of [
+    (extra: string[]) => standalone(...options, ...extra),
+    (extra: string[]) => hosted("generate", [...options, ...extra], true),
+    (extra: string[]) => hosted("export", [...single, ...target, ...extra], true),
+  ]) {
+    for (const invalid of [[], ["--history-path", "notes/missing.md"], ["--history-path", "notes"],
+      ["--history-path", "../missing.md"], ["--history-path", stage]]) {
+      const result = command(invalid);
+      assert.equal(result.status, 1, result.stdout);
+      assert.match(result.stderr, /MISSING_CHANGELOG_HISTORY|Cannot read changelog history/);
+      assert.match(result.stderr, /--history-path/);
+      assert.equal(existsSync(stage), false);
+    }
+  }
+
+  const seeded = "# Unrelated stage seed\n\n## [0.9.9]\n\nRemove this staged content.\n";
+  writeFileSync(stage, seeded);
+  const check = standalone(...options, "--history-path=" + source, "--check", "--json");
+  assert.equal(check.status, 1, check.stderr);
+  assert.ok(check.stdout, check.stderr);
+  const receipt = JSON.parse(check.stdout) as { regeneration_argv?: string[] };
+  assert.ok(receipt.regeneration_argv?.includes("--history-path=" + source));
+  assert.equal(readFileSync(stage, "utf8"), seeded);
+
+  for (const run of [standalone, (...args: string[]) => hosted("generate", args, true, join(cwd, "notes"))]) {
+    success(run(...options, "--history-path=" + source));
+    assert.deepEqual(readFileSync(stage), Buffer.from(full));
+  }
+  const rejected = standalone(...options, "--history-path=missing.md");
+  assert.equal(rejected.status, 1, rejected.stderr);
+  assert.deepEqual(readFileSync(stage), Buffer.from(full));
+  assert.equal(readFileSync(history, "utf8"), stale);
+});

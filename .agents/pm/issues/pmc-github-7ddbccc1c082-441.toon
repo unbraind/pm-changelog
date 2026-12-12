@@ -1,0 +1,45 @@
+id: pmc-github-7ddbccc1c082-441
+title: A staged --output silently drops published sections of item-less tagged releases (history is read from the output path)
+description: "GH issue #441: https://github.com/unbraind/pm-changelog/issues/441 · author @unbraind · created 2026-12-09T16:44:24Z · updated 2026-12-09T16:44:24Z"
+type: Issue
+pm_format_version: 4
+status: open
+priority: 2
+tags[2]: "gh:unbraind/pm-changelog#441","github_author:unbraind"
+created_at: "2026-12-09T16:44:24Z"
+updated_at: "2026-12-12T06:06:32.061Z"
+author: pm-github
+deferred_fields[3]{field,reason}:
+  acceptance_criteria,Imported from GitHub issue #441. Required fields can be filled after triage.
+  deadline,Imported from GitHub issue #441. Required fields can be filled after triage.
+  estimated_minutes,Imported from GitHub issue #441. Required fields can be filled after triage.
+comments[6]{created_at,author,text}:
+  "2026-12-12T04:53:14.900Z",codex-agent,"Tracing the publication path across hosted generate and export, standalone file and preview, and structured output. Comparing staged and in-place rendering on real Git tags before changing behavior."
+  "2026-12-12T04:58:07.515Z",codex-agent,"Real Git before the fix: the in-place render retained three published headings (hand-written, item-less and dependency-only); rendering to a temporary output lost all three. The new source resolver gives the tracked root changelog priority, supports --history-path for custom sources, and rejects tagged staging with no committed source. Tagged Markdown exports and structured dependencies share that source."
+  "2026-12-12T05:05:43.084Z",codex-agent,"Packed artifact smoke passed for one npm install and one Bun install. Each installed binary rendered to an external staging file, preserved the exact published bytes, and passed a strict check after the copy."
+  "2026-12-12T05:54:25.254Z",codex-agent,"Kept the hosted stdout projection contract and used the existing --check-preview path for staged file plans. Preserved explicit --no-dependency-updates through the shared Markdown plan, including already-published dependency subsections, while keeping the surrounding published text and fenced examples. The rebuilt npm and Bun consumers each passed stage, byte comparison, copy, check and opt-out."
+  "2026-12-12T06:06:21.254Z",codex-agent,"Disposable behavioral reverts rebuilt dist. Reading the output instead of the canonical source failed both staged-copy tests. Disabling the explicit dependency opt-out failed both staged-copy tests. Ignoring the custom path, allowing an unreadable history source, reconstructing an export instead of using its tag, and using the stage seed for regeneration each failed their focused test. The five retargeted pre-existing mutation checks had six expected failures in total and returned to passing after restoration."
+  "2026-12-12T06:06:24.718Z",codex-agent,"Local gates passed. The broad quick run recorded 1,313 passes and two compatibility findings across 1,315 tests, with zero skips. Both findings passed their revised-code reruns. The follow-up suite passed 154/154 and the real project wrapper recheck passed 1/1. The linked pm test passed all four staged-history tests. Typecheck, test compilation, lint, docstrings, duplication and package privacy scan passed. Packed npm and Bun consumers passed byte comparison, strict check after copy and explicit dependency opt-out."
+files[6]{path,scope}:
+  scripts/prove-itemless-pending-revert.ts,project
+  src/cli.ts,project
+  src/extension.ts,project
+  src/generator.ts,project
+  src/types.ts,project
+  test/staged-history.test.ts,project
+tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-concurrency=2 test/staged-history.test.ts,project,codex-agent,"2026-12-12T05:02:43.693Z",local_mutation,fix/staged-output-history-441
+docs[2]{path,scope}:
+  docs/usage.md,project
+  README.md,project
+github_close_reason: ""
+github_closed_at: ""
+github_created_at: "2026-12-09T16:44:24Z"
+github_link_only: false
+github_number: 441
+github_release: ""
+github_state: open
+github_state_reason: unspecified
+github_updated_at: "2026-12-09T16:44:24Z"
+github_url: "https://github.com/unbraind/pm-changelog/issues/441"
+body: "## Problem\n\nWhen `changelog generate` writes to a staging path, it silently drops the published sections of item-less tagged releases.\n\nSince #432, a tagged release section that no tracker item covers is kept from the committed history of the changelog file. Examples are a Dependabot-only cut and a hand-written pre-generator section such as `## [2026.5.5]`. The lookup reads `git show <base-or-tag>:<path>`, where `path` comes from `options.changelogPath`. The hosted `generate` and `export` set that to the resolved `--output` (`releaseOutputOptions` in `src/extension.ts`).\n\nA release pipeline that renders into a staging file and then copies it over `CHANGELOG.md` gives an output path with no git history. Every such section vanishes, with no warning. Seeding the staging file with the current `CHANGELOG.md` does not help, because only git history is read.\n\n## Reproduction (downstream `unbraind/pm-cli`, detached at `5f47f4764`)\n\nSame arguments both times: `--title Changelog --mode replace --all-release-tags --status closed --exclude-tag changelog-exclude --item-url-base … --release-version 2026.12.9 --date-from-version`.\n\n| `--output` | lines | `## 2026.12.8` | `## [2026.5.5]` |\n|---|---|---|---|\n| `CHANGELOG.md` (tracked) | 5186 | present | present |\n| `$TMP/changelog.md` | 5129 | missing | missing |\n\nThe result is the same with pm-changelog 2026.12.7, 2026.12.8 and 2026.12.9.\n\nDownstream, the pm-cli 2026.12.9 release cut dropped nine sections. The next PR's in-place `--check` then failed on drift: `sections changed: 9`, drift class `tracker_changed`.\n\n## Expected\n\nA staged render produces the same document as the in-place render of the file it will replace.\n\n## Proposal\n\n1. Add a hosted option, for example `--changelog-path <file>`, that names the committed changelog whose history the render keeps. It defaults to `--output`, so current behaviour is unchanged.\n2. When `--all-release-tags` (or any tagged window) applies, git is available, and the history file cannot be read at the base revision, emit a diagnostic instead of silently dropping tagged sections. This covers an output outside the work tree or never committed.\n\npm-cli is switching its release cut to render in place for now, so nothing is blocked on this."

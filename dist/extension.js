@@ -11,11 +11,12 @@ import { auditChangelogClaims, assertChangelogClaims, formatClaimAudit, parseCla
 import { countNonChangeClosures } from "./closure-policy.js";
 import { PENDING_ONLY_MESSAGE, PENDING_ONLY_REMEDY, canonicalRegenerationOptions, regenerationCommand, regenerationOptionsCarryCredentials } from "./check-drift.js";
 import { describeCheckDrift } from "./check-diagnostics.js";
-import { RENDERING_VERSION, PREVIOUS_RENDERING_VERSION, assertRequestedRelease, requestedReleaseSuppressed, MissingRequestedReleaseError, buildChangelogDocument, createChangelog, createChangelogSummary, explainChangelogSelection, formatSummaryLine, lintChangelogEntries, parseChangelogEntryFrom, mergeChangelog, resolveInstalledPmCommand, suggestSemver, writeChangelog } from "./generator.js";
+import { RENDERING_VERSION, PREVIOUS_RENDERING_VERSION, assertRequestedRelease, requestedReleaseSuppressed, MissingRequestedReleaseError, MissingChangelogHistoryError, resolveChangelogHistory, buildChangelogDocument, createChangelog, createChangelogExport, createChangelogSummary, explainChangelogSelection, formatSummaryLine, lintChangelogEntries, parseChangelogEntryFrom, mergeChangelog, resolveInstalledPmCommand, suggestSemver, writeChangelog } from "./generator.js";
 import { MissingTagHistoryError, StaleReleaseTagsError, resolveGenerationReleaseWindows, resolveReleaseContext, resolveReleaseTagWindowResolution, } from "./release-context.js";
 import { resolveGitReleaseHistory, resolveLateRecordedClosures } from "./release-membership.js";
 /** Flags with the same spelling and help in generate and export. */
 const releaseContextFlags = [
+    { long: "--history-path", value_name: "file", description: "Repository-relative committed changelog (default: CHANGELOG.md)" },
     { long: "--release-version", value_name: "version", description: "Release/version heading (default: Unreleased)" },
     { long: "--release-version-from-package", description: "Read release/version heading from nearest package.json" },
     { long: "--date", value_name: "date", description: "Unconditional release heading date override (recommended: YYYY-MM-DD)" },
@@ -41,7 +42,6 @@ function releaseOutputOptions(ctx, dependencyUpdates, releaseContext, untilOptio
         respectItemRelease: booleanOption(ctx.options, "respect-item-release", "respectItemRelease"),
         excludeTags: excludeTagsOption(ctx.options),
         dependencyUpdates,
-        changelogPath: resolve(stringOption(ctx.options, "output", "output") ?? "CHANGELOG.md"),
         gitCwd: ctx.pm_root,
         pendingRelease: Boolean(releaseContext.version && !releaseContext.releaseTag && (booleanOption(ctx.options, "since-previous-tag", "sincePreviousTag") || booleanOption(ctx.options, "until-release-tag", "untilReleaseTag"))),
         dependencySinceRef: releaseContext.previousTag,
@@ -222,7 +222,7 @@ export default defineExtension({
                 { long: "--include-empty", description: "Keep empty release sections; omit empty Unreleased" },
                 { long: "--include-links", description: "Include item URLs in generated entries (default: false)" },
                 ...itemLinkFlags.map((flag) => ({ ...flag })),
-                { long: "--dependency-updates", description: "Add Dependabot notes to every git window; default non-merge Dependabot notes for itemless pending windows, retained after tagging only when the output changelog at that tag contains the version heading" },
+                { long: "--dependency-updates", description: "Add Dependabot notes to every git window; default non-merge Dependabot notes for itemless pending windows, retained after tagging only when the history changelog at that tag contains the version heading" },
                 { long: "--no-dependency-updates", description: "Disable git notes including the itemless default" },
                 { long: "--no-pending-release", description: "Nothing is being released right now: suppress the pending release window for an untagged package version" },
                 { long: "--check-pending", description: "Strict file check including pending notes; implies --check" },
@@ -230,7 +230,8 @@ export default defineExtension({
                 { long: "--check", description: "Check released history; pending notes are advisory" },
             ],
             async run(ctx) {
-                const output = ctx.options["output"] ?? "CHANGELOG.md";
+                const explicitOutput = stringOption(ctx.options, "output", "output");
+                const output = explicitOutput ?? "CHANGELOG.md";
                 const checkPreview = booleanOption(ctx.options, "check-preview", "checkPreview");
                 const stdout = checkPreview || Boolean(ctx.options["stdout"]);
                 const checkPending = booleanOption(ctx.options, "check-pending", "checkPending");
@@ -351,6 +352,7 @@ export default defineExtension({
                     includeLinks: booleanOption(ctx.options, "include-links", "includeLinks"),
                     ...releaseOutputOptions(ctx, dependencyUpdates, releaseContext, untilOption),
                 };
+                withChangelogHistory(generationOptions, ctx.options, explicitOutput);
                 if (milestones) {
                     const history = resolveTrackerReleaseHistory(await readReleaseMilestones(new DirectoryReleaseMilestoneStore(ctx.pm_root)), items, generationOptions.statusRegistry);
                     Object.assign(generationOptions, history);
@@ -374,7 +376,7 @@ export default defineExtension({
                 const fullFileHistory = allReleaseTags && (!stdout || checkPreview) && !projectedOutput
                     && limitValue === undefined && generationOptions.sinceVersion === undefined;
                 if (!fullFileHistory && !requestedReleaseSuppressed(generationOptions)) {
-                    withRequestedReleaseDiagnostics(() => assertRequestedRelease(generationOptions));
+                    withRequestedReleaseDiagnostics(() => assertRequestedRelease(generationOptions, !projectedOutput && (!stdout || checkPreview)));
                 }
                 if (check) {
                     for (const warning of lintChangelogEntries(generationOptions))
@@ -577,7 +579,7 @@ export default defineExtension({
                 { long: "--include-links", description: "Include item URLs in generated entries (default: false)" },
                 { long: "--include-metadata", description: "Append compact item metadata (type/status/priority/release/milestone) to each entry" },
                 ...itemLinkFlags.map((flag) => ({ ...flag })),
-                { long: "--dependency-updates", description: "Add Dependabot notes to every git window; default non-merge Dependabot notes for itemless pending windows, retained after tagging only when the output changelog at that tag contains the version heading (not combinable with release or milestone grouping)" },
+                { long: "--dependency-updates", description: "Add Dependabot notes to every git window; default non-merge Dependabot notes for itemless pending windows, retained after tagging only when the history changelog at that tag contains the version heading (not combinable with release or milestone grouping)" },
                 { long: "--no-dependency-updates", description: "Disable git notes including the itemless default" },
             ],
         };
@@ -626,13 +628,12 @@ export default defineExtension({
                 includeMetadata: booleanOption(ctx.options, "include-metadata", "includeMetadata"),
                 ...releaseOutputOptions(ctx, dependencyUpdates, releaseContext, untilOption),
             };
-            const lateRecordedClosures = await resolveLateRecordedClosures({
-                ...generationOptions, changelogPath: resolve("CHANGELOG.md"),
-            }, ctx.pm_root);
-            Object.assign(generationOptions, { lateRecordedClosures });
-            withRequestedReleaseDiagnostics(() => assertRequestedRelease(generationOptions), "export");
-            const generated = createChangelog(generationOptions);
             const outputPath = stringOption(ctx.options, "output", "output");
+            withChangelogHistory(generationOptions, ctx.options, outputPath);
+            const lateRecordedClosures = await resolveLateRecordedClosures(generationOptions, ctx.pm_root);
+            Object.assign(generationOptions, { lateRecordedClosures });
+            withRequestedReleaseDiagnostics(() => assertRequestedRelease(generationOptions, true), "export");
+            const generated = createChangelogExport(generationOptions);
             if (format === "json") {
                 const payload = {
                     version: releaseContext.version ?? "Unreleased",
@@ -744,6 +745,17 @@ function withTagHistoryDiagnostics(resolve) {
             throw new PmCliError(error.message, EXIT_CODE.GENERIC_FAILURE);
         }
         throw error;
+    }
+}
+/** Resolve the shared publication source and preserve its refusal through the host boundary. */
+function withChangelogHistory(options, flags, output) {
+    try {
+        options.changelogPath = resolveChangelogHistory(options, stringOption(flags, "history-path", "historyPath"), output && resolve(output));
+    }
+    catch (error) {
+        if (!(error instanceof MissingChangelogHistoryError))
+            throw error;
+        throw new PmCliError(error.message, EXIT_CODE.GENERIC_FAILURE, { code: error.code, required: error.remedy });
     }
 }
 /** Preserve the typed release refusal and remedy across the host CLI boundary. */

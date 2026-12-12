@@ -133,6 +133,16 @@ export declare function resolveGithubOwnerRepo(itemUrlBase: string): {
     owner: string;
     repo: string;
 } | undefined;
+/** Tagged regeneration could not establish a committed changelog source. */
+export declare class MissingChangelogHistoryError extends Error {
+    /** Stable diagnostic shared by the standalone CLI and the pm host. */
+    readonly code = "MISSING_CHANGELOG_HISTORY";
+    /** Tell the caller how to select a committed custom changelog. */
+    readonly remedy = "Pass --history-path with the repository-relative path of the committed changelog.";
+    constructor(path: string);
+}
+/** Resolve history independently of the destination, allowing legacy in-place custom changelogs. */
+export declare function resolveChangelogHistory(options: GenerateChangelogOptions, requested: string | undefined, output: string | undefined): string;
 /** Render a changelog and return only its markdown. Convenience wrapper over
  * {@link createChangelog} for callers that do not need the selected sections. */
 export declare function generateChangelog(options: GenerateChangelogOptions): string;
@@ -160,7 +170,7 @@ export declare class MissingRequestedReleaseError extends Error {
  */
 export declare function requestedReleaseSuppressed(options: GenerateChangelogOptions): boolean;
 /** Validate before output or side effects, using the renderers' canonical selector. */
-export declare function assertRequestedRelease(options: GenerateChangelogOptions): void;
+export declare function assertRequestedRelease(options: GenerateChangelogOptions, allowPublished?: boolean): void;
 /**
  * OPT-IN (`--changelog-json`): build a structured representation of the
  * changelog (releases -> sections -> items) for downstream tooling. This is
@@ -228,6 +238,8 @@ export declare function resolveInstalledPmCommand(dependencies?: InstalledPmComm
 export declare function readPmItems(options?: ReadPmItemsOptions): PmItem[];
 /** Use opaque release blocks except in historical renderers and mutable milestone views. */
 export declare function preservesPublishedBlocks(options: GenerateChangelogOptions, renderingVersion?: RenderingVersion): boolean;
+/** Render a standalone export with the same published release bytes as a file write. */
+export declare function createChangelogExport(options: GenerateChangelogOptions): GeneratedChangelog;
 /** Test whether normal regeneration can produce the expected check output. */
 export declare function regenerationClearsCheck(existing: string, expected: string, options: WriteChangelogOptions): boolean;
 /** Update Unreleased and insert new releases while preserving published blocks.

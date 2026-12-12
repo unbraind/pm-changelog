@@ -150,6 +150,31 @@ same read-only check. `--stdout` takes precedence over `--check`. It exits
 `--all-release-tags --mode replace --output <file> --stdout` and full Markdown
 history, stdout previews the same file a write would generate.
 
+To stage a full tagged render before replacing the published file, choose the
+output destination independently of the committed history source.
+
+```bash
+stage_dir=$(mktemp -d)
+pm changelog generate --all-release-tags --mode replace --output "$stage_dir/CHANGELOG.md" &&
+  cp "$stage_dir/CHANGELOG.md" CHANGELOG.md
+```
+
+History defaults to `CHANGELOG.md` at the Git root. Pass `--history-path
+notes/RELEASES.md` to `generate`, `export`, or standalone `pm-changelog` for a
+different source. Repositories using a committed custom in-place output can
+keep using it when the canonical source is absent. A tagged staged render or
+an explicit history path must resolve to a file at the inherited base or one
+of the selected tags. A missing source fails with `MISSING_CHANGELOG_HISTORY`
+before any output file is written. The first in-place render to the canonical
+path can still bootstrap a changelog in a repository that has tags.
+
+Markdown writes and file previews recover published blocks from their tags.
+Use `--no-dependency-updates` to omit dependency subsections, including in
+published release blocks.
+Markdown and JSON exports use the same tagged blocks for the exported release.
+The structured `--changelog-json` document uses the same history source for
+dependency notes and represents tracker entries and dependency commits.
+
 The remedy is based on whether the writer can clear the check. When it can,
 the receipt includes a regeneration invocation built from parsed options with
 canonical flag names. When it preserves bytes that still fail the check, the
@@ -578,7 +603,8 @@ and its history untouched in the tracker. Both flags are reported by `--explain`
 
 | Option | Default | Description |
 |---|---:|---|
-| `--output <file>` | `CHANGELOG.md` | Output path |
+| `--output <file>` | `CHANGELOG.md` | Output destination |
+| `--history-path <file>` | `CHANGELOG.md` at the Git root | Repository-relative source of published release blocks |
 | `--stdout` | false | Print markdown instead of writing a file |
 | `--input <file>` | - | Read pm JSON from a file |
 | `--stdin` | false | Read pm JSON from stdin |
