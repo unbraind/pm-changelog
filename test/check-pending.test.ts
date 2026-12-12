@@ -527,7 +527,7 @@ test("replace checks and writes preserve published bytes across tracker edits", 
   }
 });
 
-test("referenced definitions inside Unreleased still protect released headings", (t) => {
+test("removing a pending definition used by a release heading still reports released drift", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "pm-shared-link-"));
   t.after(() => removeGitFixture(dir));
   const output = join(dir, "CHANGELOG.md");
@@ -543,15 +543,14 @@ test("referenced definitions inside Unreleased still protect released headings",
     const committed = addPending("[1.0.0]: /published\n\n[1.0.0]\n");
     writeFileSync(output, committed);
     const replaced = writeChangelog({ ...options, check: true });
-    const withDefinition = released.replace("# Changelog\n\n", "# Changelog\n\n[1.0.0]: /published\n\n");
-    assert.equal(replaced.markdown, placement === "before" ? withDefinition : withDefinition + "\n");
+    assert.equal(replaced.markdown, placement === "before" ? released : released + "\n");
     assert.equal(replaced.changed, true, placement);
     assert.equal(replaced.classification, undefined);
     assert.equal(readFileSync(output, "utf8"), committed);
 
     const unreleased = { id: "pending", status: "closed", title: "New pending work" };
     const prepended = writeChangelog({ ...options, items: [shipped, unreleased], mode: "prepend", check: true });
-    assert.match(prepended.markdown, /\[1\.0\.0\]: \/published/);
+    assert.doesNotMatch(prepended.markdown, /\[1\.0\.0\]:/u);
     assert.equal(prepended.changed, true, placement);
     assert.equal(prepended.classification, undefined);
     assert.equal(readFileSync(output, "utf8"), committed);

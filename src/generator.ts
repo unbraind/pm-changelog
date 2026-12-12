@@ -1,6 +1,6 @@
 import { fromMarkdown, type Options as MarkdownOptions } from "mdast-util-from-markdown";
 import { linkedMirror, linkedIssueFields, projectLinkedDeliveries, type DeliveryEntry } from "./linked-deliveries.ts";
-import { comparePendingDrift, copyDisplacedReferenceDefinitions, missingPublishedReferenceDefinitions,
+import { comparePendingDrift, externallyDefinedReleaseBlocks,
   preambleReferenceChanged, preparedReleaseHeading, releaseReferenceTargets,
   retainedReferenceDefinitions, type PendingDriftProjection, type ReleaseReferenceTargets } from "./check-drift.ts";
 import { isLineTerminator, isMarkdownWhitespace, sameChangelogText, trimMarkdownBlankLinesAtEnd } from "./line-endings.ts";
@@ -1170,13 +1170,15 @@ function planTaggedReleases(sections: ChangelogSection[], options: WriteChangelo
     const keys = new Set(headings.keys());
     const path = options.changelogPath ?? options.output;
     /** Read version blocks from a committed file without recomputing dates or prose. */
-    const committed = (revision: string) => {
+    const committed = (revision: string, fromTag = false) => {
       const markdown = readCommittedChangelog(options.gitCwd!, revision, path);
       if (markdown === undefined) return [];
       const blocks = changelogBlocks(markdown, renderingVersion, configuredTitleEnd(markdown, options.title, renderingVersion), keys);
-      if (!verifyTagged) return blocks;
-      const targets = releaseReferenceTargets(markdown, blocks, taggedFirst);
-      return blocks.map(block => ({ ...block, referenceTargets: targets.get(block.index) }));
+      if (!fromTag) return blocks.map(block => ({ ...block, referenceTargets: undefined }));
+      const external = externallyDefinedReleaseBlocks(markdown, blocks);
+      const targets = verifyTagged ? releaseReferenceTargets(markdown, blocks) : undefined;
+      return blocks.filter(block => !external.has(block.index))
+        .map(block => ({ ...block, referenceTargets: targets?.get(block.index) ?? new Map() }));
     };
     // The release's own tag records what shipped. Older tags with no notes
     // can still recover their historical section from the inherited file.
@@ -1186,7 +1188,7 @@ function planTaggedReleases(sections: ChangelogSection[], options: WriteChangelo
       const key = normalizeReleaseHeadingKey(heading);
       const tag = taggedByKey.get(key);
       if (!tag) continue;
-      const taggedBlock = () => committed(tag.releaseTag!).find(block => block.key === key);
+      const taggedBlock = () => committed(tag.releaseTag!, true).find(block => block.key === key);
       const block = taggedFirst
         ? taggedBlock() ?? base.get(key)
         : base.get(key) ?? taggedBlock();
@@ -2189,14 +2191,6 @@ function isEmptyUnreleasedBody(markdown: string): boolean {
   return trimmed === "" || trimmed === "No changes.";
 }
 
-/** Place definitions ahead of other preamble text and outside every release. */
-function insertPreambleReferenceDefinitions(preamble: string, definitions: readonly string[], ending: string, version: RenderingVersion): string {
-  const titleEnd = findMarkdownHeadings(preamble, "#", version)[0]?.end ?? 0;
-  const title = titleEnd ? preamble.slice(0, titleEnd) + ending.repeat(2) : "";
-  const references = definitions.map(definition => definition.replace(/\r\n|[\n\r]/gu, ending)).join(ending);
-  return title + references + ending.repeat(2) + trimMarkdownStart(preamble.slice(titleEnd), version);
-}
-
 /** Split once at release headings and merge new headings around the published
  * blocks. Refresh prepared notes while published blocks keep their order and bytes. */
 function updateChangelogBlocks(
@@ -2287,9 +2281,6 @@ function updateChangelogBlocks(
 
   const parts = [preamble];
   const planned = new Map<number, { heading: string; offset: number }>();
-  const skipped: [number, number][] = [];
-  if (mode === "replace" && !samePreamble) skipped.push([0, priorPreamble.length]);
-  else if (omittedPending) skipped.push([omittedPending.start, omittedPending.end]);
   const retainedSet = new Set(retained);
   let action: MergeChangelogResult["action"] = mode === "prepend" && !omittedPending
     && retained.length === previous.length ? "inserted" : "replaced";
@@ -2297,7 +2288,6 @@ function updateChangelogBlocks(
   const actualTargets = headings.size ? releaseReferenceTargets(existing, previous) : undefined;
   const generatedTargets = actualTargets && releaseReferenceTargets(generated, incoming);
   const referenceDrift: string[] = [];
-  const verifiedPreambleLabels = new Set<string>();
   const trailingAppendix = previous.findIndex(section => section.key === undefined);
   let index = 0;
   /** Attach one new block and its separator while keeping preceding parts intact. */
@@ -2316,10 +2306,7 @@ function updateChangelogBlocks(
     if (position === trailingAppendix) {
       while (index < additions.length) insert(true);
     }
-    if (!retainedSet.has(section)) {
-      skipped.push([section.index, section.end]);
-      continue;
-    }
+    if (!retainedSet.has(section)) continue;
     if (section.key !== undefined) {
       while (index < additions.length && precedes(additions[index]!.key!, section.key)) insert(true);
     }
@@ -2342,22 +2329,21 @@ function updateChangelogBlocks(
     const bodyMatches = sameChangelogText(trimMarkdownBlankLinesAtEnd(body), expectedBody);
     planned.set(parts.length, { heading: headingMatches ? section.heading : expected.heading, offset: 0 });
     if (headingMatches && bodyMatches) {
-      // Evaluate the checked file against the authoritative document before
-      // any write-side preservation can restore a shadowing definition.
-      if (tagged) {
-        const actual = actualTargets!.get(section.index);
-        const expectedTargets = published ? published.referenceTargets : generatedTargets!.get(expected.index);
-        if (preambleReferenceChanged(actual, expectedTargets)) referenceDrift.push(section.heading);
-        for (const [label, target] of actual ?? []) {
-          if (target.preamble) verifiedPreambleLabels.add(label);
-        }
-      }
+      // Inherited blocks can depend on definitions outside their own bytes.
+      // Compare destinations only for a usable tagged block or fresh render.
+      const expectedTargets = published ? published.referenceTargets : generatedTargets?.get(expected.index);
+      if (tagged && (expectedTargets || !published)
+        && preambleReferenceChanged(actualTargets!.get(section.index), expectedTargets)) referenceDrift.push(section.heading);
       parts.push(section.markdown);
     } else {
       action = "replaced";
-      const heading = headingMatches ? existingHeading : withFileEnding(generatedHeading);
-      parts.push(heading + (bodyMatches ? body
-        : withFileEnding(expectedBody) + ending.repeat(section.end === existing.length && index === additions.length ? 1 : 2)));
+      const hasNext = section.end !== existing.length || index < additions.length;
+      if (published?.referenceTargets) {
+        parts.push(expected.markdown + (hasNext ? separatorBeforeRelease(expected.markdown, ending) : ""));
+      } else {
+        const heading = headingMatches ? existingHeading : withFileEnding(generatedHeading);
+        parts.push(heading + (bodyMatches ? body : withFileEnding(expectedBody) + ending.repeat(hasNext ? 2 : 1)));
+      }
     }
   }
   if (index < additions.length) {
@@ -2371,27 +2357,6 @@ function updateChangelogBlocks(
     }
   }
   while (index < additions.length) insert(index + 1 < additions.length);
-  let displacedDefinitions: string[] = [];
-  if (mode === "replace" || skipped.length > 0) {
-    const definitions = copyDisplacedReferenceDefinitions(existing, skipped, parts.join(""), {
-      labels: verifiedPreambleLabels, candidateEnd: preamble.length,
-    });
-    if (definitions === undefined && preamble !== retainedPreamble) {
-      // Preserve definitions in place when case-folding protection is unavailable.
-      const priorTitle = findMarkdownHeadings(retainedPreamble, "#", version)[0];
-      const titleLine = generatedPreamble.split("\n", 1)[0]!;
-      parts[0] = priorTitle
-        ? retainedPreamble.slice(0, priorTitle.index) + titleLine + retainedPreamble.slice(priorTitle.end)
-        : titleLine + ending.repeat(2) + retainedPreamble;
-    } else if (definitions) displacedDefinitions = definitions;
-  }
-  const definitionPreamble = parts[0]!;
-  if (displacedDefinitions.length) parts[0] = insertPreambleReferenceDefinitions(definitionPreamble, displacedDefinitions, ending, version);
-  const missingDefinitions = missingPublishedReferenceDefinitions(parts.join(""),
-    Array.from(publishedBlocks.values(), block => block.referenceTargets));
-  if (missingDefinitions.length) {
-    parts[0] = insertPreambleReferenceDefinitions(definitionPreamble, [...displacedDefinitions, ...missingDefinitions], ending, version);
-  }
   const markdown = parts.join("");
   const emitted = new Map(findMarkdownHeadings(markdown, "##", version).map(match => [match.index, match.heading]));
   let offset = 0;

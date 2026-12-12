@@ -7,7 +7,7 @@ import test from "node:test";
 import { PmCliError, runCreate, runInit } from "@unbrained/pm-cli/sdk";
 import { activateExtensionForTest, runRegisteredCommandForTest } from "@unbrained/pm-cli/sdk/testing";
 import { describeCheckDrift } from "../src/check-diagnostics.ts";
-import { copyDisplacedReferenceDefinitions, missingPublishedReferenceDefinitions, preambleReferenceChanged, releaseReferenceTargets } from "../src/check-drift.ts";
+import { externallyDefinedReleaseBlocks, preambleReferenceChanged, releaseReferenceTargets } from "../src/check-drift.ts";
 import extension from "../src/extension.ts";
 import { createChangelog, writeChangelog, type ChangelogReleaseWindow } from "../src/index.ts";
 import { childEnvironment } from "./support/child-environment.ts";
@@ -116,7 +116,7 @@ test("tag-based file checks verify released bytes without checking pending notes
     { edit: "preamble definition destination changed", markdown: changedPreamble,
       flags: referenceFlags, namesRelease: true, check: failure, strict: failure },
     { edit: "preamble definition destination unchanged", markdown: samePreamble,
-      flags: referenceFlags, check: clean, strict: clean },
+      flags: referenceFlags, check: failure, strict: failure },
     { edit: "version changed", markdown: published.replace(version, "2026.12.2"), check: failure, strict: failure },
     { edit: "Unreleased only", markdown: published.replace(tagHeading, "## Unreleased\n\n- Pending notes\n\n" + tagHeading),
       check: pending, strict: failure },
@@ -240,45 +240,12 @@ test("tag-based file checks verify released bytes without checking pending notes
     }
   });
 
-  await t.test("ordinary replacement preserves a preamble destination used by a tagged release", () => {
+  await t.test("ordinary replacement drops a preamble shadow without moving a definition", () => {
     writeFileSync(output, changedPreamble);
-    assert.equal(full(referenceFlags), changedPreamble);
+    assert.equal(full(referenceFlags), referenceMarkdown);
   });
 
-  await t.test("committed preamble destinations remain authoritative for checks", async (rowTest) => {
-    const committed = withPreambleDefinition("published-correction");
-    writeFileSync(output, committed);
-    git("add", "CHANGELOG.md");
-    git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false",
-      "commit", "-m", "Record published reference destination");
 
-    for (const flag of ["--check", "--check-pending"]) {
-      await rowTest.test(flag, () => {
-        writeFileSync(output, committed);
-        const unchanged = cli([...referenceFlags, flag, "--json"]);
-        assert.equal(unchanged.status, 0, unchanged.stderr);
-
-        for (const markdown of [changedPreamble, referenceMarkdown]) {
-          writeFileSync(output, markdown);
-          const edited = cli([...referenceFlags, flag, "--json"]);
-          assert.equal(edited.status, 1, edited.stderr);
-          assert.deepEqual(JSON.parse(edited.stdout).drift.affected_sections, [tagHeading.slice(3)]);
-          assert.equal(readFileSync(output, "utf8"), markdown);
-        }
-      });
-    }
-
-    for (const flag of ["check", "check-pending"]) {
-      await rowTest.test(`pm host: ${flag}`, async () => {
-        writeFileSync(output, committed);
-        assert.equal((await host(undefined, { [flag]: true })).changed, false);
-        writeFileSync(output, changedPreamble);
-        await assert.rejects(() => host(undefined, { [flag]: true }), (error: unknown) =>
-          error instanceof PmCliError && error.exitCode === 1 && error.code === "tracker_changed");
-        assert.equal(readFileSync(output, "utf8"), changedPreamble);
-      });
-    }
-  });
 });
 
 test("the reference index follows first definitions across release boundaries", () => {
@@ -306,20 +273,15 @@ test("the reference index follows first definitions across release boundaries", 
   const occupied = Array.from({ length: 0x1900 }, (_, index) => String.fromCharCode(0xE000 + index)).join("");
   assert.equal(releaseReferenceTargets(markdown + "\n[guıde]: /dotless" + occupied + "\n", sections).size, 0);
 
-  const published = releaseReferenceTargets(markdown, sections, true);
-  assert.deepEqual(missingPublishedReferenceDefinitions("", published.values()), ["[GUIDE]: /first", "[local]: /release-local"]);
-  assert.deepEqual(missingPublishedReferenceDefinitions("[guide]: /edited\n", published.values()), ["[local]: /release-local"]);
-  assert.deepEqual(missingPublishedReferenceDefinitions("ı" + occupied, published.values()), []);
-  assert.deepEqual(missingPublishedReferenceDefinitions("", targets.values()), []);
-
-  // A candidate with the same winner already in the preamble needs no copy.
-  const current = "[guide]: /first\n\n- [guide]\n";
-  const candidatePreamble = "# Changelog\n\n[guide]: /first\n\n";
-  const skipped = [[0, current.indexOf("-")]] as const;
-  const equivalent = { labels: new Set(["guide"]), candidateEnd: candidatePreamble.length };
-  assert.deepEqual(copyDisplacedReferenceDefinitions(current, skipped, candidatePreamble + "- [guide]\n", equivalent), []);
-  const title = "# Changelog\n\n";
-  const candidate = title + "## 2.0.0\n\n- [guide]\n\n[guide]: /first\n";
-  assert.deepEqual(copyDisplacedReferenceDefinitions(current, skipped, candidate,
-    { ...equivalent, candidateEnd: title.length }), ["[guide]: /first"]);
+  assert.deepEqual(externallyDefinedReleaseBlocks(markdown, sections), new Set(sections.map(section => section.index)));
+  assert.equal(externallyDefinedReleaseBlocks(markdown, []).size, 0);
+  assert.deepEqual(externallyDefinedReleaseBlocks(markdown + "\n[guıde]: /dotless" + occupied + "\n", sections),
+    new Set(sections.map(section => section.index)));
+  const selfContained = "## 2.0.0\n\n- [Guide] and a literal `[external]`\n\n[guide]: /local\n";
+  const outside = "\n# Appendix\n\n[external]: /appendix\n";
+  const local = [{ index: 0, end: selfContained.length }];
+  assert.equal(externallyDefinedReleaseBlocks(selfContained + outside, local).size, 0);
+  assert.deepEqual(externallyDefinedReleaseBlocks(selfContained, [{ index: 0, end: selfContained.indexOf("/local") }]),
+    new Set([0]), "a definition crossing the boundary cannot come with the section");
+  assert.equal(externallyDefinedReleaseBlocks("## 2.0.0\n\n- [inline](/local)\n", local).size, 0);
 });

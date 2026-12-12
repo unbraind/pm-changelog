@@ -1,5 +1,7 @@
 import { normalizeLineEndings, sameChangelogText, trimMarkdownBlankLinesAtEnd } from "./line-endings.ts";
 import { fromMarkdown } from "mdast-util-from-markdown";
+import { gfmFootnoteFromMarkdown } from "mdast-util-gfm-footnote";
+import { gfmFootnote } from "micromark-extension-gfm-footnote";
 import * as pmSdk from "@unbrained/pm-cli/sdk";
 import type { Definition } from "mdast";
 import type { ChangelogOutputMode, ChangelogReleaseWindow } from "./types.ts";
@@ -51,54 +53,84 @@ function dotlessIMarker(markdown: string): string | undefined {
   return undefined;
 }
 
-/** Find the first definition of each retained link or image reference.
- * Parse the whole input so definitions in pending, nested, or later blocks can
- * still resolve retained text. Walk in source order so the skip cursor only
- * advances. */
+const FOOTNOTE_MARKDOWN = { extensions: [gfmFootnote()], mdastExtensions: [gfmFootnoteFromMarkdown()] };
+
+/** Walk Markdown in source order without treating code, HTML or escaped text as references. */
+function* referenceNodes(markdown: string, footnotes: boolean) {
+  const nodes = fromMarkdown(markdown, footnotes ? FOOTNOTE_MARKDOWN : undefined).children.reverse();
+  for (let node = nodes.pop(); node; node = nodes.pop()) {
+    if (node.type === "definition" || node.type === "footnoteDefinition" || node.type === "footnoteReference"
+      || node.type === "linkReference" || node.type === "imageReference") yield node;
+    if ("children" in node) {
+      for (let index = node.children.length - 1; index >= 0; index--) nodes.push(node.children[index]!);
+    }
+  }
+}
+
+/** Protect reference labels from CommonMark's case folding of dotless i. */
+function referenceSource(markdown: string) {
+  const marker = markdown.includes("ı") ? dotlessIMarker(markdown) : "";
+  if (marker === undefined) return undefined;
+  return { source: marker ? markdown.replaceAll("ı", marker) : markdown,
+    restore: (value: string): string => marker ? value.replaceAll(marker, "ı") : value };
+}
+
+/** Find the first definition of each retained link or image reference. */
 function referenceDefinitionsInUse(markdown: string, skipped: readonly (readonly [number, number])[],
   recordUse?: (identifier: string, offset: number) => void,
 ) {
-  const marker = markdown.includes("ı") ? dotlessIMarker(markdown) : "";
-  if (marker === undefined) return undefined;
-  const source = marker ? markdown.replaceAll("ı", marker) : markdown;
-  const sourceLabels = new WeakMap<Definition, string>();
-  const children = fromMarkdown(source, { mdastExtensions: [{ exit: {
-    /** Capture the source spelling without blockquote or list prefixes. */
-    definitionLabel(token) {
-      const definition = this.stack.at(-1) as Definition;
-      sourceLabels.set(definition, this.sliceSerialize(token));
-    },
-  } }] }).children;
-  const topLevel = new Set(children);
-  const nodes = children.reverse();
+  const input = referenceSource(markdown);
+  if (!input) return undefined;
   const firstDefinitions = new Map<string, Definition>();
   const retainedLabels = new Set<string>();
   let skipIndex = 0;
-  for (let node = nodes.pop(); node; node = nodes.pop()) {
-    if (node.type === "definition" && !firstDefinitions.has(node.identifier)) {
-      firstDefinitions.set(node.identifier, node);
-    }
+  for (const node of referenceNodes(input.source, false)) {
+    if (node.type === "definition" && !firstDefinitions.has(node.identifier)) firstDefinitions.set(node.identifier, node);
     if (node.type === "linkReference" || node.type === "imageReference") {
       const offset = node.position!.start.offset!;
       while (skipped[skipIndex] && skipped[skipIndex][1] <= offset) skipIndex++;
       if (!skipped[skipIndex] || offset < skipped[skipIndex][0]) retainedLabels.add(node.identifier);
       recordUse?.(node.identifier, offset);
     }
-    if ("children" in node) {
-      for (let index = node.children.length - 1; index >= 0; index--) nodes.push(node.children[index]!);
-    }
   }
-  /** Undo the case-folding protection in parsed values. */
-  const restore = (value: string): string => marker ? value.replaceAll(marker, "ı") : value;
-  return { definitions: [...retainedLabels].map(label => firstDefinitions.get(label)!), restore, topLevel, sourceLabels, firstDefinitions };
+  return { definitions: [...retainedLabels].map(label => firstDefinitions.get(label)!), restore: input.restore, firstDefinitions };
 }
 
-/** Effective destinations, their preamble origin, and optional reusable definitions. */
-export type ReleaseReferenceTargets = ReadonlyMap<string, { url: string; preamble: boolean; definition?: string }>;
+/** Identify tagged sections whose effective link, image or footnote definitions lie outside the section. */
+export function externallyDefinedReleaseBlocks(markdown: string, sections: readonly { index: number; end: number }[]): ReadonlySet<number> {
+  const external = new Set<number>();
+  if (!markdown.includes("]:") || !sections.length) return external;
+  const shift = Number(markdown.startsWith("\uFEFF"));
+  const input = referenceSource(markdown.slice(shift));
+  if (!input) return new Set(sections.map(section => section.index));
+  const definitions = new Map<string, { start: number; end: number }>();
+  const uses: { section: typeof sections[number]; label: string }[] = [];
+  let index = 0;
+  for (const node of referenceNodes(input.source, true)) {
+    const start = node.position!.start.offset! + shift;
+    const label = node.type === "footnoteDefinition" || node.type === "footnoteReference" ? "^" + node.identifier : ":" + node.identifier;
+    if (node.type === "definition" || node.type === "footnoteDefinition") {
+      if (!definitions.has(label)) definitions.set(label, { start, end: node.position!.end.offset! + shift });
+      continue;
+    }
+    while (sections[index] && start >= sections[index]!.end) index++;
+    const section = sections[index];
+    if (section && start >= section.index) uses.push({ section, label });
+  }
+  for (const { section, label } of uses) {
+    // The parser emits a reference only when a matching definition exists.
+    const definition = definitions.get(label)!;
+    if (definition.start < section.index || definition.end > section.end) external.add(section.index);
+  }
+  return external;
+}
+
+/** Effective destinations and whether their winning definitions come before the first release. */
+export type ReleaseReferenceTargets = ReadonlyMap<string, { url: string; preamble: boolean }>;
 
 /** Index reference destinations by section offset using the full document's
  * first definitions, not an isolated parse of the section or a write preview. */
-export function releaseReferenceTargets(markdown: string, sections: readonly { index: number; end: number }[], includeDefinitions = false):
+export function releaseReferenceTargets(markdown: string, sections: readonly { index: number; end: number }[]):
   ReadonlyMap<number, ReleaseReferenceTargets> {
   const targets = new Map<number, Map<string, { url: string; preamble: boolean }>>();
   if (!markdown.includes("]:") || !sections.length) return targets;
@@ -121,9 +153,7 @@ export function releaseReferenceTargets(markdown: string, sections: readonly { i
     targets.set(section, new Map([...labels].map(label => {
       const definition = parsed.firstDefinitions.get(label)!;
       return [parsed.restore(label), { url: parsed.restore(definition.url),
-        preamble: definition.position!.start.offset! + shift < preambleEnd,
-        ...(includeDefinitions && { definition: serializeReferenceDefinition(source, parsed, definition) }),
-      }];
+        preamble: definition.position!.start.offset! + shift < preambleEnd }];
     })));
   }
   return targets;
@@ -150,71 +180,6 @@ export function retainedReferenceDefinitions(markdown: string, pending: readonly
 /** Restore a parsed definition title without conflating an empty title with absence. */
 function restoreDefinitionTitle(title: string | null | undefined, restore: (value: string) => string): string | null {
   return title === null || title === undefined ? null : restore(title);
-}
-
-/** Serialize a restored title when the original definition had one. */
-function formatDefinitionTitle(title: string | null): string {
-  return title === null ? "" : ` "${escapeDefinitionValue(title)}"`;
-}
-
-/** Keep the parsed value of a definition when moving it out of a Markdown container. */
-function escapeDefinitionValue(value: string): string {
-  return value.replace(/[&<>"\\\t\r\n]/gu, character => `&#${character.charCodeAt(0)};`);
-}
-
-/** Copy top-level syntax and serialize definitions from nested Markdown containers. */
-function serializeReferenceDefinition(markdown: string, references: NonNullable<ReturnType<typeof referenceDefinitionsInUse>>, node: Definition): string {
-  const { restore, topLevel, sourceLabels } = references;
-  if (topLevel.has(node)) return markdown.slice(node.position!.start.offset!, node.position!.end.offset!);
-  const label = restore(sourceLabels.get(node)!).replace(/[ \t]*[\r\n]+[ \t\r\n]*/gu, " ");
-  const title = formatDefinitionTitle(restoreDefinitionTitle(node.title, restore));
-  return `${label}: <${escapeDefinitionValue(restore(node.url))}>${title}`;
-}
-
-/** Fill absent labels from published releases while preserving definitions already in the file. */
-export function missingPublishedReferenceDefinitions(
-  markdown: string, releases: Iterable<ReleaseReferenceTargets | undefined>,
-): string[] {
-  const missing = new Map<string, string>();
-  for (const references of releases) {
-    for (const [label, { definition }] of references ?? []) {
-      if (definition !== undefined && !missing.has(label)) missing.set(label, definition);
-    }
-  }
-  if (missing.size === 0) return [];
-  const existing = referenceDefinitionsInUse(markdown, []);
-  if (!existing) return [];
-  for (const label of existing.firstDefinitions.keys()) missing.delete(existing.restore(label));
-  return [...missing.values()];
-}
-
-/** Copy original winners when a replace would remove or shadow a definition
- * used by retained Markdown. Install these ahead of new definitions. An
- * already verified preamble winner may also be retained in a check preview
- * when its equivalent candidate is inside a release. */
-export function copyDisplacedReferenceDefinitions(
-  markdown: string, skipped: readonly (readonly [number, number])[], candidate: string,
-  equivalentPreamble: { labels: ReadonlySet<string>; candidateEnd: number },
-): string[] | undefined {
-  if (markdown === candidate || !markdown.includes("]:")) return [];
-  const references = referenceDefinitionsInUse(markdown, skipped);
-  if (!references || !references.definitions.length) return references && [];
-  const next = referenceDefinitionsInUse(candidate, []);
-  if (!next) return undefined;
-  const { definitions, restore } = references;
-  const candidates = new Map([...next.firstDefinitions].map(([label, node]) => [next.restore(label), node]));
-  return definitions
-    .filter(node => {
-      const other = candidates.get(restore(node.identifier));
-      return other === undefined || next.restore(other.url) !== restore(node.url)
-        || restoreDefinitionTitle(other.title, next.restore) !== restoreDefinitionTitle(node.title, restore)
-        // In a check, moving an equivalent winning definition out of the
-        // preamble is not a required repair for a verified release.
-        || (equivalentPreamble.labels.has(restore(node.identifier))
-          && other.position!.start.offset! >= equivalentPreamble.candidateEnd);
-    })
-    .sort((left, right) => left.position!.start.offset! - right.position!.start.offset!)
-    .map(node => serializeReferenceDefinition(markdown, references, node));
 }
 
 /** Canonicalize complete entry blocks within each heading-delimited section.

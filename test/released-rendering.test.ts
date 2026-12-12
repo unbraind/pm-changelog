@@ -75,36 +75,103 @@ test("file-targeted stdout and file check reuse the tagged section after a linke
   assert.equal(readFileSync(output, "utf8"), published);
 });
 
-test("restoring a tagged block restores its reference definitions and clears the next check", async (t) => {
-  const { cwd, pmRoot, output, git, commit } = await fixture(t);
-  await close(pmRoot, "published-guide", "Ship a guide", "2026-11-19T10:00:00Z", { release: RELEASE });
-  const title = "# Changelog\n\n";
-  const block = `${HEADING}\n\n### Fixed\n\n- Read [guide] and see ![diagram].\n`;
-  const guide = '[guide]: /shipped "Published guide"';
-  const diagram = "[diagram]: /diagram.svg";
-  writeFileSync(output, `${title}${guide}\n${diagram}\n[unused]: /unused\n\n${block}`);
-  commit(CUT, true);
-  git("tag", "--no-sign", `v${RELEASE}`);
+const TITLE = "# Changelog\n\n";
+const PRIOR_RELEASE = "2026.11.18";
+const PRIOR_HEADING = `## ${PRIOR_RELEASE} - 2026-11-18`;
 
-  const inherited = `${title}${diagram}\n\n${block.replace("[guide]", "the guide")}`;
-  writeFileSync(output, inherited);
-  commit("2026-11-20T09:00:00Z", true);
-  const { items } = await listAllComplete({ includeBody: true }, { pmRoot });
-  const options = { items, output, gitCwd: cwd, releaseWindows: resolveReleaseTagWindows({ cwd }), dependencyUpdates: false };
-  for (const mode of ["replace", "prepend"] as const) {
-    for (const [label, before] of [["edited block", inherited], ["titleless with missing definitions", block], ["missing block", title]] as const) {
+for (const scenario of [
+  {
+    name: "falls back when a tagged guide is defined in the preamble",
+    tagged: TITLE + "[guide]: /shipped\n\n" + HEADING + "\n\n- Read [guide].\n",
+    inherited: HEADING + "\n\n- Read the guide.\n",
+  },
+  {
+    name: "falls back for two tags sharing a guide label with different URLs",
+    priorTag: TITLE + "[guide]: /v1\n\n" + PRIOR_HEADING + "\n\n- Read the [first guide][guide].\n",
+    tagged: TITLE + "[guide]: /v2\n\n" + HEADING + "\n\n- Read the [second guide][guide].\n",
+    inherited: HEADING + "\n\n- Read the [second guide](/v2).\n\n" + PRIOR_HEADING + "\n\n- Read the [first guide](/v1).\n",
+  },
+  {
+    name: "replaces an edited guide without moving its definition to the preamble",
+    tagged: TITLE + HEADING + "\n\n- Read [guide].\n\n[guide]: /shipped\n",
+    edited: HEADING + "\n\n- Edited [guide].\n\n[guide]: /edited\n",
+  },
+  {
+    name: "restores a self-contained tagged block byte-for-byte",
+    tagged: TITLE + HEADING + "\n\n- Read [guide] and see ![label][diagram].  \n  More context.[^note]\n\n"
+      + "[guide]: </shipped> \"Published guide\"\n[diagram]: /picture.svg\n\n[^note]: A published footnote.\n",
+    edited: HEADING + "\n\n- Edited inline link and footnote.\n",
+  },
+  {
+    name: "falls back for a reference image defined in a different block",
+    tagged: TITLE + HEADING + "\n\n- See ![picture][diagram].\n\n# Appendix\n\n[diagram]: /picture.svg\n",
+    inherited: HEADING + "\n\n- See the diagram at its original location.\n",
+  },
+  {
+    name: "falls back for a footnote defined in a different block",
+    tagged: TITLE + HEADING + "\n\n- Read the note.[^note]\n\n# Appendix\n\n[^note]: A published footnote.\n",
+    inherited: HEADING + "\n\n- Read the note in place.\n",
+  },
+  {
+    name: "generates a release if its tag needs an outside definition and there is no inherited block",
+    tagged: TITLE + "[guide]: /shipped\n\n" + HEADING + "\n\n- Read [guide].\n",
+    inherited: "",
+  },
+]) {
+  test(scenario.name, async (t) => {
+    const { cwd, pmRoot, output, git, commit } = await fixture(t);
+    if (scenario.priorTag) {
+      await close(pmRoot, "prior-guide", "Ship an earlier guide", "2026-11-18T10:00:00Z", { release: PRIOR_RELEASE });
+      writeFileSync(output, scenario.priorTag);
+      commit("2026-11-18T12:00:00Z", true);
+      git("tag", "--no-sign", `v${PRIOR_RELEASE}`);
+    }
+    await close(pmRoot, "published-guide", "Ship a guide", "2026-11-19T10:00:00Z", { release: RELEASE });
+    writeFileSync(output, scenario.tagged);
+    commit(CUT, true);
+    git("tag", "--no-sign", `v${RELEASE}`);
+    const before = TITLE + (scenario.inherited ?? scenario.edited);
+    writeFileSync(output, before);
+    commit("2026-11-20T09:00:00Z", true);
+
+    const { items } = await listAllComplete({ includeBody: true }, { pmRoot });
+    const options = { items, output, gitCwd: cwd, releaseWindows: resolveReleaseTagWindows({ cwd }), dependencyUpdates: false };
+    for (const mode of ["replace", "prepend"] as const) {
       writeFileSync(output, before);
-      const written = writeChangelog({ ...options, mode });
-      const checked = writeChangelog({ ...options, mode, checkPending: true });
-      assert.equal(checked.changed, false, `${mode} must converge after restoring reference links to a ${label}`);
+      const opts = { ...options, mode };
+      const preview = writeChangelog({ ...opts, checkPending: true });
+      assert.equal(readFileSync(output, "utf8"), before, "preview is read-only");
+      const written = writeChangelog(opts);
+      assert.equal(written.markdown, preview.markdown, `${mode} preview and write agree`);
+      const checked = writeChangelog({ ...opts, checkPending: true });
+      assert.equal(checked.changed, false, `${mode} converges after writing`);
       assert.equal(checked.referenceDrift, undefined);
       assert.equal(checked.markdown, written.markdown);
-      assert.equal(written.markdown.slice(written.markdown.indexOf(HEADING)), block);
-      assert.ok(written.markdown.includes(guide));
-      assert.equal(written.markdown.split(diagram).length, 2, "Keep exactly one diagram definition");
-      assert.doesNotMatch(written.markdown, /\[unused\]:/u);
+      if (scenario.inherited === "") {
+        assert.match(written.markdown, /Ship a guide/u);
+        assert.doesNotMatch(written.markdown, /\[guide\]/u);
+      } else {
+        const expected = scenario.inherited === undefined ? scenario.tagged : TITLE + scenario.inherited;
+        assert.equal(written.markdown, expected, `${mode} selects the expected release bytes without copying definitions`);
+      }
     }
-  }
+  });
+}
+
+test("the previous renderer can recover a self-contained tag without an inherited block", async (t) => {
+  const { cwd, pmRoot, output, git, commit } = await fixture(t);
+  await close(pmRoot, "published-guide", "Ship a guide", "2026-11-19T10:00:00Z", { release: RELEASE });
+  const published = TITLE + HEADING + "\n\n- Read [guide].\n\n[guide]: /shipped\n";
+  writeFileSync(output, published);
+  commit(CUT, true);
+  git("tag", "--no-sign", `v${RELEASE}`);
+  writeFileSync(output, TITLE);
+  commit("2026-11-20T09:00:00Z", true);
+
+  const { items } = await listAllComplete({ includeBody: true }, { pmRoot });
+  const options = { items, output, gitCwd: cwd, releaseWindows: resolveReleaseTagWindows({ cwd }), dependencyUpdates: false };
+  assert.equal(writeChangelog(options, PREVIOUS_RENDERING_VERSION).markdown, published);
+  assert.equal(writeChangelog({ ...options, checkPending: true }, PREVIOUS_RENDERING_VERSION).changed, false);
 });
 
 test("closeout rewrites a generated tagged block when a reopened issue gains an upstream marker", async (t) => {

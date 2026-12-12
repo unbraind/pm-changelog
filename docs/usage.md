@@ -138,14 +138,12 @@ Unreleased and prepared untagged rows. `--check-pending` includes them.
 
 File-output checks (`--check` with `--output`, including its default
 `CHANGELOG.md`) exit **1** for a missing file or required changes to the file.
-Both modes use the writer's release matching and planned output. For tagged
-releases with a committed changelog block, the check compares the stored heading
-and body, including the date prepared for release even if the tag landed later.
-Fresh rendering is only a fallback when a tagged block was never recorded.
-A preamble definition that changes a tagged link's effective destination also
-fails the check and names the release, even if the release block itself is
-unchanged. Markdown uses the first definition for each label. Ordinary writes
-still preserve the effective definitions used by retained releases.
+Both modes use the writer's release matching and planned output. When the tag
+supplies a release block, the check compares its stored heading and body,
+including the date prepared for release even if the tag landed later. A
+preamble definition that changes a selected tagged link's effective destination
+also fails the check and names the release. Markdown uses the first definition
+for each label.
 Use `--check-pending` (SDK `checkPending: true`) to include pending notes in the
 same read-only check. `--stdout` takes precedence over `--check`. It exits
 **0** when generation succeeds and leaves the file untouched. With standalone
@@ -341,11 +339,11 @@ the remote read, not the existing Git-history requirement. A source tarball
 without a Git repository must omit `--all-release-tags` and use tracker-only
 generation or `--milestones`.
 
-For full file generation, writing and checking select released sections together.
-The block stored at each release tag takes precedence. Restoring a block also
-fills in any missing link definitions that its published text uses. When a tag has no block,
-a committed section from the inherited changelog may supply the published bytes.
-When neither has a block, both modes reconstruct the release from tracker evidence.
+Full file writes, checks, and previews use the same release selection. A block
+from a release tag is eligible only when its reference-style links, images, and
+footnotes resolve to definitions inside that block. Otherwise the inherited
+committed section takes precedence, with tracker reconstruction as the final
+fallback. The merge treats definitions as part of their containing block or preamble.
 
 On the next regeneration, callers' committed changelogs drop any legacy empty
 `Unreleased` / `No changes.` block. Prepend mode also removes a pending heading
