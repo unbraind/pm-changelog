@@ -32,6 +32,13 @@ async function fixture(t: TestContext) {
   return { cwd, pmRoot, output, git, commit, run };
 }
 
+/** Commit the edited changelog after the release cut, then build render options over every completed item. */
+async function afterCutOptions(f: Awaited<ReturnType<typeof fixture>>) {
+  f.commit("2026-11-20T09:00:00Z", true);
+  const { items } = await listAllComplete({ includeBody: true }, { pmRoot: f.pmRoot });
+  return { items, output: f.output, gitCwd: f.cwd, releaseWindows: resolveReleaseTagWindows({ cwd: f.cwd }), dependencyUpdates: false };
+}
+
 /** Record a native completed issue whose displayed completion need not be its recording time. */
 function close(pmRoot: string, id: string, title: string, completedAt: string, extra: Partial<Parameters<typeof runCreate>[0]> = {}) {
   return runCreate({ id, title, type: "Issue", status: "closed", closeReason: "Fixed", completedAt, createMode: "progressive", ...extra }, { path: pmRoot });
@@ -119,7 +126,8 @@ for (const scenario of [
   },
 ]) {
   test(scenario.name, async (t) => {
-    const { cwd, pmRoot, output, git, commit } = await fixture(t);
+    const f = await fixture(t);
+    const { pmRoot, output, git, commit } = f;
     if (scenario.priorTag) {
       await close(pmRoot, "prior-guide", "Ship an earlier guide", "2026-11-18T10:00:00Z", { release: PRIOR_RELEASE });
       writeFileSync(output, scenario.priorTag);
@@ -132,10 +140,7 @@ for (const scenario of [
     git("tag", "--no-sign", `v${RELEASE}`);
     const before = TITLE + (scenario.inherited ?? scenario.edited);
     writeFileSync(output, before);
-    commit("2026-11-20T09:00:00Z", true);
-
-    const { items } = await listAllComplete({ includeBody: true }, { pmRoot });
-    const options = { items, output, gitCwd: cwd, releaseWindows: resolveReleaseTagWindows({ cwd }), dependencyUpdates: false };
+    const options = await afterCutOptions(f);
     for (const mode of ["replace", "prepend"] as const) {
       writeFileSync(output, before);
       const opts = { ...options, mode };
@@ -159,17 +164,15 @@ for (const scenario of [
 }
 
 test("the previous renderer can recover a self-contained tag without an inherited block", async (t) => {
-  const { cwd, pmRoot, output, git, commit } = await fixture(t);
+  const f = await fixture(t);
+  const { pmRoot, output, git, commit } = f;
   await close(pmRoot, "published-guide", "Ship a guide", "2026-11-19T10:00:00Z", { release: RELEASE });
   const published = TITLE + HEADING + "\n\n- Read [guide].\n\n[guide]: /shipped\n";
   writeFileSync(output, published);
   commit(CUT, true);
   git("tag", "--no-sign", `v${RELEASE}`);
   writeFileSync(output, TITLE);
-  commit("2026-11-20T09:00:00Z", true);
-
-  const { items } = await listAllComplete({ includeBody: true }, { pmRoot });
-  const options = { items, output, gitCwd: cwd, releaseWindows: resolveReleaseTagWindows({ cwd }), dependencyUpdates: false };
+  const options = await afterCutOptions(f);
   assert.equal(writeChangelog(options, PREVIOUS_RENDERING_VERSION).markdown, published);
   assert.equal(writeChangelog({ ...options, checkPending: true }, PREVIOUS_RENDERING_VERSION).changed, false);
 });
