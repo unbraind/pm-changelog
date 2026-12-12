@@ -3,16 +3,21 @@ title: "Remote release-tag preflight: kill the SSH transport on timeout; fix the
 description: "GH issue #454: https://github.com/unbraind/pm-changelog/issues/454 · author @unbraind · created 2026-12-11T22:06:21Z · updated 2026-12-11T22:06:21Z"
 type: Issue
 pm_format_version: 4
-status: open
+status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#454","github_author:unbraind"
 created_at: "2026-12-11T22:06:21Z"
-updated_at: "2026-12-12T08:33:07.858Z"
+updated_at: "2026-12-12T09:33:35.174Z"
+closed_at: "2026-12-12T09:33:35.150Z"
+completed_at: "2026-12-12T09:33:35.150Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #454. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #454. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #454. Required fields can be filled after triage.
+resolution: Implemented and merged in #463 (278ced1).
+expected_result: The change described by this item is on main.
+actual_result: "Merged in #463 as 278ced1; checks successful at head 1846f95: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
 comments[3]{created_at,author,text}:
   "2026-12-12T08:27:42.337Z",codex-agent,Read the linked issue and inspected the shared Git preflight. Reproducing with a disposable GIT_SSH process tree and a real Git tag comparison.
   "2026-12-12T08:32:11.275Z",codex-agent,Real Git reproduced the timeout warning while the disposable GIT_SSH wrapper and its child still ran. Restoring only the original verifier made the process test fail on a live PID. Restoring only the usage text made the local-only versus remote-advertised refusal test fail its text assertion. The fixed POSIX verifier killed the whole group before warning. The Windows job runs the same fixture against taskkill /T /F.
@@ -25,6 +30,7 @@ tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   node --test --test-concurrency=2 test/remote-release-tags.test.ts,project,codex-agent,"2026-12-12T08:31:11.397Z",local_mutation,fix/release-followups-454-456-457
 docs[1]{path,scope}:
   docs/usage.md,project
+close_reason: "Delivered by #463 \"Fix release-tag preflight and retained changelog validation\" (merged as 278ced1). Checks successful at the PR head 1846f95: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
 github_close_reason: ""
 github_closed_at: ""
 github_created_at: "2026-12-11T22:06:21Z"
