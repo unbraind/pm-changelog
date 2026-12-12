@@ -18,7 +18,7 @@ for (const renderer of ["checkout", "built"] as const) {
     const cwd = gitFixtureDirectory(t, "pm-changelog-prepublish-");
     const pmRoot = join(cwd, ".agents/pm");
     const output = join(cwd, "CHANGELOG.md");
-    const env = childEnvironment({
+    const env = {
       PATH: process.env.PATH,
       SystemRoot: process.env.SystemRoot,
       HOME: cwd,
@@ -28,7 +28,7 @@ for (const renderer of ["checkout", "built"] as const) {
       GIT_CONFIG_GLOBAL: "/dev/null",
       GIT_CONFIG_NOSYSTEM: "1",
       ...fixtureGitIdentity,
-    });
+    };
     const git = textGitFixture(cwd, env);
     const version = "2026.11.30";
     await initTrackerFixture("publication", pmRoot);
@@ -63,7 +63,7 @@ for (const renderer of ["checkout", "built"] as const) {
     const executable = manager === "npm" && process.platform === "win32" ? "npm.cmd" : manager;
     /** Run the fixture manifest through the selected package manager. */
     const run = (script: string, ...args: string[]) => spawnSync(executable, ["run", script, ...args], {
-      cwd, env, encoding: "utf8", shell: executable === "npm.cmd",
+      cwd, env: childEnvironment(env), encoding: "utf8", shell: executable === "npm.cmd",
     });
     const generated = run("changelog:full");
     assert.equal(generated.status, 0, generated.stdout + generated.stderr);
