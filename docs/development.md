@@ -77,9 +77,10 @@ npm run changelog:full
 ```
 
 The project uses replace mode for full generation. `changelog:check` verifies
-the preamble and versioned sections. Changes confined to Unreleased can wait
-for release preparation. To verify the full output including pending work, run
-`npm run changelog:full -- --check-pending`.
+the preamble and versioned sections. It reports `pending_only` for changes
+confined to Unreleased or the body of an untagged prepared release. Run
+`npm run changelog:check:release` for the read-only check that also requires
+current pending notes.
 
 Both `changelog:full` and `release:notes` pass `--date-from-version`; keep that
 flag when editing either script or the release workflow. An untagged calendar

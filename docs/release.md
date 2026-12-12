@@ -30,7 +30,14 @@ The gate:
 - Ships the built runtime, manifest, README, CHANGELOG, and the explicitly listed
   user guides and examples in `package.json`. Certification, audit validation,
   and other internal records remain repository-only; links to them use GitHub.
-- Checks the versioned sections in `CHANGELOG.md`. After the package version bump, the new release section is included in this check.
+- Runs `changelog:check`, which verifies published sections and accepts
+  `pending_only` drift in Unreleased or the body of an untagged prepared release.
+
+Publishing from a checkout runs `prepublishOnly`. After `release:check` passes,
+it runs `npm run changelog:check:release` to validate links and require fresh
+notes in all sections, including an untagged prepared release. Both checks are
+read-only. If the strict check fails because the notes are stale, refresh them
+with `npm run changelog:full` and review the diff before retrying.
 
 The changelog check derives its release window from git tags, so release
 validation requires a checkout with full tag history. Both repository
