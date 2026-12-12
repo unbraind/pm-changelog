@@ -16,9 +16,9 @@ import { isNonChangeClosure, needsNeutralClosure, countNonChangeClosures, isDone
 import { builtinItemFolder, resolveItemFolder } from "./item-links.js";
 /** Rendering contract revision. Bump on every output-affecting change and retain
  * the preceding rules in this shared pipeline for exact check diagnostics. */
-export const RENDERING_VERSION = "2026.12.11-1";
-/** Previous output contract preserved inherited release blocks before consulting their tags. */
-export const PREVIOUS_RENDERING_VERSION = "2026.12.4";
+export const RENDERING_VERSION = "2026.12.12-1";
+/** Previous output contract could copy inherited blocks with outside definitions in replace mode. */
+export const PREVIOUS_RENDERING_VERSION = "2026.12.11-1";
 /** Dependabot's squash-merged subjects: a conventional-commit type, a `deps` or
  * `deps-dev` scope, and the `bump` verb (`build(deps-dev): bump jscpd from …`,
  * `chore(deps): bump the codeql-action group with 2 updates`). The type, scope
@@ -32,7 +32,8 @@ const LEGACY_DEPENDABOT_SUBJECT = /^[\w-]+\((?:deps|deps-dev)\): bump /;
 /** Retained output contracts in the same generator. Never remove older ordering
  * comparisons when advancing the current/previous Markdown rendering revisions. */
 export const RENDERING_PROFILES = {
-    "2026.12.11-1": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, changedIn: "2026.12.11-1" },
+    "2026.12.12-1": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, changedIn: "2026.12.12-1" },
+    "2026.12.11-1": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, changedIn: "2026.12.12-1" },
     "2026.12.4": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, changedIn: "2026.12.11-1" },
     "2026.11.29-1": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, changedIn: "2026.12.4" },
     "2026.11.29": { metadataFirst: false, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, changedIn: "2026.11.29-1" },
@@ -1076,7 +1077,8 @@ function planChangelogMerge(existing, generated, options, renderingVersion, chec
 }
 /** Select the same published bytes or fresh render for writing and checking. */
 function planTaggedReleases(sections, options, renderingVersion, checking) {
-    const taggedFirst = renderingVersion === RENDERING_VERSION;
+    const trackInheritedReferences = renderingVersion === RENDERING_VERSION;
+    const taggedFirst = trackInheritedReferences || renderingVersion === PREVIOUS_RENDERING_VERSION;
     const verifyTagged = taggedFirst || checking;
     const tagged = isInReleaseWindowMode(options)
         ? options.releaseWindows.filter(window => window.releaseTag && !window.pending
@@ -1105,12 +1107,15 @@ function planTaggedReleases(sections, options, renderingVersion, checking) {
             if (markdown === undefined)
                 return [];
             const blocks = changelogBlocks(markdown, renderingVersion, configuredTitleEnd(markdown, options.title, renderingVersion), keys);
-            if (!fromTag)
-                return blocks.map(block => ({ ...block, referenceTargets: undefined }));
-            const external = externallyDefinedReleaseBlocks(markdown, blocks);
-            const targets = verifyTagged ? releaseReferenceTargets(markdown, blocks) : undefined;
-            return blocks.filter(block => !external.has(block.index))
-                .map(block => ({ ...block, referenceTargets: targets?.get(block.index) ?? new Map() }));
+            // Replace and standalone export rebuild the preamble. Only prepend
+            // can carry forward an inherited section's outside definitions.
+            const needOwnDefinitions = fromTag || (trackInheritedReferences && options.mode !== "prepend");
+            const external = needOwnDefinitions ? externallyDefinedReleaseBlocks(markdown, blocks) : undefined;
+            const indexReferences = fromTag || trackInheritedReferences;
+            const targets = indexReferences && verifyTagged ? releaseReferenceTargets(markdown, blocks) : undefined;
+            return blocks.filter(block => !external?.has(block.index)).map(block => ({
+                ...block, fromTag, referenceTargets: indexReferences ? targets?.get(block.index) ?? new Map() : undefined,
+            }));
         };
         // The release's own tag records what shipped. Older tags with no notes
         // can still recover their historical section from the inherited file.
@@ -2231,8 +2236,8 @@ function updateChangelogBlocks(existing, generated, mode, title, version, prepar
         const bodyMatches = sameChangelogText(trimMarkdownBlankLinesAtEnd(body), expectedBody);
         planned.set(parts.length, { heading: headingMatches ? section.heading : expected.heading, offset: 0 });
         if (headingMatches && bodyMatches) {
-            // Inherited blocks can depend on definitions outside their own bytes.
-            // Compare destinations only for a usable tagged block or fresh render.
+            // Compare the effective preamble against the chosen committed document
+            // or, when using tracker notes, against the fresh render.
             const expectedTargets = published ? published.referenceTargets : generatedTargets?.get(expected.index);
             if (tagged && (expectedTargets || !published)
                 && preambleReferenceChanged(actualTargets.get(section.index), expectedTargets))
@@ -2242,7 +2247,7 @@ function updateChangelogBlocks(existing, generated, mode, title, version, prepar
         else {
             action = "replaced";
             const hasNext = section.end !== existing.length || index < additions.length;
-            if (published?.referenceTargets) {
+            if (published?.fromTag) {
                 parts.push(expected.markdown + (hasNext ? separatorBeforeRelease(expected.markdown, ending) : ""));
             }
             else {

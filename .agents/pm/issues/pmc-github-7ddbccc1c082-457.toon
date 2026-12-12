@@ -1,0 +1,40 @@
+id: pmc-github-7ddbccc1c082-457
+title: "Reference-scope follow-ups after #453: notice wording, inherited-block reference expectations, replace-mode definitions"
+description: "GH issue #457: https://github.com/unbraind/pm-changelog/issues/457 · author @unbraind · created 2026-12-12T01:45:52Z · updated 2026-12-12T01:45:52Z"
+type: Issue
+pm_format_version: 4
+status: open
+priority: 2
+tags[2]: "gh:unbraind/pm-changelog#457","github_author:unbraind"
+created_at: "2026-12-12T01:45:52Z"
+updated_at: "2026-12-12T08:40:28.855Z"
+author: pm-github
+deferred_fields[3]{field,reason}:
+  acceptance_criteria,Imported from GitHub issue #457. Required fields can be filled after triage.
+  deadline,Imported from GitHub issue #457. Required fields can be filled after triage.
+  estimated_minutes,Imported from GitHub issue #457. Required fields can be filled after triage.
+comments[3]{created_at,author,text}:
+  "2026-12-12T08:27:46.309Z",codex-agent,"Reproducing reference scope and preamble drift with committed tag, inherited, and working copies in real Git repositories."
+  "2026-12-12T08:36:41.682Z",codex-agent,"Real Git reproduced an unchanged prepend check after changing an inherited preamble destination, and replace emitted inherited references with their definitions removed. Replace and export now select only self-contained committed sections. Prepend checks compare against the inherited section as resolved in its full committed file. The renderer keeps the previous profile for check diagnostics."
+  "2026-12-12T08:40:24.859Z",codex-agent,"Selective reverts in a disposable copy failed independently: dropping inherited targets restored a false unchanged prepend check, removing the replace eligibility filter restored unresolved link, image and footnote references, and reverting only the self-contained notice failed the tag-fallback wording assertion. Restored linked tests passed 18 of 18, including write-then-check in both modes and the standalone JSON drift receipt. Direct built Node and Bun CLIs both passed a real-Git reconstruction and missing-link refusal smoke."
+files[4]{path,scope}:
+  scripts/project-changelog.ts,project
+  src/check-diagnostics.ts,project
+  src/generator.ts,project
+  test/released-rendering.test.ts,project
+tests[1]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-concurrency=2 test/released-rendering.test.ts,project,360,codex-agent,"2026-12-12T08:37:10.962Z",local_mutation,fix/release-followups-454-456-457
+docs[2]{path,scope}:
+  CHANGELOG.md,project
+  docs/usage.md,project
+github_close_reason: ""
+github_closed_at: ""
+github_created_at: "2026-12-12T01:45:52Z"
+github_link_only: false
+github_number: 457
+github_release: ""
+github_state: open
+github_state_reason: unspecified
+github_updated_at: "2026-12-12T01:45:52Z"
+github_url: "https://github.com/unbraind/pm-changelog/issues/457"
+body: "Follow-up to #453. CodeRabbit raised three Minor findings on head 681f73e, all in the reference-definition class. No fleet changelog uses reference-style definitions (a scan found 0 of 40 repos), so #453 merged on its one structural rule: a tagged block is restored only when its reference labels resolve inside the block. These edge cases are deferred here.\n\n1. **Notice wording** (`scripts/project-changelog.ts`). The new notice says tagged sections take precedence. Limit that to tagged sections whose reference definitions resolve inside the section, as `docs/usage.md` states. A section that relies on a preamble definition falls back to the inherited block (`src/generator.ts` ~1178-1195).\n2. **Inherited-block reference expectations** (`src/generator.ts` ~2335). Committed preamble `[guide]: /published`, working preamble `/edited`, prepend check. The tag uses the external definition and falls back to the inherited block. Its target expectations are dropped, so the check returns `changed:false` although the published link moved. Keep the inherited block's committed targets as the expectation.\n3. **Replace mode can drop definitions inherited blocks still use.** When the planner falls back to an inherited committed block that uses a preamble definition, replace mode writes the generated preamble without it. Either keep the definitions the retained blocks use, or refuse that fallback the same way the tag path does.\n\nEach needs a real-Git regression test (write-then-check in both modes)."

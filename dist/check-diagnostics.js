@@ -431,7 +431,7 @@ export function describeCheckDrift(committed, generated, options, parsed, invoca
         ? ` The generator's rendering changed in ${changedIn} (matches rendering profile ${comparedVersion})`
             + (guidance ? ", so this is a one-time regeneration after a pm-changelog upgrade." : ".")
         : drift.order_only ? " Entry order differs without proof of a rendering-version upgrade; a completed_at edit or manual reorder can cause this." : "";
-    const referenceExplanation = referenceDrift.length ? "\nPreamble reference definitions change tagged link destinations." : "";
+    const referenceExplanation = referenceDrift.length ? "\nPreamble reference definitions change published release link destinations." : "";
     const explanation = `${formatObservation(drift)}${referenceExplanation}\nDrift classification: ${classification}.${cause}`;
     const message = `${explanation}\n${remedy}`;
     const details = {

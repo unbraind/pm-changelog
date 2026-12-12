@@ -141,8 +141,8 @@ File-output checks (`--check` with `--output`, including its default
 Both modes use the writer's release matching and planned output. When the tag
 supplies a release block, the check compares its stored heading and body,
 including the date prepared for release even if the tag landed later. A
-preamble definition that changes a selected tagged link's effective destination
-also fails the check and names the release. Markdown uses the first definition
+preamble definition that changes the effective link destination in a selected
+tagged or inherited section also fails the check and names the release. Markdown uses the first definition
 for each label.
 Use `--check-pending` (SDK `checkPending: true`) to include pending notes in the
 same read-only check. `--stdout` takes precedence over `--check`. It exits
@@ -368,9 +368,11 @@ generation or `--milestones`.
 
 Full file writes, checks, and previews use the same release selection. A block
 from a release tag is eligible only when its reference-style links, images, and
-footnotes resolve to definitions inside that block. Otherwise the inherited
-committed section takes precedence, with tracker reconstruction as the final
-fallback. The merge treats definitions as part of their containing block or preamble.
+footnotes resolve to definitions inside that block. The inherited committed
+section is the next source. Replace mode and standalone exports require that
+section to be self-contained too. Prepend mode keeps the file's preamble and
+checks inherited link destinations against the committed file. When neither committed
+source supplies a usable section, regeneration reconstructs it from the tracker.
 
 On the next regeneration, callers' committed changelogs drop any legacy empty
 `Unreleased` / `No changes.` block. Prepend mode also removes a pending heading
