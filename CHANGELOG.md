@@ -8,7 +8,7 @@
 
 > Release note (issue 449): generation and checks with `--all-release-tags` now refuse with `release_tags_stale` when a release tag advertised by the configured remote (default `origin`) is missing locally or points at a different commit. Run `git fetch --tags --force origin` (or use your selected remote), or pass `--no-verify-remote-release-tags` to intentionally use local tags only. An unavailable remote warns and does not block generation or checks.
 
-> Release note (issue 451): writing and checking full tag history now use the same released sections. The section stored at the release tag takes precedence. For tags with no committed changelog section, regenerate to refresh reconstructed history after tracker corrections.
+> Release note (issue 451): writing and checking full tag history now use the same released sections. The section stored at the release tag takes precedence. Regeneration refreshes reconstructed history after tracker corrections only when neither committed source supplies a usable section.
 
 ## Unreleased
 

@@ -393,6 +393,8 @@ export interface WriteChangelogOptions extends GenerateChangelogOptions {
     check?: boolean;
     /** Strict read-only check including Unreleased and prepared release notes. */
     checkPending?: boolean;
+    /** Validate the final Markdown before writing it or returning the plan. */
+    validateMarkdown?: (markdown: string) => void;
 }
 /** What a write produced: the destination, the markdown, and whether anything
  * actually differed from what was already on disk. */

@@ -1397,6 +1397,7 @@ export function writeChangelog(options: WriteChangelogOptions, renderingVersion:
     : merged.action;
   const pendingOnly = options.check && !options.checkPending && changed && !merged.referenceDrift
     && acceptedPendingDrift(splitChangelogBom(destination).markdown, merged, options, renderingVersion);
+  options.validateMarkdown?.(markdown);
   if (!checking) {
     writeFileSync(output, markdown, "utf-8");
   }

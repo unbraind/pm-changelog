@@ -279,14 +279,16 @@ async function main(args = process.argv.slice(2)) {
         for (const warning of lintChangelogEntries(generationOptions))
             console.error(`Warning: ${warning}`);
     }
-    if (options.checkLinks) {
-        if (!options.itemUrlBase)
-            throw new Error("--check-links requires --item-url-base");
+    const linkBase = options.itemUrlBase;
+    if (options.checkLinks && !linkBase)
+        throw new Error("--check-links requires --item-url-base");
+    const validateMarkdown = options.checkLinks ? (markdown) => checkItemLinks(markdown, trackerRoot, linkBase) : undefined;
+    if (validateMarkdown && projectedOutput) {
         const generated = createChangelog(generationOptions);
         const markdown = options.mode === "prepend" && existsSync(outputPath)
             ? mergeChangelog(readFileSync(outputPath, "utf-8"), generated.markdown, { title: options.title }).markdown
             : generated.markdown;
-        checkItemLinks(markdown, trackerRoot, options.itemUrlBase);
+        validateMarkdown(markdown);
     }
     const selectionReport = options.explain ? explainChangelogSelection(generationOptions) : undefined;
     // OPT-IN (`--format json` without `--summary`): alias for the structured
@@ -351,6 +353,7 @@ async function main(args = process.argv.slice(2)) {
             mode: options.mode,
             check: options.check,
             checkPending: options.checkPending,
+            validateMarkdown,
         });
         const summary = buildSummary(options, result, outputPath, selectionReport);
         let driftMessage;
@@ -409,6 +412,7 @@ async function main(args = process.argv.slice(2)) {
     const merged = preview ?? (options.mode === "prepend"
         ? mergeChangelog(existing, generated.markdown, { title: options.title })
         : { markdown: generated.markdown, action: "replaced", changed: true });
+    validateMarkdown?.(merged.markdown);
     if (options.json) {
         const summary = buildSummary(options, {
             output: outputPath,

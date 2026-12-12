@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
 import test, { type TestContext } from "node:test";
 import { listAllComplete, runCreate, runInit, runUpdate, schemaAddField } from "@unbrained/pm-cli/sdk";
 import { resolveReleaseTagWindows, writeChangelog } from "../src/index.ts";
@@ -245,3 +245,61 @@ test("write then strict check converges for generated trackers and tag sets", as
     }
   }
 });
+
+test("full-file link checks validate the retained tag before writing or emitting anything", async (t) => {
+  const f = await fixture(t);
+  const { item } = await close(f.pmRoot, "linked-guide", "Ship a guide", "2026-11-19T10:00:00Z", { release: RELEASE });
+  const base = "https://example.invalid/items";
+  const working = TITLE + "Working file.\n";
+  const flags = ["--output=CHANGELOG.md", "--check-links", `--item-url-base=${base}`];
+  for (const exists of [false, true]) {
+    const target = exists ? item.id : "absent-preview-item";
+    const published = TITLE + HEADING + `\n\n- Read [the guide](${base}/issues/${target}.toon).\n`;
+    writeFileSync(f.output, published);
+    f.commit(CUT, true);
+    f.git("tag", "--no-sign", "-f", `v${RELEASE}`);
+    writeFileSync(f.output, working);
+    for (const outputArgs of [["--stdout"], ["--stdout", "--json"], ["--check-preview", "--mode=prepend"], ["--check"], []]) {
+      const result = f.run(...flags, ...outputArgs);
+      const isWrite = outputArgs.length === 0;
+      if (exists) {
+        const checking = outputArgs.includes("--check");
+        assert.equal(result.status, checking ? 1 : 0, result.stderr);
+        assert.doesNotMatch(result.stderr, /no tracker file/u);
+        if (outputArgs.includes("--json")) assert.equal(JSON.parse(result.stdout).markdown, published);
+        else if (!checking && !isWrite) assert.match(result.stdout, /Read \[the guide\]/u);
+      } else {
+        assert.equal(result.status, 1, result.stdout);
+        assert.match(result.stderr, /no tracker file.*absent-preview-item|absent-preview-item.*no tracker file/su);
+        assert.equal(result.stdout, "");
+      }
+      assert.equal(readFileSync(f.output, "utf8"), exists && isWrite ? published : working);
+    }
+  }
+});
+
+for (const source of ["inherited", "tracker", "tag"] as const) {
+  test(`project regeneration advice matches the ${source} release source`, async (t) => {
+    const f = await fixture(t);
+    writeFileSync(join(f.cwd, "package.json"), JSON.stringify({ name: "release-fixture", version: RELEASE }));
+    await close(f.pmRoot, "corrected-history", "Old title", "2026-11-19T10:00:00Z", { release: RELEASE });
+    const inherited = TITLE + HEADING + "\n\n- Published title.\n";
+    const outsideReference = TITLE + "[guide]: /outside\n\n" + HEADING + "\n\n- Read [guide].\n";
+    if (source !== "inherited") writeFileSync(f.output, source === "tag" ? inherited : outsideReference);
+    f.commit(CUT, source !== "inherited");
+    f.git("tag", "--no-sign", `v${RELEASE}`);
+    await runUpdate("corrected-history", { title: "Corrected title" }, { path: f.pmRoot });
+    if (source === "inherited") writeFileSync(f.output, inherited);
+    if (source === "tracker") writeFileSync(f.output, TITLE);
+    f.commit("2026-11-20T09:00:00Z", true);
+
+    const root = resolve(".");
+    const script = relative(f.cwd, join(root, "scripts/project-changelog.ts"));
+    const result = runNodeFixture([script, "--no-dependency-updates", "--pm-bin", join(root, "node_modules/.bin/pm")],
+      f.cwd, fixtureEnvironment());
+    assert.equal(result.status, 0, result.stderr);
+    const markdown = readFileSync(f.output, "utf8");
+    assert.match(markdown, source === "tracker" ? /Corrected title/u : /Published title/u);
+    assert.match(markdown, /when neither committed source supplies a usable section/u);
+  });
+}

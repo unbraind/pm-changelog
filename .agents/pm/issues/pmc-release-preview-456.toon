@@ -2,15 +2,28 @@ id: pmc-release-preview-456
 title: Clarify release regeneration advice and validate the full-file changelog preview
 description: Follow-up from PR #453. Scope both reproduced Minor findings in scripts/project-changelog.ts and src/cli.ts. The release notice should limit tracker reconstruction to sections absent from both eligible committed sources. Full-file stdout with --check-links should validate the planned Markdown before emission.
 type: Issue
+pm_format_version: 2
 status: open
 priority: 2
 tags[1]: "gh:unbraind/pm-changelog#456"
 created_at: "2026-12-11T23:30:22.171Z"
-updated_at: "2026-12-11T23:30:25.613Z"
+updated_at: "2026-12-12T08:38:27.871Z"
 author: codex-agent
-files[2]{path,scope}:
+comments[4]{created_at,author,text}:
+  "2026-12-12T08:27:44.112Z",codex-agent,"Tracing the standalone Markdown plan through stdout, writes, checks, and structured summaries. Reproducing against a tagged file and an inherited release in real Git trackers."
+  "2026-12-12T08:32:33.869Z",codex-agent,"Real Git reproduced a successful full-file stdout preview containing an absent retained tracker target. Reverting only the CLI path restored that failure. Reverting only the project notice failed all three Git-backed source cases: inherited, tagged, and tracker reconstruction. Fixed outputs are validated before emission or file mutation; valid retained links pass."
+  "2026-12-12T08:36:07.929Z",codex-agent,All four focused Git-backed preview and regeneration cases passed. The first run of the broader linked command reached its default two-minute timeout with 23 passing cases and no assertion failures. Retrying with a six-minute deadline.
+  "2026-12-12T08:38:27.826Z",codex-agent,"The six-minute retry passed 24 linked tests. Separately removing only the writer validation callback failed the real-Git test during file checking, with the preview validation still in place."
+files[4]{path,scope}:
   scripts/project-changelog.ts,project
   src/cli.ts,project
+  src/generator.ts,project
+  src/types.ts,project
+tests[1]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref},updated_by,updated_at}:
+  node --test --test-concurrency=2 test/released-rendering.test.ts test/item-links.test.ts,project,360,codex-agent,"2026-12-12T08:31:45.114Z",local_mutation,fix/release-followups-454-456-457,codex-agent,"2026-12-12T08:38:25.944Z"
+docs[2]{path,scope}:
+  CHANGELOG.md,project
+  docs/usage.md,project
 github_number: 456
 github_url: "https://github.com/unbraind/pm-changelog/issues/456"
 body: ""

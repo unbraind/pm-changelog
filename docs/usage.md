@@ -858,9 +858,9 @@ Unknown custom types without folder metadata fail with a diagnostic instead of
 emitting a guessed link. JSON input can carry `itemFolder` on each custom row.
 
 Use `--check-links` together with `--item-url-base` to verify every emitted
-tracker link points to an existing file inside the pm root. It also checks
-retained history in prepend mode, rejects paths and symlinks outside the root,
-and fails before writing output. The package's `changelog:check` runs this check.
+tracker link points to an existing file inside the pm root. File writes, checks,
+and previews include the links in retained release sections. Validation rejects
+paths and symlinks outside the root and runs before output. The package's `changelog:check` runs this check.
 Public GitHub issue references and neutral labels have no tracker links to check.
 The exported `checkItemLinks(markdown, pmRoot, itemUrlBase)` performs the same
 validation for programmatic consumers.
