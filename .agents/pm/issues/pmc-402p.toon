@@ -1,0 +1,19 @@
+id: pmc-402p
+title: Roll the release workflow pin back to PM Ops 2026.11.27 until the planner accepts this repository's changelog hooks
+description: "Dependabot #461 moved the Daily Release caller to PM Ops 2026.12.09. Its release planner refuses changelog:full (ambiguous --dependency-updates), and 2026.12.10+ still refuses changelog:check (ambiguous --check-links), so the 2026-12-12 preparation failed with release_hook_unsupported_construct. PM Ops 2026.11.27 prepared and published 2026.12.11."
+type: Issue
+pm_format_version: 4
+status: open
+priority: 1
+tags[3]: ci,pm-ops,release
+created_at: "2026-12-12T09:56:10.335Z"
+updated_at: "2026-12-12T09:56:10.335Z"
+assignee: orchestrator
+author: orchestrator
+acceptance_criteria: "Daily Release prepares and publishes from main with the unchanged changelog:full and changelog:check hooks; the caller pins the PM Ops 2026.11.27 commit e5c9fd92 by full SHA."
+deferred_fields[2]{field,reason}:
+  deadline,Short operational rollback; no deadline or estimate applies
+  estimated_minutes,Short operational rollback; no deadline or estimate applies
+files[1]{path,scope,note}:
+  .github/workflows/release.yml,project,Daily Release caller pinned to PM Ops 2026.11.27 (e5c9fd92)
+body: "Temporary rollback of one reusable-workflow pin. The lasting fix belongs in the PM Ops release planner, which must accept PM Changelog's real boolean switches. Once a PM Ops release carries that fix, the caller pin moves forward again."
