@@ -7,13 +7,13 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#441","github_author:unbraind"
 created_at: "2026-12-09T16:44:24Z"
-updated_at: "2026-12-12T06:50:52.393Z"
+updated_at: "2026-12-12T07:19:41.550Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #441. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #441. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #441. Required fields can be filled after triage.
-comments[10]{created_at,author,text}:
+comments[12]{created_at,author,text}:
   "2026-12-12T04:53:14.900Z",codex-agent,"Tracing the publication path across hosted generate and export, standalone file and preview, and structured output. Comparing staged and in-place rendering on real Git tags before changing behavior."
   "2026-12-12T04:58:07.515Z",codex-agent,"Real Git before the fix: the in-place render retained three published headings (hand-written, item-less and dependency-only); rendering to a temporary output lost all three. The new source resolver gives the tracked root changelog priority, supports --history-path for custom sources, and rejects tagged staging with no committed source. Tagged Markdown exports and structured dependencies share that source."
   "2026-12-12T05:05:43.084Z",codex-agent,"Packed artifact smoke passed for one npm install and one Bun install. Each installed binary rendered to an external staging file, preserved the exact published bytes, and passed a strict check after the copy."
@@ -24,6 +24,8 @@ comments[10]{created_at,author,text}:
   "2026-12-12T06:31:16.908Z",codex-agent,"Follow-up local gates passed. The directory-alias reproduction failed before the fix and succeeded afterward. Two isolated reverts independently restored the alias bootstrap refusal and the failed tagged read. The focused set passed 156/156 including the CRLF packed proof, and the linked test passed 5/5. The first Node 26 run passed 1,589/1,589 tests and reported missing source coverage for the hosted history error. The real source registration now asserts the typed refusal. Its focused test passed 1/1 and reverting the shared host translation failed 1/1. Thresholds remain unchanged. https://github.com/unbraind/pm-changelog/actions/runs/48940048410/job/150522541618"
   "2026-12-12T06:47:34.384Z",codex-agent,"Windows portability, Node 22 and CodeQL passed on d24684e. The Node 26 suite passed all 1,590 tests and measured 100 percent line and function coverage. Branch coverage remained at 99.92 percent. Adding real Git source-entry coverage for missing and aliased paths and the explicit dependency opt-out. https://github.com/unbraind/pm-changelog/actions/runs/48942245484/job/150529733813"
   "2026-12-12T06:50:48.570Z",codex-agent,"Source coverage follow-up passed the five tracker-linked real Git regressions plus both final staged-copy reruns. The source assertions exercise missing directories and invalid history files, an in-place alias bootstrap, exact staging actions and regeneration guidance, and the explicit dependency opt-out through the SDK and hosted export. Production code and coverage thresholds are unchanged in this follow-up."
+  "2026-12-12T07:18:14.382Z",codex-agent,"On 36bbbd0, Windows, Node 22, CodeQL, and Semgrep passed. Node 26 passed 1,590/1,590 tests and reached 100 percent line and function coverage and 99.98 percent branch coverage. Adding direct source-host checks for an inferred staged destination with no committed changelog and for the linked destination after committing the canonical changelog. https://github.com/unbraind/pm-changelog/actions/runs/48943994043/job/150535383963"
+  "2026-12-12T07:19:38.373Z",codex-agent,The inferred-source refusal and directory-alias regressions passed 2/2. The final source-host check also passed 1/1 after committing the canonical changelog and checking it through the alias. This follow-up adds source-entry assertions and leaves the runtime implementation and thresholds unchanged.
 files[6]{path,scope}:
   scripts/prove-itemless-pending-revert.ts,project
   src/cli.ts,project

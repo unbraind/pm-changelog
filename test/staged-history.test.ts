@@ -52,7 +52,7 @@ async function fixture(t: TestContext, source = "CHANGELOG.md") {
   const hosted = (command: string, args: string[], json = false, runFrom = cwd) =>
     runNodeFixture([resolve("node_modules/@unbrained/pm-cli/dist/cli.js"),
       "--path", pmRoot, ...(json ? ["--json"] : []), "changelog", command, ...args], runFrom, vars);
-  return { cwd, pmRoot, stage, history, standalone, hosted };
+  return { cwd, pmRoot, stage, history, standalone, hosted, git, vars };
 }
 
 /** Assert that a real command completed, returning its protocol payload. */
@@ -156,10 +156,11 @@ test("staged history accepts a repository-relative custom source and refuses a m
   const source = "notes/RELEASES.md";
   const { cwd, pmRoot, stage, history, hosted, standalone } = await fixture(t, source);
   const { commands } = await activateChangelogFixture(extension);
-  for (const invalid of ["notes/missing.md", "absent/missing.md", "notes", ".", "..", "../missing.md"]) {
+  for (const invalid of [undefined, "notes/missing.md", "absent/missing.md", "notes", ".", "..", "../missing.md"]) {
     await assert.rejects(runRegisteredCommandForTest(commands, {
       command: "changelog generate", pmRoot,
-      options: { "all-release-tags": true, "no-verify-remote-release-tags": true, "history-path": invalid, output: stage },
+      options: { "all-release-tags": true, "no-verify-remote-release-tags": true,
+        "history-path": invalid, output: stage },
     }), (error: unknown) => error instanceof PmCliError && error.context?.code === "MISSING_CHANGELOG_HISTORY");
     assert.equal(existsSync(stage), false);
   }
@@ -202,7 +203,7 @@ test("staged history accepts a repository-relative custom source and refuses a m
 
 
 test("staged history permits an in-place bootstrap through a directory alias", async (t) => {
-  const { cwd, pmRoot, stage, standalone } = await fixture(t, "notes/RELEASES.md");
+  const { cwd, pmRoot, stage, standalone, git, vars } = await fixture(t, "notes/RELEASES.md");
   const alias = join(dirname(stage), "checkout");
   symlinkSync(cwd, alias, "junction");
 
@@ -219,6 +220,23 @@ test("staged history permits an in-place bootstrap through a directory alias", a
   assert.equal(refused.status, 1, refused.stderr);
   assert.match(refused.stderr, /MISSING_CHANGELOG_HISTORY/);
 
+  await assert.rejects(runRegisteredCommandForTest(commands, {
+    command: "changelog generate", pmRoot,
+    options: { "all-release-tags": true, "no-verify-remote-release-tags": true, output: stage },
+  }), (error: unknown) => error instanceof PmCliError && error.context?.code === "MISSING_CHANGELOG_HISTORY");
+  assert.equal(existsSync(stage), false);
+
   success(standalone(...windows, "--pm-cwd", alias, "--output", stage, "--history-path=notes/RELEASES.md"));
   assert.deepEqual(readFileSync(stage), Buffer.from(full));
+
+  copyFileSync(stage, join(cwd, "CHANGELOG.md"));
+  git("add", "CHANGELOG.md");
+  commitDatedFixture(cwd, vars, "2026-10-05T12:00:00Z", "Record the canonical changelog");
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
+  const checked = await runRegisteredCommandForTest(commands, {
+    command: "changelog generate", pmRoot,
+    options: { "all-release-tags": true, "no-verify-remote-release-tags": true, "check-pending": true, output },
+  });
+  assert.equal((checked.result as { changed: boolean }).changed, false);
+  assert.deepEqual(readFileSync(output), Buffer.from(full));
 });
