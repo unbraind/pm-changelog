@@ -14,6 +14,9 @@
 
 ### Fixed
 
+- Clarify release regeneration advice and validate the full-file changelog preview ([pmc-release-preview-456](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-release-preview-456.toon))
+- Reference-scope follow-ups after \#453: notice wording, inherited-block reference expectations, replace-mode definitions ([pmc-github-7ddbccc1c082-457](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-457.toon))
+- Remote release-tag preflight: kill the SSH transport on timeout; fix the docs wording of the refusal condition ([pmc-github-7ddbccc1c082-454](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-454.toon))
 - A staged --output silently drops published sections of item-less tagged releases (history is read from the output path) ([pmc-github-7ddbccc1c082-441](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-441.toon))
 - Render released sections identically in write and check modes ([pmc-released-rendering-451](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-released-rendering-451.toon))
 - Refuse changelog generation and checks when local release tags are stale ([pmc-stale-release-tags-449](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-stale-release-tags-449.toon))

@@ -3,12 +3,17 @@ title: Clarify release regeneration advice and validate the full-file changelog 
 description: Follow-up from PR #453. Scope both reproduced Minor findings in scripts/project-changelog.ts and src/cli.ts. The release notice should limit tracker reconstruction to sections absent from both eligible committed sources. Full-file stdout with --check-links should validate the planned Markdown before emission.
 type: Issue
 pm_format_version: 2
-status: open
+status: closed
 priority: 2
 tags[1]: "gh:unbraind/pm-changelog#456"
 created_at: "2026-12-11T23:30:22.171Z"
-updated_at: "2026-12-12T08:38:27.871Z"
+updated_at: "2026-12-12T09:33:45.875Z"
+closed_at: "2026-12-12T09:33:45.785Z"
+completed_at: "2026-12-12T09:33:45.785Z"
 author: codex-agent
+resolution: Implemented and merged in #463 (278ced1).
+expected_result: The change described by this item is on main.
+actual_result: "Merged in #463 as 278ced1; checks successful at head 1846f95: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
 comments[4]{created_at,author,text}:
   "2026-12-12T08:27:44.112Z",codex-agent,"Tracing the standalone Markdown plan through stdout, writes, checks, and structured summaries. Reproducing against a tagged file and an inherited release in real Git trackers."
   "2026-12-12T08:32:33.869Z",codex-agent,"Real Git reproduced a successful full-file stdout preview containing an absent retained tracker target. Reverting only the CLI path restored that failure. Reverting only the project notice failed all three Git-backed source cases: inherited, tagged, and tracker reconstruction. Fixed outputs are validated before emission or file mutation; valid retained links pass."
@@ -24,6 +29,7 @@ tests[1]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,
 docs[2]{path,scope}:
   CHANGELOG.md,project
   docs/usage.md,project
+close_reason: "Delivered by #463 \"Fix release-tag preflight and retained changelog validation\" (merged as 278ced1). Checks successful at the PR head 1846f95: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
 github_number: 456
 github_url: "https://github.com/unbraind/pm-changelog/issues/456"
 body: ""
