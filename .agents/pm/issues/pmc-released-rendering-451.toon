@@ -2,12 +2,17 @@ id: pmc-released-rendering-451
 title: Render released sections identically in write and check modes
 description: ""
 type: Issue
-status: open
+status: closed
 priority: 2
 tags[1]: "gh:unbraind/pm-changelog#451"
 created_at: "2026-12-11T19:25:27.245Z"
-updated_at: "2026-12-12T00:45:41.962Z"
+updated_at: "2026-12-12T01:52:56.150Z"
+closed_at: "2026-12-12T01:52:56.141Z"
+completed_at: "2026-12-12T01:52:56.141Z"
 author: codex-agent
+resolution: Implemented and merged in #453 (faa536d).
+expected_result: The change described by this item is on main.
+actual_result: "Merged in #453 as faa536d; checks successful at head 9337600: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
 comments[16]{created_at,author,text}:
   "2026-12-11T19:25:34.140Z",codex-agent,"Exact pm-review 7349a34 artifact control reproduced 2026.12.7 full/check 0/0 and 2026.12.8 0/1 with the workflow flags, including the moved issue mirror. The wrapper writes standalone stdout directly, while its check forwards to file checking. Inspect the shared file plan and the wrapper stdout projection to make released rendering converge."
   "2026-12-11T19:38:03.926Z",codex-agent,"Revert proof on origin/main: the native delivery and late issue-mirror fixture fails the follow-up check with exit 1, the reopened upstream fixture retains the stale host mitigation, and the write/check property fails for replace on the third generated tag. The initial candidate passed all 76 targeted tagged-release and released-rendering tests. The packed candidate in pm-review at 7349a34 passed full/check 0/0 and its 2026.11.19 section matched all 13,187 tag bytes (SHA-256 083de3cbf4c639a81f5f27838a3782b5c6a8e736b5e72e555c748ac595dfc38a)."
@@ -49,6 +54,7 @@ tests[3]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   node --test --test-concurrency=1 --test-name-pattern='removing a pending definition' test/check-pending.test.ts,project,codex-agent,"2026-12-11T23:57:28.715Z",local_mutation,fix/released-rendering-451
 docs[1]{path,scope}:
   docs/usage.md,project
+close_reason: "Delivered by #453 \"Render released sections identically in write and check modes (fixes #451)\" (merged as faa536d). Checks successful at the PR head 9337600: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
 github_number: 451
 github_url: "https://github.com/unbraind/pm-changelog/issues/451"
 body: ""

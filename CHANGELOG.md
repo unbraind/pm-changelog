@@ -14,6 +14,7 @@
 
 ### Fixed
 
+- Render released sections identically in write and check modes ([pmc-released-rendering-451](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-released-rendering-451.toon))
 - Refuse changelog generation and checks when local release tags are stale ([pmc-stale-release-tags-449](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-stale-release-tags-449.toon))
 
 ### Closed
