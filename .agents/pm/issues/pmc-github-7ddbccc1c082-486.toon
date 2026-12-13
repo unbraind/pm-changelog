@@ -1,0 +1,40 @@
+id: pmc-github-7ddbccc1c082-486
+title: "Published-section overrides: two edge cases from #483's second review"
+description: "GH issue #486: https://github.com/unbraind/pm-changelog/issues/486 · author @unbraind · created 2026-12-13T13:46:09Z · updated 2026-12-13T13:46:34Z"
+type: Issue
+pm_format_version: 4
+status: open
+priority: 2
+tags[2]: "gh:unbraind/pm-changelog#486","github_author:unbraind"
+created_at: "2026-12-13T13:46:09Z"
+updated_at: "2026-12-13T17:54:07.811Z"
+author: pm-github
+deferred_fields[3]{field,reason}:
+  acceptance_criteria,Imported from GitHub issue #486. Required fields can be filled after triage.
+  deadline,Imported from GitHub issue #486. Required fields can be filled after triage.
+  estimated_minutes,Imported from GitHub issue #486. Required fields can be filled after triage.
+comments[4]{created_at,author,text}:
+  "2026-12-13T16:30:06.663Z",codex-agent,"Scope: validate both #483 review findings against the shared published-section planner. Preserve tag-source eligibility, bounded recovery of published-only blocks, and the #483 restoration proofs. Cover SDK, standalone and installed host output. CI workflow and release-gate test changes belong to unbraind/pm-ops#465."
+  "2026-12-13T16:31:09.684Z",codex-agent,"Baseline reproduction: the five initial targeted tests failed. The bounded SDK and standalone preview omitted the selected source and receipt after an empty Unreleased window consumed a planning slot. Prepend, replace, and export accepted a restored label shadowed by a different destination in a newer release. Implement shared release selection and refuse a conflicting assembled document before writes or exports."
+  "2026-12-13T16:35:52.281Z",codex-agent,"Behavioral revert proofs in a disposable copy with the new tests retained and dist rebuilt for each run. Reverting only the bounded planning selection failed all three limit regressions: the restored block and receipt disappeared in the SDK, standalone and installed host paths. Removing only the assembled-reference validation failed all four collision regressions: conflicting destinations were accepted or reported as ordinary content drift. Restoring both behaviors passed all seven tests with zero skips. Matching destinations, a populated Unreleased consuming its slot, invalid out-of-range declarations, and bounded published-only recovery pass."
+  "2026-12-13T17:54:03.759Z",codex-agent,"The reference suite found two existing custom-output assertions that exposed an over-broad draft selection: an unconfigured itemless release selected an empty tagged block and lost its dependency bullet. Only declared overrides now extend the original recovery selection. Both assertions and all eight new cases passed on the final implementation (10/10). Reverting just the final override selection failed all three limit cases. The installed strict check fixture returned exit 0 with the conflicting file already in place when only the collision guard was removed. The linked pm command passed 7/7 with zero skips. The first eight reference files logged 240 passing results before the pause; the remaining 64 reported 1,306 passes and those two repaired assertions. Thirteen tests and subtests from the changed main fixture passed separately. The rebuilt archive passed the unchanged Glossary proof with npm and Bun (42 references, 15 releases), identical output across runtimes and repeat writes, ordinary and strict checks, and direct Bun output with all three override receipts."
+files[3]{path,scope}:
+  src/check-drift.ts,project
+  src/generator.ts,project
+  test/released-rendering.test.ts,project
+tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  "node --test --test-concurrency=2 --test-name-pattern=\"^#486\" test/released-rendering.test.ts",project,codex-agent,"2026-12-13T16:33:29.820Z",local_mutation,fix/override-edge-cases-1213
+docs[2]{path,scope}:
+  docs/usage.md,project
+  README.md,project
+github_close_reason: ""
+github_closed_at: ""
+github_created_at: "2026-12-13T13:46:09Z"
+github_link_only: false
+github_number: 486
+github_release: ""
+github_state: open
+github_state_reason: unspecified
+github_updated_at: "2026-12-13T13:46:34Z"
+github_url: "https://github.com/unbraind/pm-changelog/issues/486"
+body: "Follow-ups from CodeRabbit's second review of #483. Both are Minor edge cases outside the restoration path #483 was built for (declared overrides of whole released sections, regenerated with `--all-release-tags`, no `--limit`).\n\n1. **Override planning ignores the emitted release selection** (`src/generator.ts` near L1539). With an empty `Unreleased` window, two populated releases and `--limit 2`, rendering removes the empty `Unreleased` section before applying the limit, but override planning counts it. The second release is emitted with tracker notes and without its override receipt. Plan overrides from the sections that will actually be emitted.\n2. **Reference collisions between release blocks** (`src/generator.ts` near L2779). `preambleReferenceChanged` checks only the preamble. If two restored blocks define the same reference label with different destinations (e.g. `[guide]: /right` in one tag's section and `[guide]: /wrong` in a descendant's), the file renders one destination for both and passes strict checks. Detect conflicting definitions across emitted blocks and refuse or warn.\n\nAcceptance: a failing regression for each, then the fix, then a revert proof. Rendering and `--check` results stay unchanged for the restoration fixtures and the real pm-glossary and pm-changelog proofs in #483."

@@ -2,7 +2,7 @@ import { fromMarkdown, type Options as MarkdownOptions } from "mdast-util-from-m
 import type { RootContent } from "mdast";
 import { linkedMirror, linkedIssueFields, projectLinkedDeliveries, type DeliveryEntry } from "./linked-deliveries.ts";
 import { comparePendingDrift, externallyDefinedReleaseBlocks,
-  preambleReferenceChanged, preparedReleaseHeading, releaseReferenceTargets,
+  conflictingRestoredReference, preambleReferenceChanged, preparedReleaseHeading, releaseReferenceTargets,
   markdownDefinitionBlocks, retainedReferenceDefinitions, type PendingDriftProjection, type ReleaseReferenceTargets } from "./check-drift.ts";
 import { isLineTerminator, isMarkdownWhitespace, sameChangelogText, trimMarkdownBlankLinesAtEnd } from "./line-endings.ts";
 import { formatPendingReleaseHeadingDate, resolveReleaseTagWindows, tryCalendarDateFromVersion } from "./release-context.ts";
@@ -484,9 +484,10 @@ export function createChangelog(
 function renderTrackerChangelog(
   options: GenerateChangelogOptions, onClaim?: (source: ChangelogClaimSource) => void,
   renderingVersion: RenderingVersion = RENDERING_VERSION,
+  selection = selectChangelogSections(options, renderingVersion),
 ): GeneratedChangelog {
   const title = options.title ?? DEFAULT_TITLE;
-  const { items, sections, visibleSections, sectionBy } = selectChangelogSections(options, renderingVersion);
+  const { items, sections, visibleSections, sectionBy } = selection;
   const lines: string[] = [`# ${title}`, ""];
   let scannedLines = 0;
   let physicalLines = 0;
@@ -779,9 +780,14 @@ function groupSectionItems(
  * Source-item attribution ledgers request each eligible record to retain its individual declarations.
  */
 export function buildChangelogDocument(options: GenerateChangelogOptions, projection: "entries" | "source-items" = "entries"): ChangelogDocument {
-  const { sections, visibleSections, sectionBy } = selectChangelogSections(options, RENDERING_VERSION, projection);
+  const selection = selectChangelogSections(options, RENDERING_VERSION, projection);
+  const { sections, visibleSections, sectionBy } = selection;
   const overrides = sectionOverrides(options, RENDERING_VERSION);
   const published = overrides.size ? planTaggedReleases(sections, options, RENDERING_VERSION, false, overrides) : undefined;
+  if (published?.overrides.length) {
+    const generated = renderTrackerChangelog(options, undefined, RENDERING_VERSION, selection);
+    planChangelogMerge(undefined, generated, options, RENDERING_VERSION, false, overrides, published);
+  }
 
   const releases: ChangelogDocumentRelease[] = visibleSections.map((section) => {
     const presentation = sectionPresentation(section, sectionBy, options);
@@ -1230,11 +1236,11 @@ function planChangelogMerge(
   existing: string | undefined, generated: GeneratedChangelog, options: WriteChangelogOptions,
   renderingVersion: RenderingVersion, checking: boolean,
   overrides?: ReadonlyMap<string, string>,
+  releases = preservesPublishedBlocks(options, renderingVersion)
+    ? planTaggedReleases(generated.sections, options, renderingVersion, checking, overrides) : undefined,
 ): MergeChangelogResult & { warnings?: readonly string[] } {
   const mode = options.mode ?? "replace";
   let result: MergeChangelogResult;
-  const preserve = preservesPublishedBlocks(options, renderingVersion);
-  const releases = preserve ? planTaggedReleases(generated.sections, options, renderingVersion, checking, overrides) : undefined;
   if (releases && (existing !== undefined || releases.published.size)) {
     const namedDraft = options.pendingRelease && options.version?.trim() && !isInReleaseWindowMode(options);
     const heading = namedDraft ? buildVersionHeading(options.version, options.date) : preparedReleaseHeading(options.releaseWindows);
@@ -1262,12 +1268,29 @@ function planChangelogMerge(
   if (RENDERING_PROFILES[renderingVersion].metadataFirst) {
     verifyGeneratedReleaseHeadings(result.markdown, generated.sections, options, renderingVersion);
   }
-  if (releases?.overrides.length) result.publishedSectionOverrides = releases.overrides;
+  if (releases?.overrides.length) {
+    assertRestoredReferences(result.markdown, options, renderingVersion, releases);
+    result.publishedSectionOverrides = releases.overrides;
+  }
   if (renderingVersion === RENDERING_VERSION && releases?.headings.size) {
     const warnings = omittedClosedItems(result.markdown, generated.sections, options, releases);
     if (warnings.length) return { ...result, warnings };
   }
   return result;
+}
+
+/** Refuse an assembled document when an override conflicts with another release's reference destination. */
+function assertRestoredReferences(markdown: string, options: WriteChangelogOptions,
+  version: RenderingVersion, releases: TaggedReleasePlan): void {
+  if (!markdown.includes("]:")) return;
+  const overridden = new Set(releases.overrides.map(entry => entry.version));
+  const blocks = changelogBlocks(markdown, version, configuredTitleEnd(markdown, options.title, version), new Set(releases.headings.keys()))
+    .filter(block => block.key !== undefined)
+    .map(block => ({ ...block, overridden: overridden.has(block.key!) }));
+  const conflict = conflictingRestoredReference(markdown, blocks);
+  if (conflict) {
+    throw new InvalidSectionOverrideError(`Conflicting destinations for Markdown reference ${JSON.stringify(conflict.label)} in release sections ${conflict.headings.join(", ")}.`);
+  }
 }
 
 /** Warn about selected closed items missing from the final release bullets.
@@ -1580,7 +1603,17 @@ function planTaggedReleases(sections: ChangelogSection[], options: WriteChangelo
     const matchesPendingDate = pendingDate === undefined || pendingDate === date;
     return [normalizeReleaseHeadingKey(heading), date && matchesPendingDate ? `## ${buildVersionHeading(version, date)}` : undefined] as const;
   }));
-  const planned = limitSections(sections, options);
+  const visible = limitSections(selectCandidateSections(sections, options, renderingVersion), options);
+  let planned = limitSections(sections, options);
+  if (overrides.size) {
+    // Keep the windows eligible for published-only recovery. Add any explicitly
+    // overridden section that survives the renderer's empty-window and range filters.
+    const requested = new Set(planned);
+    for (const section of visible) {
+      if (overrides.has(normalizeReleaseHeadingKey(section.heading))) requested.add(section);
+    }
+    planned = sections.filter(section => requested.has(section));
+  }
   const published = new Map<string, PublishedChangelogBlock>();
   const gitTagged = tagged.filter(window => !window.trackerMilestone);
   if (overrides.size && !gitTagged.length) {
@@ -1642,7 +1675,7 @@ function planTaggedReleases(sections: ChangelogSection[], options: WriteChangelo
   const omittedKeys = new Set<string>();
   if (!verifyTagged) headings.clear();
   if (headings.size) {
-    const rendered = new Set(limitSections(selectCandidateSections(sections, options, renderingVersion), options)
+    const rendered = new Set(visible
       .map(section => normalizeReleaseHeadingKey(section.heading)));
     for (const { heading } of planned) {
       const key = normalizeReleaseHeadingKey(heading);

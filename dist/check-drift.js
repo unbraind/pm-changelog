@@ -173,6 +173,37 @@ export function preambleReferenceChanged(actual = new Map(), expected = new Map(
     }
     return false;
 }
+/** Find a Markdown label whose first definitions disagree across release blocks
+ * when one of the blocks is an explicitly selected published section. */
+export function conflictingRestoredReference(markdown, sections) {
+    const shift = Number(markdown.startsWith("\uFEFF"));
+    const input = referenceSource(markdown.slice(shift));
+    if (!input)
+        return undefined;
+    const definitions = new Map();
+    let index = 0;
+    for (const node of referenceNodes(input.source, false)) {
+        if (node.type !== "definition")
+            continue;
+        const position = node.position.start.offset + shift;
+        while (sections[index] && position >= sections[index].end)
+            index++;
+        const section = sections[index];
+        if (!section || position < section.index)
+            continue;
+        const sources = definitions.get(node.identifier) ?? new Map();
+        if (!sources.has(section))
+            sources.set(section, node.url);
+        definitions.set(node.identifier, sources);
+    }
+    for (const [label, sources] of definitions) {
+        const blocks = [...sources.keys()];
+        if (blocks.some(section => section.overridden) && new Set(sources.values()).size > 1) {
+            return { label: input.restore(label), headings: blocks.map(section => section.heading) };
+        }
+    }
+    return undefined;
+}
 /** Compare the effective definitions independently of layout or shadowed definitions. */
 export function retainedReferenceDefinitions(markdown, pending) {
     if (!markdown.includes("]:"))

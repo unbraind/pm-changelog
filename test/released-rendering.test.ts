@@ -6,6 +6,7 @@ import { listAllComplete, PmCliError, runCreate, runInit, runUpdate, schemaAddFi
 import { runRegisteredCommandForTest } from "@unbrained/pm-cli/sdk/testing";
 import { resolveReleaseTagWindows, writeChangelog } from "../src/index.ts";
 import { describeCheckDrift } from "../src/check-diagnostics.ts";
+import { conflictingRestoredReference } from "../src/check-drift.ts";
 import { createChangelogExport, PREVIOUS_RENDERING_VERSION } from "../src/generator.ts";
 import { commitDatedFixture, fixtureEnvironment, fixtureGitIdentity, gitFixtureDirectory, initGitFixture, textGitFixture } from "./git-fixture.ts";
 import { captureConsoleErrors, decodeReport, runNodeFixture } from "./support/cli-fixture.ts";
@@ -1011,6 +1012,149 @@ async function shortenedHistory(t: TestContext, corrected = RESTORED) {
   declareSources(f.cwd, { [OLDEST_RELEASE]: SOURCE_TAG });
   return { ...f, options };
 }
+
+/** Publish two releases, with the second publication shortening the first. */
+async function overrideEdgeHistory(t: TestContext, first: string, second: string) {
+  const f = await fixture(t);
+  await close(f.pmRoot, "first-shipped", "Ship the first fix", "2026-11-17T08:00:00Z", { release: OLDEST_RELEASE });
+  await close(f.pmRoot, "second-shipped", "Ship the second fix", "2026-11-18T08:00:00Z", { release: PRIOR_RELEASE });
+  writeFileSync(f.output, TITLE + first);
+  f.commit("2026-11-17T12:00:00Z", true);
+  const tag = `v${OLDEST_RELEASE}`;
+  f.git("tag", "--no-sign", tag);
+  writeFileSync(f.output, TITLE + second + "\n" + FIRST);
+  f.commit("2026-11-18T12:00:00Z", true);
+  f.git("tag", "--no-sign", SOURCE_TAG);
+  declareSources(f.cwd, { [OLDEST_RELEASE]: tag });
+  const options = await afterCutOptions(f);
+  return { ...f, options, receipt: [{ version: OLDEST_RELEASE, tag, redundant: false }] };
+}
+
+/** Run the built generator through the real host in the selected output format. */
+function runOverrideHost(f: Awaited<ReturnType<typeof overrideEdgeHistory>>, json: boolean, ...args: string[]) {
+  return runNodeFixture([resolve("node_modules/@unbrained/pm-cli/dist/cli.js"),
+    "--path", f.pmRoot, ...(json ? ["--json"] : []), "changelog", "generate", "--all-release-tags",
+    "--no-dependency-updates", "--mode=replace", ...args], f.cwd, fixtureEnvironment());
+}
+
+test("#486 limit applies after empty Unreleased is omitted in writes and checks", async t => {
+  const f = await overrideEdgeHistory(t, RESTORED, SECOND);
+  const options = { ...f.options, limit: 2, respectItemRelease: true };
+  assert.deepEqual(options.releaseWindows.map(window => window.releaseTag), [undefined, SOURCE_TAG, `v${OLDEST_RELEASE}`]);
+  const written = writeChangelog(options);
+  assert.deepEqual(written.publishedSectionOverrides, f.receipt);
+  assert.equal(written.markdown, TITLE + SECOND + "\n" + RESTORED);
+  const checked = writeChangelog({ ...options, checkPending: true });
+  assert.equal(checked.changed, false);
+  assert.deepEqual(checked.publishedSectionOverrides, f.receipt);
+  const recovery = createChangelogExport({ ...options, items: [] });
+  assert.equal(recovery.markdown, TITLE + SECOND + "\n");
+  assert.equal(recovery.publishedSectionOverrides, undefined);
+  await close(f.pmRoot, "pending-fix", "Ship a pending fix", "2026-11-19T08:00:00Z");
+  const { items } = await listAllComplete({ includeBody: true }, { pmRoot: f.pmRoot });
+  const withUnreleased = createChangelogExport({ ...options, items });
+  assert.match(withUnreleased.markdown, /## Unreleased[^]*Ship a pending fix/u);
+  assert.doesNotMatch(withUnreleased.markdown, /2026\.11\.17/u);
+  assert.equal(withUnreleased.publishedSectionOverrides, undefined);
+  declareSources(f.cwd, { [OLDEST_RELEASE]: "no-such-tag" });
+  assert.throws(() => createChangelogExport({ ...options, limit: 1 }), { code: "INVALID_PUBLISHED_SECTION_OVERRIDE" });
+});
+
+test("#486 limit retains the override in Markdown and structured JSON", async t => {
+  const f = await overrideEdgeHistory(t, RESTORED, SECOND);
+  const before = readFileSync(f.output, "utf8");
+  const markdown = f.run("--limit=2", "--stdout");
+  assert.equal(markdown.status, 0, markdown.stderr);
+  assert.equal(markdown.stdout, TITLE + SECOND + "\n" + RESTORED);
+  const preview = f.run("--limit=2", "--output=CHANGELOG.md", "--stdout", "--json");
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.deepEqual(JSON.parse(preview.stdout).published_section_overrides, f.receipt);
+  assert.equal(JSON.parse(preview.stdout).markdown, TITLE + SECOND + "\n" + RESTORED);
+  const document = f.run("--limit=2", "--changelog-json");
+  assert.equal(document.status, 0, document.stderr);
+  assert.deepEqual(JSON.parse(document.stdout).published_section_overrides, [{ ...f.receipt[0], markdown: RESTORED }]);
+  assert.equal(readFileSync(f.output, "utf8"), before);
+});
+
+test("#486 limit retains the override in installed JSON and TOON receipts", async t => {
+  const f = await overrideEdgeHistory(t, RESTORED, SECOND);
+  installBuiltExtension(f.pmRoot, true);
+  for (const json of [true, false]) {
+    const result = runOverrideHost(f, json, "--limit=2", "--stdout");
+    assert.equal(result.status, 0, result.stderr);
+    const receipt = decodeReport(result.stdout, json) as { changelog: string; published_section_overrides: unknown };
+    assert.deepEqual(receipt.published_section_overrides, f.receipt);
+    assert.equal(receipt.changelog, TITLE + SECOND + "\n" + RESTORED);
+  }
+});
+
+for (const mode of ["prepend", "replace"] as const) {
+  test(`#486 conflicting release reference destinations refuse ${mode} writes and checks`, async t => {
+    const restored = FIRST + "\n- Read [guide].\n\n[guide]: /right\n";
+    const second = SECOND + "\n[GUIDE]: /wrong\n";
+    const f = await overrideEdgeHistory(t, restored, second);
+    const before = readFileSync(f.output, "utf8");
+    const expected = { code: "INVALID_PUBLISHED_SECTION_OVERRIDE", message: /guide.*2026\.11\.18.*2026\.11\.17/iu };
+    for (const flags of [{}, { check: true }, { checkPending: true }]) {
+      assert.throws(() => writeChangelog({ ...f.options, mode, ...flags }), expected);
+      assert.equal(readFileSync(f.output, "utf8"), before);
+    }
+    // Identical destinations are safe, even when both release blocks define the label.
+    const control = await overrideEdgeHistory(t, restored, second.replace("/wrong", "/right"));
+    assert.equal(writeChangelog({ ...control.options, mode }).markdown, TITLE + second.replace("/wrong", "/right") + "\n" + restored);
+    assert.equal(writeChangelog({ ...control.options, mode, checkPending: true }).changed, false);
+  });
+}
+
+test("#486 conflicting release reference destinations refuse Markdown and structured exports", async t => {
+  const f = await overrideEdgeHistory(t, FIRST + "\n- Read ![guide][shared].\n\n[shared]: /right\n",
+    SECOND + "\n[shared]: /wrong\n");
+  const before = readFileSync(f.output, "utf8");
+  assert.throws(() => createChangelogExport(f.options), { code: "INVALID_PUBLISHED_SECTION_OVERRIDE" });
+  for (const flags of [["--stdout"], ["--stdout", "--json"], ["--changelog-json"]]) {
+    const result = f.run(...flags);
+    assert.equal(result.status, 1, result.stdout);
+    assert.equal(result.stdout, "");
+    assert.match(result.stderr, /INVALID_PUBLISHED_SECTION_OVERRIDE.*shared/u);
+  }
+  assert.equal(readFileSync(f.output, "utf8"), before);
+});
+
+test("#486 conflicting release reference destinations refuse installed JSON and TOON output", async t => {
+  const restored = FIRST + "\n- Read [guide].\n\n[guide]: /right\n";
+  const second = SECOND + "\n[guide]: /wrong\n";
+  const f = await overrideEdgeHistory(t, restored, second);
+  installBuiltExtension(f.pmRoot, true);
+  // The requested bytes are already present, but the Markdown still resolves
+  // the restored reference to the newer release's destination.
+  const before = TITLE + second + "\n" + restored;
+  writeFileSync(f.output, before);
+  for (const json of [true, false]) {
+    const result = runOverrideHost(f, json, "--output", f.output, "--check-pending");
+    assert.equal(result.status, 1, result.stdout);
+    const diagnostic = result.stderr + result.stdout;
+    assert.match(diagnostic, /Conflicting destinations for Markdown reference.*guide/iu);
+    if (json) assert.match(diagnostic, /INVALID_PUBLISHED_SECTION_OVERRIDE/u);
+  }
+  assert.equal(readFileSync(f.output, "utf8"), before);
+});
+
+test("restored reference collision detection uses the first definition within each release", () => {
+  const preamble = "\uFEFF# Changelog\n\n[guide]: /preamble\n\n";
+  const newer = "## Newer\n\n[Guide]: /same\n\n[guide]: /ignored\n\n[guıde]: /distinct\n\n";
+  const older = "## Older\n\n[guide]: /same\n\n```md\n[guide]: /code\n```\n\n";
+  const appendix = "# Appendix\n\n[guide]: /appendix\n";
+  const sections = [
+    { index: preamble.length, end: preamble.length + newer.length, heading: "Newer", overridden: false },
+    { index: preamble.length + newer.length, end: preamble.length + newer.length + older.length, heading: "Older", overridden: true },
+  ];
+  assert.equal(conflictingRestoredReference(preamble + newer + older + appendix, sections), undefined);
+  const conflicting = preamble + newer + older.replace("/same", "/diff") + appendix;
+  assert.deepEqual(conflictingRestoredReference(conflicting, sections), { label: "guide", headings: ["Newer", "Older"] });
+  assert.equal(conflictingRestoredReference(conflicting, sections.map(section => ({ ...section, overridden: false }))), undefined);
+  const occupied = Array.from({ length: 0x1900 }, (_, index) => String.fromCharCode(0xE000 + index)).join("");
+  assert.equal(conflictingRestoredReference(conflicting + occupied, sections), undefined);
+});
 
 test("#471 counts a declared override restoration and still warns for an absent close", async t => {
   const restored = FIRST + "- Restored **[item][restored]**.\n\n"
