@@ -7,24 +7,28 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-ops#465","github_author:unbraind"
 created_at: "2026-12-13T10:00:25Z"
-updated_at: "2026-12-13T16:25:05.284Z"
+updated_at: "2026-12-13T16:52:02.143Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #465. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #465. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #465. Required fields can be filled after triage.
-comments[4]{created_at,author,text}:
+comments[6]{created_at,author,text}:
   "2026-12-13T16:20:16.809Z",codex-agent,"Reproduced all three direct workflow invocations in disposable npm and Bun packages at exit 0 and 42. All six cases left witnesses in inherited temp, npm cache, and Bun cache, retained build and coverage, and emitted no storage summary. Both linked pm-changelog PRs are already in the base. Plan to wrap the exact commands with the merged pilot pin and retain Quick routing, the Deep matrix and toolchain steps, and the three 100% measured thresholds."
   "2026-12-13T16:22:19.378Z",codex-agent,"Quick npm, Deep npm and Deep Bun now use the same full action pin and version comment as pm-github. New workflow assertions cover every call, the byte-identical commands, existing predicates, Node setup order, and all three thresholds. The disposable proof passed six cases for exit status, scratch isolation and reclamation, numeric storage summaries, and retained build and coverage files. Both peer adoptions are present on their main branches. No further instances of the standalone CI gate were found in this repository or the linked peers."
   "2026-12-13T16:24:55.859Z",codex-agent,"Revert proof in disposable copies: the baseline failed all four wiring assertions. All 23 individual workflow/threshold mutations were rejected, covering direct or extra calls, altered commands, floating pins, missing version comments, changed predicates, late or conditional Node setup, and each threshold at 99%. All ten action mutations were rejected, covering cleanup on either exit, the three inherited scratch scopes, swallowed failure, missing or unbounded summary, and lost build or coverage. Restoring the files passed 7 workflow and 6 fixture tests."
   "2026-12-13T16:24:58.677Z",codex-agent,"The targeted workflow, referring, identity, shipped-docs and package-privacy suites passed 82/82. Typecheck, source and test builds, lint, docstrings and duplication passed. The pinned PM runner passed the seven linked assertions in a disposable tracker after acknowledging the verified command. Node 22.18.0 and 26.13.0 each passed seven wiring and six cleanup cases, and Bun 1.4.5 passed seven wiring cases. The full gates and coverage remain on the existing CI events. Exact PR run evidence is tracked at https://github.com/unbraind/pm-changelog/actions/workflows/ci.yml?query=branch%3Aci%2Frelease-gate-action-1213."
-files[4]{path,scope}:
+  "2026-12-13T16:46:13.901Z",codex-agent,"First PR head 8fef8d5 passed Node 22 (1661/1661), Windows and CodeQL. The Node 26 gate reported 1657 passes, three generator-diagnostic assertion failures and one failed enclosing test. The action emitted its storage receipt and passed through exit 1. The nested scratch path length triggered the pinned host diagnostic budget in one long JSON replay and two explicit TOON cases. Reproducing in the touched test under a nested scratch directory before making its fixture argv independent of duplicated absolute output paths. CI: https://github.com/unbraind/pm-changelog/actions/runs/49134140270."
+  "2026-12-13T16:51:57.575Z",codex-agent,"CI scratch regression and revert proof: reverting only test/check-generator-drift.test.ts in a disposable copy with a 49-character temp prefix reproduced the same three assertion failures and one failed enclosing test (9/13). The revised fixtures use relative output arguments for real hosted CLI checks and keep their scoped title, launcher, tracker, structured argv, and replay checks. At the same prefix length, pinned PM ran both linked tests in a disposable tracker (7/7 workflow and 13/13 generator checks). Typecheck, test typecheck, lint, docstrings, and zero-duplication checks passed. The action pin, gate commands, routing, and diagnostic and coverage thresholds retain their original bytes."
+files[5]{path,scope}:
   .github/workflows/ci-deep.yml,project
   .github/workflows/ci.yml,project
+  test/check-generator-drift.test.ts,project
   test/ci-release-gate.proof.ts,project
   test/ci-release-gate.test.ts,project
-tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+tests[2]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   node --test --test-concurrency=2 test/ci-release-gate.test.ts,project,codex-agent,"2026-12-13T16:22:16.756Z",local_mutation,ci/release-gate-action-1213
+  "node --test --test-concurrency=2 --test-name-pattern=\"registered generate checks keep long replay receipts|registered generate checks preserve scoped Windows words\" test/check-generator-drift.test.ts",project,codex-agent,"2026-12-13T16:47:35.805Z",local_mutation,ci/release-gate-action-1213
 docs[1]{path,scope}:
   docs/ci-tiers.md,project
 github_close_reason: ""
