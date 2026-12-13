@@ -1,0 +1,13 @@
+id: pmc-hfu3
+title: Require strict checkout changelog checks in six remaining PM packages
+description: "Follow-up to unbraind/pm-ops#445. The checkout lifecycles in pm-brand, pm-csv, pm-linear, pm-vcs, and pm-rl delegate to an advisory changelog check. The pm-context lifecycle omits changelog freshness."
+type: Issue
+status: open
+priority: 2
+tags[2]: "gh:unbraind/pm-ops#449",release
+created_at: "2026-12-12T22:34:45.161Z"
+updated_at: "2026-12-12T22:34:45.161Z"
+author: codex-agent
+acceptance_criteria: Each affected package refuses stale prepared notes and accepts refreshed notes through a final read-only checkout lifecycle check. Preserve ordinary issue-sync checks.
+github_url: "https://github.com/unbraind/pm-ops/issues/449"
+body: ""

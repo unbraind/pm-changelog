@@ -1,0 +1,44 @@
+id: pmc-github-7ddbccc1c082-468
+title: Refuse stale prepared release notes in pm-changelog's own publish lifecycle
+description: "GH issue #468: https://github.com/unbraind/pm-changelog/issues/468 · author @unbraind · created 2026-12-12T22:23:39Z · updated 2026-12-12T22:23:58Z"
+type: Issue
+pm_format_version: 4
+status: open
+priority: 2
+tags[2]: "gh:unbraind/pm-changelog#468","github_author:unbraind"
+created_at: "2026-12-12T22:23:39Z"
+updated_at: "2026-12-12T23:37:08.437Z"
+author: pm-github
+deferred_fields[3]{field,reason}:
+  acceptance_criteria,Imported from GitHub issue #468. Required fields can be filled after triage.
+  deadline,Imported from GitHub issue #468. Required fields can be filled after triage.
+  estimated_minutes,Imported from GitHub issue #468. Required fields can be filled after triage.
+comments[7]{created_at,author,text}:
+  "2026-12-12T22:30:55.092Z",codex-agent,"Reproducing the checkout prepublishOnly chain with a real scratch tracker and an untagged prepared section. The ordinary changelog:check script remains the issue-sync entry point."
+  "2026-12-12T22:33:10.185Z",codex-agent,"Baseline reproduced with both the checkout and rebuilt CLI. With a previous tag and a real tracker, editing only the body of the prepared 2026.11.30 section caused both changelog:check and the prepublishOnly changelog chain to exit 0 with pending_only and identical file bytes. The publish-only check will reuse the generator with strict pending, link and empty-section flags."
+  "2026-12-12T22:35:50.162Z",codex-agent,"The publication hook runs the strict, read-only changelog script after release:check. JSON uses the existing standalone check receipt and TOON uses the existing pm extension path. Release workflow and PM Ops pin maintenance remain with pmc-402p. Other checkout lifecycles are tracked in pmc-hfu3 and unbraind/pm-ops#449."
+  "2026-12-12T22:42:12.811Z",codex-agent,"Isolated behavioral reverts used the rebuilt distribution and changed only one manifest value per run. Restoring the original prepublishOnly command failed both fixtures (0 passed, 2 failed) at stale-note exit status 0 instead of 1. Keeping the lifecycle chain while replacing --check-pending with --check independently failed both fixtures at the same assertion. Restoring the fixed manifest passed 2 of 2. npm and Bun each passed both renderer controls, including read-only bytes, refreshed success and JSON drift receipts."
+  "2026-12-12T22:45:20.519Z",codex-agent,"The linked PM test passed both fixtures with zero skips. Typecheck, test compilation, lint and duplication passed, with zero clone pairs across 187 sources. Pack allowlist and privacy scan passed for 135 files each. After tag fetch and regeneration, both ordinary and strict checks accepted the generated file. The requested hand-authored Unreleased entry is committed while the tracker item remains open."
+  "2026-12-12T23:34:48.872Z",codex-agent,"Exact-head CI at 5ab5cbf failed only the subprocess-environment structural check in both Linux jobs. The fixture already applied both reporter opt-outs. The guard requires the shared helper at the spawn call. Windows portability, CodeQL, Semgrep, and 1196 local referenced-file tests passed. CI run https://github.com/unbraind/pm-changelog/actions/runs/49039721685."
+  "2026-12-12T23:37:05.359Z",codex-agent,"Reproduced the exact CI guard locally (2 passed, 1 failed). Moving the existing childEnvironment call into subprocess options restored 3 of 3 guard tests, and the final linked PM commands passed 5 of 5 tests. The npm focused run passed 5 of 5 and Bun passed both lifecycle fixtures. Both manifest-only reverts still independently failed both stale-note cases. Typecheck, test compilation, lint, duplication, and the 135-file package scans passed."
+files[3]{path,scope}:
+  CHANGELOG.md,project
+  package.json,project
+  test/prepublish-changelog.test.ts,project
+tests[2]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-concurrency=2 test/prepublish-changelog.test.ts,project,codex-agent,"2026-12-12T22:35:42.065Z",local_mutation,fix/strict-prepublish-pending-1212
+  node --test --test-concurrency=2 test/child-process.test.ts,project,codex-agent,"2026-12-12T23:35:33.598Z",local_mutation,fix/strict-prepublish-pending-1212
+docs[2]{path,scope}:
+  docs/development.md,project
+  docs/release.md,project
+github_close_reason: ""
+github_closed_at: ""
+github_created_at: "2026-12-12T22:23:39Z"
+github_link_only: false
+github_number: 468
+github_release: ""
+github_state: open
+github_state_reason: unspecified
+github_updated_at: "2026-12-12T22:23:58Z"
+github_url: "https://github.com/unbraind/pm-changelog/issues/468"
+body: "Part of unbraind/pm-ops#445 (pm-changelog's own manifest).\n\n`prepublishOnly` delegates through `release:check` to `npm run changelog:full -- --check --check-links --include-empty`. That ordinary check intentionally accepts `pending_only`, including drift inside a prepared, untagged release section, so publication can ship stale prepared notes.\n\n**Expected:** the publication lifecycle runs a strict final check (`--check-pending`) and refuses stale prepared notes. The ordinary `changelog:check` script stays byte-identical, because issue sync and fleet callers rely on it accepting `pending_only`.\n\n**Acceptance:** the built package's lifecycle refuses a stale prepared release section and accepts refreshed notes, without editing `CHANGELOG.md` during the check. A revert proof shows the new test fails without the change. The PM Ops caller pin move is tracked separately and is out of scope."
