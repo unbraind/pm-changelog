@@ -12,7 +12,7 @@
 
 > Release note (issue 472): a released section now comes from the newest release tag that contains its own tag and holds a self-contained copy of it, then from its own tag. Corrections that later releases published for older sections are kept. 2026.12.12 restored each section as its own tag first shipped it, which could drop entries that those corrections had listed.
 
-## Unreleased
+## 2026.12.13 - 2026-12-13
 
 ### Fixed
 
