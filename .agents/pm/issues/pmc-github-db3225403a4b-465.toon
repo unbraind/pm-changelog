@@ -3,16 +3,21 @@ title: Adopt the release-gate action in pm-github and pm-changelog after the pil
 description: "GH issue #465: https://github.com/unbraind/pm-ops/issues/465 · author @unbraind · created 2026-12-13T10:00:25Z · updated 2026-12-13T14:05:28Z"
 type: Issue
 pm_format_version: 4
-status: open
+status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-ops#465","github_author:unbraind"
 created_at: "2026-12-13T10:00:25Z"
-updated_at: "2026-12-13T16:52:02.143Z"
+updated_at: "2026-12-13T17:15:20.967Z"
+closed_at: "2026-12-13T17:15:20.871Z"
+completed_at: "2026-12-13T17:15:20.871Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #465. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #465. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #465. Required fields can be filled after triage.
+resolution: Implemented and merged in #488 (9f1c944).
+expected_result: The change described by this item is on main.
+actual_result: "Merged in #488 as 9f1c944; checks successful at head 4699dc4: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
 comments[6]{created_at,author,text}:
   "2026-12-13T16:20:16.809Z",codex-agent,"Reproduced all three direct workflow invocations in disposable npm and Bun packages at exit 0 and 42. All six cases left witnesses in inherited temp, npm cache, and Bun cache, retained build and coverage, and emitted no storage summary. Both linked pm-changelog PRs are already in the base. Plan to wrap the exact commands with the merged pilot pin and retain Quick routing, the Deep matrix and toolchain steps, and the three 100% measured thresholds."
   "2026-12-13T16:22:19.378Z",codex-agent,"Quick npm, Deep npm and Deep Bun now use the same full action pin and version comment as pm-github. New workflow assertions cover every call, the byte-identical commands, existing predicates, Node setup order, and all three thresholds. The disposable proof passed six cases for exit status, scratch isolation and reclamation, numeric storage summaries, and retained build and coverage files. Both peer adoptions are present on their main branches. No further instances of the standalone CI gate were found in this repository or the linked peers."
@@ -31,6 +36,7 @@ tests[2]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   "node --test --test-concurrency=2 --test-name-pattern=\"registered generate checks keep long replay receipts|registered generate checks preserve scoped Windows words\" test/check-generator-drift.test.ts",project,codex-agent,"2026-12-13T16:47:35.805Z",local_mutation,ci/release-gate-action-1213
 docs[1]{path,scope}:
   docs/ci-tiers.md,project
+close_reason: "Delivered by #488 \"Run CI release gates through the pinned pm-ops action\" (merged as 9f1c944). Checks successful at the PR head 4699dc4: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
 github_close_reason: ""
 github_closed_at: ""
 github_created_at: "2026-12-13T10:00:25Z"
