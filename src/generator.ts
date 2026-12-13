@@ -1271,7 +1271,7 @@ function tagsContaining(gitCwd: string, tag: string): ReadonlySet<string> {
   return new Set(gitLines(gitCwd, ["tag", "--list", "--no-column", "--format=%(refname:lstrip=2)", "--contains", `refs/tags/${tag}`]));
 }
 
-/** The commits HEAD's first parents pass through, newest first, each with the tags that mark it. */
+/** The tags marking each commit HEAD's first parents pass through, newest first. */
 function firstParentTags(gitCwd: string): string[][] {
   const marked = new Map<string, string[]>();
   for (const line of gitLines(gitCwd, ["for-each-ref", "--format=%(objectname) %(*objectname) %(refname:lstrip=2)", "refs/tags"])) {
@@ -1302,8 +1302,9 @@ function firstBlockByKey<T extends { key?: string }>(blocks: readonly T[]): Read
  * release published survives (#472).
  * - One line of history supplies every later copy, so copies from diverged
  *   releases are never mixed and an entry one of them moved between sections
- *   cannot vanish. The line ends at the newest release on HEAD's first-parent
- *   chain, the line being generated, so a merged maintenance branch is not it.
+ *   cannot vanish. The line is the releases on HEAD's first-parent chain, the
+ *   line being generated, so a merged maintenance branch is never a source,
+ *   even when a later release follows the merge.
  * - A correction source must publish its own release section, so a validation
  *   or build tag that matches the release pattern is no source.
  * - Within the line the choice is the first usable copy in window order that
@@ -1334,11 +1335,7 @@ function newestTaggedBlocks<T>(gitCwd: string, tags: readonly ChangelogReleaseWi
   const ownKeys = new Map(tags.map(window => [short(window.releaseTag!), normalizeReleaseHeadingKey(window.heading)]));
   const names = [...ownKeys.keys()];
   const publishes = (tag: string): boolean => document(`refs/tags/${tag}`).has(ownKeys.get(tag));
-  let primary: string | undefined;
-  for (const marks of firstParentTags(gitCwd)) {
-    primary = names.find(tag => marks.includes(tag) && publishes(tag));
-    if (primary !== undefined) break;
-  }
+  const line = new Set(firstParentTags(gitCwd).flat());
   const windows = new Map(tags.map(window => [normalizeReleaseHeadingKey(window.heading), window]));
   const selected = new Map<string, T>();
   for (const key of keys) {
@@ -1349,8 +1346,7 @@ function newestTaggedBlocks<T>(gitCwd: string, tags: readonly ChangelogReleaseWi
       const block = document(`refs/tags/${tag}`).get(key);
       return block !== undefined && usable(block) && publishes(tag) ? block : undefined;
     };
-    const later = primary === undefined ? [] : names.filter(tag =>
-      tag !== ownName && containing(ownName).has(tag) && containing(tag).has(primary));
+    const later = names.filter(tag => tag !== ownName && line.has(tag) && containing(ownName).has(tag));
     const latest = later.find(tag => copy(tag) !== undefined
       && !later.some(other => descends(other, tag) && copy(other) !== undefined));
     const block = latest === undefined ? document(own.releaseTag!).get(key) : copy(latest);

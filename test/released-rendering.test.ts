@@ -676,22 +676,30 @@ test("a later copy is read through its tag even when a branch shares the tag's n
 });
 
 test("an entry a later release moved between sections survives a merged maintenance release (#472)", async (t) => {
-  const f = await threeReleases(t);
-  const { output, git, commit } = f;
-  cutPrior(f);
-  // The newest release moves the prior release's entry into the oldest section.
-  const moved = FIRST + "- Ship the second fix (second-shipped)\n";
-  cutNewest(f, TITLE + THIRD + "\n" + PRIOR_HEADING + "\n\n" + moved);
-  // A maintenance release branches from the oldest one, keeps its original copy, and is merged last.
-  git("checkout", "-q", "-b", "maintenance", `v${OLDEST_RELEASE}`);
-  writeFileSync(output, TITLE + "## 2026.11.17-1 - 2026-11-19\n\n- Ship the maintenance fix (maintenance-shipped)\n\n" + FIRST);
-  commit("2026-11-19T18:00:00Z", true);
-  git("tag", "--no-sign", "v2026.11.17-1");
-  git("checkout", "-q", "main");
-  git("-c", "commit.gpgsign=false", "merge", "-q", "--no-edit", "-s", "ours", "maintenance");
-  const markdown = await replacedAfterCut(f);
-  assert.equal(markdown.match(/\(second-shipped\)/gu)?.length, 1, markdown);
-  assert.ok(markdown.endsWith("\n" + moved), markdown);
+  for (const after of ["merge", "later release"] as const) {
+    const f = await threeReleases(t);
+    const { output, git, commit } = f;
+    cutPrior(f);
+    // The newest release moves the prior release's entry into the oldest section.
+    const moved = FIRST + "- Ship the second fix (second-shipped)\n";
+    cutNewest(f, TITLE + THIRD + "\n" + PRIOR_HEADING + "\n\n" + moved);
+    // A maintenance release branches from the oldest one, keeps its original copy, and is merged last.
+    git("checkout", "-q", "-b", "maintenance", `v${OLDEST_RELEASE}`);
+    writeFileSync(output, TITLE + "## 2026.11.17-1 - 2026-11-19\n\n- Ship the maintenance fix (maintenance-shipped)\n\n" + FIRST);
+    commit("2026-11-19T18:00:00Z", true);
+    git("tag", "--no-sign", "v2026.11.17-1");
+    git("checkout", "-q", "main");
+    git("-c", "commit.gpgsign=false", "merge", "-q", "--no-edit", "-s", "ours", "maintenance");
+    if (after === "later release") {
+      // A release after the merge whose changelog keeps only its own section.
+      writeFileSync(output, TITLE + "## 2026.11.20 - 2026-11-20\n\n- Ship the fourth fix (fourth-shipped)\n");
+      commit("2026-11-20T06:00:00Z", true);
+      git("tag", "--no-sign", "v2026.11.20");
+    }
+    const markdown = await replacedAfterCut(f);
+    assert.equal(markdown.match(/\(second-shipped\)/gu)?.length, 1, `${after}: ${markdown}`);
+    assert.ok(markdown.endsWith("\n" + moved), after);
+  }
 });
 
 test("a later copy of the oldest release that ends its file inside an open fence is kept (#472)", async (t) => {

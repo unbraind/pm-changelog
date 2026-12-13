@@ -373,10 +373,10 @@ the section's own tag. A later tag records the latest published copy of every
 older section, so a correction that a later release shipped is kept, while an
 edit made on the branch after the newest tag is replaced.
 
-- Every later copy comes from one line of history, the one ending at the
-  newest release on HEAD's first-parent chain. Copies from a merged
-  maintenance branch are never mixed in, so an entry that a release moved
-  between sections cannot vanish.
+- Every later copy comes from one line of history: the releases on HEAD's
+  first-parent chain. Copies from a merged maintenance branch are never mixed
+  in, even when a later release follows the merge, so an entry that a release
+  moved between sections cannot vanish.
 - Only a tag whose changelog publishes its own release section is a source,
   so a validation or build tag that matches the release names is not.
 - Within that line, ancestry decides, not commit time: the choice is the first
