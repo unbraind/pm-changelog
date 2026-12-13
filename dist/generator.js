@@ -1122,7 +1122,9 @@ function firstBlockByKey(blocks) {
  *   releases are never mixed and an entry one of them moved between sections
  *   cannot vanish. The line is the releases on HEAD's first-parent chain, the
  *   line being generated, so a merged maintenance branch is never a source,
- *   even when a later release follows the merge.
+ *   even when a later release follows the merge. For a release no tag on the
+ *   line contains, such as a squash-merged maintenance release, the line's
+ *   releases that come before it in window order are its later releases.
  * - A correction source must publish its own release section, so a validation
  *   or build tag that matches the release pattern is no source.
  * - Within the line the choice is the first usable copy in window order that
@@ -1165,7 +1167,12 @@ function newestTaggedBlocks(gitCwd, tags, keys, read, usable) {
             const block = document(`refs/tags/${tag}`).get(key);
             return block !== undefined && usable(block) && publishes(tag) ? block : undefined;
         };
-        const later = names.filter(tag => tag !== ownName && line.has(tag) && containing(ownName).has(tag));
+        // A tag that no release on the line contains, such as a squash-merged
+        // maintenance release, has no ancestry there: releases on the line that
+        // come before it in window order are its later releases.
+        const reached = line.has(ownName) || names.some(tag => line.has(tag) && containing(ownName).has(tag));
+        const later = names.filter((tag, index) => tag !== ownName && line.has(tag)
+            && (reached ? containing(ownName).has(tag) : index < names.indexOf(ownName)));
         const latest = later.find(tag => copy(tag) !== undefined
             && !later.some(other => descends(other, tag) && copy(other) !== undefined));
         const block = latest === undefined ? document(own.releaseTag).get(key) : copy(latest);

@@ -702,6 +702,31 @@ test("an entry a later release moved between sections survives a merged maintena
   }
 });
 
+test("an entry a later release moved into a squash-merged maintenance release survives (#472)", async (t) => {
+  const f = await threeReleases(t);
+  const { output, git, commit } = f;
+  // A maintenance release is tagged on its branch, then squash-merged, so main never contains the tag.
+  const maintenance = "## 2026.11.17-1 - 2026-11-17\n\n- Ship the maintenance fix (maintenance-shipped)\n";
+  git("checkout", "-q", "-b", "maintenance");
+  writeFileSync(output, TITLE + maintenance + "\n" + FIRST);
+  commit("2026-11-17T18:00:00Z", true);
+  git("tag", "--no-sign", "v2026.11.17-1");
+  git("checkout", "-q", "main");
+  writeFileSync(output, TITLE + maintenance + "\n" + FIRST);
+  commit("2026-11-17T20:00:00Z", true);
+  cutPrior(f);
+  // The newest release moves the prior release's entry into the maintenance section.
+  const moved = maintenance + "- Ship the second fix (second-shipped)\n";
+  const published = TITLE + THIRD + "\n" + PRIOR_HEADING + "\n\n" + moved + "\n" + FIRST;
+  cutNewest(f, published);
+  const options = await afterCutOptions(f);
+  const releaseWindows = resolveReleaseTagWindows({ cwd: f.cwd, includeOrphaned: true });
+  assert.ok(releaseWindows.some(window => window.releaseTag === "v2026.11.17-1"));
+  writeFileSync(output, TITLE + THIRD + "\n" + SECOND + "\n" + maintenance + "\n" + FIRST);
+  const { markdown } = writeChangelog({ ...options, releaseWindows, mode: "replace" });
+  assert.equal(markdown.match(/\(second-shipped\)/gu)?.length, 1, markdown);
+});
+
 test("a later copy of the oldest release that ends its file inside an open fence is kept (#472)", async (t) => {
   const f = await threeReleases(t);
   cutPrior(f);

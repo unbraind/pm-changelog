@@ -376,7 +376,9 @@ edit made on the branch after the newest tag is replaced.
 - Every later copy comes from one line of history: the releases on HEAD's
   first-parent chain. Copies from a merged maintenance branch are never mixed
   in, even when a later release follows the merge, so an entry that a release
-  moved between sections cannot vanish.
+  moved between sections cannot vanish. For a release that no release on the
+  line contains, such as a squash-merged maintenance release, the line's
+  releases that come before it in window order count as later releases.
 - Only a tag whose changelog publishes its own release section is a source,
   so a validation or build tag that matches the release names is not.
 - Within that line, ancestry decides, not commit time: the choice is the first
