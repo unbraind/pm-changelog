@@ -639,11 +639,13 @@ test("a later tag without the section does not hand a correction to a stale sibl
   assert.ok((await replacedAfterCut(f)).endsWith("\n" + corrected));
 });
 
-test("duplicated SDK release windows select the same copies (#472)", async (t) => {
+test("duplicated or fully qualified SDK release windows select the same copies (#472)", async (t) => {
   const f = await threeReleases(t);
   cutPrior(f);
   const corrected = FIRST + "- Ship the first fix again (first-shipped)\n";
   cutNewest(f, TITLE + THIRD + "\n" + SECOND + "\n" + corrected);
+  // HEAD lacks the correction, so only the tag can supply it.
+  writeFileSync(f.output, TITLE + THIRD + "\n" + SECOND + "\n" + FIRST);
   const options = await afterCutOptions(f);
   const newest = options.releaseWindows.find(window => window.releaseTag === `v${RELEASE}`)!;
   writeFileSync(f.output, TITLE + THIRD + "\n" + SECOND + "\n" + FIRST);
@@ -651,6 +653,10 @@ test("duplicated SDK release windows select the same copies (#472)", async (t) =
   assert.ok(once.endsWith("\n" + corrected), once);
   writeFileSync(f.output, TITLE + THIRD + "\n" + SECOND + "\n" + FIRST);
   assert.equal(writeChangelog({ ...options, releaseWindows: [newest, ...options.releaseWindows], mode: "replace" }).markdown, once);
+  const qualified = options.releaseWindows.map(window =>
+    window.releaseTag ? { ...window, releaseTag: `refs/tags/${window.releaseTag}` } : window);
+  writeFileSync(f.output, TITLE + THIRD + "\n" + SECOND + "\n" + FIRST);
+  assert.equal(writeChangelog({ ...options, releaseWindows: qualified, mode: "replace" }).markdown, once);
 });
 
 test("a later copy is read through its tag even when a branch shares the tag's name (#472)", async (t) => {
@@ -667,6 +673,44 @@ test("a later copy is read through its tag even when a branch shares the tag's n
     window.releaseTag === `v${RELEASE}` ? { ...window, releaseTag: "heads/main" } : window);
   writeFileSync(output, edited);
   assert.ok(writeChangelog({ ...options, releaseWindows, mode: "replace" }).markdown.endsWith("\n" + SECOND + "\n" + FIRST));
+});
+
+test("an entry a later release moved between sections survives a merged maintenance release (#472)", async (t) => {
+  const f = await threeReleases(t);
+  const { output, git, commit } = f;
+  cutPrior(f);
+  // The newest release moves the prior release's entry into the oldest section.
+  const moved = FIRST + "- Ship the second fix (second-shipped)\n";
+  cutNewest(f, TITLE + THIRD + "\n" + PRIOR_HEADING + "\n\n" + moved);
+  // A maintenance release branches from the oldest one, keeps its original copy, and is merged last.
+  git("checkout", "-q", "-b", "maintenance", `v${OLDEST_RELEASE}`);
+  writeFileSync(output, TITLE + "## 2026.11.17-1 - 2026-11-19\n\n- Ship the maintenance fix (maintenance-shipped)\n\n" + FIRST);
+  commit("2026-11-19T18:00:00Z", true);
+  git("tag", "--no-sign", "v2026.11.17-1");
+  git("checkout", "-q", "main");
+  git("-c", "commit.gpgsign=false", "merge", "-q", "--no-edit", "-s", "ours", "maintenance");
+  const markdown = await replacedAfterCut(f);
+  assert.equal(markdown.match(/\(second-shipped\)/gu)?.length, 1, markdown);
+  assert.ok(markdown.endsWith("\n" + moved), markdown);
+});
+
+test("a later copy of the oldest release that ends its file inside an open fence is kept (#472)", async (t) => {
+  const f = await threeReleases(t);
+  cutPrior(f);
+  const fenced = FIRST + "\n~~~sh\nexample\n";
+  cutNewest(f, TITLE + THIRD + "\n" + SECOND + "\n" + fenced);
+  assert.ok((await replacedAfterCut(f)).endsWith("\n" + fenced));
+});
+
+test("a tag that never published its own release section supplies no correction (#472)", async (t) => {
+  const f = await threeReleases(t);
+  const { output, git, commit } = f;
+  // A validation tag matches the default release names but marks a branch edit.
+  writeFileSync(output, TITLE + FIRST.replace("first fix", "first fix, edited on a branch"));
+  commit("2026-11-18T12:00:00Z", true);
+  git("tag", "--no-sign", "validation-ci");
+  cutNewest(f, TITLE + THIRD);
+  assert.ok((await replacedAfterCut(f)).endsWith("\n" + FIRST));
 });
 
 test("an own-tag copy that ends inside an open fence is still restored as the last section (#472)", async (t) => {
@@ -709,4 +753,8 @@ test("a release tag that Git cannot list keeps the inherited section instead of 
   writeFileSync(output, TITLE + SECOND + "\n" + FIRST);
   const { markdown } = writeChangelog({ ...options, releaseWindows });
   assert.ok(markdown.endsWith("\n" + SECOND + "\n" + FIRST), markdown);
+  // With no window tag on HEAD's first-parent chain, every section keeps its inherited copy.
+  const missing = options.releaseWindows.map(window => window.releaseTag ? { ...window, releaseTag: `${window.releaseTag}-missing` } : window);
+  writeFileSync(output, TITLE + SECOND + "\n" + FIRST);
+  assert.ok(writeChangelog({ ...options, releaseWindows: missing }).markdown.endsWith("\n" + SECOND + "\n" + FIRST));
 });

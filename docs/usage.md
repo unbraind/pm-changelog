@@ -371,17 +371,27 @@ released section comes first from the latest release tag that contains the
 section's own tag and whose committed changelog holds a usable copy, then from
 the section's own tag. A later tag records the latest published copy of every
 older section, so a correction that a later release shipped is kept, while an
-edit made on the branch after the newest tag is replaced. Ancestry, not commit
-time, decides: the choice is the first usable copy in window order that no
-other usable copy descends from, so window order matters only between diverged
-branches. Tags that share a commit time are therefore ranked correctly, and a
-tag without a usable copy, or a tag outside the release windows, never changes
-the choice. Copies are read through their tag refs. A tag that does not contain the own tag, such as an earlier
-release or a diverged tag, never supplies the section. A later copy that a
-release published empty is kept, because a later release can move a section's
-entries elsewhere. A later copy is skipped when it ends inside an open code
-fence, HTML block or comment that would hide the next release heading; the own
-tag's copy is used as its release published it. A block from a release tag is eligible only when its
+edit made on the branch after the newest tag is replaced.
+
+- Every later copy comes from one line of history, the one ending at the
+  newest release on HEAD's first-parent chain. Copies from a merged
+  maintenance branch are never mixed in, so an entry that a release moved
+  between sections cannot vanish.
+- Only a tag whose changelog publishes its own release section is a source,
+  so a validation or build tag that matches the release names is not.
+- Within that line, ancestry decides, not commit time: the choice is the first
+  usable copy in window order that no other usable copy descends from. Tags
+  that share a commit time are ranked correctly, and a tag without a usable
+  copy never changes the choice.
+- A later copy that a release published empty is kept, because a later
+  release can move a section's entries elsewhere.
+- A later copy is skipped when it ends inside an open code fence, HTML block or
+  comment that would hide the next release heading. The exception is the
+  oldest release's copy at the end of its file, which nothing follows.
+- Copies are read through their tag refs, and `refs/tags/<tag>` and `<tag>`
+  select the same copy. The own tag's copy is used as its release published it.
+
+A block from a release tag is eligible only when its
 reference-style links, images, and footnotes resolve to definitions inside that
 block. The inherited committed section is the next source. Replace mode and standalone exports require that
 section to be self-contained too. Prepend mode keeps the file's preamble and

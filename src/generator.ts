@@ -1257,14 +1257,29 @@ interface TaggedReleasePlan {
   omittedKeys: ReadonlySet<string>;
 }
 
-/** Tag names whose commits contain a tag's commit, the tag itself included. */
-function tagsContaining(gitCwd: string, tag: string): ReadonlySet<string> {
-  // One name per line whatever column.tag says. A failed listing, such as an
-  // unknown tag or no Git at all, names no tag, so no other tag is a source.
-  const result = spawnSync("git", ["tag", "--list", "--no-column", "--format=%(refname:lstrip=2)", "--contains", `refs/tags/${tag}`], {
+/** Run a read-only Git listing; a failed one, such as an unknown tag or no Git at all, lists nothing. */
+function gitLines(gitCwd: string, args: readonly string[]): string[] {
+  const result = spawnSync("git", args, {
     cwd: gitCwd, encoding: "utf8", maxBuffer: DEFAULT_PM_JSON_MAX_BUFFER, stdio: ["ignore", "pipe", "ignore"],
   });
-  return new Set(result.status === 0 ? result.stdout.split(/\r?\n/u).filter(Boolean) : []);
+  return result.status === 0 ? result.stdout.split(/\r?\n/u).filter(Boolean) : [];
+}
+
+/** Tag names whose commits contain a tag's commit, the tag itself included. */
+function tagsContaining(gitCwd: string, tag: string): ReadonlySet<string> {
+  // One name per line whatever column.tag says.
+  return new Set(gitLines(gitCwd, ["tag", "--list", "--no-column", "--format=%(refname:lstrip=2)", "--contains", `refs/tags/${tag}`]));
+}
+
+/** The commits HEAD's first parents pass through, newest first, each with the tags that mark it. */
+function firstParentTags(gitCwd: string): string[][] {
+  const marked = new Map<string, string[]>();
+  for (const line of gitLines(gitCwd, ["for-each-ref", "--format=%(objectname) %(*objectname) %(refname:lstrip=2)", "refs/tags"])) {
+    const [object, peeled, name] = line.split(" ");
+    const commit = peeled || object!;
+    marked.set(commit, [...marked.get(commit) ?? [], name!]);
+  }
+  return gitLines(gitCwd, ["rev-list", "--first-parent", "HEAD"]).map(commit => marked.get(commit) ?? []);
 }
 
 /** Parse one revision's committed release blocks under the given rendering rules. */
@@ -1284,18 +1299,29 @@ function firstBlockByKey<T extends { key?: string }>(blocks: readonly T[]): Read
 
 /** Select each released section from the latest release tag that contains the
  * section's own tag and holds a usable copy, so a correction that any later
- * release published survives (#472). Ancestry decides, because tags that share
- * a commit time can come in either window order: the choice is the first
- * usable copy in window order that no other usable copy descends from, so a
- * tag without a usable copy, or any tag outside the windows, never changes
- * it. The own tag is the fallback; an earlier release or a diverged tag never
- * contains it. A later copy must also pass `usable`, while the own tag's copy
- * is taken as its release published it. An empty later copy is a correction
- * too: a later release can empty a section whose entries moved. Each listing
- * and file is read once. */
+ * release published survives (#472).
+ * - One line of history supplies every later copy, so copies from diverged
+ *   releases are never mixed and an entry one of them moved between sections
+ *   cannot vanish. The line ends at the newest release on HEAD's first-parent
+ *   chain, the line being generated, so a merged maintenance branch is not it.
+ * - A correction source must publish its own release section, so a validation
+ *   or build tag that matches the release pattern is no source.
+ * - Within the line the choice is the first usable copy in window order that
+ *   no other usable copy descends from. Ancestry, not commit time, decides, so
+ *   tags that share a commit time rank correctly.
+ * - The own tag's copy is the fallback, read as its release published it.
+ * - An empty later copy is a correction too: a later release can empty a
+ *   section whose entries moved.
+ * Later copies are read through their tag refs, and each listing and file is
+ * read once. */
 function newestTaggedBlocks<T>(gitCwd: string, tags: readonly ChangelogReleaseWindow[], keys: Iterable<string>,
   read: (revision: string) => ReadonlyMap<string | undefined, T>, usable: (block: T) => boolean): Map<string, T> {
+  const short = (tag: string): string => tag.replace(/^refs\/tags\//u, "");
   const documents = new Map<string, ReadonlyMap<string | undefined, T>>();
+  const document = (ref: string): ReadonlyMap<string | undefined, T> => {
+    if (!documents.has(ref)) documents.set(ref, read(ref));
+    return documents.get(ref)!;
+  };
   const listings = new Map<string, ReadonlySet<string>>();
   const containing = (tag: string): ReadonlySet<string> => {
     if (!listings.has(tag)) listings.set(tag, tagsContaining(gitCwd, tag));
@@ -1304,25 +1330,30 @@ function newestTaggedBlocks<T>(gitCwd: string, tags: readonly ChangelogReleaseWi
   // Tags at the same commit contain each other; neither descends from the other.
   const descends = (tag: string, from: string): boolean =>
     tag !== from && containing(from).has(tag) && !containing(tag).has(from);
-  const ownIndex = new Map(tags.map((window, index) => [normalizeReleaseHeadingKey(window.heading), index]));
+  // Each release tag once, in window order, with the key of its own section.
+  const ownKeys = new Map(tags.map(window => [short(window.releaseTag!), normalizeReleaseHeadingKey(window.heading)]));
+  const names = [...ownKeys.keys()];
+  const publishes = (tag: string): boolean => document(`refs/tags/${tag}`).has(ownKeys.get(tag));
+  let primary: string | undefined;
+  for (const marks of firstParentTags(gitCwd)) {
+    primary = names.find(tag => marks.includes(tag) && publishes(tag));
+    if (primary !== undefined) break;
+  }
+  const windows = new Map(tags.map(window => [normalizeReleaseHeadingKey(window.heading), window]));
   const selected = new Map<string, T>();
   for (const key of keys) {
-    const own = ownIndex.get(key);
+    const own = windows.get(key);
     if (own === undefined) continue;
-    const ownTag = tags[own]!.releaseTag!;
-    // Each later release tag once, in window order, when it contains the own tag.
-    const later = [...new Set(tags.map(window => window.releaseTag!))]
-      .filter(tag => tag !== ownTag && containing(ownTag).has(tag));
-    /** A tag's copy of this section, read through the tag ref so a branch of the same name cannot answer. */
+    const ownName = short(own.releaseTag!);
     const copy = (tag: string): T | undefined => {
-      if (!documents.has(tag)) documents.set(tag, read(`refs/tags/${tag}`));
-      const block = documents.get(tag)!.get(key);
-      return block !== undefined && (tag === ownTag || usable(block)) ? block : undefined;
+      const block = document(`refs/tags/${tag}`).get(key);
+      return block !== undefined && usable(block) && publishes(tag) ? block : undefined;
     };
-    // The first usable copy in window order that no other usable copy descends from.
+    const later = primary === undefined ? [] : names.filter(tag =>
+      tag !== ownName && containing(ownName).has(tag) && containing(tag).has(primary));
     const latest = later.find(tag => copy(tag) !== undefined
       && !later.some(other => descends(other, tag) && copy(other) !== undefined));
-    const block = copy(latest ?? ownTag);
+    const block = latest === undefined ? document(own.releaseTag!).get(key) : copy(latest);
     if (block !== undefined) selected.set(key, block);
   }
   return selected;
@@ -1363,6 +1394,10 @@ function planTaggedReleases(sections: ChangelogSection[], options: WriteChangelo
   if (options.gitCwd && gitTagged.length) {
     const keys = new Set(headings.keys());
     const path = options.changelogPath;
+    // The oldest release's copy that ended its own file is last in the output
+    // too, so an open fence there hides nothing.
+    const terminal = new WeakSet<PublishedChangelogBlock>();
+    const oldestKey = normalizeReleaseHeadingKey(gitTagged.at(-1)!.heading);
     /** Read version blocks from a committed file without recomputing dates or prose. */
     const committed = (revision: string, fromTag = false): PublishedChangelogBlock[] => {
       const document = readCommittedBlocks(options.gitCwd!, revision, path, renderingVersion, options.title, keys);
@@ -1374,9 +1409,14 @@ function planTaggedReleases(sections: ChangelogSection[], options: WriteChangelo
       const external = needOwnDefinitions ? externallyDefinedReleaseBlocks(markdown, blocks) : undefined;
       const indexReferences = fromTag || trackInheritedReferences;
       const targets = indexReferences && verifyTagged ? releaseReferenceTargets(markdown, blocks) : undefined;
-      return blocks.filter(block => !external?.has(block.index)).map(block => ({
-        ...block, fromTag, referenceTargets: indexReferences ? targets?.get(block.index) ?? new Map() : undefined,
-      }));
+      const lastIndex = blocks.at(-1)?.index;
+      return blocks.filter(block => !external?.has(block.index)).map(block => {
+        const published = {
+          ...block, fromTag, referenceTargets: indexReferences ? targets?.get(block.index) ?? new Map() : undefined,
+        };
+        if (block.index === lastIndex) terminal.add(published);
+        return published;
+      });
     };
     // A newer release tag records the latest published copy of an older
     // section, including a correction it shipped (#472). A section's own tag
@@ -1385,7 +1425,8 @@ function planTaggedReleases(sections: ChangelogSection[], options: WriteChangelo
     const base = new Map(committed(committedChangelogBase(options.gitCwd)).map(block => [block.key, block]));
     const newest = releasedSections === "newest-tag"
       ? newestTaggedBlocks(options.gitCwd, gitTagged, planned.map(({ heading }) => normalizeReleaseHeadingKey(heading)),
-        revision => firstBlockByKey(committed(revision, true)), composable)
+        revision => firstBlockByKey(committed(revision, true)),
+        block => (block.key === oldestKey && terminal.has(block)) || composable(block))
       : undefined;
     const taggedByKey = new Map(gitTagged.map(window => [normalizeReleaseHeadingKey(window.heading), window]));
     for (const { heading } of planned) {
