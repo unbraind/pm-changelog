@@ -1327,9 +1327,11 @@ test("registered generate checks keep long replay receipts inside the pinned hos
   // including when the title and tracker path share a potential fragment.
   if (process.platform !== "win32") cases.push({ scope: "literal:pm-rendering-scope-@team", title: "Public pm-rendering-scope title" });
   for (const { scope, title } of cases) {
-    const output = join(f.cwd, scope, "notes.md");
+    // Keep the runner's temp prefix out of the replay's output argument.
+    const relativeOutput = join(scope, "notes.md");
+    const output = join(f.cwd, relativeOutput);
     mkdirSync(dirname(output));
-    const flags = [...prefix, `--output=${output}`, `--title=${title}`];
+    const flags = [...prefix, `--output=${relativeOutput}`, `--title=${title}`];
     const run = (extra: string[] = []) => spawnSync(host.bin, [...host.argsPrefix, ...flags, ...extra], { cwd: f.cwd, env: childEnvironment(env), encoding: "utf8" });
     assert.equal(run().status, 0);
     const current = readFileSync(output, "utf8");
@@ -1355,7 +1357,7 @@ test("registered generate checks keep long replay receipts inside the pinned hos
     assert.ok(argvFact);
     const argv = JSON.parse(argvFact.slice("regeneration_argv=".length)) as string[];
     assert.ok(argv.includes(`--title=${title}`));
-    assert.ok(argv.includes(`--output=${output}`));
+    assert.ok(argv.includes(`--output=${relativeOutput}`));
     assert.ok(argv.includes(f.pmRoot));
     assert.deepEqual(hostedReceiptArgv(receipt.details), argv);
     assertCopiedCommand(receipt.required, argv, shell);
@@ -1363,7 +1365,7 @@ test("registered generate checks keep long replay receipts inside the pinned hos
 });
 
 test("registered generate checks preserve scoped Windows words through host redaction", async (t) => {
-  const f = await fixture(t);
+  const f = await fixture(t, "pm-drift-");
   installFixtureExtension(f.pmRoot);
   const host = resolveInstalledPmCommand();
   const prefix = process.platform === "win32" ? [host.bin, ...host.argsPrefix] : ["pm"];
@@ -1383,12 +1385,14 @@ test("registered generate checks preserve scoped Windows words through host reda
     const currentHostDetails = extensionTestSurface.hostedDriftReceiptDetails(details, guide);
     assert.deepEqual(currentHostDetails.regeneration_argv, guide.argv);
   });
+  // Keep runtime replay arguments focused on the scoped title under the host budget.
+  const outputFlag = "--output=CHANGELOG.md";
   for (const [entry, requiresEscaping] of [[relative, false], [absolute, true]] as const) {
     const label = requiresEscaping ? "absolute path" : "relative path";
     assert.equal(redactUrlCredentialsInText(entry) !== entry, requiresEscaping);
     const options = { output: f.output, title: entry, "release-version": "1.2.0", date: "2026-11-01", mode: "prepend" };
     const flags = ["--path", f.pmRoot, "changelog", "generate", "--release-version=1.2.0", "--date=2026-11-01",
-      "--mode=prepend", `--output=${f.output}`, `--title=${entry}`];
+      "--mode=prepend", outputFlag, `--title=${entry}`];
     const run = (runtime = host.bin, format = ["--json"], check: string[] = []) => spawnSync(runtime, [...host.argsPrefix, ...format, ...flags, ...check],
       { cwd: f.cwd, encoding: "utf8", env: childEnvironment(childEnv) });
     const current = addLegacyEmptyPending(f.output, () => run(), entry);
@@ -1422,6 +1426,7 @@ test("registered generate checks preserve scoped Windows words through host reda
         const invocation = format[0] === "--json" ? runtimeArgs : runtimeArgs.filter((value) => value !== "--json");
         assert.deepEqual(argv.slice(0, invocation.length), invocation);
         assert.ok(argv.includes(`--title=${entry}`));
+        assert.ok(argv.includes(outputFlag));
         assertCopiedCommand(receipt.required, argv, receipt.details.regeneration_shell);
         const cliEscapes = requiresEscaping || invocation.some((word) => redactUrlCredentialsInText(word) !== word);
         assert.deepEqual(receipt.details.regeneration_argv, cliEscapes ? undefined : argv);
@@ -1451,6 +1456,7 @@ test("registered generate checks preserve scoped Windows words through host reda
       assert.ok(fact, raw);
       const argv = JSON.parse(fact[1]!);
       assert.ok(argv.includes(`--title=${entry}`));
+      assert.ok(argv.includes(outputFlag));
       const details = JSON.parse(structured[1]!);
       assert.deepEqual(hostedReceiptArgv(details), argv);
       assert.deepEqual(details.regeneration_argv, handlerEscapes ? undefined : argv);
