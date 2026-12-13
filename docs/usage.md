@@ -212,9 +212,10 @@ Their argument vector and copied command are
 omitted. In the hosted diagnostic, parse the JSON array following
 `regeneration_argv=`. JSON escapes preserve literal characters in paths and
 titles, including `@`, when the diagnostic passes through PM. Structured
-hosted receipts carry the argv in `details.regeneration_argv` or, for words
-that need those escapes, in `details.regeneration_argv_json`. Parse the latter
-as JSON to recover the original array.
+hosted receipts carry the array in `details.regeneration_argv` when the host
+preserves each word. If the host would rewrite a word, the receipt carries
+`details.regeneration_argv_json`. Parse that string as JSON to recover the
+original array.
 On POSIX, copy the command into a POSIX shell. For stdin, rerun the
 original input pipe without `--check` or `--check-pending`, supplying the
 same input to the emitted argv. The default stderr diff displays the changed

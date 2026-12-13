@@ -1,6 +1,7 @@
 import { stringifyUnicodeOutput } from "./output-unicode.js";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import * as pmSdk from "@unbrained/pm-cli/sdk";
 import { defineExtension, estimatePmOutputTokens, getActiveExtensionRegistrations, listAllItemMetadata, locateItem, readLocatedItem, readSettings, resolveItemTypeRegistry, resolvePmDiagnosticOutputBudget, resolveRuntimeStatusRegistry, EXIT_CODE, PmCliError, } from "@unbrained/pm-cli/sdk";
 import { AGENT_CONTRACT_DRIFT_FLAGS, runAgentContractDriftCommand } from "./agent-contract-command.js";
 import { AUDIENCE_CONTRACT_FLAGS, runAudienceContractsCommand } from "./audience-command.js";
@@ -63,14 +64,17 @@ function extensionRegenerationInvocation(pmRoot, json, platform = process.platfo
 function extensionRegenerationCommand(options, pmRoot, json, platform = process.platform) {
     return regenerationCommand(options, extensionRegenerationInvocation(pmRoot, json, platform), platform);
 }
-/** Use the protected argv encoding when raw words would expose redaction markers. */
-function hostedDriftReceiptDetails(details, guidance) {
+/** Keep a direct replay array when the host preserves each word in structured details. */
+function hostedDriftReceiptDetails(details, guidance, redact = Reflect.get(pmSdk, "redactUrlCredentialsInText")) {
     const { regeneration_argv: _argv, ...rest } = details;
     if (!guidance)
         return rest;
     const { remedy: _remedy, ...replayDetails } = rest;
     const { argv, argv_json } = guidance;
-    return argv_json === JSON.stringify(argv)
+    // Verification facts need escapes for the entire serialized vector. The host
+    // also projects each structured string separately, so a word containing @
+    // can be safe in details even when its spelling in the fact is escaped.
+    return argv_json === JSON.stringify(argv) || argv.every((word) => redact?.(word) === word)
         ? { ...replayDetails, regeneration_argv: argv }
         : { ...replayDetails, regeneration_argv_json: argv_json };
 }
@@ -880,6 +884,7 @@ function parseBodyPreviewOption(options) {
 export const extensionTestSurface = {
     extensionRegenerationCommand,
     hostedDriftPayloadFits,
+    hostedDriftReceiptDetails,
     compactHostedDriftDetail,
     bodyEnrichmentDependencies: BODY_ENRICHMENT_DEPENDENCIES,
     booleanOption,
