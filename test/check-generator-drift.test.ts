@@ -16,7 +16,7 @@ import { createChangelog, HISTORICAL_RENDERING_VERSIONS, RENDERING_PROFILES, mer
 import { checkDriftTestSurface, diagnoseCheckDrift, classifyCheckDrift as classify, regenerationCommand, canonicalRegenerationOptions, isEntryReorder } from "../src/check-drift.ts";
 import type { RegenerationGuidance } from "../src/check-drift.ts";
 import type { GenerateChangelogOptions } from "../src/types.ts";
-import { observeCheckDrift } from "../src/check-diagnostics.ts";
+import { describeCheckDrift, observeCheckDrift } from "../src/check-diagnostics.ts";
 import { cliTestSurface } from "../src/cli.ts";
 import extension, { extensionTestSurface } from "../src/extension.ts";
 import { fixtureEnvironment, initGitFixture } from "./git-fixture.ts";
@@ -1366,39 +1366,96 @@ test("registered generate checks preserve scoped Windows words through host reda
   const f = await fixture(t);
   installFixtureExtension(f.pmRoot);
   const host = resolveInstalledPmCommand();
-  const entry = String.raw`C:\work\node_modules\@unbrained\pm-cli\dist\cli.js`;
-  assert.notEqual(redactUrlCredentialsInText(entry), entry, "the synthetic path exercises the pinned redactor");
-  const options = { output: f.output, title: entry, "release-version": "1.2.0", date: "2026-11-01", mode: "prepend" };
-  const flags = ["--path", f.pmRoot, "--json", "changelog", "generate", "--release-version=1.2.0", "--date=2026-11-01",
-    "--mode=prepend", `--output=${f.output}`, `--title=${entry}`];
-  const run = (check: string[] = []) => spawnSync(host.bin, [...host.argsPrefix, ...flags, ...check],
-    { cwd: f.cwd, encoding: "utf8", env: childEnvironment({ ...process.env }) });
-  addLegacyEmptyPending(f.output, run, entry);
-  const activation = await activateExtensionForTest(extension, { name: "pm-changelog", capabilities: ["commands", "schema", "importers", "renderers"] });
   const prefix = process.platform === "win32" ? [host.bin, ...host.argsPrefix] : ["pm"];
   const expected = [...prefix, "--path", f.pmRoot, "--json", "changelog", "generate"];
-  // The SDK harness runs the real handler before the separate CLI subprocess
-  // applies the pinned host's invocation-scoped redaction and serialization.
-  await assert.rejects(() => runRegisteredCommandForTest(activation.commands, { command: "changelog generate", pmRoot: f.pmRoot,
-    options: { ...options, checkPending: true } }), (error: unknown) => {
-    assert.ok(error instanceof PmCliError);
-    assert.equal(error.code, "rendering_changed");
-    const argv = hostedReceiptArgv(error.context.details);
-    assert.deepEqual(argv.slice(0, expected.length), expected);
-    assert.ok(argv.includes(`--title=${entry}`));
-    return true;
+  const activation = await activateExtensionForTest(extension, { name: "pm-changelog", capabilities: ["commands", "schema", "importers", "renderers"] });
+  const childEnv = { ...process.env, PATH: dirname(PM) + delimiter + process.env.PATH };
+  const bun = spawnSync("bun", ["-e", "process.stdout.write(process.execPath)"], { env: childEnvironment(childEnv), encoding: "utf8" });
+  const safeLauncher = process.platform === "win32" ? [String.raw`C:\runtime\node.exe`, "pm-cli.js"] : ["pm"];
+  const relative = String.raw`node_modules\@unbrained\pm-cli\dist\cli.js`;
+  const absolute = "C:\\work\\" + relative;
+  await t.test("per-word projection with a launcher path that survives redaction", () => {
+    const guide = regenerationCommand({ title: relative }, safeLauncher);
+    const { details } = describeCheckDrift("", "", { items: [] }, {}, expected);
+    const olderHostDetails = extensionTestSurface.hostedDriftReceiptDetails(details, guide, null);
+    assert.equal(Object.hasOwn(olderHostDetails, "regeneration_argv"), false);
+    assert.deepEqual(hostedReceiptArgv(olderHostDetails), guide.argv);
+    const currentHostDetails = extensionTestSurface.hostedDriftReceiptDetails(details, guide);
+    assert.deepEqual(currentHostDetails.regeneration_argv, guide.argv);
   });
-  const result = run(["--check-pending"]);
-  assert.equal(result.status, 1, result.stderr);
-  const receipt = JSON.parse(result.stdout || result.stderr);
-  assert.equal(receipt.code, "rendering_changed");
-  const argv = hostedReceiptArgv(receipt.details);
-  const fact = (receipt.verification_errors as string[]).find((line) => line.startsWith("regeneration_argv="));
-  assert.ok(fact);
-  assert.deepEqual(argv, JSON.parse(fact.slice("regeneration_argv=".length)));
-  assert.deepEqual(argv.slice(0, expected.length), expected);
-  assert.ok(argv.includes(`--title=${entry}`));
-  assertCopiedCommand(receipt.required, argv, receipt.details.regeneration_shell);
+  for (const [entry, requiresEscaping] of [[relative, false], [absolute, true]] as const) {
+    const label = requiresEscaping ? "absolute path" : "relative path";
+    assert.equal(redactUrlCredentialsInText(entry) !== entry, requiresEscaping);
+    const options = { output: f.output, title: entry, "release-version": "1.2.0", date: "2026-11-01", mode: "prepend" };
+    const flags = ["--path", f.pmRoot, "changelog", "generate", "--release-version=1.2.0", "--date=2026-11-01",
+      "--mode=prepend", `--output=${f.output}`, `--title=${entry}`];
+    const run = (runtime = host.bin, format = ["--json"], check: string[] = []) => spawnSync(runtime, [...host.argsPrefix, ...format, ...flags, ...check],
+      { cwd: f.cwd, encoding: "utf8", env: childEnvironment(childEnv) });
+    const current = addLegacyEmptyPending(f.output, () => run(), entry);
+    const legacy = readFileSync(f.output, "utf8");
+    // On Windows the real PM launcher path can itself contain a scoped package.
+    const handlerEscapes = requiresEscaping || expected.some((word) => redactUrlCredentialsInText(word) !== word);
+    await t.test(`${label}, typed handler`, async () => {
+      await assert.rejects(() => runRegisteredCommandForTest(activation.commands, { command: "changelog generate", pmRoot: f.pmRoot,
+        options: { ...options, checkPending: true } }), (error: unknown) => {
+        assert.ok(error instanceof PmCliError);
+        assert.equal(error.code, "rendering_changed");
+        const argv = hostedReceiptArgv(error.context.details);
+        assert.deepEqual(argv.slice(0, expected.length), expected);
+        assert.ok(argv.includes(`--title=${entry}`));
+        assert.deepEqual(error.context.details?.regeneration_argv, handlerEscapes ? undefined : argv);
+        return true;
+      });
+    });
+    for (const [name, runtime, format] of [["npm host", host.bin, ["--json"]], ["explicit JSON", host.bin, ["--output-format", "json"]],
+      ...(bun.status === 0 ? [["Bun host", bun.stdout, ["--json"]] as const] : [])] as const) {
+      await t.test(`${label}, ${name}`, () => {
+        const result = run(runtime, [...format], ["--check-pending"]);
+        assert.equal(result.status, 1, result.stderr);
+        const receipt = JSON.parse(result.stdout || result.stderr);
+        assert.equal(receipt.code, "rendering_changed");
+        const argv = hostedReceiptArgv(receipt.details);
+        const fact = (receipt.verification_errors as string[]).find((line) => line.startsWith("regeneration_argv="));
+        assert.ok(fact);
+        assert.deepEqual(argv, JSON.parse(fact.slice("regeneration_argv=".length)));
+        const runtimeArgs = process.platform === "win32" ? [runtime, ...expected.slice(1)] : expected;
+        const invocation = format[0] === "--json" ? runtimeArgs : runtimeArgs.filter((value) => value !== "--json");
+        assert.deepEqual(argv.slice(0, invocation.length), invocation);
+        assert.ok(argv.includes(`--title=${entry}`));
+        assertCopiedCommand(receipt.required, argv, receipt.details.regeneration_shell);
+        const cliEscapes = requiresEscaping || invocation.some((word) => redactUrlCredentialsInText(word) !== word);
+        assert.deepEqual(receipt.details.regeneration_argv, cliEscapes ? undefined : argv);
+        assert.equal(readFileSync(f.output, "utf8"), legacy);
+        rmSync(f.output);
+        try {
+          const replay = spawnSync(argv[0]!, argv.slice(1), { cwd: f.cwd, encoding: "utf8", env: childEnvironment(childEnv) });
+          assert.equal(replay.status, 0, replay.error?.message ?? replay.stderr);
+          assert.equal(readFileSync(f.output, "utf8"), current);
+        } finally {
+          writeFileSync(f.output, legacy);
+        }
+      });
+    }
+    await t.test(`${label}, explicit TOON`, () => {
+      const result = run(host.bin, ["--output-format", "toon"], ["--check-pending"]);
+      assert.equal(result.status, 1, result.stderr);
+      const raw = result.stdout + result.stderr;
+      assert.match(raw, /rendering_changed/u);
+      const structured = /^Details:\r?\n((?:[ \t]+.*\r?\n)+)/mu.exec(raw);
+      if (!structured && (requiresEscaping || process.platform === "win32")) {
+        assert.match(raw, /guidance was omitted to fit the diagnostic token ceiling|regeneration_replay=rerun_original/u);
+        return;
+      }
+      assert.ok(structured, raw);
+      const fact = /^\s*- regeneration_argv=(.+)$/mu.exec(raw);
+      assert.ok(fact, raw);
+      const argv = JSON.parse(fact[1]!);
+      assert.ok(argv.includes(`--title=${entry}`));
+      const details = JSON.parse(structured[1]!);
+      assert.deepEqual(hostedReceiptArgv(details), argv);
+      assert.deepEqual(details.regeneration_argv, handlerEscapes ? undefined : argv);
+    });
+  }
 });
 
 test("registered generate checks budget the structured receipt for both JSON flags", async (t) => {

@@ -2,6 +2,7 @@ import { stringifyUnicodeOutput } from "./output-unicode.ts";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
+import * as pmSdk from "@unbrained/pm-cli/sdk";
 import {
   defineExtension,
   estimatePmOutputTokens,
@@ -107,15 +108,19 @@ interface HostedDriftPayload {
   details?: Readonly<Record<string, unknown>>;
 }
 
-/** Use the protected argv encoding when raw words would expose redaction markers. */
+/** Keep a direct replay array when the host preserves each word in structured details. */
 function hostedDriftReceiptDetails(
   details: ReturnType<typeof describeCheckDrift>["details"], guidance: RegenerationGuidance | undefined,
-) {
+  redact: ((text: string) => string) | null | undefined = Reflect.get(pmSdk, "redactUrlCredentialsInText"),
+): NonNullable<PmCliError["context"]["details"]> {
   const { regeneration_argv: _argv, ...rest } = details;
   if (!guidance) return rest;
   const { remedy: _remedy, ...replayDetails } = rest;
   const { argv, argv_json } = guidance;
-  return argv_json === JSON.stringify(argv)
+  // Verification facts need escapes for the entire serialized vector. The host
+  // also projects each structured string separately, so a word containing @
+  // can be safe in details even when its spelling in the fact is escaped.
+  return argv_json === JSON.stringify(argv) || argv.every((word) => redact?.(word) === word)
     ? { ...replayDetails, regeneration_argv: argv }
     : { ...replayDetails, regeneration_argv_json: argv_json };
 }
@@ -980,6 +985,7 @@ function parseBodyPreviewOption(options: Record<string, unknown>): number | unde
 export const extensionTestSurface = {
   extensionRegenerationCommand,
   hostedDriftPayloadFits,
+  hostedDriftReceiptDetails,
   compactHostedDriftDetail,
   bodyEnrichmentDependencies: BODY_ENRICHMENT_DEPENDENCIES,
   booleanOption,

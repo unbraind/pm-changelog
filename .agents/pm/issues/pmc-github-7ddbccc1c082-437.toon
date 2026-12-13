@@ -1,0 +1,45 @@
+id: pmc-github-7ddbccc1c082-437
+title: Registered changelog drift check omits regeneration argv for a scoped Windows path
+description: "GH issue #437: https://github.com/unbraind/pm-changelog/issues/437 · author @unbraind · created 2026-12-09T07:35:47Z · updated 2026-12-09T07:36:17Z"
+type: Issue
+pm_format_version: 4
+status: open
+priority: 2
+tags[2]: "gh:unbraind/pm-changelog#437","github_author:unbraind"
+created_at: "2026-12-09T07:35:47Z"
+updated_at: "2026-12-13T05:16:03.483Z"
+author: pm-github
+deferred_fields[3]{field,reason}:
+  acceptance_criteria,Imported from GitHub issue #437. Required fields can be filled after triage.
+  deadline,Imported from GitHub issue #437. Required fields can be filled after triage.
+  estimated_minutes,Imported from GitHub issue #437. Required fields can be filled after triage.
+comments[9]{created_at,author,text}:
+  "2026-12-13T04:27:15.418Z",codex-agent,"Started on main at 049ca84 after #470. Reproduce the scoped refusal with the pinned host, then require exact argv at the registered handler and CLI boundaries with ordinary and withholding controls."
+  "2026-12-13T04:30:01.909Z",codex-agent,"Reproduction on pinned CLI 2026.12.3: existing fallback passes, but strict details.regeneration_argv assertions fail at handler and CLI. A disposable raw-array experiment passes the handler assertion and fails at CLI, which replaces the fixture path segment before @ with [redacted]. Preserve truthful replay and existing host redaction. Investigating which structured arrays can survive the host unchanged."
+  "2026-12-13T04:35:20.818Z",codex-agent,The same projection handles registered JSON and explicit TOON checks. Prefer the direct argv when PM preserves every structured string and retain the escaped JSON string when it rewrites a word. #474 tracks the absolute fixture through the PM host boundary; this contribution leaves #437 open.
+  "2026-12-13T04:37:20.894Z",codex-agent,"Behavioral revert: removing only the per-word array-selection condition and rebuilding dist failed the five relative-path assertions (typed handler, npm JSON, explicit JSON, Bun JSON, explicit TOON) plus their parent. The five absolute-path controls passed. Restoring the condition and rebuilding passed 11/11. Sending the raw absolute fixture to the pinned host was separately demonstrated to produce a redacted and unusable array."
+  "2026-12-13T04:49:37.427Z",codex-agent,"Final portable revert proof in a disposable copy: deleting only the word-preservation condition and rebuilding failed six assertions plus their parent, with five encoded absolute-path controls passing. The six assertions cover the safe-launcher projection, typed handler, npm JSON, explicit JSON, Bun JSON, and explicit TOON. Restoring and rebuilding passed 12/12. The Windows test also checks the actual launcher word for host redaction. Eight ordinary typed refusal outputs matched main byte for byte across Node and Bun (default, both JSON flags, explicit TOON)."
+  "2026-12-13T04:53:01.050Z",codex-agent,"Local gates passed on Node 24.19.0: 634/634 tests in 32 related files, zero skips or failures, final linked scoped test 12/12, 8/8 ordinary refusal byte comparisons, build and test compilation, typecheck, lint, docstrings (75 files, 468 declarations), and package privacy scan (135 files, zero failures). Full release gates and Windows portability are CI work. #474 covers the pinned host rewriting an absolute scoped path, including a scoped launcher path."
+  "2026-12-13T05:08:29.745Z",codex-agent,Exact-head CI at 974a963 passed Windows portability and CodeQL. Node 22 passed 1612/1613 and flagged three new test subprocess call sites in the repository static telemetry-wrapper audit. The subprocesses already received the opt-outs. Use the existing explicit wrapper convention and rerun the audit and affected test file at the engines floor.
+  "2026-12-13T05:11:46.185Z",codex-agent,"First-head Linux results: Node 22 and Node 26 each passed 1612/1613. Both reported only the static subprocess environment audit failure. In a disposable copy on Node 22.23.4, reverting the three call-site wrappers flagged all three and failed the audit (2/3). Restoring the wrappers passed 3/3. Production source and dist are unchanged in this correction."
+  "2026-12-13T05:15:58.240Z",codex-agent,"Node 22.23.4 passed 89/89 across the affected drift tests, the subprocess audit and revert-proof target checks (zero skips or failures). Both PM-linked commands passed. Typecheck, test compilation, lint and the 135-file packed privacy scan passed for the correction. The follow-up commit only changes the three test call sites and tracker evidence."
+files[3]{path,scope}:
+  dist/extension.js,project
+  src/extension.ts,project
+  test/check-generator-drift.test.ts,project
+tests[2]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-concurrency=2 --test-name-pattern='registered generate checks preserve scoped Windows words' test/check-generator-drift.test.ts,project,codex-agent,"2026-12-13T04:35:18.738Z",local_mutation,fix/scoped-regeneration-argv-1213
+  node --test --test-concurrency=2 test/child-process.test.ts,project,codex-agent,"2026-12-13T05:09:46.250Z",local_mutation,fix/scoped-regeneration-argv-1213
+docs[1]{path,scope}:
+  docs/usage.md,project
+github_close_reason: ""
+github_closed_at: ""
+github_created_at: "2026-12-09T07:35:47Z"
+github_link_only: false
+github_number: 437
+github_release: ""
+github_state: open
+github_state_reason: unspecified
+github_updated_at: "2026-12-09T07:36:17Z"
+github_url: "https://github.com/unbraind/pm-changelog/issues/437"
+body: "The registered changelog drift check returns the correct `rendering_changed` refusal, but the existing synthetic Windows-path case has no structured `details.regeneration_argv` array. The consumer cannot reconstruct the scoped retry. This is a recovery usability issue, not evidence of a disclosure or of accepting drift.\n\nReproduced after locked install and build on Node 24.22.3 in separate disposable copies of [main 9f5558b](https://github.com/unbraind/pm-changelog/commit/9f5558b13f9859ce73355ba0891ea291ac714d1c) (CLI 2026.12.3, Ops 2026.11.27) and [PR #430](https://github.com/unbraind/pm-changelog/pull/430) merge preview `1b918a0be5dfb69eb09f4272c15dfb420eaaceeb` (CLI 2026.12.6, Ops 2026.12.5). The ordinary typed-receipt control passed in both. The scoped case failed identically on the byte-identical [existing test](https://github.com/unbraind/pm-changelog/blob/9f5558b13f9859ce73355ba0891ea291ac714d1c/test/check-generator-drift.test.ts#L1344-L1385), so this is not attributable to the grouped upgrade. Re-run: `node --test --test-name-pattern='registered generate checks preserve scoped Windows words' test/check-generator-drift.test.ts`.\n\nThe [candidate Node 22](https://github.com/unbraind/pm-changelog/actions/runs/48244702582/job/148100173828) and [Windows](https://github.com/unbraind/pm-changelog/actions/runs/48244702582/job/148100173958) jobs contain the same assertion. Windows also has a different standard-receipt failure not reproduced on Linux. The independent publish-attestation gate remains tracked in [pm-ops#409](https://github.com/unbraind/pm-ops/issues/409).\n\nAcceptance: preserve the typed refusal and correctly scoped replay for the existing non-secret fixture at the handler and CLI boundaries, keeping existing protections and withholding cases for sensitive or unprovable recovery arguments. Recheck the existing controls on Linux and Windows."

@@ -1,5 +1,7 @@
-import { locateItem, readLocatedItem, readSettings, resolveItemTypeRegistry } from "@unbrained/pm-cli/sdk";
+import * as pmSdk from "@unbrained/pm-cli/sdk";
+import { locateItem, readLocatedItem, readSettings, resolveItemTypeRegistry, PmCliError } from "@unbrained/pm-cli/sdk";
 import type { RegenerationGuidance, RegenerationOptions } from "./check-drift.ts";
+import { describeCheckDrift } from "./check-diagnostics.ts";
 import type { ChangelogItemRefStyle, PmItem } from "./types.ts";
 /** Render Windows guidance with the installed PM JavaScript entry, bypassing npm
  * and Bun shims. The structured argv describes the same launch as the copied text. */
@@ -12,6 +14,8 @@ interface HostedDriftPayload {
     verification_errors: readonly string[];
     details?: Readonly<Record<string, unknown>>;
 }
+/** Keep a direct replay array when the host preserves each word in structured details. */
+declare function hostedDriftReceiptDetails(details: ReturnType<typeof describeCheckDrift>["details"], guidance: RegenerationGuidance | undefined, redact?: ((text: string) => string) | null | undefined): NonNullable<PmCliError["context"]["details"]>;
 /** Check the whole replay bundle before any part enters the host's bounded diagnostic. */
 declare function hostedDriftPayloadFits(payload: HostedDriftPayload, json: boolean | undefined, ceilings?: Readonly<{
     text: number;
@@ -47,7 +51,7 @@ declare function renderCommandResult(context: {
 declare const _default: {
     name: string;
     version: string;
-    activate(api: import("@unbrained/pm-cli/sdk").ExtensionApi): void;
+    activate(api: pmSdk.ExtensionApi): void;
 };
 export default _default;
 /**
@@ -94,6 +98,7 @@ declare function parseBodyPreviewOption(options: Record<string, unknown>): numbe
 export declare const extensionTestSurface: {
     extensionRegenerationCommand: typeof extensionRegenerationCommand;
     hostedDriftPayloadFits: typeof hostedDriftPayloadFits;
+    hostedDriftReceiptDetails: typeof hostedDriftReceiptDetails;
     compactHostedDriftDetail: typeof compactHostedDriftDetail;
     bodyEnrichmentDependencies: BodyEnrichmentDependencies;
     booleanOption: typeof booleanOption;
