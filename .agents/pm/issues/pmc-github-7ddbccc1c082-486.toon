@@ -1,18 +1,23 @@
 id: pmc-github-7ddbccc1c082-486
-title: "Published-section overrides: two edge cases from #483's second review"
+title: Plan published-section overrides from the emitted releases and refuse conflicting restored references
 description: "GH issue #486: https://github.com/unbraind/pm-changelog/issues/486 · author @unbraind · created 2026-12-13T13:46:09Z · updated 2026-12-13T13:46:34Z"
 type: Issue
 pm_format_version: 4
-status: open
+status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#486","github_author:unbraind"
 created_at: "2026-12-13T13:46:09Z"
-updated_at: "2026-12-13T17:54:07.811Z"
+updated_at: "2026-12-13T18:17:46.738Z"
+closed_at: "2026-12-13T18:17:46.715Z"
+completed_at: "2026-12-13T18:17:46.715Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #486. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #486. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #486. Required fields can be filled after triage.
+resolution: Implemented and merged in #491 (c22d1f6).
+expected_result: The change described by this item is on main.
+actual_result: "Merged in #491 as c22d1f6; checks successful at head 2c6b951: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
 comments[4]{created_at,author,text}:
   "2026-12-13T16:30:06.663Z",codex-agent,"Scope: validate both #483 review findings against the shared published-section planner. Preserve tag-source eligibility, bounded recovery of published-only blocks, and the #483 restoration proofs. Cover SDK, standalone and installed host output. CI workflow and release-gate test changes belong to unbraind/pm-ops#465."
   "2026-12-13T16:31:09.684Z",codex-agent,"Baseline reproduction: the five initial targeted tests failed. The bounded SDK and standalone preview omitted the selected source and receipt after an empty Unreleased window consumed a planning slot. Prepend, replace, and export accepted a restored label shadowed by a different destination in a newer release. Implement shared release selection and refuse a conflicting assembled document before writes or exports."
@@ -27,6 +32,7 @@ tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
 docs[2]{path,scope}:
   docs/usage.md,project
   README.md,project
+close_reason: "Delivered by #491 \"Fix bounded published overrides and reference collisions\" (merged as c22d1f6). Checks successful at the PR head 2c6b951: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
 github_close_reason: ""
 github_closed_at: ""
 github_created_at: "2026-12-13T13:46:09Z"

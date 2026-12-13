@@ -18,6 +18,7 @@
 
 ### Fixed
 
+- Plan published-section overrides from the emitted releases and refuse conflicting restored references ([pmc-github-7ddbccc1c082-486](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-486.toon))
 - Run the release gates through the pinned pm-ops release-gate action ([pmc-github-db3225403a4b-465](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-db3225403a4b-465.toon))
 - An item whose release field names an already-released version is dropped from the changelog without a warning ([pmc-github-7ddbccc1c082-471](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-471.toon))
 
