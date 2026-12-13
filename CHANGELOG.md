@@ -14,6 +14,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- Require current prepared release notes before publishing pm-changelog from a checkout ([#468](https://github.com/unbraind/pm-changelog/issues/468)).
+
 ### Closed
 
 - Closed: Keep corrections that later release tags published for older changelog sections ([pmc-released-corrections-472](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-released-corrections-472.toon))

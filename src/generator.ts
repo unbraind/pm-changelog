@@ -1257,13 +1257,14 @@ interface TaggedReleasePlan {
   omittedKeys: ReadonlySet<string>;
 }
 
-/** Tag names whose commits a revision contains, itself included. */
-function tagsContainedIn(gitCwd: string, revision: string): ReadonlySet<string> {
-  // One name per line whatever column.tag says; a failed listing names no tag, so the revision is no source.
-  const result = spawnSync("git", ["tag", "--list", "--no-column", "--format=%(refname:lstrip=2)", "--merged", revision], {
+/** Tag names whose commits contain a tag's commit, the tag itself included. */
+function tagsContaining(gitCwd: string, tag: string): ReadonlySet<string> {
+  // One name per line whatever column.tag says. A failed listing, such as an
+  // unknown tag or no Git at all, names no tag, so no other tag is a source.
+  const result = spawnSync("git", ["tag", "--list", "--no-column", "--format=%(refname:lstrip=2)", "--contains", `refs/tags/${tag}`], {
     cwd: gitCwd, encoding: "utf8", maxBuffer: DEFAULT_PM_JSON_MAX_BUFFER, stdio: ["ignore", "pipe", "ignore"],
   });
-  return new Set(result.stdout.split(/\r?\n/u).filter(Boolean));
+  return new Set(result.status === 0 ? result.stdout.split(/\r?\n/u).filter(Boolean) : []);
 }
 
 /** Parse one revision's committed release blocks under the given rendering rules. */
@@ -1281,29 +1282,33 @@ function firstBlockByKey<T extends { key?: string }>(blocks: readonly T[]): Read
   return byKey;
 }
 
-/** Select each released section from the newest release tag that contains the
+/** Select each released section from the latest release tag that contains the
  * section's own tag and holds a usable copy, so a correction that any later
- * release published survives (#472). Windows run newest first, but tags that
- * share a commit time can come in either order, so every other tag is a
- * candidate in window order when it contains the own tag; the own tag is the
- * last. An earlier release or a diverged tag never contains it. Each file is
- * read once. */
-function newestTaggedBlocks<T>(gitCwd: string, tags: readonly ChangelogReleaseWindow[], keys: Iterable<string>,
-  read: (revision: string) => ReadonlyMap<string | undefined, T>): Map<string, T> {
+ * release published survives (#472). Ancestry ranks the candidates, because
+ * tags that share a commit time can come in either window order: a descendant
+ * is contained by fewer tags than its ancestors, and window order only breaks
+ * ties between diverged tags. The own tag is last; an earlier release or a
+ * diverged tag never contains it. An empty later copy is a correction too: a
+ * later release can empty a section whose entries moved. Each listing and file
+ * is read once. */
+function newestTaggedBlocks<T>(gitCwd: string, tags: readonly ChangelogReleaseWindow[],
+  keys: Iterable<string>, read: (revision: string) => ReadonlyMap<string | undefined, T>): Map<string, T> {
   const documents = new Map<string, ReadonlyMap<string | undefined, T>>();
-  const containing = new Map<string, ReadonlySet<string>>();
+  const listings = new Map<string, ReadonlySet<string>>();
+  const containing = (tag: string): ReadonlySet<string> => {
+    if (!listings.has(tag)) listings.set(tag, tagsContaining(gitCwd, tag));
+    return listings.get(tag)!;
+  };
   const ownIndex = new Map(tags.map((window, index) => [normalizeReleaseHeadingKey(window.heading), index]));
   const selected = new Map<string, T>();
   for (const key of keys) {
     const own = ownIndex.get(key);
     if (own === undefined) continue;
     const ownTag = tags[own]!.releaseTag!;
-    for (const index of [...tags.keys()].filter(index => index !== own).concat(own)) {
-      const candidate = tags[index]!.releaseTag!;
-      if (index !== own) {
-        if (!containing.has(candidate)) containing.set(candidate, tagsContainedIn(gitCwd, candidate));
-        if (!containing.get(candidate)!.has(ownTag)) continue;
-      }
+    const later = tags.flatMap((window, index) =>
+      index !== own && containing(ownTag).has(window.releaseTag!) ? [{ tag: window.releaseTag!, index }] : []);
+    later.sort((a, b) => containing(a.tag).size - containing(b.tag).size || a.index - b.index);
+    for (const candidate of [...later.map(({ tag }) => tag), ownTag]) {
       if (!documents.has(candidate)) documents.set(candidate, read(candidate));
       const block = documents.get(candidate)!.get(key);
       if (block !== undefined) {
@@ -1316,10 +1321,11 @@ function newestTaggedBlocks<T>(gitCwd: string, tags: readonly ChangelogReleaseWi
 }
 
 /** A copy is usable before another section only if a following heading stays a
- * heading: one that ends inside an open fence would hide the next release. */
+ * top-level heading: an open fence, HTML block or comment would hide it. */
 function composable(block: { markdown: string }): boolean {
   const probe = block.markdown + separatorBeforeRelease(block.markdown, "\n");
-  return fenceHidingNextRelease(probe + "## 0.0.0\n", probe.length) === undefined;
+  const { blocks, shift } = parseMarkdownBlocks(probe + "## 0.0.0\n");
+  return blocks.some(node => node.type === "heading" && node.position!.start.offset! + shift === probe.length);
 }
 
 /** Select the same published bytes or fresh render for writing and checking. */
@@ -2515,8 +2521,10 @@ function updateChangelogBlocks(
     const separator = separatorBeforeRelease(parts.at(-1)!, ending);
     planned.set(parts.length, { heading: section.heading, offset: separator.length });
     if (publishedBlocks.get(section.key!) === section) {
-      // A copy that ended its own file without a line break must not run into the next section.
-      const closing = hasNext && !/[\r\n]$/u.test(section.markdown) ? separatorBeforeRelease(section.markdown, ending) : "";
+      // A copy that ended its own file without a blank line must not run into
+      // the next section. Profiles before 2026.12.13-1 wrote it unchanged.
+      const closing = hasNext && RENDERING_PROFILES[version].releasedSections === "newest-tag"
+        ? separatorBeforeRelease(section.markdown, ending) : "";
       parts.push(separator + section.markdown + closing);
     } else {
       parts.push(separator + withFileEnding(trimMarkdownBlankLinesAtEnd(section.markdown))
