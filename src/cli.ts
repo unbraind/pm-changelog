@@ -471,6 +471,7 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
       checkPending: options.checkPending,
       validateMarkdown,
     });
+    for (const warning of result.warnings ?? []) console.error(`Warning: ${warning}`);
     const summary = buildSummary(options, result, outputPath, selectionReport);
     Object.assign(summary, publishedSectionReceipt(result.publishedSectionOverrides));
     let driftMessage: string | undefined;
@@ -520,17 +521,20 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
     ? writeChangelog({ ...generationOptions, output: outputPath, mode: options.mode, check: true, checkPending: options.checkPending })
     : undefined;
   const generated = preview ?? createChangelog(generationOptions);
-  const receipt = publishedSectionReceipt(generated.publishedSectionOverrides);
-  const existing = !preview && options.mode === "prepend" && existsSync(outputPath)
+  const planned = preview ?? (options.mode === "prepend" && generated.publishedSectionOverrides
+    ? writeChangelog({ ...generationOptions, output: outputPath, mode: options.mode, check: true })
+    : undefined);
+  const final = planned ?? generated;
+  const receipt = publishedSectionReceipt(final.publishedSectionOverrides);
+  const existing = !planned && options.mode === "prepend" && existsSync(outputPath)
     ? readFileSync(outputPath, "utf-8")
     : undefined;
-  const merged = preview ?? (options.mode === "prepend" && generated.publishedSectionOverrides
-    ? writeChangelog({ ...generationOptions, output: outputPath, mode: options.mode, check: true })
-    : options.mode === "prepend"
+  const merged = planned ?? (options.mode === "prepend"
     ? mergeChangelog(existing, generated.markdown, { title: options.title })
     : { markdown: generated.markdown, action: "replaced" as const, changed: true });
 
   validateMarkdown?.(merged.markdown);
+  for (const warning of final.warnings ?? []) console.error(`Warning: ${warning}`);
 
   if (options.json) {
     const summary = buildSummary(options, {
@@ -538,6 +542,7 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
       markdown: merged.markdown,
       action: merged.action,
       changed: merged.changed,
+      warnings: final.warnings,
       itemCount: generated.itemCount,
       excludedNonChangeCount: generated.excludedNonChangeCount,
       bytes: Buffer.byteLength(merged.markdown, "utf-8"),
@@ -1122,6 +1127,7 @@ function buildSummary(
     changed: boolean;
     markdown: string;
     itemCount: number;
+    warnings?: readonly string[];
     excludedNonChangeCount?: number;
     bytes: number;
   },
@@ -1134,6 +1140,7 @@ function buildSummary(
     action: result.action,
     changed: result.changed,
     itemCount: result.itemCount,
+    ...(result.warnings && { warnings: result.warnings }),
     excluded_non_change_count: result.excludedNonChangeCount ?? 0,
     bytes: result.bytes,
     check: options.check,

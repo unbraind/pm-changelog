@@ -1094,7 +1094,102 @@ function planChangelogMerge(existing, generated, options, renderingVersion, chec
     }
     if (releases?.overrides.length)
         result.publishedSectionOverrides = releases.overrides;
+    if (renderingVersion === RENDERING_VERSION && releases?.headings.size) {
+        const warnings = omittedClosedItems(result.markdown, generated.sections, options, releases);
+        if (warnings.length)
+            return { ...result, warnings };
+    }
     return result;
+}
+/** Warn about selected closed items missing from the final release bullets.
+ * A later published correction can name the item in a different section. */
+function omittedClosedItems(markdown, sections, options, releases) {
+    const selected = new Map();
+    const windowed = isInReleaseWindowMode(options);
+    for (const section of limitSections(selectCandidateSections(sections, options), options)) {
+        const key = normalizeReleaseHeadingKey(section.heading);
+        if (!releases.published.has(key))
+            continue;
+        for (const entry of section.items) {
+            for (const item of [entry, entry[linkedMirror]]) {
+                if (!item?.id || !isDoneStatus(item, options))
+                    continue;
+                // A bare single-version export can read the entire tracker.
+                if (!windowed && !options.since && !options.until
+                    && normalizeReleaseKey(getStringField(item, "release") ?? "") !== key)
+                    continue;
+                selected.set(item.id, { item, reason: `release ${JSON.stringify(key)} keeps its published section` });
+            }
+        }
+    }
+    if (windowed && !options.limit && !options.sinceVersion) {
+        const assigned = new Set(sections.flatMap(section => section.items
+            .flatMap(entry => [entry.id, entry[linkedMirror]?.id])));
+        for (const item of filterItems(options)) {
+            if (item.id && isDoneStatus(item, options) && !assigned.has(item.id)) {
+                selected.set(item.id, { item, reason: "no release window matched" });
+            }
+        }
+    }
+    if (!selected.size)
+        return [];
+    const emitted = emittedItemReferences(markdown, options, releases);
+    return [...selected].filter(([, { item }]) => !itemReferences(item).some(ref => emitted.has(ref)))
+        .map(([id, { reason }]) => `closed_item_omitted: ${JSON.stringify(id)} appears in no section because ${reason}. Check its release assignment.`);
+}
+/** Match label, tracker link and GitHub reference styles used by the renderer. */
+function itemReferences(item) {
+    const refs = [`label:${item.id}`, `toon:${encodeItemPathSegment(item.id)}`];
+    const source = parseGithubProvenance(item.tags);
+    if (source)
+        refs.push(`https://github.com/${source.owner}/${source.repo}/issues/${source.number}`);
+    return refs;
+}
+/** Read actual release bullets and resolve reference links in document order. */
+function emittedItemReferences(markdown, options, releases) {
+    const sections = changelogBlocks(markdown, RENDERING_VERSION, configuredTitleEnd(markdown, options.title, RENDERING_VERSION), new Set(releases.headings.keys())).filter(block => block.key);
+    const { blocks, shift } = parseMarkdownBlocks(markdown);
+    const emitted = new Set();
+    let targets;
+    let index = 0;
+    for (const node of blocks) {
+        if (node.type !== "list")
+            continue;
+        const offset = node.position.start.offset + shift;
+        while (sections[index] && offset >= sections[index].end)
+            index++;
+        const section = sections[index];
+        if (!section || offset < section.index)
+            continue;
+        for (const entry of node.children) {
+            const paragraph = entry.children[0];
+            if (paragraph?.type !== "paragraph")
+                continue;
+            for (const part of paragraph.children) {
+                if (part.type === "text") {
+                    for (const [, id] of part.value.matchAll(/ \(([^()]+)\)/gu))
+                        emitted.add(`label:${id}`);
+                }
+            }
+        }
+        // Links may be nested inside inline formatting or other blocks of a bullet.
+        const parts = [...node.children];
+        for (let part = parts.pop(); part; part = parts.pop()) {
+            if ("children" in part) {
+                for (const child of part.children)
+                    parts.push(child);
+            }
+            if (part.type !== "link" && part.type !== "linkReference")
+                continue;
+            const url = part.type === "link" ? part.url :
+                (targets ??= releaseReferenceTargets(markdown, sections)).get(section.index)?.get(part.identifier)?.url;
+            if (!url)
+                continue;
+            const id = /\/([^/]+)\.toon$/u.exec(url)?.[1];
+            emitted.add(id ? `toon:${id}` : url);
+        }
+    }
+    return emitted;
 }
 /** Run a read-only Git listing; a failed one, such as an unknown tag or no Git at all, lists nothing. */
 function gitLines(gitCwd, args) {
@@ -1391,6 +1486,7 @@ export function createChangelogExport(options) {
 function exportPublishedSections(options, generated, overrides) {
     const planned = planChangelogMerge(undefined, generated, options, RENDERING_VERSION, false, overrides);
     return { ...generated, markdown: planned.markdown,
+        ...(planned.warnings && { warnings: planned.warnings }),
         ...(planned.publishedSectionOverrides && { publishedSectionOverrides: planned.publishedSectionOverrides }) };
 }
 /** Confirm the intended rendered releases survived the plan, including when
@@ -1474,8 +1570,10 @@ export function writeChangelog(options, renderingVersion = RENDERING_VERSION) {
         markdown,
         action,
         changed: changed && !pendingOnly,
+        ...(merged.warnings && { warnings: merged.warnings }),
         ...(merged.publishedSectionOverrides && { publishedSectionOverrides: merged.publishedSectionOverrides }),
         ...(merged.referenceDrift && { referenceDrift: merged.referenceDrift }),
+        ...(merged.warnings && { warnings: merged.warnings }),
         ...(pendingOnly ? { classification: "pending_only" } : {}),
         ...(pendingOnly && pendingOnly.preparedChanged ? {
             message: `Drift classification: pending_only. Ignored pending notes for untagged version ${releaseHeadingLabel(preparedReleaseHeading(options.releaseWindows))}.`,

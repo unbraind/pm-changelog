@@ -356,6 +356,8 @@ async function main(args = process.argv.slice(2)) {
             checkPending: options.checkPending,
             validateMarkdown,
         });
+        for (const warning of result.warnings ?? [])
+            console.error(`Warning: ${warning}`);
         const summary = buildSummary(options, result, outputPath, selectionReport);
         Object.assign(summary, publishedSectionReceipt(result.publishedSectionOverrides));
         let driftMessage;
@@ -408,22 +410,27 @@ async function main(args = process.argv.slice(2)) {
         ? writeChangelog({ ...generationOptions, output: outputPath, mode: options.mode, check: true, checkPending: options.checkPending })
         : undefined;
     const generated = preview ?? createChangelog(generationOptions);
-    const receipt = publishedSectionReceipt(generated.publishedSectionOverrides);
-    const existing = !preview && options.mode === "prepend" && existsSync(outputPath)
+    const planned = preview ?? (options.mode === "prepend" && generated.publishedSectionOverrides
+        ? writeChangelog({ ...generationOptions, output: outputPath, mode: options.mode, check: true })
+        : undefined);
+    const final = planned ?? generated;
+    const receipt = publishedSectionReceipt(final.publishedSectionOverrides);
+    const existing = !planned && options.mode === "prepend" && existsSync(outputPath)
         ? readFileSync(outputPath, "utf-8")
         : undefined;
-    const merged = preview ?? (options.mode === "prepend" && generated.publishedSectionOverrides
-        ? writeChangelog({ ...generationOptions, output: outputPath, mode: options.mode, check: true })
-        : options.mode === "prepend"
-            ? mergeChangelog(existing, generated.markdown, { title: options.title })
-            : { markdown: generated.markdown, action: "replaced", changed: true });
+    const merged = planned ?? (options.mode === "prepend"
+        ? mergeChangelog(existing, generated.markdown, { title: options.title })
+        : { markdown: generated.markdown, action: "replaced", changed: true });
     validateMarkdown?.(merged.markdown);
+    for (const warning of final.warnings ?? [])
+        console.error(`Warning: ${warning}`);
     if (options.json) {
         const summary = buildSummary(options, {
             output: outputPath,
             markdown: merged.markdown,
             action: merged.action,
             changed: merged.changed,
+            warnings: final.warnings,
             itemCount: generated.itemCount,
             excludedNonChangeCount: generated.excludedNonChangeCount,
             bytes: Buffer.byteLength(merged.markdown, "utf-8"),
@@ -989,6 +996,7 @@ function buildSummary(options, result, output = result.output, selectionReport) 
         action: result.action,
         changed: result.changed,
         itemCount: result.itemCount,
+        ...(result.warnings && { warnings: result.warnings }),
         excluded_non_change_count: result.excludedNonChangeCount ?? 0,
         bytes: result.bytes,
         check: options.check,

@@ -1,0 +1,12 @@
+id: pmc-p557
+title: Verify the pm-cli changelog consumer after the omission advisory ships
+description: "Track the downstream verification in unbraind/pm-cli#1856. Exercise changelog:pm and changelog:pm:check with the next pm-changelog version and review the original tracker item release attribution without altering the published changelog."
+type: Issue
+status: open
+priority: 2
+tags[1]: "gh:unbraind/pm-cli#1856"
+created_at: "2026-12-13T10:55:11.026Z"
+updated_at: "2026-12-13T10:55:11.026Z"
+author: codex-agent
+github_url: "https://github.com/unbraind/pm-cli/issues/1856"
+body: ""

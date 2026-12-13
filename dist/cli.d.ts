@@ -175,6 +175,7 @@ declare function buildSummary(options: CliOptions, result: {
     changed: boolean;
     markdown: string;
     itemCount: number;
+    warnings?: readonly string[];
     excludedNonChangeCount?: number;
     bytes: number;
 }, output?: string | undefined, selectionReport?: ChangelogSelectionReport): Record<string, unknown>;

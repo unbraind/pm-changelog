@@ -233,6 +233,12 @@ function renderCommandResult(context: { result?: unknown } | undefined): string 
   return isRenderedCommandResult(context?.result) ? context.result.output : null;
 }
 
+/** Emit advisory diagnostics on stderr and include them in the host receipt. */
+function reportOmissions(result: { warnings?: readonly string[] }) {
+  for (const warning of result.warnings ?? []) console.error(`Warning: ${warning}`);
+  return result.warnings ? { warnings: result.warnings } : {};
+}
+
 export default defineExtension({
   name: "pm-changelog",
   version: "2026.12.13",
@@ -571,6 +577,7 @@ export default defineExtension({
             ? mergeChangelog(undefined, generated.markdown, { title: titleOption })
             : { markdown: generated.markdown, action: mode === "prepend" ? "created" : "replaced", changed: true });
           return {
+            ...reportOmissions(generated),
             ...publishedSectionReceipt(generated.publishedSectionOverrides),
             changelog: merged.markdown,
             action: merged.action,
@@ -588,7 +595,6 @@ export default defineExtension({
           check,
           checkPending,
         }));
-        const receipt = publishedSectionReceipt(result.publishedSectionOverrides);
         if (result.changed && check) {
           const committed = existsSync(result.output) ? readFileSync(result.output, "utf-8") : "";
           const parsed = canonicalRegenerationOptions(ctx.options, generateCommand.flags ?? []);
@@ -620,8 +626,15 @@ export default defineExtension({
           // `--output-format json` is a JSON encoding even without `--json`.
           const json = ctx.global.json || ctx.global.outputFormat === "json";
           const structured = json || ctx.global.outputFormat;
-          const fullDetails = structured ? { ...hostedDriftReceiptDetails(details, guidance), ...receipt } : undefined;
           const selection = result.publishedSectionOverrides;
+          if (!structured) {
+            publishedSectionReceipt(selection);
+            reportOmissions(result);
+          }
+          const warnings = result.warnings;
+          const warningCount = warnings && { closed_item_omitted_count: warnings.length };
+          const fullDetails = structured ? { ...hostedDriftReceiptDetails(details, guidance), ...warningCount,
+            ...(selection && { published_section_overrides: [...selection] }) } : undefined;
           const payload = { title, detail, required: guidance?.command, verification_errors: verificationErrors, details: fullDetails };
           const fits = hostedDriftPayloadFits(payload, json) && (!structured || !selection || hostedDriftPayloadFits(payload, true));
           const rerunOriginal = !fits && guidance !== undefined && !privateReplay;
@@ -635,7 +648,8 @@ export default defineExtension({
           const compactRemedy = compactManual ? "\nRemedy: Manual repair required. Review a read-only check preview."
             : rerunOriginal ? "" : remedy;
           const compactTitle = "Changelog is out of date.";
-          const compactDetails = { drift: details.drift, rendering_version: details.rendering_version, previous_rendering_version: details.previous_rendering_version,
+          const compactDetails = { ...warningCount, drift: details.drift,
+            rendering_version: details.rendering_version, previous_rendering_version: details.previous_rendering_version,
             ...(details.rendering_changed_in ? { rendering_changed_in: details.rendering_changed_in, compared_rendering_version: details.compared_rendering_version } : {}) };
           const receiptDetails = fits ? fullDetails : structured && selection
             ? compactPublishedSectionDetails({ ...action, title: compactTitle,
@@ -643,18 +657,23 @@ export default defineExtension({
             : compactDetails;
           const message = fits ? detail : compactHostedDriftDetail(title, `${driftExplanation}${compactRemedy}`,
             { ...action, details: receiptDetails }, json);
+          // A structured failure must remain a single parseable host diagnostic.
+          const withWarnings = structured && warnings && { ...receiptDetails, warnings: [...warnings] };
+          const finalDetails = withWarnings && hostedDriftPayloadFits({ ...action, title, detail: message, details: withWarnings }, true)
+            ? withWarnings : receiptDetails;
           // The default text diagnostic stays compact; the structured details
           // travel only with an encoding the host renders within its own budget.
           throw new PmCliError(message, EXIT_CODE.GENERIC_FAILURE, {
             code: classification, ...action, recovery,
-            ...(structured ? { details: receiptDetails } : {}),
+            ...(structured ? { details: finalDetails } : {}),
           });
         }
         const pendingMessage = (result.message ?? PENDING_ONLY_MESSAGE) + "\n" + PENDING_ONLY_REMEDY;
         if (result.classification) console.error(pendingMessage);
         return {
-          ...receipt,
+          ...publishedSectionReceipt(result.publishedSectionOverrides),
           ...(result.classification ? { classification: result.classification, message: pendingMessage, remedy: PENDING_ONLY_REMEDY } : {}),
+          ...reportOmissions(result),
           file: result.output,
           action: result.action,
           changed: result.changed,
@@ -767,7 +786,7 @@ export default defineExtension({
       Object.assign(generationOptions, { lateRecordedClosures });
       withRequestedReleaseDiagnostics(() => assertRequestedRelease(generationOptions, true), "export");
       const generated = withTagHistoryDiagnostics(() => createChangelogExport(generationOptions));
-      const receipt = publishedSectionReceipt(generated.publishedSectionOverrides);
+      const receipt = { ...reportOmissions(generated), ...publishedSectionReceipt(generated.publishedSectionOverrides) };
 
       if (format === "json") {
         const payload = {
