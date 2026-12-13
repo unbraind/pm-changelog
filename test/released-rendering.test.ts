@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import test, { type TestContext } from "node:test";
 import { listAllComplete, runCreate, runInit, runUpdate, schemaAddField } from "@unbrained/pm-cli/sdk";
@@ -855,6 +855,27 @@ test("#476 restore the exact tag-two copy after tag three shortened it, includin
   const document = f.run("--changelog-json");
   assert.equal(document.status, 0, document.stderr);
   assert.deepEqual(JSON.parse(document.stdout).published_section_overrides, [{ ...receipt[0], markdown: RESTORED }]);
+});
+
+test("#476 prepend preview preserves the tagged final bytes in the pm extension", async t => {
+  const f = await shortenedHistory(t, RESTORED + "\r\n");
+  const before = readFileSync(f.output, "utf8");
+  const { commands } = await activateChangelog();
+  const preview = await runRegisteredCommandForTest(commands, {
+    command: "changelog generate", pmRoot: f.pmRoot,
+    options: { "all-release-tags": true, "no-dependency-updates": true, mode: "prepend", stdout: true },
+  });
+  assert.equal(readFileSync(f.output, "utf8"), before);
+  assert.equal((preview.result as { changelog: string }).changelog, COMPLETE + "\r\n");
+});
+
+test("#476 prepend preview preserves the tagged final bytes without a local file", async t => {
+  const f = await shortenedHistory(t, RESTORED + "\r\n");
+  unlinkSync(f.output);
+  const preview = f.run("--stdout", "--mode=prepend");
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.equal(existsSync(f.output), false);
+  assert.equal(preview.stdout, COMPLETE + "\r\n");
 });
 
 test("#476 a declared copy must be published and self-contained, never inherited or read from a branch", async t => {

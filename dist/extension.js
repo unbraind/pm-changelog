@@ -455,9 +455,11 @@ export default defineExtension({
                         ? withTagHistoryDiagnostics(() => writeChangelog({ ...generationOptions, output, mode, check, checkPending }))
                         : undefined;
                     const generated = preview ?? withTagHistoryDiagnostics(() => createChangelog(generationOptions));
-                    const merged = preview ?? (mode === "prepend"
+                    // A planned tag copy already includes its final line endings. A
+                    // second merge into an empty document would trim them.
+                    const merged = preview ?? (mode === "prepend" && !generated.publishedSectionOverrides
                         ? mergeChangelog(undefined, generated.markdown, { title: titleOption })
-                        : { markdown: generated.markdown, action: "replaced", changed: true });
+                        : { markdown: generated.markdown, action: mode === "prepend" ? "created" : "replaced", changed: true });
                     return {
                         ...publishedSectionReceipt(generated.publishedSectionOverrides),
                         changelog: merged.markdown,

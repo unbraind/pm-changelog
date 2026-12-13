@@ -524,7 +524,7 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
   const existing = !preview && options.mode === "prepend" && existsSync(outputPath)
     ? readFileSync(outputPath, "utf-8")
     : undefined;
-  const merged = preview ?? (existing !== undefined && generated.publishedSectionOverrides
+  const merged = preview ?? (options.mode === "prepend" && generated.publishedSectionOverrides
     ? writeChangelog({ ...generationOptions, output: outputPath, mode: options.mode, check: true })
     : options.mode === "prepend"
     ? mergeChangelog(existing, generated.markdown, { title: options.title })
