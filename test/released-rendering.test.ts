@@ -342,8 +342,8 @@ test("replace reconstructs a release when both committed sections use outside de
   const options = await afterCutOptions(f);
   assert.equal(writeChangelog({ ...options, mode: "prepend" }).markdown, inherited);
   assert.equal(writeChangelog({ ...options, mode: "prepend", checkPending: true }).changed, false);
-  const legacy = writeChangelog({ ...options, mode: "replace", check: true }, PREVIOUS_RENDERING_VERSION);
-  assert.match(legacy.markdown, /Read \[guide\]/u, "the previous renderer remains available for diagnostics");
+  const legacy = writeChangelog({ ...options, mode: "replace", check: true }, "2026.12.11-1");
+  assert.match(legacy.markdown, /Read \[guide\]/u, "the 2026.12.11-1 renderer remains available for diagnostics");
   assert.doesNotMatch(legacy.markdown, /\[guide\]:/u);
   const exported = createChangelogExport(options);
   const written = writeChangelog({ ...options, mode: "replace" });
@@ -353,4 +353,51 @@ test("replace reconstructs a release when both committed sections use outside de
   const checked = writeChangelog({ ...options, mode: "replace", checkPending: true });
   assert.equal(checked.changed, false);
   assert.equal(checked.markdown, written.markdown);
+});
+
+test("a released section keeps the correction that a later release tag published (#472)", async (t) => {
+  const f = await fixture(t);
+  const { pmRoot, output, git, commit, run } = f;
+  await close(pmRoot, "first-shipped", "Ship the first fix", "2026-11-18T08:00:00Z", { release: PRIOR_RELEASE });
+  writeFileSync(output, TITLE + PRIOR_HEADING + "\n\n### Fixed\n\n- Ship the first fix (first-shipped)\n");
+  commit("2026-11-18T12:00:00Z", true);
+  git("tag", "--no-sign", `v${PRIOR_RELEASE}`);
+  // The prior release shipped this change, but it was recorded after that tag.
+  // The next release's changelog corrects the prior section to list it.
+  await close(pmRoot, "recorded-late", "Ship the late-recorded fix", "2026-11-18T09:00:00Z", { release: PRIOR_RELEASE });
+  await close(pmRoot, "second-shipped", "Ship the second fix", "2026-11-19T10:00:00Z", { release: RELEASE });
+  const corrected = TITLE + HEADING + "\n\n### Fixed\n\n- Ship the second fix (second-shipped)\n\n" + PRIOR_HEADING
+    + "\n\n### Fixed\n\n- Ship the first fix (first-shipped)\n- Ship the late-recorded fix (recorded-late)\n";
+  writeFileSync(output, corrected);
+  commit(CUT, true);
+  git("tag", "--no-sign", `v${RELEASE}`);
+  // A later branch edit to the released section is not published, so it is still replaced (#431).
+  const edited = corrected.replace("- Ship the first fix (first-shipped)", "- Ship the first fix, edited on the branch (first-shipped)");
+  writeFileSync(output, edited);
+  const options = await afterCutOptions(f);
+
+  for (const mode of ["replace", "prepend"] as const) {
+    writeFileSync(output, edited);
+    const written = writeChangelog({ ...options, mode });
+    assert.equal(written.markdown, corrected, `${mode} takes each released section from the newest release tag`);
+    assert.equal(writeChangelog({ ...options, mode, checkPending: true }).changed, false, `${mode} check accepts the written file`);
+  }
+  // 2026.12.12-1 copied each section from its own tag, so the corrected entry was listed nowhere.
+  writeFileSync(output, edited);
+  const legacy = writeChangelog({ ...options, mode: "replace" }, PREVIOUS_RENDERING_VERSION).markdown;
+  assert.doesNotMatch(legacy, /recorded-late/u);
+  assert.match(legacy, /second-shipped/u);
+  const checked = writeChangelog({ ...options, mode: "replace", checkPending: true });
+  assert.equal(checked.changed, true);
+  const drift = describeCheckDrift(legacy, checked.markdown, { ...options, mode: "replace", checkPending: true }, {}, ["pm-changelog"]);
+  assert.equal(drift.classification, "rendering_changed", "a file the previous generator wrote is a one-time regeneration");
+  assert.equal(drift.details.rendering_changed_in, "2026.12.13-1");
+  assert.equal(drift.details.compared_rendering_version, PREVIOUS_RENDERING_VERSION);
+
+  // The standalone CLI writes and then checks the same bytes.
+  const written = run("--output=CHANGELOG.md");
+  assert.equal(written.status, 0, written.stderr);
+  assert.equal(readFileSync(output, "utf8"), corrected);
+  const cliCheck = run("--output=CHANGELOG.md", "--check");
+  assert.equal(cliCheck.status, 0, cliCheck.stderr);
 });

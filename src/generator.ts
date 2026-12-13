@@ -50,9 +50,9 @@ import type {
 
 /** Rendering contract revision. Bump on every output-affecting change and retain
  * the preceding rules in this shared pipeline for exact check diagnostics. */
-export const RENDERING_VERSION = "2026.12.12-1";
-/** Previous output contract could copy inherited blocks with outside definitions in replace mode. */
-export const PREVIOUS_RENDERING_VERSION = "2026.12.11-1";
+export const RENDERING_VERSION = "2026.12.13-1";
+/** Previous output contract copied each released section from its own tag, losing later published corrections. */
+export const PREVIOUS_RENDERING_VERSION = "2026.12.12-1";
 /** Dependabot's squash-merged subjects: a conventional-commit type, a `deps` or
  * `deps-dev` scope, and the `bump` verb (`build(deps-dev): bump jscpd from …`,
  * `chore(deps): bump the codeql-action group with 2 updates`). The type, scope
@@ -64,18 +64,22 @@ const DEPENDABOT_SUBJECT = /^[\w-]+\((?:deps|deps-dev)\): bump /i;
 /** Published dependency acceptance through 2026.11.11; keep it when advancing profiles. */
 const LEGACY_DEPENDABOT_SUBJECT = /^[\w-]+\((?:deps|deps-dev)\): bump /;
 /** Retained output contracts in the same generator. Never remove older ordering
- * comparisons when advancing the current/previous Markdown rendering revisions. */
+ * comparisons when advancing the current/previous Markdown rendering revisions.
+ * `releasedSections` names where a released section's bytes come from first:
+ * the inherited committed file, the section's own tag, or the newest release
+ * tag. `inheritedReferences` indexes inherited link destinations. */
 export const RENDERING_PROFILES = {
-  "2026.12.12-1": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, changedIn: "2026.12.12-1" },
-  "2026.12.11-1": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, changedIn: "2026.12.12-1" },
-  "2026.12.4": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, changedIn: "2026.12.11-1" },
-  "2026.11.29-1": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, changedIn: "2026.12.4" },
-  "2026.11.29": { metadataFirst: false, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, changedIn: "2026.11.29-1" },
-  "2026.11.12": { metadataFirst: false, linkedDeliveries: false, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, changedIn: "2026.11.29" },
-  "2026.11.11": { metadataFirst: false, linkedDeliveries: false, dependencySubject: LEGACY_DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, changedIn: "2026.11.12" },
-  "2026.11.10": { metadataFirst: false, linkedDeliveries: false, dependencySubject: LEGACY_DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: false, completionOrder: true, emptyUnreleased: false, changedIn: "2026.11.11" },
-  "2026.11.7": { metadataFirst: false, linkedDeliveries: false, dependencySubject: LEGACY_DEPENDABOT_SUBJECT, contractFormatting: false, modernMarkdown: false, completionOrder: true, emptyUnreleased: true, changedIn: "2026.11.10" },
-  "2026.11.6": { metadataFirst: false, linkedDeliveries: false, dependencySubject: LEGACY_DEPENDABOT_SUBJECT, contractFormatting: false, modernMarkdown: false, completionOrder: false, emptyUnreleased: true, changedIn: "2026.11.7" },
+  "2026.12.13-1": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "newest-tag", inheritedReferences: true, changedIn: "2026.12.13-1" },
+  "2026.12.12-1": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "own-tag", inheritedReferences: true, changedIn: "2026.12.13-1" },
+  "2026.12.11-1": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "own-tag", inheritedReferences: false, changedIn: "2026.12.12-1" },
+  "2026.12.4": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "inherited", inheritedReferences: false, changedIn: "2026.12.11-1" },
+  "2026.11.29-1": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "inherited", inheritedReferences: false, changedIn: "2026.12.4" },
+  "2026.11.29": { metadataFirst: false, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "inherited", inheritedReferences: false, changedIn: "2026.11.29-1" },
+  "2026.11.12": { metadataFirst: false, linkedDeliveries: false, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "inherited", inheritedReferences: false, changedIn: "2026.11.29" },
+  "2026.11.11": { metadataFirst: false, linkedDeliveries: false, dependencySubject: LEGACY_DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "inherited", inheritedReferences: false, changedIn: "2026.11.12" },
+  "2026.11.10": { metadataFirst: false, linkedDeliveries: false, dependencySubject: LEGACY_DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: false, completionOrder: true, emptyUnreleased: false, releasedSections: "inherited", inheritedReferences: false, changedIn: "2026.11.11" },
+  "2026.11.7": { metadataFirst: false, linkedDeliveries: false, dependencySubject: LEGACY_DEPENDABOT_SUBJECT, contractFormatting: false, modernMarkdown: false, completionOrder: true, emptyUnreleased: true, releasedSections: "inherited", inheritedReferences: false, changedIn: "2026.11.10" },
+  "2026.11.6": { metadataFirst: false, linkedDeliveries: false, dependencySubject: LEGACY_DEPENDABOT_SUBJECT, contractFormatting: false, modernMarkdown: false, completionOrder: false, emptyUnreleased: true, releasedSections: "inherited", inheritedReferences: false, changedIn: "2026.11.7" },
 } as const;
 /** Supported output contracts; package dependency upgrades need not bump these. */
 export type RenderingVersion = keyof typeof RENDERING_PROFILES;
@@ -1256,8 +1260,8 @@ interface TaggedReleasePlan {
 /** Select the same published bytes or fresh render for writing and checking. */
 function planTaggedReleases(sections: ChangelogSection[], options: WriteChangelogOptions,
   renderingVersion: RenderingVersion, checking: boolean): TaggedReleasePlan {
-  const trackInheritedReferences = renderingVersion === RENDERING_VERSION;
-  const taggedFirst = trackInheritedReferences || renderingVersion === PREVIOUS_RENDERING_VERSION;
+  const { releasedSections, inheritedReferences: trackInheritedReferences } = RENDERING_PROFILES[renderingVersion];
+  const taggedFirst = releasedSections !== "inherited";
   const verifyTagged = taggedFirst || checking;
   const tagged = isInReleaseWindowMode(options)
     ? options.releaseWindows!.filter(window => window.releaseTag && !window.pending
@@ -1295,9 +1299,13 @@ function planTaggedReleases(sections: ChangelogSection[], options: WriteChangelo
         ...block, fromTag, referenceTargets: indexReferences ? targets?.get(block.index) ?? new Map() : undefined,
       }));
     };
-    // The release's own tag records what shipped. Older tags with no notes
-    // can still recover their historical section from the inherited file.
+    // The newest release tag (windows run newest first) records the latest
+    // published copy of every older section, including corrections a later
+    // release shipped (#472). A section's own tag records it as first shipped,
+    // and older tags with no notes can still recover it from the inherited file.
     const base = new Map(committed(committedChangelogBase(options.gitCwd)).map(block => [block.key, block]));
+    const newest = releasedSections === "newest-tag"
+      ? new Map(committed(gitTagged[0].releaseTag!, true).map(block => [block.key, block])) : undefined;
     const taggedByKey = new Map(gitTagged.map(window => [normalizeReleaseHeadingKey(window.heading), window]));
     for (const { heading } of planned) {
       const key = normalizeReleaseHeadingKey(heading);
@@ -1305,7 +1313,7 @@ function planTaggedReleases(sections: ChangelogSection[], options: WriteChangelo
       if (!tag) continue;
       const taggedBlock = () => committed(tag.releaseTag!, true).find(block => block.key === key);
       const block = taggedFirst
-        ? taggedBlock() ?? base.get(key)
+        ? newest?.get(key) ?? taggedBlock() ?? base.get(key)
         : base.get(key) ?? taggedBlock();
       if (block) published.set(key, block);
     }

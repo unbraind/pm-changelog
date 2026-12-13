@@ -1,0 +1,22 @@
+id: pmc-released-corrections-472
+title: Keep corrections that later release tags published for older changelog sections
+description: "Since 2026.12.12 (#453, the fix for #451), replace-mode generation with --all-release-tags copies every released section from its own release tag. Corrections that a later release published for an older section are discarded, and an item those corrections moved into an older section is listed in no section. On pm-cli's tracker at the v2026.12.12 cut, 2026.12.11 reproduces the committed changelog byte for byte (3026 item links); 2026.12.12 writes 2354 and drops 686 links across 32 sections, with no warning, and --check accepts the result."
+type: Issue
+status: in_progress
+priority: 1
+tags[1]: "gh:unbraind/pm-changelog#472"
+created_at: "2026-12-13T03:25:16.529Z"
+updated_at: "2026-12-13T03:25:16.529Z"
+author: codex
+estimated_minutes: 120
+acceptance_criteria: "A released section comes from the newest release tag whose committed changelog holds a usable copy, then from its own tag, then from the inherited file; A real-Git test proves a correction published by a later tag is kept in both modes, a later branch edit is still replaced, write and check agree, and the retained 2026.12.12-1 profile still reproduces the old output for drift diagnostics; pm-cli's tracker at the v2026.12.12 cut regenerates byte-identical to its committed changelog and its --check exits 0"
+risk: medium
+confidence: high
+severity: high
+repro_steps: "In unbraind/pm-cli at the v2026.12.12 cut with all tags, run its changelog:pm script (changelog generate --mode replace --all-release-tags --status closed --exclude-tag changelog-exclude) with pm-changelog 2026.12.11 and with 2026.12.12, each from the committed CHANGELOG.md, and compare the item links."
+expected_result: Every link of the committed changelog remains; released sections keep the bytes the newest release tag published; write and check agree.
+actual_result: "2026.12.12 drops 686 links: whole sections revert to tag-time prose and entries such as pm-wv47pf and pm-r8yytk appear nowhere."
+component: generator
+dependencies[1]{id,kind,created_at,author,source_kind,author_source}:
+  pmc-released-rendering-451,related,"2026-12-13T03:25:16.529Z",codex,"cli:create:dep",detected
+body: ""

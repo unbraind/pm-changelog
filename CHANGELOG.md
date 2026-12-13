@@ -10,11 +10,7 @@
 
 > Release note (issue 451): writing and checking full tag history now use the same released sections. A self-contained section from the release tag takes precedence over the inherited committed section. Regeneration refreshes reconstructed history after tracker corrections only when neither committed source supplies a usable section.
 
-## Unreleased
-
-### Fixed
-
-- Require current prepared release notes before publishing pm-changelog from a checkout ([#468](https://github.com/unbraind/pm-changelog/issues/468)).
+> Release note (issue 472): a released section now comes from the newest release tag that holds a self-contained copy of it, then from its own tag. Corrections that later releases published for older sections are kept. 2026.12.12 restored each section as its own tag first shipped it, which could drop entries that those corrections had listed.
 
 ## 2026.12.12 - 2026-12-12
 
