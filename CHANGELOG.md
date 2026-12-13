@@ -10,6 +10,12 @@
 
 > Release note (issue 451): writing and checking full tag history now use the same released sections. A self-contained section from the release tag takes precedence over the inherited committed section. Regeneration refreshes reconstructed history after tracker corrections only when neither committed source supplies a usable section.
 
+## Unreleased
+
+### Fixed
+
+- Registered changelog drift check omits regeneration argv for a scoped Windows path ([pmc-github-7ddbccc1c082-437](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-437.toon))
+
 ## 2026.12.12 - 2026-12-12
 
 ### Fixed
