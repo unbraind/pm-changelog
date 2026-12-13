@@ -32,7 +32,7 @@ import { countNonChangeClosures } from "./closure-policy.ts";
 import { PENDING_ONLY_MESSAGE, PENDING_ONLY_REMEDY, canonicalRegenerationOptions, regenerationCommand, regenerationOptionsCarryCredentials } from "./check-drift.ts";
 import type { RegenerationGuidance, RegenerationOptions } from "./check-drift.ts";
 import { describeCheckDrift } from "./check-diagnostics.ts";
-import { RENDERING_VERSION, PREVIOUS_RENDERING_VERSION, assertRequestedRelease, requestedReleaseSuppressed, MissingRequestedReleaseError, MissingChangelogHistoryError, resolveChangelogHistory, buildChangelogDocument, createChangelog, createChangelogExport, createChangelogSummary, explainChangelogSelection, formatSummaryLine, lintChangelogEntries, parseChangelogEntryFrom, mergeChangelog, resolveInstalledPmCommand, suggestSemver, writeChangelog } from "./generator.ts";
+import { InvalidSectionOverrideError, publishedSectionReceipt, RENDERING_VERSION, PREVIOUS_RENDERING_VERSION, assertRequestedRelease, requestedReleaseSuppressed, MissingRequestedReleaseError, MissingChangelogHistoryError, resolveChangelogHistory, buildChangelogDocument, createChangelog, createChangelogExport, createChangelogSummary, explainChangelogSelection, formatSummaryLine, lintChangelogEntries, parseChangelogEntryFrom, mergeChangelog, resolveInstalledPmCommand, suggestSemver, writeChangelog } from "./generator.ts";
 import {
   MissingTagHistoryError,
   StaleReleaseTagsError,
@@ -420,7 +420,7 @@ export default defineExtension({
           since: releaseContext.since,
           until: releaseContext.until,
           admitLateBacklog: sinceOption === undefined && Boolean(releaseContext.previousTag),
-          releaseWindows,
+          releaseWindows: releaseWindows ?? (allReleaseTags ? [] : undefined),
           suppressedPendingRelease,
           includeStatuses: statuses,
           groupBy,
@@ -512,7 +512,8 @@ export default defineExtension({
         // never writes a file. `--suggest-semver` keeps its dedicated JSON shape
         // below instead of being aliased to the full document.
         if (changelogJson) {
-          const document = buildChangelogDocument(generationOptions);
+          const document = withTagHistoryDiagnostics(() => buildChangelogDocument(generationOptions));
+          publishedSectionReceipt(document.published_section_overrides);
           return renderedCommandResult({
             document,
             format: "json",
@@ -534,13 +535,15 @@ export default defineExtension({
         }
 
         if (stdout) {
-          const generated = createChangelog(generationOptions);
-          const merged = checkPreview
-            ? writeChangelog({ ...generationOptions, output, mode, check, checkPending })
-            : mode === "prepend"
-              ? mergeChangelog(undefined, generated.markdown, { title: titleOption })
-              : { markdown: generated.markdown, action: "replaced" as const, changed: true };
+          const preview = checkPreview
+            ? withTagHistoryDiagnostics(() => writeChangelog({ ...generationOptions, output, mode, check, checkPending }))
+            : undefined;
+          const generated = preview ?? withTagHistoryDiagnostics(() => createChangelog(generationOptions));
+          const merged = preview ?? (mode === "prepend"
+            ? mergeChangelog(undefined, generated.markdown, { title: titleOption })
+            : { markdown: generated.markdown, action: "replaced" as const, changed: true });
           return {
+            ...publishedSectionReceipt(generated.publishedSectionOverrides),
             changelog: merged.markdown,
             action: merged.action,
             changed: merged.changed,
@@ -550,13 +553,14 @@ export default defineExtension({
           };
         }
 
-        const result = writeChangelog({
+        const result = withTagHistoryDiagnostics(() => writeChangelog({
           ...generationOptions,
           output,
           mode,
           check,
           checkPending,
-        });
+        }));
+        const receipt = publishedSectionReceipt(result.publishedSectionOverrides);
         if (result.changed && check) {
           const committed = existsSync(result.output) ? readFileSync(result.output, "utf-8") : "";
           const parsed = canonicalRegenerationOptions(ctx.options, generateCommand.flags ?? []);
@@ -588,7 +592,7 @@ export default defineExtension({
           // `--output-format json` is a JSON encoding even without `--json`.
           const json = ctx.global.json || ctx.global.outputFormat === "json";
           const structured = json || ctx.global.outputFormat;
-          const fullDetails = structured ? hostedDriftReceiptDetails(details, guidance) : undefined;
+          const fullDetails = structured ? { ...hostedDriftReceiptDetails(details, guidance), ...receipt } : undefined;
           const fits = hostedDriftPayloadFits({ title, detail, required: guidance?.command, verification_errors: verificationErrors,
             details: fullDetails }, json);
           const rerunOriginal = !fits && guidance !== undefined && !privateReplay;
@@ -617,6 +621,7 @@ export default defineExtension({
         const pendingMessage = (result.message ?? PENDING_ONLY_MESSAGE) + "\n" + PENDING_ONLY_REMEDY;
         if (result.classification) console.error(pendingMessage);
         return {
+          ...receipt,
           ...(result.classification ? { classification: result.classification, message: pendingMessage, remedy: PENDING_ONLY_REMEDY } : {}),
           file: result.output,
           action: result.action,
@@ -729,10 +734,12 @@ export default defineExtension({
       const lateRecordedClosures = await resolveLateRecordedClosures(generationOptions, ctx.pm_root);
       Object.assign(generationOptions, { lateRecordedClosures });
       withRequestedReleaseDiagnostics(() => assertRequestedRelease(generationOptions, true), "export");
-      const generated = createChangelogExport(generationOptions);
+      const generated = withTagHistoryDiagnostics(() => createChangelogExport(generationOptions));
+      const receipt = publishedSectionReceipt(generated.publishedSectionOverrides);
 
       if (format === "json") {
         const payload = {
+          ...receipt,
           version: releaseContext.version ?? "Unreleased",
           item_count: generated.itemCount,
           excluded_non_change_count: generated.excludedNonChangeCount,
@@ -741,16 +748,16 @@ export default defineExtension({
         };
         if (outputPath) {
           writeFileSync(resolve(outputPath), stringifyUnicodeOutput(payload, 2) + "\n", "utf-8");
-          return { file: outputPath, format: "json", item_count: generated.itemCount, excluded_non_change_count: generated.excludedNonChangeCount };
+          return { ...receipt, file: outputPath, format: "json", item_count: generated.itemCount, excluded_non_change_count: generated.excludedNonChangeCount };
         }
         return renderedCommandResult(payload);
       }
 
       if (outputPath) {
         writeFileSync(resolve(outputPath), generated.markdown, "utf-8");
-        return { file: outputPath, format: "markdown", item_count: generated.itemCount, excluded_non_change_count: generated.excludedNonChangeCount };
+        return { ...receipt, file: outputPath, format: "markdown", item_count: generated.itemCount, excluded_non_change_count: generated.excludedNonChangeCount };
       }
-      return { changelog: generated.markdown, format: "markdown", item_count: generated.itemCount, excluded_non_change_count: generated.excludedNonChangeCount };
+      return { ...receipt, changelog: generated.markdown, format: "markdown", item_count: generated.itemCount, excluded_non_change_count: generated.excludedNonChangeCount };
     }, changelogExportMetadata);
 
     // Register renderer overrides so json-mode results print verbatim JSON to
@@ -843,7 +850,7 @@ function withTagHistoryDiagnostics<T>(resolve: () => T): T {
     if (error instanceof StaleReleaseTagsError) {
       throw new PmCliError(`${error.message} Run ${error.remedy} and retry.`, EXIT_CODE.GENERIC_FAILURE, { code: error.code, required: error.remedy });
     }
-    if (error instanceof MissingChangelogHistoryError) {
+    if (error instanceof InvalidSectionOverrideError || error instanceof MissingChangelogHistoryError) {
       throw new PmCliError(error.message, EXIT_CODE.GENERIC_FAILURE, { code: error.code, required: error.remedy });
     }
     if (error instanceof MissingTagHistoryError) {
@@ -862,7 +869,7 @@ function withChangelogHistory(options: GenerateChangelogOptions, flags: Record<s
 /** Preserve the typed release refusal and remedy across the host CLI boundary. */
 function withRequestedReleaseDiagnostics<T>(generate: () => T, command: "generate" | "export" = "generate"): T {
   try {
-    return generate();
+    return withTagHistoryDiagnostics(generate);
   } catch (error) {
     if (!(error instanceof MissingRequestedReleaseError)) throw error;
     // The refusal is its own diagnostics path: --explain-selection is never reached once generation refuses, so the

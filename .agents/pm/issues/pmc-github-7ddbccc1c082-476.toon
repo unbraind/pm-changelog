@@ -1,0 +1,53 @@
+id: pmc-github-7ddbccc1c082-476
+title: Verify and restore published corrections in five consumer changelogs after #472 ships
+description: "GH issue #476: https://github.com/unbraind/pm-changelog/issues/476 · author @unbraind · created 2026-12-13T05:43:28Z · updated 2026-12-13T07:31:01Z"
+type: Issue
+pm_format_version: 4
+status: open
+priority: 2
+tags[2]: "gh:unbraind/pm-changelog#476","github_author:unbraind"
+created_at: "2026-12-13T05:43:28Z"
+updated_at: "2026-12-13T11:10:27.186Z"
+author: pm-github
+deferred_fields[3]{field,reason}:
+  acceptance_criteria,Imported from GitHub issue #476. Required fields can be filled after triage.
+  deadline,Imported from GitHub issue #476. Required fields can be filled after triage.
+  estimated_minutes,Imported from GitHub issue #476. Required fields can be filled after triage.
+comments[8]{created_at,author,text}:
+  "2026-12-13T10:17:34.882Z",codex-agent,"Reproduce against merged #473 in this package and a disposable copy of pm-glossary. Compare published sections and per-heading URL occurrence counts, validate explicit settings before writes, and exercise generation and checks with and without restoration."
+  "2026-12-13T10:19:59.172Z",codex-agent,"Confirmed the five linked changelog snapshots still lack 49, 15, 11, 9 and 4 published PR URL occurrences. On main 3656917, full regeneration and check accept a file missing 77 of 310 distinct pre-#453 references. Of these 310, 309 were published in v2026.12.11 and the other was pending then. Comparing normalized headings identifies 41 sections with lost links. Glossary fd3aaca lost 15 PR links plus two placements in 2026.11.26 and 2026.11.29. Use a reviewed version-to-tag map in the repository root package.json and select only among #473 candidates."
+  "2026-12-13T10:26:41.605Z",codex-agent,"Four initial focused regressions pass, including installed host JSON and TOON. The map restores all 309 published URLs at their original headings, and the pre-#453 pending URL is now present in the new release. Kept later published occurrences intact. The newest tag already repeats closed items under 2026.12.12, so total occurrences are distinct from the original set."
+  "2026-12-13T10:33:02.109Z",codex-agent,"Real pm-glossary main fd3aaca, in two disposable clones with an npm pack build installed by npm and Bun: versions 2026.11.19, 2026.11.26 and 2026.11.29 selected v2026.12.12. Both runs recovered all 42 pre-#85 references, the exact 31 PR URL occurrences and both original issue placements. The 12 other published sections stayed unchanged. Both changelog checks and repeated writes agreed byte for byte. The 2026.11.19 copy needs a separator before 2026.11.5, which now has a regression for the redundancy advisory."
+  "2026-12-13T10:34:18.468Z",codex-agent,"Behavioral revert proofs in disposable copies with the maps still present: replace only the overrides.get(key) lookup in newestTaggedBlocks with an empty Map lookup and rebuild. The pre-#85 comparison on Glossary fails with 15 missing PR URL occurrences and 17 missing section placements (28 distinct URLs remain). The pre-#453 comparison fails with 77 missing URLs, including 36 PR URLs, and 110 missing placements. Fixed pm-changelog passes with 310/310 original references, all 41 selected sections byte-identical to v2026.12.11, and all 101 other release blocks unchanged from v2026.12.12. Newer publications account for repeated item links."
+  "2026-12-13T10:46:03.390Z",codex-agent,"Fresh npm pack SHA-256 92848d9378de4be54fc2aa45e636d05f5721bea3988d54f43979d465c6a34e18 passed the 42-reference Glossary proof with isolated npm and Bun installs. Both full regenerations repeated byte-for-byte, both checks passed and Bun also executed the installed CLI directly. This package restores 41 whole sections, leaving 101 newer published sections intact. Restored links can also appear under a later heading, so compare occurrences per heading as well as the pre-merge set. Consumer changes remain with #476 after release."
+  "2026-12-13T11:05:21.297Z",codex-agent,"Revert proof for the three-tag fixture and validation in disposable copies. Replacing only the override lookup with an empty Map lookup and rebuilding caused eight assertion failures out of nine #476 cases, including exact bytes, failure to reject missing sections and unreachable tags, and a missing redundancy notice. Restoring that lookup and disabling just the no-Git refusal made the ninth test fail with a missing expected exception. The fixed build passed all nine in the 1,507-test targeted run with no skips."
+  "2026-12-13T11:10:18.640Z",codex-agent,"Typecheck, build, build:test, lint, docstring (447 declarations), duplication (0 lines) and pack:scan (135 files, 0 failures) passed. Targeted Node suite across 83 files including identity and privacy passed all 1,624 cases across runs. First batch 1,507/1,507. Second batch 115/117 with two worker startup timeouts, then isolated generator-redos 16/16 with unchanged limits. Pinned pm test --run --progress passed 2/2, including all 9 focused cases and the package history comparison. Full regeneration and changelog:check passed. Validation passed with warnings. Isolated strict health returned the known legacy provenance count of 32 plus CI advisory categories. Full release and coverage gates stay with CI. Five consumer changes remain open for the orchestrator after release."
+files[10]{path,scope}:
+  package.json,project
+  scripts/project-changelog.ts,project
+  src/cli.ts,project
+  src/extension.ts,project
+  src/generator.ts,project
+  src/types.ts,project
+  test/check-generator-drift.test.ts,project
+  test/cli-coverage.test.ts,project
+  test/published-restoration.ts,project
+  test/released-rendering.test.ts,project
+tests[2]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-concurrency=2 --test-name-pattern=#476 test/released-rendering.test.ts,project,codex-agent,"2026-12-13T10:26:14.775Z",local_mutation,feat/published-section-restore-override-1213
+  node test/published-restoration.ts .,project,codex-agent,"2026-12-13T10:38:17.742Z",local_mutation,feat/published-section-restore-override-1213
+docs[3]{path,scope}:
+  CHANGELOG.md,project
+  docs/usage.md,project
+  README.md,project
+github_close_reason: ""
+github_closed_at: ""
+github_created_at: "2026-12-13T05:43:28Z"
+github_link_only: false
+github_number: 476
+github_release: ""
+github_state: open
+github_state_reason: unspecified
+github_updated_at: "2026-12-13T07:31:01Z"
+github_url: "https://github.com/unbraind/pm-changelog/issues/476"
+body: "The generator fix in #472 cannot update already merged downstream changelogs. Five consumer merges removed PR links that appeared in both the previous main commit and a release tag. The comparison counts occurrences of repository PR URLs in CHANGELOG.md.\n\n| Consumer merge | Published baseline | PR links lost |\n| --- | --- | ---: |\n| unbraind/pm-rl#251 | v2026.12.12 | 49 |\n| unbraind/pm-glossary#85 | v2026.12.12 | 15 |\n| unbraind/pm-screen#68 | v2026.12.12 | 11 |\n| unbraind/pm-reduce#61 | v2026.12.11 | 9 |\n| unbraind/pm-hypothesis#99 | v2026.12.11 | 4 |\n\nThe glossary merge also dropped pm-glossary-github-79fd2ba382d9-40 from 2026.11.26 and pm-glossary-github-79fd2ba382d9-50 from 2026.11.29. Moving those occurrences to Unreleased misstates when they shipped.\n\nAfter a corrected generator ships, verify each consumer's current tags and restore the published corrections in that package. Compare the regenerated headings and links with the baselines above, keep any newer legitimate publications, and verify that the package check and a repeat regeneration agree. If a shortened version has since shipped, review that case explicitly before preparing a new correction.\n\nTwo controls have different histories. unbraind/pm-brand#100 lost no links. The seven links removed in unbraind/pm-unit#87 were absent from v2026.11.06, its only observed release tag. Neither control establishes a lost published correction."

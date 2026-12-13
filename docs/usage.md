@@ -401,6 +401,51 @@ section to be self-contained too. Prepend mode keeps the file's preamble and
 checks inherited link destinations against the committed file. When neither committed
 source supplies a usable section, regeneration reconstructs it from the tracker.
 
+#### Restore a correction lost in a later publication
+
+When a newer release has already published a shortened section, identify the
+last tag with the correct text. Review the diff for that section and commit a
+version-to-tag map in the **Git root's `package.json`**. For example, to take
+the 2026.11.26 section from the release that shipped on December 12, use
+
+```json
+{
+  "pmChangelog": {
+    "publishedSectionOverrides": {
+      "2026.11.26": "v2026.12.12"
+    }
+  }
+}
+```
+
+Fetch the release tags and run the project's full `--all-release-tags`
+generation, then repeat with `--check`. Review the original section's links
+and their positions. The override replaces the entire published block. A
+later release may also have credited some of the same entries under a new
+heading. Other sections keep their normal sources.
+
+Keys use release identity, so `v2026.01.02` and `2026.1.2` name the same
+section. Declare each version once. Values are exact Git tag names, optionally
+prefixed by `refs/tags/`. A source must be the release's own tag or one of
+the eligible later tags described above, reachable from HEAD, with its own
+release heading and a self-contained, usable copy of the selected section.
+An invalid selection fails with `INVALID_PUBLISHED_SECTION_OVERRIDE` before
+writing. Branches, revision expressions and untagged edits cannot supply it.
+The history file selected by `--history-path` also applies to overrides.
+
+Writes, checks, Markdown previews and tagged exports share that selection.
+The SDK reports `publishedSectionOverrides` on the result. CLI `--json` and
+pm JSON and TOON receipts use `published_section_overrides`, with `version`,
+`tag` and `redundant` for each selected override. The `--changelog-json`
+document includes the source block's `markdown` alongside that metadata.
+Its item records, summaries and claim audits still describe tracker data.
+Tracker-only and milestone generation need no Git history.
+
+After the next release, fetch tags and check again. When the newest eligible
+published block matches the selected bytes, the command prints a removal
+notice and reports `redundant: true`. Remove that entry in a reviewed change
+and verify that regeneration leaves the file unchanged.
+
 On the next regeneration, callers' committed changelogs drop any legacy empty
 `Unreleased` / `No changes.` block. Prepend mode also removes a pending heading
 whose body is blank or exactly `No changes.`, even if its release already exists

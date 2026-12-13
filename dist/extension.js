@@ -12,7 +12,7 @@ import { auditChangelogClaims, assertChangelogClaims, formatClaimAudit, parseCla
 import { countNonChangeClosures } from "./closure-policy.js";
 import { PENDING_ONLY_MESSAGE, PENDING_ONLY_REMEDY, canonicalRegenerationOptions, regenerationCommand, regenerationOptionsCarryCredentials } from "./check-drift.js";
 import { describeCheckDrift } from "./check-diagnostics.js";
-import { RENDERING_VERSION, PREVIOUS_RENDERING_VERSION, assertRequestedRelease, requestedReleaseSuppressed, MissingRequestedReleaseError, MissingChangelogHistoryError, resolveChangelogHistory, buildChangelogDocument, createChangelog, createChangelogExport, createChangelogSummary, explainChangelogSelection, formatSummaryLine, lintChangelogEntries, parseChangelogEntryFrom, mergeChangelog, resolveInstalledPmCommand, suggestSemver, writeChangelog } from "./generator.js";
+import { InvalidSectionOverrideError, publishedSectionReceipt, RENDERING_VERSION, PREVIOUS_RENDERING_VERSION, assertRequestedRelease, requestedReleaseSuppressed, MissingRequestedReleaseError, MissingChangelogHistoryError, resolveChangelogHistory, buildChangelogDocument, createChangelog, createChangelogExport, createChangelogSummary, explainChangelogSelection, formatSummaryLine, lintChangelogEntries, parseChangelogEntryFrom, mergeChangelog, resolveInstalledPmCommand, suggestSemver, writeChangelog } from "./generator.js";
 import { MissingTagHistoryError, StaleReleaseTagsError, resolveGenerationReleaseWindows, resolveReleaseContext, resolveReleaseTagWindowResolution, } from "./release-context.js";
 import { resolveGitReleaseHistory, resolveLateRecordedClosures } from "./release-membership.js";
 /** Flags with the same spelling and help in generate and export. */
@@ -337,7 +337,7 @@ export default defineExtension({
                     since: releaseContext.since,
                     until: releaseContext.until,
                     admitLateBacklog: sinceOption === undefined && Boolean(releaseContext.previousTag),
-                    releaseWindows,
+                    releaseWindows: releaseWindows ?? (allReleaseTags ? [] : undefined),
                     suppressedPendingRelease,
                     includeStatuses: statuses,
                     groupBy,
@@ -430,7 +430,8 @@ export default defineExtension({
                 // never writes a file. `--suggest-semver` keeps its dedicated JSON shape
                 // below instead of being aliased to the full document.
                 if (changelogJson) {
-                    const document = buildChangelogDocument(generationOptions);
+                    const document = withTagHistoryDiagnostics(() => buildChangelogDocument(generationOptions));
+                    publishedSectionReceipt(document.published_section_overrides);
                     return renderedCommandResult({
                         document,
                         format: "json",
@@ -450,13 +451,15 @@ export default defineExtension({
                     });
                 }
                 if (stdout) {
-                    const generated = createChangelog(generationOptions);
-                    const merged = checkPreview
-                        ? writeChangelog({ ...generationOptions, output, mode, check, checkPending })
-                        : mode === "prepend"
-                            ? mergeChangelog(undefined, generated.markdown, { title: titleOption })
-                            : { markdown: generated.markdown, action: "replaced", changed: true };
+                    const preview = checkPreview
+                        ? withTagHistoryDiagnostics(() => writeChangelog({ ...generationOptions, output, mode, check, checkPending }))
+                        : undefined;
+                    const generated = preview ?? withTagHistoryDiagnostics(() => createChangelog(generationOptions));
+                    const merged = preview ?? (mode === "prepend"
+                        ? mergeChangelog(undefined, generated.markdown, { title: titleOption })
+                        : { markdown: generated.markdown, action: "replaced", changed: true });
                     return {
+                        ...publishedSectionReceipt(generated.publishedSectionOverrides),
                         changelog: merged.markdown,
                         action: merged.action,
                         changed: merged.changed,
@@ -465,13 +468,14 @@ export default defineExtension({
                         ...(selectionReport ? { selection_report: selectionReport } : {}),
                     };
                 }
-                const result = writeChangelog({
+                const result = withTagHistoryDiagnostics(() => writeChangelog({
                     ...generationOptions,
                     output,
                     mode,
                     check,
                     checkPending,
-                });
+                }));
+                const receipt = publishedSectionReceipt(result.publishedSectionOverrides);
                 if (result.changed && check) {
                     const committed = existsSync(result.output) ? readFileSync(result.output, "utf-8") : "";
                     const parsed = canonicalRegenerationOptions(ctx.options, generateCommand.flags ?? []);
@@ -500,7 +504,7 @@ export default defineExtension({
                     // `--output-format json` is a JSON encoding even without `--json`.
                     const json = ctx.global.json || ctx.global.outputFormat === "json";
                     const structured = json || ctx.global.outputFormat;
-                    const fullDetails = structured ? hostedDriftReceiptDetails(details, guidance) : undefined;
+                    const fullDetails = structured ? { ...hostedDriftReceiptDetails(details, guidance), ...receipt } : undefined;
                     const fits = hostedDriftPayloadFits({ title, detail, required: guidance?.command, verification_errors: verificationErrors,
                         details: fullDetails }, json);
                     const rerunOriginal = !fits && guidance !== undefined && !privateReplay;
@@ -529,6 +533,7 @@ export default defineExtension({
                 if (result.classification)
                     console.error(pendingMessage);
                 return {
+                    ...receipt,
                     ...(result.classification ? { classification: result.classification, message: pendingMessage, remedy: PENDING_ONLY_REMEDY } : {}),
                     file: result.output,
                     action: result.action,
@@ -637,9 +642,11 @@ export default defineExtension({
             const lateRecordedClosures = await resolveLateRecordedClosures(generationOptions, ctx.pm_root);
             Object.assign(generationOptions, { lateRecordedClosures });
             withRequestedReleaseDiagnostics(() => assertRequestedRelease(generationOptions, true), "export");
-            const generated = createChangelogExport(generationOptions);
+            const generated = withTagHistoryDiagnostics(() => createChangelogExport(generationOptions));
+            const receipt = publishedSectionReceipt(generated.publishedSectionOverrides);
             if (format === "json") {
                 const payload = {
+                    ...receipt,
                     version: releaseContext.version ?? "Unreleased",
                     item_count: generated.itemCount,
                     excluded_non_change_count: generated.excludedNonChangeCount,
@@ -648,15 +655,15 @@ export default defineExtension({
                 };
                 if (outputPath) {
                     writeFileSync(resolve(outputPath), stringifyUnicodeOutput(payload, 2) + "\n", "utf-8");
-                    return { file: outputPath, format: "json", item_count: generated.itemCount, excluded_non_change_count: generated.excludedNonChangeCount };
+                    return { ...receipt, file: outputPath, format: "json", item_count: generated.itemCount, excluded_non_change_count: generated.excludedNonChangeCount };
                 }
                 return renderedCommandResult(payload);
             }
             if (outputPath) {
                 writeFileSync(resolve(outputPath), generated.markdown, "utf-8");
-                return { file: outputPath, format: "markdown", item_count: generated.itemCount, excluded_non_change_count: generated.excludedNonChangeCount };
+                return { ...receipt, file: outputPath, format: "markdown", item_count: generated.itemCount, excluded_non_change_count: generated.excludedNonChangeCount };
             }
-            return { changelog: generated.markdown, format: "markdown", item_count: generated.itemCount, excluded_non_change_count: generated.excludedNonChangeCount };
+            return { ...receipt, changelog: generated.markdown, format: "markdown", item_count: generated.itemCount, excluded_non_change_count: generated.excludedNonChangeCount };
         }, changelogExportMetadata);
         // Register renderer overrides so json-mode results print verbatim JSON to
         // stdout under both the default (toon) and global --json renderers. The host
@@ -745,7 +752,7 @@ function withTagHistoryDiagnostics(resolve) {
         if (error instanceof StaleReleaseTagsError) {
             throw new PmCliError(`${error.message} Run ${error.remedy} and retry.`, EXIT_CODE.GENERIC_FAILURE, { code: error.code, required: error.remedy });
         }
-        if (error instanceof MissingChangelogHistoryError) {
+        if (error instanceof InvalidSectionOverrideError || error instanceof MissingChangelogHistoryError) {
             throw new PmCliError(error.message, EXIT_CODE.GENERIC_FAILURE, { code: error.code, required: error.remedy });
         }
         if (error instanceof MissingTagHistoryError) {
@@ -761,7 +768,7 @@ function withChangelogHistory(options, flags, output) {
 /** Preserve the typed release refusal and remedy across the host CLI boundary. */
 function withRequestedReleaseDiagnostics(generate, command = "generate") {
     try {
-        return generate();
+        return withTagHistoryDiagnostics(generate);
     }
     catch (error) {
         if (!(error instanceof MissingRequestedReleaseError))
