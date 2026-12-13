@@ -434,6 +434,11 @@ writing. Branches, revision expressions and untagged edits cannot supply it.
 The history file selected by `--history-path` also applies to overrides.
 
 Writes, checks, Markdown previews and tagged exports share that selection.
+Empty Unreleased windows are skipped before applying `--limit` unless they
+are included in the output. Overrides for excluded releases are still
+validated. An override whose Markdown reference label points to a different
+destination in another emitted release fails with
+`INVALID_PUBLISHED_SECTION_OVERRIDE` before writing or exporting.
 The SDK reports `publishedSectionOverrides` on the result. CLI `--json` and
 pm JSON and TOON receipts use `published_section_overrides`, with `version`,
 `tag` and `redundant` for each selected override. If a check error exceeds the

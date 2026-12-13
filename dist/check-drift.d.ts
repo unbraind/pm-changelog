@@ -38,6 +38,17 @@ export declare function releaseReferenceTargets(markdown: string, sections: read
 }[]): ReadonlyMap<number, ReleaseReferenceTargets>;
 /** Only a winning preamble definition can cause preamble-induced drift. */
 export declare function preambleReferenceChanged(actual?: ReleaseReferenceTargets, expected?: ReleaseReferenceTargets): boolean;
+/** Find a Markdown label whose first definitions disagree across release blocks
+ * when one of the blocks is an explicitly selected published section. */
+export declare function conflictingRestoredReference(markdown: string, sections: readonly {
+    index: number;
+    end: number;
+    heading: string;
+    overridden: boolean;
+}[]): {
+    label: string;
+    headings: string[];
+} | undefined;
 /** Compare the effective definitions independently of layout or shadowed definitions. */
 export declare function retainedReferenceDefinitions(markdown: string, pending: readonly (readonly [number, number])[]): string | undefined;
 /** Rendering revisions belonging to the two renderings being compared. */

@@ -166,6 +166,8 @@ If a later release published a shortened section, the repository can
 [restore a specific published copy](docs/usage.md#restore-a-correction-lost-in-a-later-publication)
 with `pmChangelog.publishedSectionOverrides` in its root `package.json`.
 Checks report when the newest published copy makes an override redundant.
+An override that conflicts with another emitted release's Markdown reference
+destination fails before output.
 
 ### Requested release notes
 
