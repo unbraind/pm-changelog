@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test, { type TestContext } from "node:test";
 import { readTrackerReleaseSnapshot } from "../src/milestones.ts";
+import { childEnvironment } from "./support/child-environment.ts";
 import { createLegacyClaimFixture, trackerFixture } from "./support/tracker-fixture.ts";
 
 const repository = resolve(import.meta.dirname, "..");
@@ -19,7 +20,7 @@ function verifyFault(t: TestContext, command: string, fault: string, args: strin
   writeFileSync(journal, "");
   const result = spawnSync(process.execPath, ["--import", "./test/support/verification-teardown-faults.ts", `scripts/${command}.ts`, ...args], {
     cwd: repository, encoding: "utf8", timeout: 15_000,
-    env: { ...process.env, VERIFY_FAULT_PARENT: parent, VERIFY_FAULT_CASE: fault },
+    env: childEnvironment({ ...process.env, VERIFY_FAULT_PARENT: parent, VERIFY_FAULT_CASE: fault }),
   });
   assert.equal(result.status, 1, result.stderr);
   assert.equal(readFileSync(sibling, "utf8"), "keep");
