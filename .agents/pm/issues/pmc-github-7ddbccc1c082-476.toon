@@ -1,0 +1,27 @@
+id: pmc-github-7ddbccc1c082-476
+title: Verify and restore published corrections in five consumer changelogs after #472 ships
+description: "GH issue #476: https://github.com/unbraind/pm-changelog/issues/476 · author @unbraind · created 2026-12-13T05:43:28Z · updated 2026-12-13T05:43:28Z"
+type: Issue
+pm_format_version: 4
+status: open
+priority: 2
+tags[2]: "gh:unbraind/pm-changelog#476","github_author:unbraind"
+created_at: "2026-12-13T05:43:28Z"
+updated_at: "2026-12-13T05:43:47.721Z"
+author: pm-github
+deferred_fields[4]{field,reason}:
+  acceptance_criteria,Imported from GitHub issue #476. Required fields can be filled after triage.
+  assignee,Imported from GitHub issue #476. Required fields can be filled after triage.
+  deadline,Imported from GitHub issue #476. Required fields can be filled after triage.
+  estimated_minutes,Imported from GitHub issue #476. Required fields can be filled after triage.
+github_close_reason: ""
+github_closed_at: ""
+github_created_at: "2026-12-13T05:43:28Z"
+github_link_only: false
+github_number: 476
+github_release: ""
+github_state: open
+github_state_reason: unspecified
+github_updated_at: "2026-12-13T05:43:28Z"
+github_url: "https://github.com/unbraind/pm-changelog/issues/476"
+body: "The generator fix in #472 cannot update already merged downstream changelogs. Five consumer merges removed PR links that appeared in both the previous main commit and a release tag. The comparison counts occurrences of repository PR URLs in CHANGELOG.md.\n\n| Consumer merge | Published baseline | PR links lost |\n| --- | --- | ---: |\n| unbraind/pm-rl#251 | v2026.12.12 | 49 |\n| unbraind/pm-glossary#85 | v2026.12.12 | 15 |\n| unbraind/pm-screen#68 | v2026.12.12 | 11 |\n| unbraind/pm-reduce#61 | v2026.12.11 | 9 |\n| unbraind/pm-hypothesis#99 | v2026.12.11 | 4 |\n\nThe glossary merge also dropped pm-glossary-github-79fd2ba382d9-40 from 2026.11.26 and pm-glossary-github-79fd2ba382d9-50 from 2026.11.29. Moving those occurrences to Unreleased misstates when they shipped.\n\nAfter a corrected generator ships, verify each consumer's current tags and restore the published corrections in that package. Compare the regenerated headings and links with the baselines above, keep any newer legitimate publications, and verify that the package check and a repeat regeneration agree. If a shortened version has since shipped, review that case explicitly before preparing a new correction.\n\nTwo controls have different histories. unbraind/pm-brand#100 lost no links. The seven links removed in unbraind/pm-unit#87 were absent from v2026.11.06, its only observed release tag. Neither control establishes a lost published correction."

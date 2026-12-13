@@ -38,6 +38,13 @@ a destination such as `[guide](<security\>>)` supplied the entry's grouping.
 The package tracks this action on
 [issue 413's tracker item](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-changelog-writer-413.toon).
 
+Rendering revision `2026.12.13-1` restores corrections published by later tags.
+Fetch the release tags, regenerate the full changelog once, and review any
+`closed_item_omitted` warnings. Checks can identify files that still match
+the `2026.12.12-1` rule of using each section's original tag.
+[Issue 472's tracker item](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-472.toon)
+records the upgrade action.
+
 Every output-affecting generator change must declare an operator upgrade action
 in this catalog, bump `RENDERING_VERSION`, and retain the preceding rendering
 rules in the shared pipeline. Record the item delivery release when it ships.

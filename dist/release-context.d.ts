@@ -230,6 +230,12 @@ export declare function resolveGenerationReleaseWindows(resolution: ReleaseTagWi
     releaseWindows?: ChangelogReleaseWindow[];
     suppressedPendingRelease?: string;
 };
+/** Read matching release tags with their commit timestamps, newest first.
+ * Annotated tags are dated by the commit they point at rather than by when the
+ * tag object was written, so a retagged release keeps its original date.
+ * Orphan recovery adds diverged tags, then drops descendant releases so a
+ * later publication cannot become this checkout's leading window. */
+export declare function listReleaseTags(cwd: string, pattern: string | undefined, includeOrphaned?: boolean): ReleaseTag[];
 /** Stable discriminator for a confirmed difference from the configured remote. */
 export declare const RELEASE_TAGS_STALE = "release_tags_stale";
 /** A verified mismatch blocks generation before any release window is built. */

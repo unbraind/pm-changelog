@@ -3,11 +3,15 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import test, { type TestContext } from "node:test";
 import { listAllComplete, runCreate, runInit, runUpdate, schemaAddField } from "@unbrained/pm-cli/sdk";
-import { resolveReleaseTagWindows, writeChangelog } from "../src/index.ts";
+import { resolveGitReleaseHistory, resolveReleaseTagWindows, writeChangelog } from "../src/index.ts";
+import { resolveLateRecordedClosures } from "../src/release-membership.ts";
 import { describeCheckDrift } from "../src/check-diagnostics.ts";
 import { createChangelogExport, PREVIOUS_RENDERING_VERSION } from "../src/generator.ts";
 import { commitDatedFixture, fixtureEnvironment, fixtureGitIdentity, gitFixtureDirectory, initGitFixture, textGitFixture } from "./git-fixture.ts";
-import { runNodeFixture } from "./support/cli-fixture.ts";
+import { captureConsoleErrors, decodeReport, runNodeFixture } from "./support/cli-fixture.ts";
+import { runRegisteredCommandForTest } from "@unbrained/pm-cli/sdk/testing";
+import { activateChangelog } from "./support/manifest-activation.ts";
+import { installBuiltExtension } from "./support/installed-extension.ts";
 
 const RELEASE = "2026.11.19";
 const CUT = "2026-11-19T12:00:00Z";
@@ -342,9 +346,11 @@ test("replace reconstructs a release when both committed sections use outside de
   const options = await afterCutOptions(f);
   assert.equal(writeChangelog({ ...options, mode: "prepend" }).markdown, inherited);
   assert.equal(writeChangelog({ ...options, mode: "prepend", checkPending: true }).changed, false);
-  const legacy = writeChangelog({ ...options, mode: "replace", check: true }, PREVIOUS_RENDERING_VERSION);
-  assert.match(legacy.markdown, /Read \[guide\]/u, "the previous renderer remains available for diagnostics");
+  const legacy = writeChangelog({ ...options, mode: "replace", check: true }, "2026.12.11-1");
+  assert.match(legacy.markdown, /Read \[guide\]/u, "the 2026.12.11-1 renderer remains available for diagnostics");
   assert.doesNotMatch(legacy.markdown, /\[guide\]:/u);
+  const previous = writeChangelog({ ...options, mode: "replace", check: true }, PREVIOUS_RENDERING_VERSION);
+  assert.doesNotMatch(previous.markdown, /Read \[guide\]/u);
   const exported = createChangelogExport(options);
   const written = writeChangelog({ ...options, mode: "replace" });
   assert.match(written.markdown, /Reconstructed guide/u);
@@ -353,4 +359,176 @@ test("replace reconstructs a release when both committed sections use outside de
   const checked = writeChangelog({ ...options, mode: "replace", checkPending: true });
   assert.equal(checked.changed, false);
   assert.equal(checked.markdown, written.markdown);
+});
+
+const FIRST = "## 2026.11.17 - 2026-11-17\n\n- First edition\n";
+const CORRECTED = FIRST + "- Published correction (released-later)  \n  Additional detail\n\n### Dependencies\n\n- Bump tool ([#42](https://github.com/example/project/pull/42))\n";
+const MIDDLE = PRIOR_HEADING + "\n\n- Middle edition\n\n";
+const NEWEST = HEADING + "\n\n- Latest edition\n\n";
+
+/** Publish a correction to the oldest section, then commit a branch-only edit. */
+async function correctedHistory(t: TestContext, latest: string, middle = FIRST) {
+  const f = await fixture(t);
+  await runCreate({ id: "anchor", title: "Existing tracker item", type: "Task", status: "open", createMode: "progressive" }, { path: f.pmRoot });
+  for (const [day, body] of [[17, FIRST], [18, MIDDLE + middle], [19, NEWEST + MIDDLE + latest]] as const) {
+    writeFileSync(f.output, TITLE + body);
+    f.commit(`2026-11-${day}T12:00:00Z`, true);
+    f.git("tag", "--no-sign", `v2026.11.${day}`);
+  }
+  const edited = TITLE + NEWEST + MIDDLE + FIRST + "- Unpublished edit\n";
+  writeFileSync(f.output, edited);
+  const options = await afterCutOptions(f);
+  return { f, edited, options: { ...options, dependencyUpdates: true, changelogPath: f.output } };
+}
+
+for (const [source, latest] of [
+  ["newest", CORRECTED],
+  ["intermediate", ""],
+  ["intermediate when the newest needs an outside definition", FIRST + "- See [guide]\n\n# Appendix\n\n[guide]: /outside\n"],
+] as const) {
+  test(`latest published section uses the ${source} tag and rejects branch drift`, async t => {
+    const { f, edited, options } = await correctedHistory(t, latest, latest === CORRECTED ? FIRST : CORRECTED);
+    const expected = TITLE + NEWEST + MIDDLE + CORRECTED;
+    const items = [{ id: "released-later", title: "Current title", status: "closed", completed_at: "2026-11-18T10:00:00Z" }];
+    for (const mode of ["prepend", "replace"] as const) {
+      writeFileSync(f.output, edited);
+      const opts = { ...options, items, mode };
+      const preview = writeChangelog({ ...opts, check: true });
+      assert.equal(preview.changed, true);
+      assert.equal(preview.markdown, expected);
+      assert.equal(preview.warnings, undefined, "a published reference in another window is sufficient");
+      assert.equal(readFileSync(f.output, "utf8"), edited);
+      assert.equal(writeChangelog(opts).markdown, expected);
+      assert.equal(writeChangelog({ ...opts, checkPending: true }).changed, false);
+      assert.equal(createChangelogExport(opts).markdown, expected);
+      const previous = writeChangelog({ ...opts, check: true }, "2026.12.12-1").markdown;
+      assert.equal(previous, TITLE + NEWEST + MIDDLE + FIRST);
+      const drift = describeCheckDrift(previous, expected, opts, {}, ["pm-changelog"]);
+      assert.equal(drift.classification, "rendering_changed");
+      assert.equal(drift.details.compared_rendering_version, "2026.12.12-1");
+      assert.equal(drift.details.rendering_changed_in, "2026.12.13-1");
+    }
+  });
+}
+
+test("latest published section restores the first usable copy with a separator before retained history", async t => {
+  const { f, options } = await correctedHistory(t, "", CORRECTED + "\n" + FIRST);
+  const tail = "## 2026.11.16\n\n- More history\n";
+  writeFileSync(f.output, TITLE + NEWEST + MIDDLE + tail);
+  assert.equal(writeChangelog(options).markdown, TITLE + NEWEST + MIDDLE + CORRECTED + "\n" + tail);
+  const next = await correctedHistory(t, CORRECTED.trimEnd());
+  writeFileSync(next.f.output, TITLE + NEWEST + MIDDLE + tail);
+  assert.equal(writeChangelog(next.options).markdown, TITLE + NEWEST + MIDDLE + CORRECTED + "\n" + tail);
+});
+
+test("latest published section keeps a later recorded tracker close in its published window only", async t => {
+  const linked = CORRECTED.replace("(released-later)", "(released-later) [tracker](https://example.com/issues/released-later.toon)");
+  const { f, options } = await correctedHistory(t, linked);
+  await close(f.pmRoot, "released-later", "New tracker title", "2026-11-18T10:00:00Z");
+  const { items } = await listAllComplete({}, { pmRoot: f.pmRoot });
+  const corrected = items.find(item => item.id === "released-later")!;
+  const backdated = { ...corrected, closed_at: corrected.completed_at };
+  const closures = await resolveLateRecordedClosures({ ...options, items: [backdated] }, f.pmRoot);
+  assert.equal(closures.has(backdated), false, "the release already published this first close");
+  for (const [closed_at, expectedHeading] of [
+    [corrected.completed_at, "2026.11.17 - 2026-11-17"],
+    ["2026-11-22T00:00:00Z", undefined],
+    [undefined, undefined],
+  ] as const) {
+    const record = { ...corrected, completed_at: undefined, closed_at };
+    const history = await resolveGitReleaseHistory({ ...options, items: [record] }, f.pmRoot);
+    assert.equal(history.releaseMembership.get(record.id), expectedHeading);
+  }
+  const flags = ["--output=CHANGELOG.md", "--json"];
+  const preview = f.run(...flags, "--stdout");
+  assert.equal(preview.status, 0, preview.stderr);
+  const expected = TITLE + NEWEST + MIDDLE + linked.split("### Dependencies")[0];
+  assert.equal(JSON.parse(preview.stdout).markdown, expected);
+  assert.doesNotMatch(preview.stderr, /closed_item_omitted/);
+  const written = f.run(...flags);
+  assert.equal(written.status, 0, written.stderr);
+  assert.equal(readFileSync(options.output, "utf8"), expected);
+  assert.equal(f.run(...flags, "--check-pending").status, 0);
+  const projection = f.run("--changelog-json");
+  assert.equal(projection.status, 0, projection.stderr);
+  assert.deepEqual(JSON.parse(projection.stdout).releases.map((release: { version: string }) => release.version), ["2026.11.17"]);
+});
+
+test("closed items missing from every published section warn on write, preview, export and check", async t => {
+  const { f, options } = await correctedHistory(t, CORRECTED);
+  await close(f.pmRoot, "late-pin", "Pinned after publication", "2026-11-21T11:00:00Z", { release: "v2026.11.17" });
+  const { items } = await listAllComplete({}, { pmRoot: f.pmRoot });
+  const expected = /closed_item_omitted.*late-pin.*2026\.11\.17.*published/i;
+  const exported = createChangelogExport({ ...options, items });
+  assert.match(exported.warnings?.[0] ?? "", expected);
+  assert.doesNotMatch(exported.markdown, /late-pin/);
+  for (const args of [["--stdout"], [], ["--check"], ["--check-pending"]]) {
+    const result = f.run("--output=CHANGELOG.md", "--json", ...args);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stderr, expected);
+    const receipt = JSON.parse(result.stdout);
+    assert.equal(receipt.warnings.length, 1);
+    assert.match(receipt.warnings[0], expected);
+  }
+  const check = writeChangelog({ ...options, items, check: true });
+  assert.match(check.warnings?.[0] ?? "", expected);
+  assert.doesNotMatch(check.markdown, /late-pin/);
+});
+
+test("latest published section ignores a diverged tag that could not have contained the earlier release", async t => {
+  const { f, options } = await correctedHistory(t, CORRECTED);
+  f.git("checkout", "-b", "diverged", "v2026.11.18");
+  writeFileSync(f.output, TITLE + "## 2026.11.20\n\n- Diverged\n\n" + HEADING + "\n\n- Unrelated\n");
+  f.commit("2026-11-20T12:00:00Z", true);
+  f.git("tag", "--no-sign", "v2026.11.20");
+  f.git("checkout", "main");
+  const releaseWindows = resolveReleaseTagWindows({ cwd: f.cwd, includeOrphaned: true });
+  assert.equal(releaseWindows[1]?.releaseTag, "v2026.11.20");
+  const markdown = writeChangelog({ ...options, releaseWindows }).markdown;
+  assert.equal(markdown, TITLE + "## 2026.11.20\n\n- Diverged\n\n" + NEWEST + MIDDLE + CORRECTED);
+});
+
+test("closed items missing a release window warn once and intentional filters stay quiet", async t => {
+  const { options } = await correctedHistory(t, CORRECTED);
+  const task = { id: "absent", status: "closed", title: "No available window" };
+  const items = [task, { ...task, id: "excluded", tags: ["hidden"] }, { ...task, id: "open", status: "open" },
+    { ...task, id: "older", release: "2026.11.17" }, { ...task, id: "duplicate", close_reason: "Duplicate" }];
+  const scope = { ...options, items, excludeTags: ["hidden"], includeStatuses: ["closed", "open"], check: true };
+  const warnings = writeChangelog(scope).warnings;
+  assert.equal(warnings?.length, 2);
+  assert.ok(warnings?.some(message => /absent.*no release window matched/.test(message)));
+  assert.ok(warnings?.some(message => /older.*2026\.11\.17/.test(message)));
+  assert.equal(writeChangelog({ ...scope, sinceVersion: RELEASE }).warnings, undefined);
+  const single = createChangelogExport({ ...scope, version: "2026.11.17", releaseWindows: undefined, dependencyUntilRef: "v2026.11.17" });
+  assert.equal(single.warnings?.length, 1, "an unbounded single release only owns matching pins");
+  assert.match(single.warnings[0]!, /older.*2026\.11\.17/);
+});
+
+test("closed item warnings and corrected notes survive installed JSON and TOON and single release export", async t => {
+  const { f } = await correctedHistory(t, CORRECTED);
+  await close(f.pmRoot, "late-pin", "Late assignment", "2026-11-21T11:00:00Z", { release: "v2026.11.17" });
+  installBuiltExtension(f.pmRoot);
+  const warning = /closed_item_omitted.*late-pin.*2026\.11\.17.*published/i;
+  const host = resolve("node_modules/@unbrained/pm-cli/dist/cli.js");
+  for (const json of [true, false]) {
+    const run = runNodeFixture([host, "--path", f.pmRoot, "--output-format", json ? "json" : "toon",
+      "changelog", "generate", "--all-release-tags", "--no-verify-remote-release-tags",
+      "--check-preview", "--output=CHANGELOG.md"], f.cwd, fixtureEnvironment());
+    assert.equal(run.status, 0, run.stderr);
+    const receipt = decodeReport(run.stdout, json) as { changelog: string; warnings: string[] };
+    assert.equal(receipt.changelog, TITLE + NEWEST + MIDDLE + CORRECTED);
+    assert.match(receipt.warnings?.[0] ?? "", warning);
+    assert.match(run.stderr, warning);
+  }
+  const { commands } = await activateChangelog();
+  const errors: string[] = [];
+  captureConsoleErrors(t, errors);
+  const { result } = await runRegisteredCommandForTest(commands, {
+    command: "changelog export", pmRoot: f.pmRoot,
+    options: { "release-version": "2026.11.17", "until-release-tag": true, "respect-item-release": true, format: "json" },
+  });
+  const payload = JSON.parse((result as { output: string }).output);
+  assert.equal(payload.markdown, TITLE + CORRECTED);
+  assert.match(payload.warnings[0], warning);
+  assert.match(errors.join("\n"), warning);
 });

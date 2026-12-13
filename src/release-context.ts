@@ -594,7 +594,7 @@ function listDescendantTagNames(cwd: string, patterns: readonly string[]): Set<s
  * tag object was written, so a retagged release keeps its original date.
  * Orphan recovery adds diverged tags, then drops descendant releases so a
  * later publication cannot become this checkout's leading window. */
-function listReleaseTags(cwd: string, pattern: string | undefined, includeOrphaned = false): ReleaseTag[] {
+export function listReleaseTags(cwd: string, pattern: string | undefined, includeOrphaned = false): ReleaseTag[] {
   const tagPattern = pattern ?? "*";
   const args = ["tag", "--list", tagPattern];
   // Default to reachable tags only. When includeOrphaned is set the `--merged

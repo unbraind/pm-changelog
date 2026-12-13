@@ -1,0 +1,64 @@
+id: pmc-github-7ddbccc1c082-472
+title: "Regeneration since 2026.12.12 drops published corrections: each released section is copied from its own tag, so 686 entries vanish from pm-cli's changelog"
+description: "GH issue #472: https://github.com/unbraind/pm-changelog/issues/472 · author @unbraind · created 2026-12-13T03:18:12Z · updated 2026-12-13T05:18:46Z"
+type: Issue
+pm_format_version: 4
+status: open
+priority: 2
+tags[2]: "gh:unbraind/pm-changelog#472","github_author:unbraind"
+created_at: "2026-12-13T03:18:12Z"
+updated_at: "2026-12-13T06:08:47.811Z"
+author: pm-github
+deferred_fields[3]{field,reason}:
+  acceptance_criteria,Imported from GitHub issue #472. Required fields can be filled after triage.
+  deadline,Imported from GitHub issue #472. Required fields can be filled after triage.
+  estimated_minutes,Imported from GitHub issue #472. Required fields can be filled after triage.
+comments[10]{created_at,author,text}:
+  "2026-12-13T05:27:37.149Z",codex-agent,"Reproducing the loss before changes on the parent commits of pm-glossary#85 and pm-rl#251. Plan to test the newest usable publication, intermediate copies when a later tag omits the section, unpublished drift, and a visible diagnostic for omitted closed items. The drift-check command builder is outside this change."
+  "2026-12-13T05:28:36.340Z",codex-agent,"Confirmed on the unmodified generator with the original changelog:full and changelog:check scripts in disposable Git clones. pm-glossary dff0dd7a loses 15 of 31 PR links, item 40 from 2026.11.26 and item 50 from 2026.11.29. pm-rl 7e2ab503 loses 49 of 56 PR links. Both shortened outputs pass their checks. The two linked pm-cli snapshots independently show 686 removed tracker-link occurrences and 17 additions."
+  "2026-12-13T05:32:37.852Z",codex-agent,"All six initial regressions failed on the unmodified generator. Selecting the latest usable tagged block restored the correction but exposed duplicate Unreleased placement when the tracker lagged publication. Use the same tagged blocks for placement evidence, preserve reopened occurrences, and warn on final selected closed items absent from all release bullets."
+  "2026-12-13T05:40:20.128Z",codex-agent,"Packed npm and Bun consumers with pm-cli 2026.12.11 preserved 31/31 pm-glossary and 56/56 pm-rl PR links, including both glossary tracker items at the published headings. Each original check and second regeneration passed with identical bytes. The operator upgrade action is declared in change_facets. The catalog only admits delivered items, so apply rendering-change at verified closure as for #413. No release attribution has been set."
+  "2026-12-13T05:43:51.104Z",codex-agent,"Downstream changes are tracked separately in unbraind/pm-changelog#476. Verified the merged changelogs against their parents and public release tags. pm-screen, pm-reduce and pm-hypothesis also lost published references. The removed pm-unit links were absent from its only tag, and pm-brand lost none."
+  "2026-12-13T05:55:31.376Z",codex-agent,"Real fleet revert proof. Rebuilt a disposable copy with only the section selector restricted to each release's own tag. The original regeneration and check flags again lost 15 of 31 pm-glossary PR links and 49 of 56 pm-rl links despite passing checks. With the new attribution still active the glossary items moved to Unreleased, so the positive proof verifies both their presence and their exact headings. The unchanged 2026.12.12 baseline omitted both entirely. Main now includes #475. The package worktree advanced to that commit without editing argv handling."
+  "2026-12-13T05:57:19.721Z",codex-agent,"Package preflight with fetched tags added only the issue 472 release note. The check passed and returned 28 distinct closed_item_omitted IDs. A direct scan confirmed all 28 IDs were absent from the file. The warning leaves existing publications and check exit status unchanged. The operator action is recorded in change_facets. The rendering-change catalog requires a delivered status, so apply its tag at verified closure."
+  "2026-12-13T06:06:18.962Z",codex-agent,Behavioral revert proofs in isolated rebuilt copies (node --test --test-concurrency=1 with the matching test name in test/released-rendering.test.ts). Restricting lookup to the original tag failed all 3 latest/intermediate cases. Preferring the inherited branch failed restoration of the newest published bytes. Dropping the tag ancestry check admitted an unrelated publication. Removing the section separator hid the next heading. Omitting published blocks from late-close evidence and removing membership assignment each failed the corrected placement case. Suppressing warnings failed both omission scenarios. Removing the host warning field failed the installed JSON/TOON test. Removing the single-release scope guard warned for unrelated items. All nine independent reverts were detected (12 failed assertions or heading checks across the variants). The control passed all 9 scenarios.
+  "2026-12-13T06:08:43.483Z",codex-agent,"Targeted gates across 73 files. The first 72-file run passed 1484/1485 with zero skips. The only failure was the upgrade catalog enforcing delivery for a premature rendering-change tag on this active item. Kept the operator upgrade action, deferred the tag and reran check-generator-drift, cli-coverage and extension against current main (107/107). The linked rendering suite passed 27/27 via pm test --run --progress. Build, test compilation, typecheck, lint, docstrings, zero duplication and the 135-file package scan passed. A clean-home strict tracker health check and validation passed with advisories. Normal local health also reports pm-github host version skew. Full release and coverage gates are reserved for CI."
+  "2026-12-13T06:08:45.017Z",codex-agent,"The final consumer archive SHA-256 is 716872c651c74ed7c0b0fc5e430f7a33c2786e922fdbdd46210e8e9f41815d03. Isolated npm and Bun installs both passed the two real changelog:full, changelog:check and repeat-write comparisons. Direct Bun CLI execution also passed and matched the npm bytes. No missing PR or tracker links in either consumer. Verified main at 7888d7f retained the separate issue 437 delivery."
+files[10]{path,scope}:
+  scripts/project-changelog.ts,project
+  src/cli.ts,project
+  src/extension.ts,project
+  src/generator.ts,project
+  src/release-context.ts,project
+  src/release-membership.ts,project
+  src/types.ts,project
+  test/check-generator-drift.test.ts,project
+  test/cli-coverage.test.ts,project
+  test/released-rendering.test.ts,project
+tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-concurrency=2 test/released-rendering.test.ts,project,codex-agent,"2026-12-13T05:35:08.735Z",local_mutation,fix/latest-published-section-1213
+docs[4]{path,scope}:
+  CHANGELOG.md,project
+  docs/consumer-upgrades.md,project
+  docs/usage.md,project
+  README.md,project
+change_facets[1]:
+  - audience: operator
+    text: Regeneration restores the latest published corrections to released sections.
+    breaking: true
+    upgrade_actions[1]:
+      - id: regenerate-published-corrections-472
+        title: Regenerate from the latest published sections
+        body: Fetch release tags and regenerate the full changelog once. Check any closed_item_omitted warnings before committing.
+        requires: []
+github_close_reason: ""
+github_closed_at: ""
+github_created_at: "2026-12-13T03:18:12Z"
+github_link_only: false
+github_number: 472
+github_release: ""
+github_state: open
+github_state_reason: unspecified
+github_updated_at: "2026-12-13T05:18:46Z"
+github_url: "https://github.com/unbraind/pm-changelog/issues/472"
+body: "## Problem\n\nSince 2026.12.12, `--mode replace --all-release-tags` copies each released section from **its own** release tag (#453, the fix for #451). Corrections that a later release tag published for an older section are discarded. An item that such a correction moved into an older section is then listed in no section at all. The run reports nothing, and `--check` accepts the shortened file.\n\n## Reproduction (unbraind/pm-cli)\n\npm-cli `main` at the `v2026.12.12` cut, all tags fetched. The command is pm-cli's own `changelog:pm` script: `changelog generate --output CHANGELOG.md --title \"Changelog\" --mode replace --all-release-tags --status closed --exclude-tag changelog-exclude --item-url-base …`. Each run starts from the committed `CHANGELOG.md`.\n\n| pm-changelog | item links in the output | links of the committed file missing |\n| --- | --- | --- |\n| 2026.12.11 | 3026 (byte-identical to the committed file) | 0 |\n| 2026.12.12 | 2354 | 686 |\n\nThe losses fall into 32 released sections:\n\n- **Whole sections revert to tag-time prose.** `2026.5.1` (387 links), `2026.5.2` (54), `2026.5.3` (28) and `2026.3.12` (9) shipped as hand-written notes. A later regeneration replaced those notes with tracker entries, and every release from then on published that version. 2026.12.12 restores the original prose from each section's own tag.\n- **Items vanish entirely.** `pm-wv47pf` and `pm-r8yytk` closed between the `v2026.9.2` and `v2026.9.3` cuts. The published changelog lists them under an older section in every release from `v2026.9.3` through `v2026.12.12`, but neither section's own tag lists them. In the 2026.12.12 output they appear nowhere.\n\n## Cause\n\n`planTaggedReleases` (`src/generator.ts`) selects `taggedBlock() ?? base.get(key)` for the current and previous rendering profiles. `taggedBlock()` reads the section from the tag that cut it. That tag holds the section as it first shipped, and no later published correction.\n\n## Expected / fix direction\n\nKeep what #451 fixed: write and check select the same bytes, and released bytes come from release tags rather than the editable branch. Take a released section from the **newest** release tag whose committed changelog holds a usable copy of that section. Fall back to the section's own tag, then to the inherited file. The newest tag records the most recent published statement of every older section, so a published correction stays and a late edit on the branch is still kept out (#431). Read the newest tag's file once rather than once per section. This changes output, so it needs a rendering-version bump that keeps the 2026.12.12-1 rule for drift diagnostics.\n\nRelated: #471 (an item pinned to a released version is dropped without a warning) is the same silent-drop family."

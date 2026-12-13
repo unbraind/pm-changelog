@@ -249,7 +249,7 @@ async function main(args = process.argv.slice(2)) {
         versionDateHeadingTimestamp: options.allReleaseTags ? options.until : undefined,
     };
     const historyDestination = options.explicitOutput && (!options.stdout || filePreview || projectedOutput) ? outputPath : undefined;
-    generationOptions.changelogPath = resolveChangelogHistory(generationOptions, options.historyPath, historyDestination);
+    Object.assign(generationOptions, resolveChangelogHistory(generationOptions, options.historyPath, historyDestination));
     if ((!options.input && !options.stdin) || options.pmRoot) {
         generationOptions.statusRegistry = resolveRuntimeStatusRegistry((await readSettings(trackerRoot)).schema);
     }
@@ -355,6 +355,8 @@ async function main(args = process.argv.slice(2)) {
             checkPending: options.checkPending,
             validateMarkdown,
         });
+        for (const warning of result.warnings ?? [])
+            console.error(`Warning: ${warning}`);
         const summary = buildSummary(options, result, outputPath, selectionReport);
         let driftMessage;
         if (options.check && result.changed) {
@@ -413,12 +415,15 @@ async function main(args = process.argv.slice(2)) {
         ? mergeChangelog(existing, generated.markdown, { title: options.title })
         : { markdown: generated.markdown, action: "replaced", changed: true });
     validateMarkdown?.(merged.markdown);
+    for (const warning of generated.warnings ?? [])
+        console.error(`Warning: ${warning}`);
     if (options.json) {
         const summary = buildSummary(options, {
             output: outputPath,
             markdown: merged.markdown,
             action: merged.action,
             changed: merged.changed,
+            warnings: generated.warnings,
             itemCount: generated.itemCount,
             excludedNonChangeCount: generated.excludedNonChangeCount,
             bytes: Buffer.byteLength(merged.markdown, "utf-8"),
@@ -983,6 +988,7 @@ function buildSummary(options, result, output = result.output, selectionReport) 
         action: result.action,
         changed: result.changed,
         itemCount: result.itemCount,
+        ...(result.warnings && { warnings: result.warnings }),
         excluded_non_change_count: result.excludedNonChangeCount ?? 0,
         bytes: result.bytes,
         check: options.check,

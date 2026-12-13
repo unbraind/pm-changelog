@@ -1,12 +1,23 @@
+import { type ReleaseReferenceTargets } from "./check-drift.ts";
 import type { ChangelogClaimSource, ChangelogStatusContext, ChangelogDocument, ChangelogEntryFrom, ChangelogReleaseWindow, ChangelogSelectionReport, ChangelogSection, ChangelogSummaryEntry, DependencyCommit, GeneratedChangelog, GenerateChangelogOptions, MergeChangelogOptions, MergeChangelogResult, PmItem, ReadPmItemsOptions, SemverSuggestion, WriteChangelogOptions, WriteChangelogResult } from "./types.ts";
 /** Rendering contract revision. Bump on every output-affecting change and retain
  * the preceding rules in this shared pipeline for exact check diagnostics. */
-export declare const RENDERING_VERSION = "2026.12.12-1";
-/** Previous output contract could copy inherited blocks with outside definitions in replace mode. */
-export declare const PREVIOUS_RENDERING_VERSION = "2026.12.11-1";
+export declare const RENDERING_VERSION = "2026.12.13-1";
+/** Previous output contract read each section from its own release tag. */
+export declare const PREVIOUS_RENDERING_VERSION = "2026.12.12-1";
 /** Retained output contracts in the same generator. Never remove older ordering
  * comparisons when advancing the current/previous Markdown rendering revisions. */
 export declare const RENDERING_PROFILES: {
+    readonly "2026.12.13-1": {
+        readonly metadataFirst: true;
+        readonly linkedDeliveries: true;
+        readonly dependencySubject: RegExp;
+        readonly contractFormatting: true;
+        readonly modernMarkdown: true;
+        readonly completionOrder: true;
+        readonly emptyUnreleased: false;
+        readonly changedIn: "2026.12.13-1";
+    };
     readonly "2026.12.12-1": {
         readonly metadataFirst: true;
         readonly linkedDeliveries: true;
@@ -15,7 +26,7 @@ export declare const RENDERING_PROFILES: {
         readonly modernMarkdown: true;
         readonly completionOrder: true;
         readonly emptyUnreleased: false;
-        readonly changedIn: "2026.12.12-1";
+        readonly changedIn: "2026.12.13-1";
     };
     readonly "2026.12.11-1": {
         readonly metadataFirst: true;
@@ -111,7 +122,7 @@ export declare const RENDERING_PROFILES: {
 /** Supported output contracts; package dependency upgrades need not bump these. */
 export type RenderingVersion = keyof typeof RENDERING_PROFILES;
 /** Older profiles survive subsequent current/previous rendering-version bumps. */
-export declare const HISTORICAL_RENDERING_VERSIONS: ("2026.11.10" | "2026.11.11" | "2026.11.12" | "2026.11.29" | "2026.11.29-1" | "2026.11.6" | "2026.11.7" | "2026.12.11-1" | "2026.12.12-1" | "2026.12.4")[];
+export declare const HISTORICAL_RENDERING_VERSIONS: ("2026.11.10" | "2026.11.11" | "2026.11.12" | "2026.11.29" | "2026.11.29-1" | "2026.11.6" | "2026.11.7" | "2026.12.11-1" | "2026.12.12-1" | "2026.12.13-1" | "2026.12.4")[];
 type PmCommand = {
     bin: string;
     argsPrefix: string[];
@@ -151,8 +162,16 @@ export declare class MissingChangelogHistoryError extends Error {
     readonly remedy = "Pass --history-path with the repository-relative path of the committed changelog.";
     constructor(path: string);
 }
-/** Resolve history independently of the destination, allowing legacy in-place custom changelogs. */
-export declare function resolveChangelogHistory(options: GenerateChangelogOptions, requested: string | undefined, output: string | undefined): string;
+/** Share tagged bytes across attribution, membership and final rendering of
+ * one command only. A later invocation must observe any newly fetched tags. */
+declare const publicationSnapshot: unique symbol;
+type HistorySource = {
+    [publicationSnapshot]?: ReadonlyMap<string, PublishedChangelogBlock>;
+};
+/** Bind a command's history to its selected source before resolving item placement. */
+export declare function resolveChangelogHistory(options: GenerateChangelogOptions, requested: string | undefined, output: string | undefined): HistorySource & {
+    changelogPath: string;
+};
 /** Render a changelog and return only its markdown. Convenience wrapper over
  * {@link createChangelog} for callers that do not need the selected sections. */
 export declare function generateChangelog(options: GenerateChangelogOptions): string;
@@ -248,6 +267,11 @@ export declare function resolveInstalledPmCommand(dependencies?: InstalledPmComm
 export declare function readPmItems(options?: ReadPmItemsOptions): PmItem[];
 /** Use opaque release blocks except in historical renderers and mutable milestone views. */
 export declare function preservesPublishedBlocks(options: GenerateChangelogOptions, renderingVersion?: RenderingVersion): boolean;
+type ChangelogBlock = ReturnType<typeof changelogBlocks>[number];
+type PublishedChangelogBlock = ChangelogBlock & {
+    fromTag: boolean;
+    referenceTargets?: ReleaseReferenceTargets;
+};
 /** Render a standalone export with the same published release bytes as a file write. */
 export declare function createChangelogExport(options: GenerateChangelogOptions): GeneratedChangelog;
 /** Test whether normal regeneration can produce the expected check output. */
@@ -314,10 +338,22 @@ interface MarkdownHeadingMatch {
 /** Read top-level ATX and setext headings with their original source bounds.
  * Historical profiles retain their original unindented ATX spelling. */
 export declare function findMarkdownHeadings(markdown: string, marker: "#" | "##" | "both", renderingVersion?: RenderingVersion): MarkdownHeadingMatch[];
+/** Find releases and trailing appendices. An explicit appendix heading
+ * keeps its subsections after the last release is removed. Known release
+ * names and version numbers identify releases after introductory headings. */
+declare function changelogBlocks(markdown: string, version: RenderingVersion, preamblePrefix?: number, knownKeys?: ReadonlySet<string | undefined>): {
+    heading: string;
+    key: string | undefined;
+    index: number;
+    headingEnd: number;
+    end: number;
+    markdown: string;
+}[];
 /** Find the latest released occurrence of each item mentioned in release
  * bullets. Tag or milestone cutoffs take precedence over a display date. */
 export declare function publishedChangelogItems(options: GenerateChangelogOptions, windows?: readonly ChangelogReleaseWindow[]): {
-    items: ReadonlyMap<PmItem, number>;
+    items: Map<PmItem, number>;
+    placements: Map<PmItem, string>;
     newestDate: string | undefined;
 };
 /** Extract heading identity and reuse release placement's zero-padding normalization,

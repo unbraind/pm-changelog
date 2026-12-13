@@ -155,8 +155,12 @@ release-window mode is active. Replace mode inserts new release windows in the
 supplied order and removes selected prepared blocks when they become empty,
 unless `--include-empty` is set. New blocks beside retained releases and full
 milestone replacements use the file's first line ending.
-Both file checks compare the heading, notes and links of selected tagged
-releases with a fresh render. Stale notes also fail when the selected tag now
+For each released section, the newest eligible release tag that contains a
+self-contained copy supplies the heading, notes and links. A later tag can
+publish corrections under an older heading. Both file checks use that same
+copy. If no tag supplies one, the writer tries the inherited committed file
+and then reconstructs the section from the tracker. A selected closed item
+missing from every section triggers a `closed_item_omitted` warning. Stale notes also fail when the selected tag now
 renders no section. With `--date-from-version`, a calendar release
 may keep the exact version-date heading generated before its tag existed. That
 allowance applies only to the heading. Prepend checks also compare selected

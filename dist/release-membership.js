@@ -218,6 +218,18 @@ async function resolveGitReleaseEvidence(options, pmRoot, preserveHistory) {
     // an older release when no containing tag exists.
     for (const item of pending)
         assignments.set(item.id, null);
+    // A later publication may credit a close to an earlier release even
+    // when that release's tracker snapshot did not yet contain the item.
+    const recurrences = new Set(historical.map(item => item.id));
+    const latestCut = windows.find(window => window.releaseTag && !window.pending)?.until;
+    if (latestCut && options.gitCwd && options.changelogPath) {
+        for (const [item, heading] of publishedChangelogItems(options).placements) {
+            if (currentItems.has(item.id) && !recurrences.has(item.id) && isDoneStatus(item, options)
+                && Date.parse(item.completed_at ?? item.closed_at ?? "") <= Date.parse(latestCut)) {
+                assignments.set(item.id, heading);
+            }
+        }
+    }
     result.items.push(...historical);
     return result;
 }

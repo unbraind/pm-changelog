@@ -170,7 +170,9 @@ path can still bootstrap a changelog in a repository that has tags. Bounded
 staged renders with `--limit` or `--since-version` apply the selection before
 publishing to the destination.
 
-Markdown writes and file previews recover published blocks from their tags.
+Markdown writes, file previews and exports use the latest published copy
+of each released section. A correction published under an older heading
+stays under that heading, even when the working file has lost it.
 Use `--no-dependency-updates` to omit dependency subsections, including in
 published release blocks. Link, image, and footnote definitions remain available to retained text.
 Markdown and JSON exports use the same tagged blocks for the exported release.
@@ -367,13 +369,28 @@ the remote read, not the existing Git-history requirement. A source tarball
 without a Git repository must omit `--all-release-tags` and use tracker-only
 generation or `--milestones`.
 
-Full file writes, checks, and previews use the same release selection. A block
-from a release tag is eligible only when its reference-style links, images, and
-footnotes resolve to definitions inside that block. The inherited committed
-section is the next source. Replace mode and standalone exports require that
+Full file writes, checks, and previews use the same release selection.
+For each heading, the generator searches the selected release tags newest
+first, through the section's own tag. A later tag must descend from that
+release. If the newest tag omits the section, an intermediate publication
+can still supply it. A tagged block qualifies only when its reference-style
+links, images, and footnotes resolve to definitions inside that block.
+An edit confined to the branch cannot override a usable tagged copy.
+The inherited committed section is the next source. Replace mode and standalone exports require that
 section to be self-contained too. Prepend mode keeps the file's preamble and
 checks inherited link destinations against the committed file. When neither committed
 source supplies a usable section, regeneration reconstructs it from the tracker.
+
+When a selected closed item appears in no section, the file planner emits
+a `closed_item_omitted` warning with the item ID and the reason. For example,
+an item pinned to an already published version cannot rewrite its notes.
+Review the pin and clear it if the item belongs in Unreleased. An item
+already cited in a different section needs no action. Deliberately filtered
+items are outside this check. In a single-version export without a date
+range, only matching release pins establish that an item belongs to the
+requested release. Warnings appear on stderr and in the optional
+`warnings` array of SDK results, standalone JSON and pm JSON or TOON receipts.
+They leave check exit codes and Markdown unchanged.
 
 On the next regeneration, callers' committed changelogs drop any legacy empty
 `Unreleased` / `No changes.` block. Prepend mode also removes a pending heading

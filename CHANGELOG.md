@@ -10,6 +10,8 @@
 
 > Release note (issue 451): writing and checking full tag history now use the same released sections. A self-contained section from the release tag takes precedence over the inherited committed section. Regeneration refreshes reconstructed history after tracker corrections only when neither committed source supplies a usable section.
 
+> Release note (issue 472): each section now uses its latest self-contained published copy, including corrections published under older headings. Regenerate once with release tags available and review any closed_item_omitted warnings.
+
 ## Unreleased
 
 ### Fixed
