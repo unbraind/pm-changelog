@@ -969,7 +969,7 @@ test("historical dependency profiles reproduce published subject-matcher bytes i
   const modern = published.replace("- Bump lower fixture", "- Bump mixed fixture (#3)\n- Bump upper fixture (#2)\n- Bump lower fixture");
   for (const extra of [{}, { releaseWindows: [{ heading: "1.0.0", releaseTag: "v1.0.0" }] }]) {
     const options = { items, gitCwd: cwd, version: "1.0.0", dependencyUpdates: true, ...extra };
-    for (const profile of HISTORICAL_RENDERING_VERSIONS) assert.equal(createChangelog(options, undefined, profile).markdown, ["2026.12.12-1", "2026.12.11-1", "2026.12.4", "2026.11.29-1", "2026.11.29", "2026.11.12"].includes(profile) ? modern : published, profile);
+    for (const profile of HISTORICAL_RENDERING_VERSIONS) assert.equal(createChangelog(options, undefined, profile).markdown, ["2026.12.13-1", "2026.12.12-1", "2026.12.11-1", "2026.12.4", "2026.11.29-1", "2026.11.29", "2026.11.12"].includes(profile) ? modern : published, profile);
     const current = createChangelog(options).markdown;
     assert.equal(current, modern);
     assert.deepEqual(diagnoseCheckDrift(published, current, RENDERING_VERSION, HISTORICAL_RENDERING_VERSIONS.map((version) => ({ version,
@@ -1522,6 +1522,79 @@ test("hosted replay budgets count UTF-8 bytes and JSON escaping across the whole
   assert.equal(hostedDriftPayloadFits(inadmissible, true, { ...ceilings, json: 4000 }), false);
 });
 
+test("#476 review oversized override receipts report how many rows were omitted", async t => {
+  const f = await fixture(t);
+  initGitFixture(f.cwd);
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: f.cwd, env: fixtureEnvironment(), stdio: "pipe" });
+  const commit = () => {
+    git("add", "CHANGELOG.md");
+    git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.test",
+      "-c", "commit.gpgsign=false", "commit", "-m", "Publish fixture");
+  };
+  const versions = Array.from({ length: 80 }, (_, i) => `1.0.${i}`);
+  const title = "# Changelog\n\n";
+  const body = (corrected: boolean) => versions.map(version =>
+    `## ${version}\n\n- Shipped ${version}${corrected ? " with its correction" : ""}.\n`).join("\n");
+  writeFileSync(f.output, title + body(false));
+  commit();
+  for (const version of versions) git("tag", "--no-sign", `v${version}`);
+  const tag = "v2.0.0";
+  const source = title + "## 2.0.0\n\n- Corrected earlier notes.\n\n" + body(true);
+  writeFileSync(f.output, source);
+  commit();
+  git("tag", "--no-sign", tag);
+  const shortened = source.replace(title, title + "## 3.0.0\n\n- Follow-up.\n\n").replaceAll(" with its correction", "");
+  writeFileSync(f.output, shortened);
+  commit();
+  git("tag", "--no-sign", "v3.0.0");
+  const activation = await activateExtensionForTest(extension, {
+    name: "pm-changelog", capabilities: ["commands", "schema", "importers", "renderers"],
+  });
+  for (const selected of [versions.slice(0, 1), versions]) {
+    writeFileSync(join(f.cwd, "package.json"), JSON.stringify({ pmChangelog: {
+      publishedSectionOverrides: Object.fromEntries(selected.map(version => [version, tag])),
+    } }));
+    await assert.rejects(() => runRegisteredCommandForTest(activation.commands, {
+      command: "changelog generate", pmRoot: f.pmRoot,
+      options: { output: f.output, "all-release-tags": true, "no-verify-remote-release-tags": true,
+        "no-dependency-updates": true, "check-pending": true, "exclude-tag": "x".repeat(2200) },
+    }), (error: unknown) => {
+      assert.ok(error instanceof PmCliError);
+      const details = error.context.details;
+      assert.ok(details, error.message);
+      if (selected.length === 1) {
+        assert.deepEqual(details.published_section_overrides, [{ version: selected[0], tag, redundant: false }]);
+        assert.equal(details.drift_omitted, undefined);
+        assert.equal(details.regeneration_argv, undefined);
+      } else {
+        assert.equal(details.drift_omitted, true);
+        const kept = details.published_section_overrides;
+        assert.ok(Array.isArray(kept));
+        assert.equal(details.published_section_overrides_omitted_count, selected.length - kept.length);
+      }
+      return true;
+    });
+  }
+  installFixtureExtension(f.pmRoot);
+  const host = resolveInstalledPmCommand();
+  const result = spawnSync(host.bin, [...host.argsPrefix, "--json", "--path", f.pmRoot,
+    "changelog", "generate", "--all-release-tags", "--no-verify-remote-release-tags",
+    "--no-dependency-updates", "--check-pending", "--output=CHANGELOG.md"],
+    { cwd: f.cwd, env: fixtureEnvironment(), encoding: "utf8" });
+  assert.equal(result.status, 1, result.stderr);
+  const error = JSON.parse(result.stdout || result.stderr);
+  const details = error.details;
+  assert.equal(error.details_omitted, undefined);
+  assert.equal(details.drift_omitted, true);
+  assert.equal(details.drift, undefined);
+  const rows = details.published_section_overrides as { version: string; tag: string; redundant: boolean }[];
+  assert.ok(rows.length > 0 && rows.length < versions.length);
+  assert.equal(new Set(rows.map(row => row.version)).size, rows.length);
+  assert.ok(rows.every(row => versions.includes(row.version) && row.tag === tag && row.redundant === false));
+  assert.equal(details.published_section_overrides_omitted_count, versions.length - rows.length);
+  assert.equal(readFileSync(f.output, "utf8"), shortened);
+});
+
 test("registered generate checks withhold oversized replay atomically in text and JSON", async (t) => {
   const f = await fixture(t, "pm-rendering-budget-");
   installFixtureExtension(f.pmRoot);
@@ -1687,12 +1760,12 @@ test("rendering history survives later version bumps and never upgrades equal or
     { classification: "rendering_changed", changedIn: "2026.11.7", comparedVersion: "2026.11.6" });
   assert.deepEqual(diagnoseCheckDrift(current, current, "2026.11.12", [profile]), { classification: "tracker_changed" });
   assert.deepEqual(diagnoseCheckDrift(old, current, "2026.11.12", [{ ...profile, version: "2026.11.12" }]), { classification: "tracker_changed" });
-  assert.deepEqual(HISTORICAL_RENDERING_VERSIONS, ["2026.12.12-1", "2026.12.11-1", "2026.12.4", "2026.11.29-1", "2026.11.29", "2026.11.12", "2026.11.11", "2026.11.10", "2026.11.7", "2026.11.6"]);
+  assert.deepEqual(HISTORICAL_RENDERING_VERSIONS, ["2026.12.13-1", "2026.12.12-1", "2026.12.11-1", "2026.12.4", "2026.11.29-1", "2026.11.29", "2026.11.12", "2026.11.11", "2026.11.10", "2026.11.7", "2026.11.6"]);
   const tried: string[] = [];
   const profiles = HISTORICAL_RENDERING_VERSIONS.map((version) => ({ version, changedIn: RENDERING_PROFILES[version].changedIn,
-    render: () => { tried.push(version); return ["2026.12.12-1", "2026.12.11-1", "2026.12.4", "2026.11.29-1", "2026.11.29", "2026.11.12", "2026.11.11", "2026.11.10"].includes(version) ? current : old; } }));
+    render: () => { tried.push(version); return ["2026.12.13-1", "2026.12.12-1", "2026.12.11-1", "2026.12.4", "2026.11.29-1", "2026.11.29", "2026.11.12", "2026.11.11", "2026.11.10"].includes(version) ? current : old; } }));
   assert.equal(diagnoseCheckDrift(old, current, RENDERING_VERSION, profiles).comparedVersion, "2026.11.7");
-  assert.deepEqual(tried, ["2026.12.12-1", "2026.12.11-1", "2026.12.4", "2026.11.29-1", "2026.11.29", "2026.11.12", "2026.11.11", "2026.11.10", "2026.11.7"]);
+  assert.deepEqual(tried, ["2026.12.13-1", "2026.12.12-1", "2026.12.11-1", "2026.12.4", "2026.11.29-1", "2026.11.29", "2026.11.12", "2026.11.11", "2026.11.10", "2026.11.7"]);
   assert.equal(diagnoseCheckDrift("different", current, RENDERING_VERSION, profiles).classification, "tracker_changed");
 });
 

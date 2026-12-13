@@ -20,7 +20,7 @@ import { checkItemLinks } from "./item-links.js";
 import { createUnifiedDiff, DEFAULT_MAX_DIFF_LINES } from "./diff.js";
 import { PENDING_ONLY_MESSAGE, PENDING_ONLY_REMEDY } from "./check-drift.js";
 import { describeCheckDrift } from "./check-diagnostics.js";
-import { RENDERING_VERSION, PREVIOUS_RENDERING_VERSION, assertRequestedRelease, requestedReleaseSuppressed, MissingRequestedReleaseError, MissingChangelogHistoryError, resolveChangelogHistory, buildChangelogDocument, buildPmListArgs, createChangelog, createChangelogSummary, explainChangelogSelection, formatInferredSources, formatSummaryLine, lintChangelogEntries, parseChangelogEntryFrom, mergeChangelog, parsePmItemsJson, readPmItems, suggestSemver, writeChangelog, } from "./generator.js";
+import { RENDERING_VERSION, PREVIOUS_RENDERING_VERSION, assertRequestedRelease, requestedReleaseSuppressed, MissingRequestedReleaseError, MissingChangelogHistoryError, InvalidSectionOverrideError, publishedSectionReceipt, resolveChangelogHistory, buildChangelogDocument, buildPmListArgs, createChangelog, createChangelogSummary, explainChangelogSelection, formatInferredSources, formatSummaryLine, lintChangelogEntries, parseChangelogEntryFrom, mergeChangelog, parsePmItemsJson, readPmItems, suggestSemver, writeChangelog, } from "./generator.js";
 import { resolveGenerationReleaseWindows, resolveReleaseContext, resolveReleaseTagWindowResolution, StaleReleaseTagsError, } from "./release-context.js";
 import { resolveGitReleaseHistory, resolveLateRecordedClosures } from "./release-membership.js";
 // Compatibility aliases for value-taking options. Kept intentionally small and
@@ -329,6 +329,7 @@ async function main(args = process.argv.slice(2)) {
     // stdout and exit, leaving every other mode and CHANGELOG.md untouched.
     if (options.changelogJson) {
         const document = buildChangelogDocument(generationOptions);
+        publishedSectionReceipt(document.published_section_overrides);
         const payload = selectionReport
             ? { ...document, selection_report: selectionReport }
             : document;
@@ -358,6 +359,7 @@ async function main(args = process.argv.slice(2)) {
         for (const warning of result.warnings ?? [])
             console.error(`Warning: ${warning}`);
         const summary = buildSummary(options, result, outputPath, selectionReport);
+        Object.assign(summary, publishedSectionReceipt(result.publishedSectionOverrides));
         let driftMessage;
         if (options.check && result.changed) {
             const committed = existsSync(outputPath) ? readFileSync(outputPath, "utf-8") : "";
@@ -408,14 +410,19 @@ async function main(args = process.argv.slice(2)) {
         ? writeChangelog({ ...generationOptions, output: outputPath, mode: options.mode, check: true, checkPending: options.checkPending })
         : undefined;
     const generated = preview ?? createChangelog(generationOptions);
-    const existing = !preview && options.mode === "prepend" && existsSync(outputPath)
+    const planned = preview ?? (options.mode === "prepend" && generated.publishedSectionOverrides
+        ? writeChangelog({ ...generationOptions, output: outputPath, mode: options.mode, check: true })
+        : undefined);
+    const final = planned ?? generated;
+    const receipt = publishedSectionReceipt(final.publishedSectionOverrides);
+    const existing = !planned && options.mode === "prepend" && existsSync(outputPath)
         ? readFileSync(outputPath, "utf-8")
         : undefined;
-    const merged = preview ?? (options.mode === "prepend"
+    const merged = planned ?? (options.mode === "prepend"
         ? mergeChangelog(existing, generated.markdown, { title: options.title })
         : { markdown: generated.markdown, action: "replaced", changed: true });
     validateMarkdown?.(merged.markdown);
-    for (const warning of generated.warnings ?? [])
+    for (const warning of final.warnings ?? [])
         console.error(`Warning: ${warning}`);
     if (options.json) {
         const summary = buildSummary(options, {
@@ -423,11 +430,12 @@ async function main(args = process.argv.slice(2)) {
             markdown: merged.markdown,
             action: merged.action,
             changed: merged.changed,
-            warnings: generated.warnings,
+            warnings: final.warnings,
             itemCount: generated.itemCount,
             excludedNonChangeCount: generated.excludedNonChangeCount,
             bytes: Buffer.byteLength(merged.markdown, "utf-8"),
         }, outputPath, selectionReport);
+        Object.assign(summary, receipt);
         if (options.githubOutput)
             writeGitHubOutput(summary);
         if (options.githubStepSummary)
@@ -821,7 +829,7 @@ function applyReleaseContext(options) {
         // suppressed pending release is forwarded so items declaring that version
         // land under `Unreleased` instead of an older real release.
         const { releaseWindows, suppressedPendingRelease } = resolveGenerationReleaseWindows(resolution);
-        options.releaseWindows = releaseWindows;
+        options.releaseWindows = releaseWindows ?? [];
         options.suppressedPendingRelease = suppressedPendingRelease;
         return;
     }
@@ -1286,7 +1294,7 @@ function errorMessage(error) {
                 code: error.code, message: error.message, remedy: error.remedy, version: error.version,
                 selection_report: { filters: error.report.filters, stage_counts: error.report.stage_counts, excluded_counts: error.report.excluded_counts },
             } });
-    if (error instanceof MissingChangelogHistoryError || error instanceof StaleReleaseTagsError || error instanceof UnicodeOutputError || error instanceof AgentContractDriftError || error instanceof ReleaseCorrectionError || error instanceof ReleaseMilestoneError || error instanceof AudienceContractError || error instanceof ConsumerUpgradeError)
+    if (error instanceof InvalidSectionOverrideError || error instanceof MissingChangelogHistoryError || error instanceof StaleReleaseTagsError || error instanceof UnicodeOutputError || error instanceof AgentContractDriftError || error instanceof ReleaseCorrectionError || error instanceof ReleaseMilestoneError || error instanceof AudienceContractError || error instanceof ConsumerUpgradeError)
         return stringifyUnicodeOutput({ error: { code: error.code, message: error.message, remedy: error.remedy } });
     return error instanceof Error ? error.message : String(error);
 }

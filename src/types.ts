@@ -320,9 +320,21 @@ export interface SemverSuggestion {
   };
 }
 
+/** A reviewed source for a released section. Redundant entries can be removed. */
+export type PublishedSectionOverride = {
+  version: string;
+  tag: string;
+  redundant: boolean;
+};
+
+/** Present only when this render selected explicitly configured tag copies. */
+interface PublishedSectionSelection {
+  publishedSectionOverrides?: readonly PublishedSectionOverride[];
+}
+
 /** Rendered markdown plus the structure it came from, so a caller can inspect
  * what was selected without re-parsing the text it just produced. */
-export interface GeneratedChangelog {
+export interface GeneratedChangelog extends PublishedSectionSelection {
   /** Advisory diagnostics for selected closed items missing from publication output. */
   warnings?: readonly string[];
   markdown: string;
@@ -388,7 +400,7 @@ export interface MergeChangelogOptions {
 
 /** Merged markdown plus what the merge did, where `changed` is the signal a
  * drift check acts on. */
-export interface MergeChangelogResult {
+export interface MergeChangelogResult extends PublishedSectionSelection {
   /** Released sections whose effective link destinations differ due to preamble definitions. */
   referenceDrift?: readonly string[];
   markdown: string;
@@ -431,7 +443,7 @@ export interface WriteChangelogOptions extends GenerateChangelogOptions {
 
 /** What a write produced: the destination, the markdown, and whether anything
  * actually differed from what was already on disk. */
-export interface WriteChangelogResult {
+export interface WriteChangelogResult extends PublishedSectionSelection {
   /** Advisory diagnostics for selected closed items missing from publication output. */
   warnings?: readonly string[];
   /** Released sections whose effective link destinations differ due to preamble definitions. */
@@ -525,6 +537,8 @@ export interface ChangelogDocumentDependency {
 
 /** Structured changelog produced by the opt-in `--changelog-json` flag. */
 export interface ChangelogDocument {
+  /** Opaque published prose stays separate from the tracker's structured item records. */
+  published_section_overrides?: readonly (PublishedSectionOverride & { markdown: string })[];
   title: string;
   group_by: ChangelogGroupBy;
   /** Present when an explicit entry source was requested. */

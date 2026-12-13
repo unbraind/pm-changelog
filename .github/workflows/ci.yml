@@ -16,9 +16,9 @@ jobs:
   test:
     # Required checks stay on fast GitHub-hosted hardware.
     runs-on: ubuntu-latest
-    # Measured quick execution: Node 22 4m51s, Node 26 8m18s.
-    # About three times those durations; hung jobs must release hosted slots.
-    timeout-minutes: ${{ matrix.node-version == 22 && 15 || 25 }}
+    # Measured quick execution: Node 22 4m51s, Node 26 8m18s at introduction; by 2026-12-13 Node 22 took 9-14 min
+    # (1,624 tests) and its old 15-minute limit cancelled passing runs. One shared limit; hung jobs still release slots.
+    timeout-minutes: 25
     env:
       PM_TEST_DEPTH: quick
       PM_TEST_REQUIRE_BUN: "1"

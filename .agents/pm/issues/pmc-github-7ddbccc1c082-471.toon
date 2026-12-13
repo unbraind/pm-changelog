@@ -3,19 +3,17 @@ title: An item whose release field names an already-released version is dropped 
 description: "GH issue #471: https://github.com/unbraind/pm-changelog/issues/471 · author @unbraind · created 2026-12-13T02:38:39Z · updated 2026-12-13T02:38:39Z"
 type: Issue
 pm_format_version: 4
-status: in_progress
+status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#471","github_author:unbraind"
 created_at: "2026-12-13T02:38:39Z"
-updated_at: "2026-12-13T13:51:28.792Z"
-assignee: codex-agent
-claim_principal: codex-agent
+updated_at: "2026-12-13T14:56:26.586Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #471. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #471. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #471. Required fields can be filled after triage.
-comments[11]{created_at,author,text}:
+comments[13]{created_at,author,text}:
   "2026-12-13T10:47:25.891Z",codex-agent,"Port the omission warning only onto the merged #473 ranking. Reproduce the original pin and unpin sequence in a real tracker, verify advisory output across the writer, checks and export, and preserve the rendered bytes."
   "2026-12-13T10:50:49.458Z",codex-agent,"Reproduced #471 on merged main with the pinned CLI and a real tagged tracker. The close appears under Unreleased, pinning removes it while preserving the tagged bytes and check=false, and clearing the pin returns it. The regression then fails specifically because stderr has no closed_item_omitted warning."
   "2026-12-13T10:53:37.588Z",codex-agent,"Behavioral revert proof: removed only the advisory attachment from planChangelogMerge in a disposable copy, rebuilt dist, and ran the four #471 tests. All four failed on the missing warning: original pin and CLI check/preview, installed hosted receipts/export, SDK release scope and reference links, and inherited preamble/appendix placement. The fixed build passed all four."
@@ -27,6 +25,8 @@ comments[11]{created_at,author,text}:
   "2026-12-13T12:21:22.973Z",codex-agent,"Added source-registered preview, check and export assertions to the installed-host tests, plus a linked delivery, quoted example and present Unreleased row to the SDK fixture. A focused Node 26 execution trace reached every range of the newly added warning helpers. The four expanded regressions failed again when the planner advisory was removed in a rebuilt disposable copy, and passed through the pinned pm runner after restoration. Release-rendering passed 41 of 41 with zero skips, and test compilation and lint passed. Production source and release thresholds are unchanged in this follow-up."
   "2026-12-13T13:51:00.705Z",codex-agent,"Review round: merge #483 and verify restored output against omission detection. Reproduce the formatted-link false warning from Greptile before extending the list reference reader."
   "2026-12-13T13:51:28.773Z",codex-agent,"Red test on the PR head: a preserved bullet with a bold reference link and four further formatted or nested references produced five false warnings. Only the code-span example and the truly unlisted close should warn."
+  "2026-12-13T13:58:16.926Z",codex-agent,"Behavioral reverts in rebuilt disposable copies: replacing only emittedItemReferences with the original direct-child walker failed both new #471 tests. Reintroducing stderr warning output before the structured drift error failed the #476 compact-receipt test at JSON parsing. The fixed versions passed all three; the compact receipt retains the override and omission count under its existing budget."
+  "2026-12-13T14:56:22.835Z",codex-agent,"Review round local results: 66 referenced files ran 1470 tests with zero skips, 1468 passed and two existing backfill subprocesses reached the 5-second watchdog under concurrent load. Both passed on an isolated rerun with the original watchdog. All six #471 regressions passed in the reference run and through the pinned pm runner. The same packed build passed four override and warning assertions each through npm/Node and Bun/Bun. Typecheck, builds, lint, docstrings and the zero-duplication check passed."
 files[5]{path,scope}:
   src/cli.ts,project
   src/extension.ts,project

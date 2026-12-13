@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import test, { type TestContext } from "node:test";
-import { listAllComplete, runCreate, runInit, runUpdate, schemaAddField } from "@unbrained/pm-cli/sdk";
+import { listAllComplete, PmCliError, runCreate, runInit, runUpdate, schemaAddField } from "@unbrained/pm-cli/sdk";
 import { runRegisteredCommandForTest } from "@unbrained/pm-cli/sdk/testing";
 import { resolveReleaseTagWindows, writeChangelog } from "../src/index.ts";
 import { describeCheckDrift } from "../src/check-diagnostics.ts";
@@ -11,6 +11,7 @@ import { commitDatedFixture, fixtureEnvironment, fixtureGitIdentity, gitFixtureD
 import { captureConsoleErrors, decodeReport, runNodeFixture } from "./support/cli-fixture.ts";
 import { installBuiltExtension } from "./support/installed-extension.ts";
 import { activateChangelog } from "./support/manifest-activation.ts";
+import { trackerFixture } from "./support/tracker-fixture.ts";
 
 const RELEASE = "2026.11.19";
 const CUT = "2026-11-19T12:00:00Z";
@@ -585,7 +586,7 @@ test("a released section keeps the correction that a later release tag published
   }
   // 2026.12.12-1 copied each section from its own tag, so the corrected entry was listed nowhere.
   writeFileSync(output, edited);
-  const legacy = writeChangelog({ ...options, mode: "replace" }, PREVIOUS_RENDERING_VERSION).markdown;
+  const legacy = writeChangelog({ ...options, mode: "replace" }, "2026.12.12-1").markdown;
   assert.doesNotMatch(legacy, /recorded-late/u);
   assert.match(legacy, /second-shipped/u);
   const checked = writeChangelog({ ...options, mode: "replace", checkPending: true });
@@ -593,7 +594,7 @@ test("a released section keeps the correction that a later release tag published
   const drift = describeCheckDrift(legacy, checked.markdown, { ...options, mode: "replace", checkPending: true }, {}, ["pm-changelog"]);
   assert.equal(drift.classification, "rendering_changed", "a file the previous generator wrote is a one-time regeneration");
   assert.equal(drift.details.rendering_changed_in, "2026.12.13-1");
-  assert.equal(drift.details.compared_rendering_version, PREVIOUS_RENDERING_VERSION);
+  assert.equal(drift.details.compared_rendering_version, "2026.12.12-1");
 
   // The standalone CLI writes and then checks the same bytes.
   const written = run("--output=CHANGELOG.md");
@@ -986,4 +987,386 @@ test("a release tag that Git cannot list keeps the inherited section instead of 
   const missing = options.releaseWindows.map(window => window.releaseTag ? { ...window, releaseTag: `${window.releaseTag}-missing` } : window);
   writeFileSync(output, TITLE + SECOND + "\n" + FIRST);
   assert.ok(writeChangelog({ ...options, releaseWindows: missing }).markdown.endsWith("\n" + SECOND + "\n" + FIRST));
+});
+
+const SOURCE_TAG = `v${PRIOR_RELEASE}`;
+const RESTORED = FIRST.replace("- Ship", "- [Published correction](https://example.org/pull/42)  \n  More context.\n- Ship").replaceAll("\n", "\r\n");
+const SHORTENED = TITLE + THIRD + "\n" + SECOND + "\n" + FIRST;
+const COMPLETE = SHORTENED.replace(FIRST, RESTORED);
+
+/** Write the repository setting separately from the release documents it selects. */
+function declareSources(cwd: string, publishedSectionOverrides: unknown): void {
+  writeFileSync(join(cwd, "package.json"), JSON.stringify({ pmChangelog: { publishedSectionOverrides } }));
+}
+
+/** Publish a correction, lose it on the next release, then edit the branch again. */
+async function shortenedHistory(t: TestContext, corrected = RESTORED) {
+  const f = await threeReleases(t);
+  writeFileSync(f.output, TITLE + SECOND + "\n" + corrected);
+  f.commit("2026-11-18T12:00:00Z", true);
+  f.git("tag", "--no-sign", SOURCE_TAG);
+  cutNewest(f, SHORTENED);
+  writeFileSync(f.output, SHORTENED.replace("first fix", "unpublished change"));
+  const options = await afterCutOptions(f);
+  declareSources(f.cwd, { [OLDEST_RELEASE]: SOURCE_TAG });
+  return { ...f, options };
+}
+
+test("#471 counts a declared override restoration and still warns for an absent close", async t => {
+  const restored = FIRST + "- Restored **[item][restored]**.\n\n"
+    + "[restored]: https://example.com/issues/released-restored.toon\n";
+  const f = await shortenedHistory(t, restored);
+  const pinned = { release: `v${OLDEST_RELEASE}` };
+  await close(f.pmRoot, "released-restored", "Restore the published fix", "2026-11-20T08:00:00Z", pinned);
+  await close(f.pmRoot, "released-unlisted", "Unlisted fix", "2026-11-20T08:00:00Z", pinned);
+  const { items } = await listAllComplete({ includeBody: true }, { pmRoot: f.pmRoot });
+  const wanted = new Set(["released-restored", "released-unlisted"]);
+  const options = { ...f.options, items: items.filter(item => wanted.has(item.id)) };
+  writeFileSync(f.output, SHORTENED);
+  declareSources(f.cwd, {});
+  const withoutOverride = writeChangelog({ ...options, check: true });
+  assert.equal(withoutOverride.markdown, SHORTENED);
+  assert.deepEqual(withoutOverride.warnings?.map(w => w.split('"')[1]).sort(), ["released-restored", "released-unlisted"]);
+
+  declareSources(f.cwd, { [OLDEST_RELEASE]: SOURCE_TAG });
+  const receipt = [{ version: OLDEST_RELEASE, tag: SOURCE_TAG, redundant: false }];
+  const expected = SHORTENED.replace(FIRST, restored);
+  for (const result of [writeChangelog({ ...options, check: true }), createChangelogExport(options)]) {
+    assert.equal(result.markdown, expected);
+    assert.deepEqual(result.publishedSectionOverrides, receipt);
+    assert.deepEqual(result.warnings?.map(w => w.split('"')[1]), ["released-unlisted"]);
+  }
+  const preview = f.run("--stdout", "--json", "--mode=prepend");
+  assert.equal(preview.status, 0, preview.stderr);
+  const output = JSON.parse(preview.stdout);
+  assert.equal(output.markdown, expected);
+  assert.deepEqual(output.published_section_overrides, receipt);
+  assert.deepEqual((output.warnings as string[]).map(w => w.split('"')[1]).filter(id => id && wanted.has(id)), ["released-unlisted"]);
+  assert.equal(readFileSync(f.output, "utf8"), SHORTENED);
+});
+
+test("#476 restore the exact tag-two copy after tag three shortened it, including projected and staged output", async t => {
+  const f = await shortenedHistory(t);
+  const { options, output } = f;
+  const legacy = writeChangelog({ ...options, check: true }, PREVIOUS_RENDERING_VERSION);
+  assert.equal(legacy.markdown, SHORTENED);
+  assert.equal(legacy.publishedSectionOverrides, undefined);
+  const receipt = [{ version: OLDEST_RELEASE, tag: SOURCE_TAG, redundant: false }];
+  for (const mode of ["prepend", "replace"] as const) {
+    writeFileSync(output, SHORTENED);
+    const preview = writeChangelog({ ...options, mode, check: true });
+    assert.equal(preview.changed, true);
+    assert.deepEqual(preview.publishedSectionOverrides, receipt);
+    assert.equal(readFileSync(output, "utf8"), SHORTENED);
+    assert.equal(preview.markdown, COMPLETE);
+    const written = writeChangelog({ ...options, mode });
+    assert.equal(written.markdown, preview.markdown);
+    assert.equal(writeChangelog({ ...options, mode, checkPending: true }).changed, false);
+    assert.equal(writeChangelog({ ...options, mode }).changed, false);
+  }
+  assert.equal(createChangelogExport(options).markdown, COMPLETE);
+  writeFileSync(output, COMPLETE.replaceAll("\r\n", "\n") + "\n");
+  assert.equal(writeChangelog(options).markdown, COMPLETE, "even an equivalent local edit must use the tag bytes");
+  const staged = writeChangelog({ ...options, output: join(f.cwd, "stage.md"), changelogPath: output });
+  assert.equal(staged.markdown, COMPLETE);
+  const drift = describeCheckDrift(SHORTENED, COMPLETE, options, {}, ["pm-changelog"]);
+  assert.equal(drift.details.compared_rendering_version, PREVIOUS_RENDERING_VERSION);
+  const single = createChangelogExport({ ...options, releaseWindows: undefined, version: OLDEST_RELEASE,
+    dependencyUntilRef: `v${OLDEST_RELEASE}`, respectItemRelease: true });
+  assert.equal(single.markdown, TITLE + RESTORED);
+  const projected = f.run("--stdout", "--json");
+  assert.equal(projected.status, 0, projected.stderr);
+  assert.equal(JSON.parse(projected.stdout).markdown, COMPLETE);
+  assert.deepEqual(JSON.parse(projected.stdout).published_section_overrides, receipt);
+  const document = f.run("--changelog-json");
+  assert.equal(document.status, 0, document.stderr);
+  assert.deepEqual(JSON.parse(document.stdout).published_section_overrides, [{ ...receipt[0], markdown: RESTORED }]);
+});
+
+test("#476 review keeps selected overrides when JSON drift diagnostics compact", async t => {
+  const f = await shortenedHistory(t);
+  installBuiltExtension(f.pmRoot, true);
+  writeFileSync(f.output, SHORTENED);
+  const options = { "all-release-tags": true, "no-dependency-updates": true, "no-verify-remote-release-tags": true,
+    output: f.output, "check-pending": true, "exclude-tag": "x".repeat(2200) };
+  const flags = Object.entries(options).map(([key, value]) => value === true ? `--${key}` : `--${key}=${value}`);
+  const argv = [resolve("node_modules/@unbrained/pm-cli/dist/cli.js"),
+    "--json", "--path", f.pmRoot, "changelog", "generate", ...flags];
+  const run = runNodeFixture(argv, f.cwd, fixtureEnvironment());
+  assert.equal(run.status, 1, run.stderr);
+  const error = JSON.parse(run.stdout || run.stderr);
+  assert.ok(error.verification_errors.includes("regeneration_replay=rerun_original"));
+  assert.deepEqual(error.details.published_section_overrides, [{ version: OLDEST_RELEASE, tag: SOURCE_TAG, redundant: false }]);
+  assert.equal(error.details.closed_item_omitted_count, 3);
+  assert.deepEqual((error.details.warnings as string[]).map(w => w.split('"')[1]).sort(),
+    ["released-first-shipped", "released-second-shipped", "released-third-shipped"]);
+  assert.equal(error.details.regeneration_argv, undefined);
+  const { commands } = await activateChangelog();
+  /** Check that the source handler preserves the same bounded diagnostic. */
+  const assertSource = (count: number, includesWarnings: boolean) => assert.rejects(() => runRegisteredCommandForTest(commands, {
+    command: "changelog generate", pmRoot: f.pmRoot, options,
+  }), (failure: unknown) => {
+    assert.ok(failure instanceof PmCliError);
+    assert.equal(failure.context.details?.closed_item_omitted_count, count);
+    assert.equal(Array.isArray(failure.context.details?.warnings), includesWarnings);
+    assert.deepEqual(failure.context.details?.published_section_overrides, error.details.published_section_overrides);
+    return true;
+  });
+  await assertSource(3, true);
+  for (let index = 0; index < 36; index++) {
+    await close(f.pmRoot, `released-overflow-${index}`, `Unlisted close ${index}`, "2026-11-20T08:00:00Z", { release: OLDEST_RELEASE });
+  }
+  const bounded = runNodeFixture(argv, f.cwd, fixtureEnvironment());
+  assert.equal(bounded.status, 1, bounded.stderr);
+  const compact = JSON.parse(bounded.stdout || bounded.stderr);
+  assert.equal(compact.details.closed_item_omitted_count, 39);
+  assert.equal(compact.details.warnings, undefined);
+  assert.deepEqual(compact.details.published_section_overrides, error.details.published_section_overrides);
+  await assertSource(39, false);
+  assert.equal(readFileSync(f.output, "utf8"), SHORTENED);
+});
+
+test("#476 review accepts an exact same-commit release alias removed from the windows", async t => {
+  const f = await shortenedHistory(t);
+  f.git("tag", "--no-sign", PRIOR_RELEASE, "refs/tags/" + SOURCE_TAG);
+  f.git("tag", "--no-sign", OLDEST_RELEASE, "refs/tags/v" + OLDEST_RELEASE);
+  const releaseWindows = resolveReleaseTagWindows({ cwd: f.cwd });
+  assert.ok(releaseWindows.some(window => window.releaseTag === PRIOR_RELEASE));
+  assert.ok(releaseWindows.every(window => window.releaseTag !== SOURCE_TAG));
+  assert.equal(writeChangelog({ ...f.options, releaseWindows }).markdown, COMPLETE);
+  const single = createChangelogExport({ ...f.options, releaseWindows: undefined, version: OLDEST_RELEASE,
+    dependencyUntilRef: OLDEST_RELEASE, respectItemRelease: true });
+  assert.equal(single.markdown, TITLE + RESTORED);
+  declareSources(f.cwd, { [OLDEST_RELEASE]: "v" + OLDEST_RELEASE });
+  assert.equal(writeChangelog({ ...f.options, releaseWindows }).markdown, SHORTENED);
+  // An ambiguous spelling at a different commit cannot masquerade as the ranked release.
+  f.git("tag", "--no-sign", "V" + PRIOR_RELEASE, "refs/tags/v" + RELEASE);
+  declareSources(f.cwd, { [OLDEST_RELEASE]: "V" + PRIOR_RELEASE });
+  assert.throws(() => writeChangelog({ ...f.options, releaseWindows }), /eligible release tag/u);
+  f.git("tag", "--no-sign", "-f", "V" + PRIOR_RELEASE, "refs/tags/v" + OLDEST_RELEASE);
+  assert.throws(() => writeChangelog({ ...f.options, releaseWindows }), /eligible release tag/u);
+});
+
+test("#476 review a removed trailing block cannot add a separator to the override", async t => {
+  const f = await shortenedHistory(t);
+  for (const dropped of [FIRST, "## Unreleased\n\nNo changes.\n"]) {
+    writeFileSync(f.output, SHORTENED + "\n" + dropped);
+    const written = writeChangelog({ ...f.options, mode: "prepend" });
+    assert.equal(written.markdown, COMPLETE);
+    assert.equal(writeChangelog({ ...f.options, mode: "prepend", checkPending: true }).changed, false);
+  }
+});
+
+test("#476 review a prepended override reports its shadowed reference on the same operation", async t => {
+  const f = await shortenedHistory(t, FIRST + "\n- Read [guide].\n\n[guide]: /published\n");
+  for (const shortened of [SHORTENED, SHORTENED.slice(0, -FIRST.length)]) {
+    const before = shortened.replace(TITLE, TITLE + "[guide]: /shadow\n\n");
+    writeFileSync(f.output, before);
+    const options = { ...f.options, mode: "prepend" as const };
+    const checked = writeChangelog({ ...options, check: true });
+    assert.deepEqual(checked.referenceDrift, [OLDEST_HEADING.slice(3)]);
+    assert.equal(readFileSync(f.output, "utf8"), before);
+    assert.deepEqual(writeChangelog(options).referenceDrift, checked.referenceDrift);
+    assert.deepEqual(writeChangelog({ ...options, checkPending: true }).referenceDrift, checked.referenceDrift);
+  }
+  writeFileSync(f.output, SHORTENED.replace(TITLE, TITLE + "[guide]: /published\n\n"));
+  assert.equal(writeChangelog({ ...f.options, mode: "prepend", check: true }).referenceDrift, undefined);
+});
+
+test("#476 prepend preview preserves the tagged final bytes in the pm extension", async t => {
+  const f = await shortenedHistory(t, RESTORED + "\r\n");
+  const before = readFileSync(f.output, "utf8");
+  const { commands } = await activateChangelog();
+  const preview = await runRegisteredCommandForTest(commands, {
+    command: "changelog generate", pmRoot: f.pmRoot,
+    options: { "all-release-tags": true, "no-dependency-updates": true, mode: "prepend", stdout: true },
+  });
+  assert.equal(readFileSync(f.output, "utf8"), before);
+  assert.equal((preview.result as { changelog: string }).changelog, COMPLETE + "\r\n");
+});
+
+test("#476 prepend preview preserves the tagged final bytes without a local file", async t => {
+  const f = await shortenedHistory(t, RESTORED + "\r\n");
+  unlinkSync(f.output);
+  const preview = f.run("--stdout", "--mode=prepend");
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.equal(existsSync(f.output), false);
+  assert.equal(preview.stdout, COMPLETE + "\r\n");
+});
+
+test("#476 a declared copy must be published and self-contained, never inherited or read from a branch", async t => {
+  const f = await shortenedHistory(t, "");
+  const before = readFileSync(f.output, "utf8");
+  for (const setting of [null, [], 42, { "": SOURCE_TAG }, { Unreleased: SOURCE_TAG }, { [OLDEST_RELEASE]: false }, { [OLDEST_RELEASE]: " " },
+    { [OLDEST_RELEASE]: SOURCE_TAG, [`v${OLDEST_RELEASE}`]: SOURCE_TAG }, { "9.9.9": SOURCE_TAG },
+    ...[SOURCE_TAG, "main", "HEAD", "v4.0.0", "refs/heads/main", SOURCE_TAG + "^"].map(tag => ({ [OLDEST_RELEASE]: tag }))]) {
+    declareSources(f.cwd, setting);
+    for (const check of [true, false]) {
+      assert.throws(() => writeChangelog({ ...f.options, check }), { code: "INVALID_PUBLISHED_SECTION_OVERRIDE" });
+      assert.equal(readFileSync(f.output, "utf8"), before);
+    }
+  }
+  declareSources(f.cwd, { [OLDEST_RELEASE]: SOURCE_TAG });
+  assert.throws(() => writeChangelog({ ...f.options, limit: 1 }), /does not publish a usable section/u);
+  const refused = f.run("--output=CHANGELOG.md");
+  assert.equal(refused.status, 1);
+  assert.match(refused.stderr, /INVALID_PUBLISHED_SECTION_OVERRIDE.*does not publish a usable section/u);
+  assert.equal(readFileSync(f.output, "utf8"), before);
+  const external = await shortenedHistory(t, FIRST + "\n- Read [guide].\n");
+  // A block without a definition is literal text. Publish an outside definition at a new tag.
+  const newer = "2026.11.21";
+  writeFileSync(external.output, TITLE + "[guide]: /outside\n\n## " + newer + "\n\n" + FIRST + "\n- Read [guide].\n");
+  external.commit("2026-11-21T12:00:00Z", true);
+  external.git("tag", "--no-sign", "v" + newer);
+  declareSources(external.cwd, { [OLDEST_RELEASE]: "v" + newer });
+  assert.throws(() => writeChangelog({ ...external.options, releaseWindows: resolveReleaseTagWindows({ cwd: external.cwd }) }),
+    /does not publish a usable section/u);
+});
+
+test("#476 reject a non-ancestor tag even if its own section exists and orphan recovery lists it", async t => {
+  const f = await shortenedHistory(t);
+  f.git("checkout", "--detach", SOURCE_TAG);
+  writeFileSync(f.output, TITLE + "## 2026.11.21\n\n- Diverged\n\n" + RESTORED);
+  f.commit("2026-11-21T12:00:00Z", true);
+  f.git("tag", "--no-sign", "v2026.11.21");
+  f.git("checkout", "main");
+  const releaseWindows = resolveReleaseTagWindows({ cwd: f.cwd, includeOrphaned: true });
+  const before = readFileSync(f.output, "utf8");
+  for (const version of [OLDEST_RELEASE, "2026.11.21"]) {
+    declareSources(f.cwd, { [version]: "v2026.11.21" });
+    assert.throws(() => writeChangelog({ ...f.options, releaseWindows }), /eligible release tag at or before HEAD/u);
+    assert.equal(readFileSync(f.output, "utf8"), before);
+  }
+});
+
+test("#476 report redundant overrides only after the newest publication matches, including installed JSON and TOON", async t => {
+  const f = await shortenedHistory(t);
+  const written = f.run("--output=CHANGELOG.md", "--json");
+  assert.equal(written.status, 0, written.stderr);
+  assert.equal(readFileSync(f.output, "utf8"), COMPLETE);
+  const before = f.run("--check", "--json");
+  assert.equal(before.status, 0, before.stderr);
+  assert.equal(JSON.parse(before.stdout).published_section_overrides[0].redundant, false);
+  const next = COMPLETE.replace(TITLE, TITLE + "## 2026.11.21\n\n- Published again\n\n");
+  writeFileSync(f.output, next);
+  f.commit("2026-11-21T12:00:00Z", true);
+  f.git("tag", "--no-sign", "v2026.11.21");
+  const expected = [{ version: OLDEST_RELEASE, tag: SOURCE_TAG, redundant: true }];
+  const check = f.run("--check", "--json");
+  assert.equal(check.status, 0, check.stderr);
+  assert.deepEqual(JSON.parse(check.stdout).published_section_overrides, expected);
+  assert.match(check.stderr, /Redundant published section override.*2026\.11\.17.*v2026\.11\.18/u);
+  installBuiltExtension(f.pmRoot, true);
+  const host = (json: boolean, ...args: string[]) => runNodeFixture([resolve("node_modules/@unbrained/pm-cli/dist/cli.js"),
+    "--path", f.pmRoot, ...(json ? ["--json"] : []), "changelog", "generate", "--all-release-tags",
+    "--no-dependency-updates", "--output", f.output, ...args], f.cwd, fixtureEnvironment());
+  for (const json of [true, false]) {
+    const run = host(json, "--check");
+    assert.equal(run.status, 0, run.stderr);
+    const result = decodeReport(run.stdout, json) as { published_section_overrides: unknown };
+    assert.deepEqual(result.published_section_overrides, expected);
+    assert.match(run.stderr, /Redundant published section override/u);
+  }
+  declareSources(f.cwd, { [OLDEST_RELEASE]: "main" });
+  const refused = host(true);
+  assert.notEqual(refused.status, 0);
+  assert.match(refused.stderr + refused.stdout, /INVALID_PUBLISHED_SECTION_OVERRIDE/u);
+  assert.equal(readFileSync(f.output, "utf8"), next);
+  declareSources(f.cwd, {});
+  assert.equal(writeChangelog({ ...f.options, releaseWindows: resolveReleaseTagWindows({ cwd: f.cwd }) }).markdown, next);
+});
+
+test("#476 a separator before newly recovered older history does not prevent removing an override", async t => {
+  const f = await shortenedHistory(t);
+  const next = COMPLETE.replace(TITLE, TITLE + "## 2026.11.22\n\n- Republished\n\n")
+    + "\n## 2026.11.16\n\n- Earlier history\n";
+  writeFileSync(f.output, next);
+  f.commit("2026-11-22T12:00:00Z", true);
+  f.git("tag", "--no-sign", "v2026.11.22");
+  const options = { ...f.options, releaseWindows: resolveReleaseTagWindows({ cwd: f.cwd }), check: true };
+  const check = writeChangelog(options);
+  assert.equal(check.publishedSectionOverrides?.[0]?.redundant, true);
+  declareSources(f.cwd, {});
+  assert.equal(writeChangelog(options).markdown, check.markdown);
+});
+
+test("#476 a seeded sample of edited files has identical preview and apply plans for normalized version keys", async t => {
+  const f = await shortenedHistory(t);
+  declareSources(f.cwd, { " v2026.011.017 ": "refs/tags/" + SOURCE_TAG });
+  let seed = 476;
+  for (let i = 0; i < 12; i++) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    const baseline = [SHORTENED, COMPLETE, TITLE, SHORTENED.replace(FIRST, FIRST + "- Edits " + seed + "\n")][seed % 4]!;
+    writeFileSync(f.output, baseline);
+    const options = { ...f.options, mode: seed & 4 ? "prepend" as const : "replace" as const };
+    const plan = writeChangelog({ ...options, checkPending: true });
+    assert.equal(readFileSync(f.output, "utf8"), baseline);
+    const applied = writeChangelog(options);
+    assert.equal(plan.markdown, COMPLETE);
+    assert.equal(applied.changed, plan.changed);
+    assert.equal(readFileSync(f.output, "utf8"), plan.markdown);
+  }
+  writeFileSync(f.output, SHORTENED);
+  const preview = f.run("--stdout", "--mode=prepend");
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.equal(preview.stdout, COMPLETE);
+  assert.equal(readFileSync(f.output, "utf8"), SHORTENED);
+  const single = { ...f.options, version: RELEASE, dependencyUntilRef: "v" + RELEASE, releaseWindows: undefined };
+  assert.equal(createChangelogExport(single).publishedSectionOverrides, undefined);
+  declareSources(f.cwd, { "1.2.3": SOURCE_TAG });
+  assert.throws(() => createChangelogExport({ ...single, version: "1.2.3" }), /No release tag for overridden version/u);
+});
+
+test("#476 release overrides reject branch lookalikes and ignore a same-named branch when a qualified tag exists", async t => {
+  const f = await shortenedHistory(t);
+  const name = "heads/main";
+  f.git("tag", "--no-sign", name, "refs/tags/" + SOURCE_TAG);
+  const releaseWindows = f.options.releaseWindows.map(window => window.releaseTag === SOURCE_TAG ? { ...window, releaseTag: name } : window);
+  declareSources(f.cwd, { [OLDEST_RELEASE]: name });
+  assert.equal(writeChangelog({ ...f.options, releaseWindows }).markdown, COMPLETE);
+  declareSources(f.cwd, { [OLDEST_RELEASE]: "v" + OLDEST_RELEASE });
+  assert.equal(writeChangelog(f.options).markdown, SHORTENED);
+  declareSources(f.cwd, { [OLDEST_RELEASE]: SOURCE_TAG });
+  assert.equal(writeChangelog({ ...f.options, limit: 1, check: true }).publishedSectionOverrides, undefined);
+});
+
+test("#476 plain trackers still render without Git and explicit tag restoration refuses before touching output", async t => {
+  const { cwd, root } = await trackerFixture(t, "pm-restore-no-git-", "restore");
+  const output = join(cwd, "CHANGELOG.md");
+  declareSources(cwd, { [OLDEST_RELEASE]: SOURCE_TAG });
+  const args = [resolve("dist/cli.js"), "--pm-root", root, "--pm-bin", resolve("node_modules/.bin/pm"), "--output", output];
+  const plain = runNodeFixture(args, cwd, fixtureEnvironment());
+  assert.equal(plain.status, 0, plain.stderr);
+  const before = readFileSync(output, "utf8");
+  const windows = [{ heading: OLDEST_RELEASE, releaseTag: "v" + OLDEST_RELEASE }];
+  assert.throws(() => writeChangelog({ output, gitCwd: cwd, releaseWindows: windows, items: [] }), /needs a git repository/u);
+  const tagged = runNodeFixture([...args, "--all-release-tags"], cwd, fixtureEnvironment());
+  assert.notEqual(tagged.status, 0);
+  assert.match(tagged.stderr, /needs a git repository/u);
+  assert.equal(readFileSync(output, "utf8"), before);
+  initGitFixture(cwd);
+  for (const cli of ["src/cli.ts", "dist/cli.js"]) {
+    const empty = runNodeFixture([resolve(cli), ...args.slice(1), "--all-release-tags"], cwd, fixtureEnvironment());
+    assert.equal(empty.status, 1, empty.stderr);
+    assert.match(empty.stderr, /INVALID_PUBLISHED_SECTION_OVERRIDE/u);
+  }
+  const { commands } = await activateChangelog();
+  await assert.rejects(() => runRegisteredCommandForTest(commands, {
+    command: "changelog generate", options: { "all-release-tags": true, output }, pmRoot: root,
+  }), /Published section overrides require release tags/u);
+  assert.equal(readFileSync(output, "utf8"), before);
+});
+
+test("#476 an ancestor on a merged maintenance branch stays outside the ordinary publication candidates", async t => {
+  const f = await shortenedHistory(t);
+  f.git("checkout", "-b", "maintenance", SOURCE_TAG);
+  writeFileSync(f.output, TITLE + "## 2026.11.21\n\n- Side release\n\n" + RESTORED);
+  f.commit("2026-11-21T12:00:00Z", true);
+  f.git("tag", "--no-sign", "v2026.11.21");
+  f.git("checkout", "main");
+  f.git("merge", "--no-ff", "-s", "ours", "-m", "Merge maintenance", "maintenance");
+  f.git("merge-base", "--is-ancestor", "refs/tags/v2026.11.21", "HEAD");
+  declareSources(f.cwd, { [OLDEST_RELEASE]: "v2026.11.21" });
+  const releaseWindows = resolveReleaseTagWindows({ cwd: f.cwd });
+  assert.throws(() => writeChangelog({ ...f.options, releaseWindows }), /eligible release tag/u);
 });
