@@ -245,6 +245,30 @@ test("#471 respects release scope and recognizes placements in corrected release
     ["by-inline", "by-issue", "by-label", "by-reference", "linked-delivery", "linked-mirror", "only-code", "only-quote", "shadowed", "unused"]);
 });
 
+test("#471 counts formatted and nested links in published bullets", async (t) => {
+  const f = await fixture(t);
+  const document = TITLE + HEADING + "\n\n"
+    + "- Fixed **[item][tracker]**.\n"
+    + "- Fixed *[item](https://example.com/issues/italic.toon)*.\n"
+    + "- Fixed ~~**[item][struck]**~~.\n"
+    + "- Follow-up notes\n  - **[*item*](https://example.com/issues/nested.toon)**\n"
+    + "- > See **[item][quoted]**.\n"
+    + "- Example `[item](https://example.com/issues/code.toon)`.\n\n"
+    + "[tracker]: https://example.com/issues/bold.toon\n"
+    + "[struck]: https://example.com/issues/struck.toon\n"
+    + "[quoted]: https://example.com/issues/quoted.toon\n";
+  writeFileSync(f.output, document);
+  f.commit(CUT, true);
+  f.git("tag", "--no-sign", `v${RELEASE}`);
+  const options = await afterCutOptions(f);
+  const items = ["bold", "italic", "struck", "nested", "quoted", "code", "unlisted"]
+    .map(id => ({ id, title: id, status: "closed", release: RELEASE }));
+  for (const result of [writeChangelog({ ...options, items, check: true }), createChangelogExport({ ...options, items })]) {
+    assert.equal(result.markdown, document);
+    assert.deepEqual(result.warnings?.map(w => w.split('"')[1]).sort(), ["code", "unlisted"]);
+  }
+});
+
 test("#471 counts preamble-defined references and ignores preamble or appendix lists", async (t) => {
   const f = await fixture(t);
   const document = TITLE + "- Example (unlisted)\n\n[tracker]: https://example.com/issues/by-link.toon\n\n"
