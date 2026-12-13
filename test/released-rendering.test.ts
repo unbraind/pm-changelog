@@ -7,7 +7,8 @@ import { resolveReleaseTagWindows, writeChangelog } from "../src/index.ts";
 import { describeCheckDrift } from "../src/check-diagnostics.ts";
 import { createChangelogExport, PREVIOUS_RENDERING_VERSION } from "../src/generator.ts";
 import { commitDatedFixture, fixtureEnvironment, fixtureGitIdentity, gitFixtureDirectory, initGitFixture, textGitFixture } from "./git-fixture.ts";
-import { runNodeFixture } from "./support/cli-fixture.ts";
+import { decodeReport, runNodeFixture } from "./support/cli-fixture.ts";
+import { installBuiltExtension } from "./support/installed-extension.ts";
 
 const RELEASE = "2026.11.19";
 const CUT = "2026-11-19T12:00:00Z";
@@ -86,6 +87,142 @@ test("file-targeted stdout and file check reuse the tagged section after a linke
 const TITLE = "# Changelog\n\n";
 const PRIOR_RELEASE = "2026.11.18";
 const PRIOR_HEADING = `## ${PRIOR_RELEASE} - 2026-11-18`;
+
+test("#471 warns when pinning a late close removes it from every changelog section", async (t) => {
+  const { pmRoot, output, git, commit, run } = await fixture(t);
+  const published = TITLE + HEADING + "\n\n- Ship the published fix (released-published-fix)\n";
+  await close(pmRoot, "released-published-fix", "Ship the published fix", "2026-11-19T09:00:00Z", { release: RELEASE });
+  writeFileSync(output, published);
+  commit(CUT, true);
+  git("tag", "--no-sign", `v${RELEASE}`);
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-20T08:00:00Z") });
+  await close(pmRoot, "released-late-pin", "Ship the late fix", "2026-11-19T10:00:00Z");
+  const args = ["--output=CHANGELOG.md", "--status=closed", "--json"];
+  const unpinned = run(...args);
+  assert.equal(unpinned.status, 0, unpinned.stderr);
+  const expectedUnpinned = readFileSync(output, "utf8");
+  assert.match(expectedUnpinned, /## Unreleased[^]*\(released-late-pin\)/u);
+  assert.ok(expectedUnpinned.endsWith(published.slice(TITLE.length)));
+  assert.equal(JSON.parse(unpinned.stdout).warnings, undefined);
+
+  await runUpdate("released-late-pin", { release: `v${RELEASE}` }, { path: pmRoot });
+  const pinned = run(...args);
+  assert.equal(pinned.status, 0, pinned.stderr);
+  assert.equal(readFileSync(output, "utf8"), published);
+  const receipt = JSON.parse(pinned.stdout);
+  assert.equal(receipt.check, false);
+  const warning = /closed_item_omitted: .*released-late-pin.*2026\.11\.19.*published/u;
+  for (const flags of [["--stdout"], ["--check"], ["--check-pending"]]) {
+    const checked = run(...args, ...flags);
+    assert.equal(checked.status, 0, checked.stderr);
+    assert.equal(readFileSync(output, "utf8"), published);
+    assert.equal(JSON.parse(checked.stdout).changed, false);
+    assert.match(checked.stderr, warning);
+    assert.deepEqual(JSON.parse(checked.stdout).warnings, receipt.warnings);
+  }
+
+  await runUpdate("released-late-pin", { unset: ["release"] }, { path: pmRoot });
+  const cleared = run(...args);
+  assert.equal(cleared.status, 0, cleared.stderr);
+  assert.equal(readFileSync(output, "utf8"), expectedUnpinned);
+  assert.equal(JSON.parse(cleared.stdout).warnings, undefined);
+
+  assert.match(pinned.stderr, warning);
+  assert.equal(receipt.warnings.length, 1);
+  assert.match(receipt.warnings[0], warning);
+});
+
+test("#471 reports omissions in installed pm JSON and TOON file receipts and exports", async (t) => {
+  const f = await fixture(t);
+  const published = TITLE + HEADING + "\n\n- Ship the published fix (released-published-fix)\n";
+  await close(f.pmRoot, "released-published-fix", "Ship the published fix", "2026-11-19T09:00:00Z", { release: RELEASE });
+  writeFileSync(f.output, published);
+  f.commit(CUT, true);
+  f.git("tag", "--no-sign", `v${RELEASE}`);
+  await close(f.pmRoot, "released-late-pin", "Ship the late fix", "2026-11-20T08:00:00Z", { release: `v${RELEASE}` });
+  installBuiltExtension(f.pmRoot);
+
+  const expected = /closed_item_omitted: .*released-late-pin.*2026\.11\.19.*published/u;
+  const host = resolve("node_modules/@unbrained/pm-cli/dist/cli.js");
+  /** Read the real installed extension receipt using the selected host encoding. */
+  const invoke = (json: boolean, ...args: string[]) => {
+    const result = runNodeFixture([host, "--path", f.pmRoot, "--output-format", json ? "json" : "toon",
+      "changelog", ...args], f.cwd, fixtureEnvironment());
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stderr, expected);
+    const receipt = decodeReport(result.stdout, json) as { warnings: string[]; changelog?: string; markdown?: string; changed?: boolean };
+    assert.equal(receipt.warnings.length, 1);
+    assert.match(receipt.warnings[0]!, expected);
+    return receipt;
+  };
+  for (const json of [true, false]) {
+    const args = ["generate", "--all-release-tags", "--no-verify-remote-release-tags",
+      "--no-dependency-updates", "--mode=replace", "--output=CHANGELOG.md"];
+    assert.equal(invoke(json, ...args, "--check-preview").changelog, published);
+    assert.equal(invoke(json, ...args, "--check").changed, false);
+  }
+  const args = ["export", "--release-version", RELEASE, "--until-release-tag", "--respect-item-release", "--no-dependency-updates"];
+  assert.equal(invoke(true, ...args, "--format=json").markdown, published);
+  assert.equal(invoke(false, ...args).changelog, published);
+  const staged = join(f.cwd, "export.json");
+  const exported = invoke(true, ...args, "--format=json", "--output", staged);
+  assert.deepEqual(JSON.parse(readFileSync(staged, "utf8")).warnings, exported.warnings);
+  assert.equal(readFileSync(f.output, "utf8"), published);
+});
+
+test("#471 respects release scope and recognizes placements in corrected release bullets", async (t) => {
+  const f = await fixture(t);
+  const { output, git, commit } = f;
+  const earlier = PRIOR_HEADING + "\n\n- First shipped entry\n";
+  writeFileSync(output, TITLE + earlier);
+  commit("2026-11-18T12:00:00Z", true);
+  git("tag", "--no-sign", `v${PRIOR_RELEASE}`);
+  const later = HEADING + "\n\n- Fixed [linked][tracker], ([inline](https://example.com/items/by-inline.toon)), (by-label) and [issue][].\n"
+    + "- [Empty target]() and `(only-code)`.\n\n"
+    + "[tracker]: https://example.com/items/by-reference.toon\n"
+    + "[tracker]: https://example.com/items/shadowed.toon\n"
+    + "[issue]: https://github.com/example/project/issues/51\n"
+    + "[unused]: https://example.com/items/unused.toon\n";
+  const published = TITLE + later + "\n" + earlier;
+  writeFileSync(output, published);
+  commit(CUT, true);
+  git("tag", "--no-sign", `v${RELEASE}`);
+  const options = await afterCutOptions(f);
+  const pinned = { title: "Pinned issue", status: "closed", release: `v${PRIOR_RELEASE}` };
+  const items = ["by-reference", "by-inline", "by-label", "by-issue", "shadowed", "unused", "only-code"]
+    .map(id => ({ ...pinned, id, tags: id === "by-issue" ? ["gh:example/project#51"] : [] }));
+  items.push({ ...pinned, id: "excluded", tags: ["hidden"] }, { ...pinned, id: "open", status: "open", tags: [] });
+  const scope = { ...options, items: [...items, { id: "no-window", title: "No available window", status: "closed" },
+    { ...pinned, id: "duplicate", close_reason: "Duplicate" }], excludeTags: ["hidden"], includeStatuses: ["closed", "open"] };
+  const expected = ["no-window", "only-code", "shadowed", "unused"];
+  for (const mode of ["prepend", "replace"] as const) {
+    const result = writeChangelog({ ...scope, mode, check: true });
+    assert.equal(result.markdown, published);
+    assert.equal(result.changed, false);
+    assert.deepEqual(result.warnings?.map(w => w.split('"')[1]).sort(), expected);
+    assert.match(result.warnings!.find(w => w.includes('"no-window"'))!, /no release window matched/u);
+  }
+  assert.equal(writeChangelog({ ...scope, sinceVersion: RELEASE, check: true }).warnings, undefined);
+  const exportResult = createChangelogExport({ ...scope, version: PRIOR_RELEASE, releaseWindows: undefined,
+    dependencyUntilRef: `v${PRIOR_RELEASE}` });
+  assert.equal(exportResult.markdown, TITLE + earlier);
+  assert.deepEqual(exportResult.warnings?.map(w => w.split('"')[1]).sort(),
+    ["by-inline", "by-issue", "by-label", "by-reference", "only-code", "shadowed", "unused"]);
+});
+
+test("#471 counts preamble-defined references and ignores preamble or appendix lists", async (t) => {
+  const f = await fixture(t);
+  const document = TITLE + "- Example (unlisted)\n\n[tracker]: https://example.com/issues/by-link.toon\n\n"
+    + HEADING + "\n\n- Fixed [linked][tracker].\n\n# Appendix\n\n- Example (unlisted)\n";
+  writeFileSync(f.output, document);
+  f.commit(CUT, true);
+  f.git("tag", "--no-sign", `v${RELEASE}`);
+  const options = { ...await afterCutOptions(f), changelogPath: f.output, mode: "prepend" as const };
+  const items = ["by-link", "unlisted"].map(id => ({ id, title: id, status: "closed", release: RELEASE }));
+  const result = writeChangelog({ ...options, items, check: true });
+  assert.equal(result.markdown, document);
+  assert.deepEqual(result.warnings?.map(w => w.split('"')[1]), ["unlisted"]);
+});
 
 for (const scenario of [
   {

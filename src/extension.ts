@@ -207,6 +207,12 @@ function renderCommandResult(context: { result?: unknown } | undefined): string 
   return isRenderedCommandResult(context?.result) ? context.result.output : null;
 }
 
+/** Emit advisory diagnostics on stderr and include them in the host receipt. */
+function reportOmissions(result: { warnings?: readonly string[] }) {
+  for (const warning of result.warnings ?? []) console.error(`Warning: ${warning}`);
+  return result.warnings ? { warnings: result.warnings } : {};
+}
+
 export default defineExtension({
   name: "pm-changelog",
   version: "2026.12.13",
@@ -534,13 +540,13 @@ export default defineExtension({
         }
 
         if (stdout) {
-          const generated = createChangelog(generationOptions);
-          const merged = checkPreview
-            ? writeChangelog({ ...generationOptions, output, mode, check, checkPending })
-            : mode === "prepend"
+          const preview = checkPreview ? writeChangelog({ ...generationOptions, output, mode, check, checkPending }) : undefined;
+          const generated = preview ?? createChangelog(generationOptions);
+          const merged = preview ?? (mode === "prepend"
               ? mergeChangelog(undefined, generated.markdown, { title: titleOption })
-              : { markdown: generated.markdown, action: "replaced" as const, changed: true };
+              : { markdown: generated.markdown, action: "replaced" as const, changed: true });
           return {
+            ...reportOmissions(generated),
             changelog: merged.markdown,
             action: merged.action,
             changed: merged.changed,
@@ -557,6 +563,7 @@ export default defineExtension({
           check,
           checkPending,
         });
+        const omissions = reportOmissions(result);
         if (result.changed && check) {
           const committed = existsSync(result.output) ? readFileSync(result.output, "utf-8") : "";
           const parsed = canonicalRegenerationOptions(ctx.options, generateCommand.flags ?? []);
@@ -618,6 +625,7 @@ export default defineExtension({
         if (result.classification) console.error(pendingMessage);
         return {
           ...(result.classification ? { classification: result.classification, message: pendingMessage, remedy: PENDING_ONLY_REMEDY } : {}),
+          ...omissions,
           file: result.output,
           action: result.action,
           changed: result.changed,
@@ -730,9 +738,11 @@ export default defineExtension({
       Object.assign(generationOptions, { lateRecordedClosures });
       withRequestedReleaseDiagnostics(() => assertRequestedRelease(generationOptions, true), "export");
       const generated = createChangelogExport(generationOptions);
+      const omissions = reportOmissions(generated);
 
       if (format === "json") {
         const payload = {
+          ...omissions,
           version: releaseContext.version ?? "Unreleased",
           item_count: generated.itemCount,
           excluded_non_change_count: generated.excludedNonChangeCount,
@@ -741,16 +751,16 @@ export default defineExtension({
         };
         if (outputPath) {
           writeFileSync(resolve(outputPath), stringifyUnicodeOutput(payload, 2) + "\n", "utf-8");
-          return { file: outputPath, format: "json", item_count: generated.itemCount, excluded_non_change_count: generated.excludedNonChangeCount };
+          return { ...omissions, file: outputPath, format: "json", item_count: generated.itemCount, excluded_non_change_count: generated.excludedNonChangeCount };
         }
         return renderedCommandResult(payload);
       }
 
       if (outputPath) {
         writeFileSync(resolve(outputPath), generated.markdown, "utf-8");
-        return { file: outputPath, format: "markdown", item_count: generated.itemCount, excluded_non_change_count: generated.excludedNonChangeCount };
+        return { ...omissions, file: outputPath, format: "markdown", item_count: generated.itemCount, excluded_non_change_count: generated.excludedNonChangeCount };
       }
-      return { changelog: generated.markdown, format: "markdown", item_count: generated.itemCount, excluded_non_change_count: generated.excludedNonChangeCount };
+      return { ...omissions, changelog: generated.markdown, format: "markdown", item_count: generated.itemCount, excluded_non_change_count: generated.excludedNonChangeCount };
     }, changelogExportMetadata);
 
     // Register renderer overrides so json-mode results print verbatim JSON to

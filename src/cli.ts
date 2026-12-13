@@ -468,6 +468,7 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
       checkPending: options.checkPending,
       validateMarkdown,
     });
+    for (const warning of result.warnings ?? []) console.error(`Warning: ${warning}`);
     const summary = buildSummary(options, result, outputPath, selectionReport);
     let driftMessage: string | undefined;
     if (options.check && result.changed) {
@@ -524,6 +525,7 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
     : { markdown: generated.markdown, action: "replaced" as const, changed: true });
 
   validateMarkdown?.(merged.markdown);
+  for (const warning of generated.warnings ?? []) console.error(`Warning: ${warning}`);
 
   if (options.json) {
     const summary = buildSummary(options, {
@@ -531,6 +533,7 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
       markdown: merged.markdown,
       action: merged.action,
       changed: merged.changed,
+      warnings: generated.warnings,
       itemCount: generated.itemCount,
       excludedNonChangeCount: generated.excludedNonChangeCount,
       bytes: Buffer.byteLength(merged.markdown, "utf-8"),
@@ -1114,6 +1117,7 @@ function buildSummary(
     changed: boolean;
     markdown: string;
     itemCount: number;
+    warnings?: readonly string[];
     excludedNonChangeCount?: number;
     bytes: number;
   },
@@ -1126,6 +1130,7 @@ function buildSummary(
     action: result.action,
     changed: result.changed,
     itemCount: result.itemCount,
+    ...(result.warnings && { warnings: result.warnings }),
     excluded_non_change_count: result.excludedNonChangeCount ?? 0,
     bytes: result.bytes,
     check: options.check,

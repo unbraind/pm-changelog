@@ -609,6 +609,15 @@ A reopened item can have a new close while its earlier entry stays published.
 An explicit `--since` still limits the notes by the recorded time. Tracker
 milestones provide frozen release boundaries without Git.
 
+When a selected closed item names an already-published release and appears
+nowhere in the resulting changelog, `closed_item_omitted` identifies the item,
+the release and the reason. Full, unbounded tag history also warns if a
+selected close matches no window. The diagnostic applies to file generation,
+checks, file previews and `pm changelog export`. The CLI writes it to stderr.
+Standalone `--json`, hosted JSON and TOON receipts, and the SDK writer
+also expose it in the optional `warnings` array. The warning leaves the
+changelog and the check's exit status unchanged.
+
 `completed_at` is the **authoritative** completion time (recorded by pm-cli ≥ 2026.7.29 separately
 from tracker close time); `closed_at`, `updated_at`, and `created_at` are **inferred fallbacks** used
 only when `completed_at` is absent. `--explain` reports this provenance as `attribution_provenance`:

@@ -323,6 +323,8 @@ export interface SemverSuggestion {
 /** Rendered markdown plus the structure it came from, so a caller can inspect
  * what was selected without re-parsing the text it just produced. */
 export interface GeneratedChangelog {
+  /** Advisory diagnostics for selected closed items missing from publication output. */
+  warnings?: readonly string[];
   markdown: string;
   sections: ChangelogSection[];
   itemCount: number;
@@ -430,6 +432,8 @@ export interface WriteChangelogOptions extends GenerateChangelogOptions {
 /** What a write produced: the destination, the markdown, and whether anything
  * actually differed from what was already on disk. */
 export interface WriteChangelogResult {
+  /** Advisory diagnostics for selected closed items missing from publication output. */
+  warnings?: readonly string[];
   /** Released sections whose effective link destinations differ due to preamble definitions. */
   referenceDrift?: readonly string[];
   /** Advisory when a check accepts a difference confined to pending notes. */

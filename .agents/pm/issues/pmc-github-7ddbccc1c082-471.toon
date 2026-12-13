@@ -1,0 +1,45 @@
+id: pmc-github-7ddbccc1c082-471
+title: An item whose release field names an already-released version is dropped from the changelog without a warning
+description: "GH issue #471: https://github.com/unbraind/pm-changelog/issues/471 · author @unbraind · created 2026-12-13T02:38:39Z · updated 2026-12-13T02:38:39Z"
+type: Issue
+pm_format_version: 4
+status: open
+priority: 2
+tags[2]: "gh:unbraind/pm-changelog#471","github_author:unbraind"
+created_at: "2026-12-13T02:38:39Z"
+updated_at: "2026-12-13T11:57:44.014Z"
+author: pm-github
+deferred_fields[3]{field,reason}:
+  acceptance_criteria,Imported from GitHub issue #471. Required fields can be filled after triage.
+  deadline,Imported from GitHub issue #471. Required fields can be filled after triage.
+  estimated_minutes,Imported from GitHub issue #471. Required fields can be filled after triage.
+comments[7]{created_at,author,text}:
+  "2026-12-13T10:47:25.891Z",codex-agent,"Port the omission warning only onto the merged #473 ranking. Reproduce the original pin and unpin sequence in a real tracker, verify advisory output across the writer, checks and export, and preserve the rendered bytes."
+  "2026-12-13T10:50:49.458Z",codex-agent,"Reproduced #471 on merged main with the pinned CLI and a real tagged tracker. The close appears under Unreleased, pinning removes it while preserving the tagged bytes and check=false, and clearing the pin returns it. The regression then fails specifically because stderr has no closed_item_omitted warning."
+  "2026-12-13T10:53:37.588Z",codex-agent,"Behavioral revert proof: removed only the advisory attachment from planChangelogMerge in a disposable copy, rebuilt dist, and ran the four #471 tests. All four failed on the missing warning: original pin and CLI check/preview, installed hosted receipts/export, SDK release scope and reference links, and inherited preamble/appendix placement. The fixed build passed all four."
+  "2026-12-13T10:55:19.702Z",codex-agent,"The independently packed build passed file write, ordinary check, strict check, and tracker-only output with npm/Node and Bun/Bun. Downstream pm-cli commands currently install the published 2026.12.12 package. Verification after the advisory ships and the original consumer item are tracked in unbraind/pm-cli#1856."
+  "2026-12-13T11:54:13.446Z",codex-agent,"Local gates passed: typecheck, source and test builds, lint, docstring and zero duplication. All 1452 tests across 66 reference files passed with zero skips under isolated Git identity. The pinned pm test runner passed all four linked regressions. Package allowlist and privacy scan passed for 135 files. Coverage and full release gates are delegated to exact-head CI."
+  "2026-12-13T11:55:56.802Z",codex-agent,Main advanced by the #484 release metadata commit during the reference run. Fast-forwarded to 1cc1694 and adopted its version string in the extension and rebuilt dist. The candidate ranking and warning implementation are unchanged.
+  "2026-12-13T11:57:40.640Z",codex-agent,"On refreshed main, typecheck, source and test builds and lint passed again. The release-rendering and package-metadata files passed 46 of 46 with zero skips, including all four warning regressions. The rebuilt 2026.12.13 archive passed the same four assertions via both npm and Bun."
+files[5]{path,scope}:
+  src/cli.ts,project
+  src/extension.ts,project
+  src/generator.ts,project
+  src/types.ts,project
+  test/released-rendering.test.ts,project
+tests[1]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-concurrency=2 --test-name-pattern=^#471 test/released-rendering.test.ts,project,300,codex-agent,"2026-12-13T10:52:46.176Z",local_mutation,feat/closed-item-omitted-warning-1213
+docs[2]{path,scope}:
+  docs/usage.md,project
+  README.md,project
+github_close_reason: ""
+github_closed_at: ""
+github_created_at: "2026-12-13T02:38:39Z"
+github_link_only: false
+github_number: 471
+github_release: ""
+github_state: open
+github_state_reason: unspecified
+github_updated_at: "2026-12-13T02:38:39Z"
+github_url: "https://github.com/unbraind/pm-changelog/issues/471"
+body: "## Problem\n\nA closed item whose `release` field names an already-released version disappears from the regenerated changelog. It is not rendered in that released section, which is correct since #431 keeps released sections fixed. It is not rendered under **Unreleased** either, and the run reports nothing. The change silently drops out of the release notes.\n\n## Reproduction (pm-changelog 2026.12.12, `changelog generate --all-release-tags --status closed --mode replace`)\n\nIn pm-cli, on a branch after the `v2026.12.12` tag:\n\n1. Close an Issue whose work shipped in 2026.12.12 (pm-p1ohqh). The regeneration lists it under `## Unreleased`, the late-recorded-close placement from #431.\n2. Set `release: v2026.12.12` on it (`pm update pm-p1ohqh --release v2026.12.12`) and regenerate.\n3. The entry leaves `## Unreleased`, the `## 2026.12.12` section is unchanged, and the item is listed nowhere. The output still reports `check: false` with no warning.\n4. Unset `release` and regenerate. The entry returns under `## Unreleased`.\n\n## Expected\n\nThe released section stays fixed, as #431 requires. The item is still listed, under **Unreleased**, the same placement as a late-recorded close. If the tool keeps it out on purpose, the run says so: name the item, the release it was pinned to, and why it was left out.\n\n## Why it matters\n\n`release` is the documented way to attribute an item to a version. A caller who pins a late-closed item to the version it shipped in loses the entry without any signal, and `changelog:check` passes on the shortened changelog."
