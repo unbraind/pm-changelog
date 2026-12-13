@@ -1291,7 +1291,7 @@ function omittedClosedItems(markdown: string, sections: ChangelogSection[], opti
   const emitted = new Set<string>();
   for (const block of changelogBlocks(markdown, RENDERING_VERSION, configuredTitleEnd(markdown, options.title, RENDERING_VERSION),
     new Set(releases.headings.keys()))) {
-    if (block.key) indexItemReferences(block, ref => emitted.add(ref));
+    if (block.key) for (const reference of block.itemReferences()) emitted.add(reference);
   }
   const warnings: string[] = [];
   for (const [id, { item, reason }] of selected) {
@@ -2311,7 +2311,8 @@ function changelogBlocks(markdown: string, version: RenderingVersion, preamblePr
   const boundaries = matches.slice(firstBlock);
   const appendix = boundaries.findIndex(match => match.marker === "#");
   const blocks = appendix < 0 ? boundaries : boundaries.slice(0, appendix + 1);
-  return blocks.map((match, index) => {
+  let references: Map<number, string[]> | undefined;
+  const sections = blocks.map((match, index) => {
     const end = blocks[index + 1]?.index ?? markdown.length;
     return {
       heading: match.heading.trim(),
@@ -2320,28 +2321,48 @@ function changelogBlocks(markdown: string, version: RenderingVersion, preamblePr
       headingEnd: match.end,
       end,
       markdown: markdown.slice(match.index, end),
+      /** Resolve only on demand so heading-only checks do not parse lists again. */
+      itemReferences(): readonly string[] {
+        references ??= indexItemReferences(markdown, sections);
+        return references.get(match.index)!;
+      },
     };
   });
+  return sections;
 }
 
-/** Index actual top-level release bullets, ignoring prose, code and nested examples. */
-function indexItemReferences(block: ChangelogBlock, remember: (reference: string) => void): void {
-  for (const node of parseMarkdownBlocks(block.markdown).blocks) {
+/** Index actual release bullets in the whole document so reference links
+ * use the first matching definition, even when it lives in the preamble. */
+function indexItemReferences(markdown: string, sections: readonly { index: number; end: number }[]) {
+  const references = new Map(sections.map(section => [section.index, [] as string[]]));
+  const { blocks, shift } = parseMarkdownBlocks(markdown);
+  let targets: ReturnType<typeof releaseReferenceTargets> | undefined;
+  let index = 0;
+  for (const node of blocks) {
     if (node.type !== "list") continue;
+    const offset = node.position!.start.offset! + shift;
+    while (offset >= sections[index]!.end) index++;
+    const section = sections[index]!;
+    if (offset < section.index) continue;
+    const refs = references.get(section.index)!;
     for (const entry of node.children) {
       const paragraph = entry.children[0];
       if (paragraph?.type !== "paragraph") continue;
       for (const part of paragraph.children) {
-        if (part.type === "link") {
-          const id = /\/([^/]+)\.toon$/u.exec(part.url)?.[1];
-          remember(id ? `toon:${id}` : part.url);
+        if (part.type === "link" || part.type === "linkReference") {
+          const url = part.type === "link" ? part.url :
+            (targets ??= releaseReferenceTargets(markdown, sections)).get(section.index)?.get(part.identifier)?.url;
+          if (!url) continue;
+          const id = /\/([^/]+)\.toon$/u.exec(url)?.[1];
+          refs.push(id ? `toon:${id}` : url);
         }
         if (part.type === "text") {
-          for (const [, id] of part.value.matchAll(/ \(([^()]+)\)/gu)) remember(`label:${id}`);
+          for (const [, id] of part.value.matchAll(/ \(([^()]+)\)/gu)) refs.push(`label:${id}`);
         }
       }
     }
   }
+  return references;
 }
 
 /** Match the label, tracker link and GitHub reference styles used by the renderer. */
@@ -2390,11 +2411,11 @@ export function publishedChangelogItems(options: GenerateChangelogOptions,
     // published entry is still evidence, but cannot prove a later occurrence.
     const committedAt = bound !== undefined && Number.isFinite(bound) ? bound
       : Number.isFinite(endOfDay) ? endOfDay : Infinity;
-    indexItemReferences(block, reference => {
+    for (const reference of block.itemReferences()) {
       if ((references.get(reference)?.committedAt ?? -Infinity) < committedAt) {
         references.set(reference, { committedAt, key: block.key! });
       }
-    });
+    }
   }
   for (const item of options.items) {
     if (!item.id) continue;

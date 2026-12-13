@@ -348,6 +348,8 @@ declare function changelogBlocks(markdown: string, version: RenderingVersion, pr
     headingEnd: number;
     end: number;
     markdown: string;
+    /** Resolve only on demand so heading-only checks do not parse lists again. */
+    itemReferences(): readonly string[];
 }[];
 /** Find the latest released occurrence of each item mentioned in release
  * bullets. Tag or milestone cutoffs take precedence over a display date. */

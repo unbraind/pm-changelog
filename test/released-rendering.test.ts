@@ -532,3 +532,35 @@ test("closed item warnings and corrected notes survive installed JSON and TOON a
   assert.match(payload.warnings[0], warning);
   assert.match(errors.join("\n"), warning);
 });
+
+test("latest published reference links count as placements without crediting unrelated definitions", async t => {
+  const notes = FIRST + "- Corrected ([task][TRACKER]) and [issue][]\n\n"
+    + "[tracker]: https://example.com/issues/by-link.toon\n"
+    + "[tracker]: https://example.com/issues/shadowed.toon\n"
+    + "[issue]: https://github.com/example/project/issues/51\n"
+    + "[unused]: https://example.com/issues/unused.toon\n";
+  const { f, options } = await correctedHistory(t, notes);
+  const items = ["by-link", "by-issue", "shadowed", "unused"].map(id => ({
+    id, title: id, status: "closed", completed_at: "2026-11-18T10:00:00Z",
+    tags: id === "by-issue" ? ["gh:example/project#51"] : [],
+  }));
+  const result = writeChangelog({ ...options, items, check: true });
+  assert.equal(result.markdown, TITLE + NEWEST + MIDDLE + notes);
+  assert.deepEqual(result.warnings?.map(w => w.split('"')[1]).sort(), ["shadowed", "unused"]);
+  const { releaseMembership } = await resolveGitReleaseHistory({ ...options, items }, f.pmRoot);
+  for (const id of ["by-link", "by-issue"]) assert.equal(releaseMembership.get(id), "2026.11.17 - 2026-11-17");
+});
+
+test("closed item detection counts preamble-defined links in inherited notes but ignores preamble lists", async t => {
+  const f = await fixture(t);
+  const document = TITLE + "- Example (unlisted)\n\n[tracker]: https://example.com/issues/by-link.toon\n\n"
+    + HEADING + "\n\n- Fixed [linked][tracker] and [no destination]()\n";
+  writeFileSync(f.output, document);
+  f.commit(CUT, true);
+  f.git("tag", "--no-sign", `v${RELEASE}`);
+  const options = { ...await afterCutOptions(f), changelogPath: f.output, mode: "prepend" as const };
+  const items = ["by-link", "unlisted"].map(id => ({ id, title: id, status: "closed", release: RELEASE }));
+  const result = writeChangelog({ ...options, items, check: true });
+  assert.equal(result.markdown, document);
+  assert.deepEqual(result.warnings?.map(w => w.split('"')[1]), ["unlisted"]);
+});
