@@ -162,6 +162,11 @@ may keep the exact version-date heading generated before its tag existed. That
 allowance applies only to the heading. Prepend checks also compare selected
 note bodies when no tag is available.
 
+If a later release published a shortened section, the repository can
+[restore a specific published copy](docs/usage.md#restore-a-correction-lost-in-a-later-publication)
+with `pmChangelog.publishedSectionOverrides` in its root `package.json`.
+Checks report when the newest published copy makes an override redundant.
+
 ### Requested release notes
 
 `--version X` (also `--release-version` and `--release-version-from-package`)

@@ -1,15 +1,27 @@
-import type { ChangelogClaimSource, ChangelogStatusContext, ChangelogDocument, ChangelogEntryFrom, ChangelogReleaseWindow, ChangelogSelectionReport, ChangelogSection, ChangelogSummaryEntry, DependencyCommit, GeneratedChangelog, GenerateChangelogOptions, MergeChangelogOptions, MergeChangelogResult, PmItem, ReadPmItemsOptions, SemverSuggestion, WriteChangelogOptions, WriteChangelogResult } from "./types.ts";
+import type { ChangelogClaimSource, ChangelogStatusContext, ChangelogDocument, ChangelogEntryFrom, ChangelogReleaseWindow, ChangelogSelectionReport, ChangelogSection, ChangelogSummaryEntry, DependencyCommit, GeneratedChangelog, GenerateChangelogOptions, MergeChangelogOptions, MergeChangelogResult, PmItem, PublishedSectionOverride, ReadPmItemsOptions, SemverSuggestion, WriteChangelogOptions, WriteChangelogResult } from "./types.ts";
 /** Rendering contract revision. Bump on every output-affecting change and retain
  * the preceding rules in this shared pipeline for exact check diagnostics. */
-export declare const RENDERING_VERSION = "2026.12.13-1";
-/** Previous output contract copied each released section from its own tag, losing later published corrections. */
-export declare const PREVIOUS_RENDERING_VERSION = "2026.12.12-1";
+export declare const RENDERING_VERSION = "2026.12.13-2";
+/** Previous output contract always took the newest published copy. */
+export declare const PREVIOUS_RENDERING_VERSION = "2026.12.13-1";
 /** Retained output contracts in the same generator. Never remove older ordering
  * comparisons when advancing the current/previous Markdown rendering revisions.
  * `releasedSections` names where a released section's bytes come from first:
  * the inherited committed file, the section's own tag, or the newest release
  * tag. `inheritedReferences` indexes inherited link destinations. */
 export declare const RENDERING_PROFILES: {
+    readonly "2026.12.13-2": {
+        readonly metadataFirst: true;
+        readonly linkedDeliveries: true;
+        readonly dependencySubject: RegExp;
+        readonly contractFormatting: true;
+        readonly modernMarkdown: true;
+        readonly completionOrder: true;
+        readonly emptyUnreleased: false;
+        readonly releasedSections: "newest-tag";
+        readonly inheritedReferences: true;
+        readonly changedIn: "2026.12.13-2";
+    };
     readonly "2026.12.13-1": {
         readonly metadataFirst: true;
         readonly linkedDeliveries: true;
@@ -20,7 +32,7 @@ export declare const RENDERING_PROFILES: {
         readonly emptyUnreleased: false;
         readonly releasedSections: "newest-tag";
         readonly inheritedReferences: true;
-        readonly changedIn: "2026.12.13-1";
+        readonly changedIn: "2026.12.13-2";
     };
     readonly "2026.12.12-1": {
         readonly metadataFirst: true;
@@ -146,7 +158,7 @@ export declare const RENDERING_PROFILES: {
 /** Supported output contracts; package dependency upgrades need not bump these. */
 export type RenderingVersion = keyof typeof RENDERING_PROFILES;
 /** Older profiles survive subsequent current/previous rendering-version bumps. */
-export declare const HISTORICAL_RENDERING_VERSIONS: ("2026.11.10" | "2026.11.11" | "2026.11.12" | "2026.11.29" | "2026.11.29-1" | "2026.11.6" | "2026.11.7" | "2026.12.11-1" | "2026.12.12-1" | "2026.12.13-1" | "2026.12.4")[];
+export declare const HISTORICAL_RENDERING_VERSIONS: ("2026.11.10" | "2026.11.11" | "2026.11.12" | "2026.11.29" | "2026.11.29-1" | "2026.11.6" | "2026.11.7" | "2026.12.11-1" | "2026.12.12-1" | "2026.12.13-1" | "2026.12.13-2" | "2026.12.4")[];
 type PmCommand = {
     bin: string;
     argsPrefix: string[];
@@ -283,6 +295,15 @@ export declare function resolveInstalledPmCommand(dependencies?: InstalledPmComm
 export declare function readPmItems(options?: ReadPmItemsOptions): PmItem[];
 /** Use opaque release blocks except in historical renderers and mutable milestone views. */
 export declare function preservesPublishedBlocks(options: GenerateChangelogOptions, renderingVersion?: RenderingVersion): boolean;
+/** A declared source must resolve to an eligible published copy, without fallback. */
+export declare class InvalidSectionOverrideError extends Error {
+    /** Stable diagnostic for standalone and hosted callers. */
+    readonly code = "INVALID_PUBLISHED_SECTION_OVERRIDE";
+    /** Make the repository setting easy to locate in a failed check. */
+    readonly remedy = "Review pmChangelog.publishedSectionOverrides in the repository root package.json and fetch release tags.";
+}
+/** Surface removable overrides without changing the check verdict or Markdown. */
+export declare function publishedSectionReceipt(selection: GeneratedChangelog["publishedSectionOverrides"]): Record<string, PublishedSectionOverride[]>;
 /** Render a standalone export with the same published release bytes as a file write. */
 export declare function createChangelogExport(options: GenerateChangelogOptions): GeneratedChangelog;
 /** Test whether normal regeneration can produce the expected check output. */

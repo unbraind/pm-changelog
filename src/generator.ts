@@ -4,7 +4,7 @@ import { comparePendingDrift, externallyDefinedReleaseBlocks,
   preambleReferenceChanged, preparedReleaseHeading, releaseReferenceTargets,
   markdownDefinitionBlocks, retainedReferenceDefinitions, type PendingDriftProjection, type ReleaseReferenceTargets } from "./check-drift.ts";
 import { isLineTerminator, isMarkdownWhitespace, sameChangelogText, trimMarkdownBlankLinesAtEnd } from "./line-endings.ts";
-import { formatPendingReleaseHeadingDate, tryCalendarDateFromVersion } from "./release-context.ts";
+import { formatPendingReleaseHeadingDate, resolveReleaseTagWindows, tryCalendarDateFromVersion } from "./release-context.ts";
 import { normalizeUnicodeText } from "./output-unicode.ts";
 import { readContractChange } from "./contract-changes.ts";
 import { spawnSync } from "node:child_process";
@@ -41,6 +41,7 @@ import type {
   MergeChangelogOptions,
   MergeChangelogResult,
   PmItem,
+  PublishedSectionOverride,
   ReadPmItemsOptions,
   SemverBump,
   SemverSuggestion,
@@ -50,9 +51,9 @@ import type {
 
 /** Rendering contract revision. Bump on every output-affecting change and retain
  * the preceding rules in this shared pipeline for exact check diagnostics. */
-export const RENDERING_VERSION = "2026.12.13-1";
-/** Previous output contract copied each released section from its own tag, losing later published corrections. */
-export const PREVIOUS_RENDERING_VERSION = "2026.12.12-1";
+export const RENDERING_VERSION = "2026.12.13-2";
+/** Previous output contract always took the newest published copy. */
+export const PREVIOUS_RENDERING_VERSION = "2026.12.13-1";
 /** Dependabot's squash-merged subjects: a conventional-commit type, a `deps` or
  * `deps-dev` scope, and the `bump` verb (`build(deps-dev): bump jscpd from …`,
  * `chore(deps): bump the codeql-action group with 2 updates`). The type, scope
@@ -69,7 +70,8 @@ const LEGACY_DEPENDABOT_SUBJECT = /^[\w-]+\((?:deps|deps-dev)\): bump /;
  * the inherited committed file, the section's own tag, or the newest release
  * tag. `inheritedReferences` indexes inherited link destinations. */
 export const RENDERING_PROFILES = {
-  "2026.12.13-1": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "newest-tag", inheritedReferences: true, changedIn: "2026.12.13-1" },
+  "2026.12.13-2": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "newest-tag", inheritedReferences: true, changedIn: "2026.12.13-2" },
+  "2026.12.13-1": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "newest-tag", inheritedReferences: true, changedIn: "2026.12.13-2" },
   "2026.12.12-1": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "own-tag", inheritedReferences: true, changedIn: "2026.12.13-1" },
   "2026.12.11-1": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "own-tag", inheritedReferences: false, changedIn: "2026.12.12-1" },
   "2026.12.4": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "inherited", inheritedReferences: false, changedIn: "2026.12.11-1" },
@@ -470,6 +472,18 @@ export function createChangelog(
   onClaim?: (source: ChangelogClaimSource) => void,
   renderingVersion: RenderingVersion = RENDERING_VERSION,
 ): GeneratedChangelog {
+  const generated = renderTrackerChangelog(options, onClaim, renderingVersion);
+  // Audited claims describe tracker lines. Opaque tag prose has no such provenance.
+  if (onClaim) return generated;
+  const overrides = sectionOverrides(options, renderingVersion);
+  return overrides.size ? exportPublishedSections(options, generated, overrides) : generated;
+}
+
+/** Render fresh entries before the publication planner substitutes any released blocks. */
+function renderTrackerChangelog(
+  options: GenerateChangelogOptions, onClaim?: (source: ChangelogClaimSource) => void,
+  renderingVersion: RenderingVersion = RENDERING_VERSION,
+): GeneratedChangelog {
   const title = options.title ?? DEFAULT_TITLE;
   const { items, sections, visibleSections, sectionBy } = selectChangelogSections(options, renderingVersion);
   const lines: string[] = [`# ${title}`, ""];
@@ -764,7 +778,9 @@ function groupSectionItems(
  * Source-item attribution ledgers request each eligible record to retain its individual declarations.
  */
 export function buildChangelogDocument(options: GenerateChangelogOptions, projection: "entries" | "source-items" = "entries"): ChangelogDocument {
-  const { visibleSections, sectionBy } = selectChangelogSections(options, RENDERING_VERSION, projection);
+  const { sections, visibleSections, sectionBy } = selectChangelogSections(options, RENDERING_VERSION, projection);
+  const overrides = sectionOverrides(options, RENDERING_VERSION);
+  const published = overrides.size ? planTaggedReleases(sections, options, RENDERING_VERSION, false, overrides) : undefined;
 
   const releases: ChangelogDocumentRelease[] = visibleSections.map((section) => {
     const presentation = sectionPresentation(section, sectionBy, options);
@@ -787,6 +803,9 @@ export function buildChangelogDocument(options: GenerateChangelogOptions, projec
 
   return {
     title: options.title ?? DEFAULT_TITLE,
+    ...(published && { published_section_overrides: published.overrides.map(entry => ({
+      ...entry, markdown: published.published.get(entry.version)!.markdown,
+    })) }),
     group_by: options.groupBy ?? "version",
     ...(options.entryFrom ? { entry_from: options.entryFrom } : {}),
     section_by: sectionBy,
@@ -1209,11 +1228,12 @@ function withoutPublishedDependencyNotes(markdown: string): string {
 function planChangelogMerge(
   existing: string | undefined, generated: GeneratedChangelog, options: WriteChangelogOptions,
   renderingVersion: RenderingVersion, checking: boolean,
+  overrides?: ReadonlyMap<string, string>,
 ): MergeChangelogResult {
   const mode = options.mode ?? "replace";
   let result: MergeChangelogResult;
   const preserve = preservesPublishedBlocks(options, renderingVersion);
-  const releases = preserve ? planTaggedReleases(generated.sections, options, renderingVersion, checking) : undefined;
+  const releases = preserve ? planTaggedReleases(generated.sections, options, renderingVersion, checking, overrides) : undefined;
   if (releases && (existing !== undefined || releases.published.size)) {
     const namedDraft = options.pendingRelease && options.version?.trim() && !isInReleaseWindowMode(options);
     const heading = namedDraft ? buildVersionHeading(options.version, options.date) : preparedReleaseHeading(options.releaseWindows);
@@ -1241,6 +1261,7 @@ function planChangelogMerge(
   if (RENDERING_PROFILES[renderingVersion].metadataFirst) {
     verifyGeneratedReleaseHeadings(result.markdown, generated.sections, options, renderingVersion);
   }
+  if (releases?.overrides.length) result.publishedSectionOverrides = releases.overrides;
   return result;
 }
 
@@ -1252,6 +1273,7 @@ type PublishedChangelogBlock = ChangelogBlock & {
 };
 
 interface TaggedReleasePlan {
+  overrides: PublishedSectionOverride[];
   published: ReadonlyMap<string, PublishedChangelogBlock>;
   headings: ReadonlyMap<string, string | undefined>;
   omittedKeys: ReadonlySet<string>;
@@ -1297,6 +1319,54 @@ function firstBlockByKey<T extends { key?: string }>(blocks: readonly T[]): Read
   return byKey;
 }
 
+/** A declared source must resolve to an eligible published copy, without fallback. */
+export class InvalidSectionOverrideError extends Error {
+  /** Stable diagnostic for standalone and hosted callers. */
+  readonly code = "INVALID_PUBLISHED_SECTION_OVERRIDE";
+  /** Make the repository setting easy to locate in a failed check. */
+  readonly remedy = "Review pmChangelog.publishedSectionOverrides in the repository root package.json and fetch release tags.";
+}
+
+/** Match an SDK window or a declared full ref to the exact Git tag name. */
+function shortTag(tag: string): string {
+  return tag.replace(/^refs\/tags\//u, "");
+}
+
+/** Only the target repository's manifest may declare published section sources. */
+function sectionOverrides(options: GenerateChangelogOptions, version: RenderingVersion): ReadonlyMap<string, string> {
+  const overrides = new Map<string, string>();
+  const { gitCwd, releaseWindows, dependencyUntilRef } = options;
+  if (version !== RENDERING_VERSION || !gitCwd || (!releaseWindows && !(dependencyUntilRef && options.version))
+    || releaseWindows?.some(window => window.trackerMilestone)) return overrides;
+  const [root] = gitLines(gitCwd, ["rev-parse", "--show-toplevel"]);
+  const manifest = resolve(root ?? gitCwd, "package.json");
+  if (!existsSync(manifest)) return overrides;
+  const data = JSON.parse(readFileSync(manifest, "utf8")) as unknown;
+  const setting = isRecord(data) && isRecord(data.pmChangelog) ? data.pmChangelog.publishedSectionOverrides : undefined;
+  if (setting === undefined) return overrides;
+  if (!isRecord(setting) || Array.isArray(setting)) {
+    throw new InvalidSectionOverrideError("pmChangelog.publishedSectionOverrides must map released versions to tag names.");
+  }
+  for (const [label, value] of Object.entries(setting)) {
+    const key = normalizeReleaseKey(label);
+    if (!key || key === UNRELEASED_HEADING_KEY || overrides.has(key) || typeof value !== "string" || !value.trim()) {
+      throw new InvalidSectionOverrideError(`Invalid or duplicate published section override for ${JSON.stringify(label)}.`);
+    }
+    if (releaseWindows || key === normalizeReleaseKey(options.version!)) overrides.set(key, shortTag(value.trim()));
+  }
+  if (overrides.size && !root) throw new InvalidSectionOverrideError("Published section restoration needs a git repository.");
+  return overrides;
+}
+
+/** Surface removable overrides without changing the check verdict or Markdown. */
+export function publishedSectionReceipt(selection: GeneratedChangelog["publishedSectionOverrides"]): Record<string, PublishedSectionOverride[]> {
+  if (!selection) return {};
+  for (const { version, tag, redundant } of selection) {
+    if (redundant) console.error(`Redundant published section override for ${version}: the newest published copy equals ${tag}. Remove the entry from pmChangelog.publishedSectionOverrides.`);
+  }
+  return { published_section_overrides: [...selection] };
+}
+
 /** Select each released section from the latest release tag that contains the
  * section's own tag and holds a usable copy, so a correction that any later
  * release published survives (#472).
@@ -1317,9 +1387,9 @@ function firstBlockByKey<T extends { key?: string }>(blocks: readonly T[]): Read
  *   section whose entries moved.
  * Later copies are read through their tag refs, and each listing and file is
  * read once. */
-function newestTaggedBlocks<T>(gitCwd: string, tags: readonly ChangelogReleaseWindow[], keys: Iterable<string>,
-  read: (revision: string) => ReadonlyMap<string | undefined, T>, usable: (block: T) => boolean): Map<string, T> {
-  const short = (tag: string): string => tag.replace(/^refs\/tags\//u, "");
+function newestTaggedBlocks<T extends { markdown: string }>(gitCwd: string, tags: readonly ChangelogReleaseWindow[], keys: Iterable<string>,
+  read: (revision: string) => ReadonlyMap<string | undefined, T>, usable: (block: T) => boolean,
+  overrides: ReadonlyMap<string, string>, receipts: PublishedSectionOverride[]): Map<string, T> {
   const documents = new Map<string, ReadonlyMap<string | undefined, T>>();
   const document = (ref: string): ReadonlyMap<string | undefined, T> => {
     if (!documents.has(ref)) documents.set(ref, read(ref));
@@ -1334,19 +1404,29 @@ function newestTaggedBlocks<T>(gitCwd: string, tags: readonly ChangelogReleaseWi
   const descends = (tag: string, from: string): boolean =>
     tag !== from && containing(from).has(tag) && !containing(tag).has(from);
   // Each release tag once, in window order, with the key of its own section.
-  const ownKeys = new Map(tags.map(window => [short(window.releaseTag!), normalizeReleaseHeadingKey(window.heading)]));
+  const ownKeys = new Map(tags.map(window => [shortTag(window.releaseTag!), normalizeReleaseHeadingKey(window.heading)]));
   const names = [...ownKeys.keys()];
-  const publishes = (tag: string): boolean => document(`refs/tags/${tag}`).has(ownKeys.get(tag));
   const line = new Set(firstParentTags(gitCwd).flat());
+  // Orphan recovery can supply an own-tag window on a diverged branch.
+  // Require exact, reachable Git tag names even for that fallback.
+  const ancestors = new Set(overrides.size ? gitLines(gitCwd,
+    ["tag", "--list", "--no-column", "--merged", "HEAD", "--format=%(refname:lstrip=2)"]) : []);
   const windows = new Map(tags.map(window => [normalizeReleaseHeadingKey(window.heading), window]));
+  for (const key of overrides.keys()) {
+    if (!windows.has(key)) throw new InvalidSectionOverrideError(`No release tag for overridden version ${key}.`);
+  }
   const selected = new Map<string, T>();
-  for (const key of keys) {
+  const requested = new Set(keys);
+  // Validate every declaration even on a bounded write. Only requested
+  // sections contribute output or receipts.
+  for (const key of new Set([...requested, ...overrides.keys()])) {
     const own = windows.get(key);
     if (own === undefined) continue;
-    const ownName = short(own.releaseTag!);
-    const copy = (tag: string): T | undefined => {
-      const block = document(`refs/tags/${tag}`).get(key);
-      return block !== undefined && usable(block) && publishes(tag) ? block : undefined;
+    const ownName = shortTag(own.releaseTag!);
+    const copy = (tag: string, windowTag = tag): T | undefined => {
+      const blocks = document(`refs/tags/${tag}`);
+      const block = blocks.get(key);
+      return block !== undefined && usable(block) && blocks.has(ownKeys.get(windowTag)) ? block : undefined;
     };
     // A tag that no release on the line contains, such as a squash-merged
     // maintenance release, has no ancestry there: releases on the line that
@@ -1356,8 +1436,28 @@ function newestTaggedBlocks<T>(gitCwd: string, tags: readonly ChangelogReleaseWi
       && (reached ? containing(ownName).has(tag) : index < names.indexOf(ownName)));
     const latest = later.find(tag => copy(tag) !== undefined
       && !later.some(other => descends(other, tag) && copy(other) !== undefined));
-    const block = latest === undefined ? document(own.releaseTag!).get(key) : copy(latest);
-    if (block !== undefined) selected.set(key, block);
+    const block = latest === undefined ? document(`refs/tags/${ownName}`).get(key) : copy(latest);
+    const tag = overrides.get(key);
+    if (tag !== undefined) {
+      // Deduplication may have kept another spelling of the same publication.
+      // Only a release identity at the same commit inherits window eligibility.
+      const candidates = [ownName, ...later];
+      const windowTag = ancestors.has(tag) ? candidates.find(candidate => candidate === tag
+        || (normalizeReleaseKey(candidate) === normalizeReleaseKey(tag)
+          && containing(candidate).has(tag) && containing(tag).has(candidate))) : undefined;
+      if (windowTag === undefined || ownKeys.get(windowTag) === UNRELEASED_HEADING_KEY) {
+        throw new InvalidSectionOverrideError(`Override for ${key} requires an eligible release tag at or before HEAD: ${tag}.`);
+      }
+      const restored = copy(tag, windowTag);
+      if (!restored) throw new InvalidSectionOverrideError(`Tag ${tag} does not publish a usable section for ${key}.`);
+      if (!requested.has(key)) continue;
+      // When a former last section now precedes another heading, the writer
+      // supplies a block separator. Only that exact addition is immaterial.
+      const redundant = block?.markdown === restored.markdown || ["\n", "\r\n", "\r"].some(ending =>
+        block?.markdown === restored.markdown + separatorBeforeRelease(restored.markdown, ending));
+      receipts.push({ version: key, tag, redundant });
+      selected.set(key, restored);
+    } else if (block !== undefined) selected.set(key, block);
   }
   return selected;
 }
@@ -1372,7 +1472,9 @@ function composable(block: { markdown: string }): boolean {
 
 /** Select the same published bytes or fresh render for writing and checking. */
 function planTaggedReleases(sections: ChangelogSection[], options: WriteChangelogOptions,
-  renderingVersion: RenderingVersion, checking: boolean): TaggedReleasePlan {
+  renderingVersion: RenderingVersion, checking: boolean,
+  overrides = sectionOverrides(options, renderingVersion)): TaggedReleasePlan {
+  const receipts: PublishedSectionOverride[] = [];
   const { releasedSections, inheritedReferences: trackInheritedReferences } = RENDERING_PROFILES[renderingVersion];
   const taggedFirst = releasedSections !== "inherited";
   const verifyTagged = taggedFirst || checking;
@@ -1394,6 +1496,9 @@ function planTaggedReleases(sections: ChangelogSection[], options: WriteChangelo
   const planned = limitSections(sections, options);
   const published = new Map<string, PublishedChangelogBlock>();
   const gitTagged = tagged.filter(window => !window.trackerMilestone);
+  if (overrides.size && !gitTagged.length) {
+    throw new InvalidSectionOverrideError("Published section overrides require release tags.");
+  }
   if (options.gitCwd && gitTagged.length) {
     const keys = new Set(headings.keys());
     const path = options.changelogPath;
@@ -1426,10 +1531,14 @@ function planTaggedReleases(sections: ChangelogSection[], options: WriteChangelo
     // records it as first shipped, and older tags with no notes can still
     // recover it from the inherited file.
     const base = new Map(committed(committedChangelogBase(options.gitCwd)).map(block => [block.key, block]));
+    // A single-release export still needs the ordinary candidate line for
+    // its configured section. It never expands the set of output headings.
+    const candidates = overrides.size && !isInReleaseWindowMode(options)
+      ? resolveReleaseTagWindows({ cwd: options.gitCwd, includeUnreleased: false, includeOrphaned: true }) : gitTagged;
     const newest = releasedSections === "newest-tag"
-      ? newestTaggedBlocks(options.gitCwd, gitTagged, planned.map(({ heading }) => normalizeReleaseHeadingKey(heading)),
+      ? newestTaggedBlocks(options.gitCwd, candidates, planned.map(({ heading }) => normalizeReleaseHeadingKey(heading)),
         revision => firstBlockByKey(committed(revision, true)),
-        block => (block.key === oldestKey && terminal.has(block)) || composable(block))
+        block => (block.key === oldestKey && terminal.has(block)) || composable(block), overrides, receipts)
       : undefined;
     const taggedByKey = new Map(gitTagged.map(window => [normalizeReleaseHeadingKey(window.heading), window]));
     for (const { heading } of planned) {
@@ -1453,14 +1562,20 @@ function planTaggedReleases(sections: ChangelogSection[], options: WriteChangelo
       if (headings.has(key) && !rendered.has(key) && !published.has(key)) omittedKeys.add(key);
     }
   }
-  return { published, headings, omittedKeys };
+  return { published, headings, omittedKeys, overrides: receipts };
 }
 
 /** Render a standalone export with the same published release bytes as a file write. */
 export function createChangelogExport(options: GenerateChangelogOptions): GeneratedChangelog {
-  const generated = createChangelog(options);
-  const planned = planChangelogMerge(undefined, generated, options, RENDERING_VERSION, false);
-  return { ...generated, markdown: planned.markdown };
+  return exportPublishedSections(options, renderTrackerChangelog(options));
+}
+
+/** Merge a fresh projection with its selected tagged sections for standalone output. */
+function exportPublishedSections(options: GenerateChangelogOptions, generated: GeneratedChangelog,
+  overrides?: ReadonlyMap<string, string>): GeneratedChangelog {
+  const planned = planChangelogMerge(undefined, generated, options, RENDERING_VERSION, false, overrides);
+  return { ...generated, markdown: planned.markdown,
+    ...(planned.publishedSectionOverrides && { publishedSectionOverrides: planned.publishedSectionOverrides }) };
 }
 
 /** Confirm the intended rendered releases survived the plan, including when
@@ -1511,7 +1626,7 @@ function localChangelog(path: string): string | undefined {
 
 /** Test whether normal regeneration can produce the expected check output. */
 export function regenerationClearsCheck(existing: string, expected: string, options: WriteChangelogOptions): boolean {
-  const generated = createChangelog(options);
+  const generated = renderTrackerChangelog(options);
   const source = stagedChangelogSource(options, resolve(options.output ?? "CHANGELOG.md"));
   const { bom, markdown } = splitChangelogBom(source ? localChangelog(source) : existing);
   const write = planChangelogMerge(markdown, generated, options, RENDERING_VERSION, false);
@@ -1526,7 +1641,7 @@ export function regenerationClearsCheck(existing: string, expected: string, opti
  * checks also compare selected note bodies without tag evidence. */
 export function writeChangelog(options: WriteChangelogOptions, renderingVersion: RenderingVersion = RENDERING_VERSION): WriteChangelogResult {
   const output = resolve(options.output ?? "CHANGELOG.md");
-  const generated = createChangelog(options, undefined, renderingVersion);
+  const generated = renderTrackerChangelog(options, undefined, renderingVersion);
   const destination = localChangelog(output);
   const source = stagedChangelogSource(options, output);
   const baseline = source ? localChangelog(source) : destination;
@@ -1551,6 +1666,7 @@ export function writeChangelog(options: WriteChangelogOptions, renderingVersion:
     markdown,
     action,
     changed: changed && !pendingOnly,
+    ...(merged.publishedSectionOverrides && { publishedSectionOverrides: merged.publishedSectionOverrides }),
     ...(merged.referenceDrift && { referenceDrift: merged.referenceDrift }),
     ...(pendingOnly ? { classification: "pending_only" } as const : {}),
     ...(pendingOnly && pendingOnly.preparedChanged ? {
@@ -2482,6 +2598,7 @@ function updateChangelogBlocks(
   checkUnpublishedPrepend: boolean,
 ): MergeChangelogResult {
   const { published: publishedBlocks, headings, omittedKeys } = releases;
+  const overridden = new Set(releases.overrides.map(entry => entry.version));
   const ending = existing.match(/\r\n|[\n\r]/u)?.[0] ?? "\n";
   const withFileEnding = (markdown: string): string => markdown.replace(/\r\n|[\n\r]/gu, ending);
   const incoming = changelogBlocks(generated, version, configuredTitleEnd(generated, title, version)).filter(section => section.key !== undefined);
@@ -2558,14 +2675,13 @@ function updateChangelogBlocks(
 
   const parts = [preamble];
   const planned = new Map<number, { heading: string; offset: number }>();
-  const retainedSet = new Set(retained);
   let action: MergeChangelogResult["action"] = mode === "prepend" && !omittedPending
     && retained.length === previous.length ? "inserted" : "replaced";
   const incomingByKey = new Map(incoming.map(section => [section.key, section]));
   const actualTargets = headings.size ? releaseReferenceTargets(existing, previous) : undefined;
   const generatedTargets = actualTargets && releaseReferenceTargets(generated, incoming);
   const referenceDrift: string[] = [];
-  const trailingAppendix = previous.findIndex(section => section.key === undefined);
+  const verifyRestoredLinks = mode === "prepend" && overridden.size > 0;
   let index = 0;
   /** Attach one new block and its separator while keeping preceding parts intact. */
   const insert = (hasNext: boolean): void => {
@@ -2583,11 +2699,10 @@ function updateChangelogBlocks(
         + ending.repeat(hasNext ? 2 : 1));
     }
   };
-  for (const [position, section] of previous.entries()) {
-    if (position === trailingAppendix) {
+  for (const [position, section] of retained.entries()) {
+    if (section.key === undefined) {
       while (index < additions.length) insert(true);
     }
-    if (!retainedSet.has(section)) continue;
     if (section.key !== undefined) {
       while (index < additions.length && precedes(additions[index]!.key!, section.key)) insert(true);
     }
@@ -2609,22 +2724,28 @@ function updateChangelogBlocks(
     const expectedBody = trimMarkdownBlankLinesAtEnd(expected.markdown.slice(headingLength));
     const bodyMatches = sameChangelogText(trimMarkdownBlankLinesAtEnd(body), expectedBody);
     planned.set(parts.length, { heading: headingMatches ? section.heading : expected.heading, offset: 0 });
+    const hasNext = position + 1 < retained.length || index < additions.length;
+    const taggedBytes = published?.fromTag
+      ? expected.markdown + (hasNext ? separatorBeforeRelease(expected.markdown, ending) : "") : undefined;
     if (headingMatches && bodyMatches) {
       // Compare the effective preamble against the chosen committed document
       // or, when using tracker notes, against the fresh render.
       const expectedTargets = published ? published.referenceTargets : generatedTargets?.get(expected.index);
-      if (tagged && (expectedTargets || !published)
+      if (tagged && !(verifyRestoredLinks && overridden.has(section.key!)) && (expectedTargets || !published)
         && preambleReferenceChanged(actualTargets!.get(section.index), expectedTargets)) referenceDrift.push(section.heading);
-      parts.push(section.markdown);
-    } else {
-      action = "replaced";
-      const hasNext = section.end !== existing.length || index < additions.length;
-      if (published?.fromTag) {
-        parts.push(expected.markdown + (hasNext ? separatorBeforeRelease(expected.markdown, ending) : ""));
-      } else {
-        const heading = headingMatches ? existingHeading : withFileEnding(generatedHeading);
-        parts.push(heading + (bodyMatches ? body : withFileEnding(expectedBody) + ending.repeat(hasNext ? 2 : 1)));
+      // An explicit restoration also owns the original line endings and
+      // trailing bytes, even if a normalized check would accept this edit.
+      if (!overridden.has(section.key!) || section.markdown === taggedBytes) {
+        parts.push(section.markdown);
+        continue;
       }
+    }
+    action = "replaced";
+    if (taggedBytes !== undefined) {
+      parts.push(taggedBytes);
+    } else {
+      const heading = headingMatches ? existingHeading : withFileEnding(generatedHeading);
+      parts.push(heading + (bodyMatches ? body : withFileEnding(expectedBody) + ending.repeat(hasNext ? 2 : 1)));
     }
   }
   if (index < additions.length) {
@@ -2647,6 +2768,18 @@ function updateChangelogBlocks(
       throw hiddenReleaseHeading(release.heading);
     }
     offset += text.length;
+  }
+  if (verifyRestoredLinks) {
+    // The preamble can shadow a newly inserted or replaced tag block. Compare
+    // the assembled output so the first operation reports the effective links.
+    const blocks = changelogBlocks(markdown, version, preamble.length, knownKeys);
+    const targets = releaseReferenceTargets(markdown, blocks);
+    for (const block of blocks) {
+      if (block.key !== undefined && overridden.has(block.key)
+        && preambleReferenceChanged(targets.get(block.index), publishedBlocks.get(block.key)!.referenceTargets)) {
+        referenceDrift.push(block.heading);
+      }
+    }
   }
   const changed = markdown !== existing || referenceDrift.length > 0;
   return { markdown, changed, action: changed ? action : "unchanged",
