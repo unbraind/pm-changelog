@@ -1104,15 +1104,15 @@ function firstBlockByKey(blocks) {
 }
 /** Select each released section from the latest release tag that contains the
  * section's own tag and holds a usable copy, so a correction that any later
- * release published survives (#472). Ancestry orders the candidates, because
- * tags that share a commit time can come in either window order: a candidate
- * comes after every other candidate that descends from it, and window order
- * decides only between candidates where neither descends from the other, so
- * other tags never change the choice. The own tag is last; an earlier
- * release or a diverged tag never contains it. A later copy must also pass
- * `usable`, while the own tag's copy is taken as its release published it. An
- * empty later copy is a correction too: a later release can empty a section
- * whose entries moved. Each listing and file is read once. */
+ * release published survives (#472). Ancestry decides, because tags that share
+ * a commit time can come in either window order: the choice is the first
+ * usable copy in window order that no other usable copy descends from, so a
+ * tag without a usable copy, or any tag outside the windows, never changes
+ * it. The own tag is the fallback; an earlier release or a diverged tag never
+ * contains it. A later copy must also pass `usable`, while the own tag's copy
+ * is taken as its release published it. An empty later copy is a correction
+ * too: a later release can empty a section whose entries moved. Each listing
+ * and file is read once. */
 function newestTaggedBlocks(gitCwd, tags, keys, read, usable) {
     const documents = new Map();
     const listings = new Map();
@@ -1130,27 +1130,22 @@ function newestTaggedBlocks(gitCwd, tags, keys, read, usable) {
         if (own === undefined)
             continue;
         const ownTag = tags[own].releaseTag;
-        const later = tags.flatMap((window, index) => index !== own && containing(ownTag).has(window.releaseTag) ? [window.releaseTag] : []);
-        // Repeatedly take the first candidate in window order that no remaining candidate descends from.
-        const waiting = new Map(later.map(tag => [tag, later.filter(other => descends(other, tag)).length]));
-        const ordered = [];
-        while (waiting.size) {
-            const next = [...waiting.keys()].find(tag => waiting.get(tag) === 0);
-            waiting.delete(next);
-            ordered.push(next);
-            for (const tag of waiting.keys())
-                if (descends(next, tag))
-                    waiting.set(tag, waiting.get(tag) - 1);
-        }
-        for (const candidate of [...ordered, ownTag]) {
-            if (!documents.has(candidate))
-                documents.set(candidate, read(candidate));
-            const block = documents.get(candidate).get(key);
-            if (block !== undefined && (candidate === ownTag || usable(block))) {
-                selected.set(key, block);
-                break;
-            }
-        }
+        // Each later release tag once, in window order, when it contains the own tag.
+        const later = [...new Set(tags.map(window => window.releaseTag))]
+            .filter(tag => tag !== ownTag && containing(ownTag).has(tag));
+        /** A tag's copy of this section, read through the tag ref so a branch of the same name cannot answer. */
+        const copy = (tag) => {
+            if (!documents.has(tag))
+                documents.set(tag, read(`refs/tags/${tag}`));
+            const block = documents.get(tag).get(key);
+            return block !== undefined && (tag === ownTag || usable(block)) ? block : undefined;
+        };
+        // The first usable copy in window order that no other usable copy descends from.
+        const latest = later.find(tag => copy(tag) !== undefined
+            && !later.some(other => descends(other, tag) && copy(other) !== undefined));
+        const block = copy(latest ?? ownTag);
+        if (block !== undefined)
+            selected.set(key, block);
     }
     return selected;
 }

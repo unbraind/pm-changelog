@@ -372,10 +372,11 @@ section's own tag and whose committed changelog holds a usable copy, then from
 the section's own tag. A later tag records the latest published copy of every
 older section, so a correction that a later release shipped is kept, while an
 edit made on the branch after the newest tag is replaced. Ancestry, not commit
-time, orders the later tags: a tag is tried after every tag that descends from
-it, and window order decides only between tags on diverged branches. Tags that
-share a commit time are therefore ranked correctly, and other tags never change
-the choice. A tag that does not contain the own tag, such as an earlier
+time, decides: the choice is the first usable copy in window order that no
+other usable copy descends from, so window order matters only between diverged
+branches. Tags that share a commit time are therefore ranked correctly, and a
+tag without a usable copy, or a tag outside the release windows, never changes
+the choice. Copies are read through their tag refs. A tag that does not contain the own tag, such as an earlier
 release or a diverged tag, never supplies the section. A later copy that a
 release published empty is kept, because a later release can move a section's
 entries elsewhere. A later copy is skipped when it ends inside an open code

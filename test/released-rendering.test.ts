@@ -619,6 +619,56 @@ test("tags beside a diverged release never let its stale sibling supply a sectio
   }
 });
 
+test("a later tag without the section does not hand a correction to a stale sibling branch (#472)", async (t) => {
+  const f = await threeReleases(t, pmRoot =>
+    close(pmRoot, "recorded-late", "Ship the late-recorded fix", "2026-11-17T09:00:00Z", { release: OLDEST_RELEASE }));
+  const { output, git, commit } = f;
+  const corrected = FIRST + "- Ship the late-recorded fix (recorded-late)\n";
+  writeFileSync(output, TITLE + SECOND + "\n" + corrected);
+  commit(CUT, true);
+  git("tag", "--no-sign", `v${PRIOR_RELEASE}`);
+  // A sibling branch of the oldest release keeps the original copy.
+  git("checkout", "-q", "-b", "side", `v${OLDEST_RELEASE}`);
+  cutNewest(f, TITLE + THIRD + "\n" + FIRST);
+  git("checkout", "-q", "main");
+  // A later release on the corrected branch omits the section; all three share one commit time.
+  writeFileSync(output, TITLE + "## 2026.11.20 - 2026-11-20\n\n- Ship the fourth fix (fourth-shipped)\n\n" + SECOND);
+  commit(CUT, true);
+  git("tag", "--no-sign", "v2026.11.20");
+  git("-c", "commit.gpgsign=false", "merge", "-q", "--no-edit", "-s", "ours", "side");
+  assert.ok((await replacedAfterCut(f)).endsWith("\n" + corrected));
+});
+
+test("duplicated SDK release windows select the same copies (#472)", async (t) => {
+  const f = await threeReleases(t);
+  cutPrior(f);
+  const corrected = FIRST + "- Ship the first fix again (first-shipped)\n";
+  cutNewest(f, TITLE + THIRD + "\n" + SECOND + "\n" + corrected);
+  const options = await afterCutOptions(f);
+  const newest = options.releaseWindows.find(window => window.releaseTag === `v${RELEASE}`)!;
+  writeFileSync(f.output, TITLE + THIRD + "\n" + SECOND + "\n" + FIRST);
+  const once = writeChangelog({ ...options, mode: "replace" }).markdown;
+  assert.ok(once.endsWith("\n" + corrected), once);
+  writeFileSync(f.output, TITLE + THIRD + "\n" + SECOND + "\n" + FIRST);
+  assert.equal(writeChangelog({ ...options, releaseWindows: [newest, ...options.releaseWindows], mode: "replace" }).markdown, once);
+});
+
+test("a later copy is read through its tag even when a branch shares the tag's name (#472)", async (t) => {
+  const f = await threeReleases(t);
+  const { output, git } = f;
+  cutPrior(f);
+  cutNewest(f, TITLE + THIRD + "\n" + SECOND + "\n" + FIRST);
+  // A release tag named like a branch: an unqualified read would find refs/heads/main first.
+  git("tag", "--no-sign", "heads/main");
+  const edited = TITLE + THIRD + "\n" + SECOND + "\n" + FIRST.replace("first fix", "first fix, edited later");
+  writeFileSync(output, edited);
+  const options = await afterCutOptions(f);
+  const releaseWindows = options.releaseWindows.map(window =>
+    window.releaseTag === `v${RELEASE}` ? { ...window, releaseTag: "heads/main" } : window);
+  writeFileSync(output, edited);
+  assert.ok(writeChangelog({ ...options, releaseWindows, mode: "replace" }).markdown.endsWith("\n" + SECOND + "\n" + FIRST));
+});
+
 test("an own-tag copy that ends inside an open fence is still restored as the last section (#472)", async (t) => {
   const f = await threeReleases(t);
   const { output, git, commit } = f;
