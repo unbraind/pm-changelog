@@ -1525,8 +1525,7 @@ test("hosted replay budgets count UTF-8 bytes and JSON escaping across the whole
 test("#476 review oversized override receipts report how many rows were omitted", async t => {
   const f = await fixture(t);
   initGitFixture(f.cwd);
-  const env = fixtureEnvironment();
-  const git = (...args: string[]) => execFileSync("git", args, { cwd: f.cwd, env, stdio: "pipe" });
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: f.cwd, env: fixtureEnvironment(), stdio: "pipe" });
   const commit = () => {
     git("add", "CHANGELOG.md");
     git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.test",
@@ -1580,7 +1579,8 @@ test("#476 review oversized override receipts report how many rows were omitted"
   const host = resolveInstalledPmCommand();
   const result = spawnSync(host.bin, [...host.argsPrefix, "--json", "--path", f.pmRoot,
     "changelog", "generate", "--all-release-tags", "--no-verify-remote-release-tags",
-    "--no-dependency-updates", "--check-pending", "--output=CHANGELOG.md"], { cwd: f.cwd, env, encoding: "utf8" });
+    "--no-dependency-updates", "--check-pending", "--output=CHANGELOG.md"],
+    { cwd: f.cwd, env: fixtureEnvironment(), encoding: "utf8" });
   assert.equal(result.status, 1, result.stderr);
   const error = JSON.parse(result.stdout || result.stderr);
   const details = error.details;
