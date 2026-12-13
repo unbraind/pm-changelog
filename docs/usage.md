@@ -372,12 +372,15 @@ section's own tag and whose committed changelog holds a usable copy, then from
 the section's own tag. A later tag records the latest published copy of every
 older section, so a correction that a later release shipped is kept, while an
 edit made on the branch after the newest tag is replaced. Ancestry, not commit
-time, decides which later tag is latest, so tags that share a commit time are
-ranked correctly. A tag that does not contain the own tag, such as an earlier
+time, orders the later tags: a tag is tried after every tag that descends from
+it, and window order decides only between tags on diverged branches. Tags that
+share a commit time are therefore ranked correctly, and other tags never change
+the choice. A tag that does not contain the own tag, such as an earlier
 release or a diverged tag, never supplies the section. A later copy that a
 release published empty is kept, because a later release can move a section's
 entries elsewhere. A later copy is skipped when it ends inside an open code
-fence, HTML block or comment that would hide the next release heading. A block from a release tag is eligible only when its
+fence, HTML block or comment that would hide the next release heading; the own
+tag's copy is used as its release published it. A block from a release tag is eligible only when its
 reference-style links, images, and footnotes resolve to definitions inside that
 block. The inherited committed section is the next source. Replace mode and standalone exports require that
 section to be self-contained too. Prepend mode keeps the file's preamble and

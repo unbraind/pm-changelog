@@ -433,6 +433,13 @@ function cutPrior(f: Awaited<ReturnType<typeof fixture>>): void {
   f.git("tag", "--no-sign", `v${PRIOR_RELEASE}`);
 }
 
+/** Replace a working file holding the newest and oldest sections after the cut. */
+async function replacedAfterCut(f: Awaited<ReturnType<typeof fixture>>): Promise<string> {
+  const options = await afterCutOptions(f);
+  writeFileSync(f.output, TITLE + THIRD + "\n" + FIRST);
+  return writeChangelog({ ...options, mode: "replace" }).markdown;
+}
+
 /** Cut the newest release with the given changelog file. */
 function cutNewest(f: Awaited<ReturnType<typeof fixture>>, markdown: string): void {
   writeFileSync(f.output, markdown);
@@ -586,6 +593,42 @@ test("a descendant tag's correction outranks an earlier tag that shares its comm
     assert.equal(written.markdown, TITLE + THIRD + "\n" + SECOND + "\n" + corrected, mode);
     assert.equal(writeChangelog({ ...options, mode, checkPending: true }).changed, false, `${mode} converges`);
   }
+});
+
+test("tags beside a diverged release never let its stale sibling supply a section (#472)", async (t) => {
+  for (const beside of ["build tag", "later release"] as const) {
+    const f = await threeReleases(t, pmRoot =>
+      close(pmRoot, "recorded-late", "Ship the late-recorded fix", "2026-11-17T09:00:00Z", { release: OLDEST_RELEASE }));
+    const { output, git, commit } = f;
+    // The prior release branches off the oldest one and keeps its original copy.
+    git("checkout", "-q", "-b", "side");
+    cutPrior(f);
+    git("checkout", "-q", "main");
+    const corrected = FIRST + "- Ship the late-recorded fix (recorded-late)\n";
+    cutNewest(f, TITLE + THIRD + "\n" + corrected);
+    if (beside === "build tag") {
+      git("tag", "--no-sign", "build-42");
+    } else {
+      // A later release that omits the section comes first but cannot supply it.
+      writeFileSync(output, TITLE + "## 2026.11.20 - 2026-11-20\n\n- Ship the fourth fix (fourth-shipped)\n\n" + THIRD);
+      commit("2026-11-20T06:00:00Z", true);
+      git("tag", "--no-sign", "v2026.11.20");
+    }
+    git("-c", "commit.gpgsign=false", "merge", "-q", "--no-edit", "-s", "ours", "side");
+    assert.ok((await replacedAfterCut(f)).endsWith("\n" + corrected), beside);
+  }
+});
+
+test("an own-tag copy that ends inside an open fence is still restored as the last section (#472)", async (t) => {
+  const f = await threeReleases(t);
+  const { output, git, commit } = f;
+  const fenced = OLDEST_HEADING + "\n\n- Ship the first fix (first-shipped)\n\n~~~\nexample\n";
+  writeFileSync(output, TITLE + fenced);
+  git("tag", "-d", `v${OLDEST_RELEASE}`);
+  commit("2026-11-17T12:30:00Z", true);
+  git("tag", "--no-sign", `v${OLDEST_RELEASE}`);
+  cutNewest(f, TITLE + THIRD);
+  assert.ok((await replacedAfterCut(f)).endsWith("\n" + fenced));
 });
 
 test("a later tag that emptied a released section is kept as published (#472)", async (t) => {

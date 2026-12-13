@@ -1104,14 +1104,16 @@ function firstBlockByKey(blocks) {
 }
 /** Select each released section from the latest release tag that contains the
  * section's own tag and holds a usable copy, so a correction that any later
- * release published survives (#472). Ancestry ranks the candidates, because
- * tags that share a commit time can come in either window order: a descendant
- * is contained by fewer tags than its ancestors, and window order only breaks
- * ties between diverged tags. The own tag is last; an earlier release or a
- * diverged tag never contains it. An empty later copy is a correction too: a
- * later release can empty a section whose entries moved. Each listing and file
- * is read once. */
-function newestTaggedBlocks(gitCwd, tags, keys, read) {
+ * release published survives (#472). Ancestry orders the candidates, because
+ * tags that share a commit time can come in either window order: a candidate
+ * comes after every other candidate that descends from it, and window order
+ * decides only between candidates where neither descends from the other, so
+ * other tags never change the choice. The own tag is last; an earlier
+ * release or a diverged tag never contains it. A later copy must also pass
+ * `usable`, while the own tag's copy is taken as its release published it. An
+ * empty later copy is a correction too: a later release can empty a section
+ * whose entries moved. Each listing and file is read once. */
+function newestTaggedBlocks(gitCwd, tags, keys, read, usable) {
     const documents = new Map();
     const listings = new Map();
     const containing = (tag) => {
@@ -1119,6 +1121,8 @@ function newestTaggedBlocks(gitCwd, tags, keys, read) {
             listings.set(tag, tagsContaining(gitCwd, tag));
         return listings.get(tag);
     };
+    // Tags at the same commit contain each other; neither descends from the other.
+    const descends = (tag, from) => tag !== from && containing(from).has(tag) && !containing(tag).has(from);
     const ownIndex = new Map(tags.map((window, index) => [normalizeReleaseHeadingKey(window.heading), index]));
     const selected = new Map();
     for (const key of keys) {
@@ -1126,13 +1130,23 @@ function newestTaggedBlocks(gitCwd, tags, keys, read) {
         if (own === undefined)
             continue;
         const ownTag = tags[own].releaseTag;
-        const later = tags.flatMap((window, index) => index !== own && containing(ownTag).has(window.releaseTag) ? [{ tag: window.releaseTag, index }] : []);
-        later.sort((a, b) => containing(a.tag).size - containing(b.tag).size || a.index - b.index);
-        for (const candidate of [...later.map(({ tag }) => tag), ownTag]) {
+        const later = tags.flatMap((window, index) => index !== own && containing(ownTag).has(window.releaseTag) ? [window.releaseTag] : []);
+        // Repeatedly take the first candidate in window order that no remaining candidate descends from.
+        const waiting = new Map(later.map(tag => [tag, later.filter(other => descends(other, tag)).length]));
+        const ordered = [];
+        while (waiting.size) {
+            const next = [...waiting.keys()].find(tag => waiting.get(tag) === 0);
+            waiting.delete(next);
+            ordered.push(next);
+            for (const tag of waiting.keys())
+                if (descends(next, tag))
+                    waiting.set(tag, waiting.get(tag) - 1);
+        }
+        for (const candidate of [...ordered, ownTag]) {
             if (!documents.has(candidate))
                 documents.set(candidate, read(candidate));
             const block = documents.get(candidate).get(key);
-            if (block !== undefined) {
+            if (block !== undefined && (candidate === ownTag || usable(block))) {
                 selected.set(key, block);
                 break;
             }
@@ -1195,7 +1209,7 @@ function planTaggedReleases(sections, options, renderingVersion, checking) {
         // recover it from the inherited file.
         const base = new Map(committed(committedChangelogBase(options.gitCwd)).map(block => [block.key, block]));
         const newest = releasedSections === "newest-tag"
-            ? newestTaggedBlocks(options.gitCwd, gitTagged, planned.map(({ heading }) => normalizeReleaseHeadingKey(heading)), revision => firstBlockByKey(committed(revision, true).filter(composable)))
+            ? newestTaggedBlocks(options.gitCwd, gitTagged, planned.map(({ heading }) => normalizeReleaseHeadingKey(heading)), revision => firstBlockByKey(committed(revision, true)), composable)
             : undefined;
         const taggedByKey = new Map(gitTagged.map(window => [normalizeReleaseHeadingKey(window.heading), window]));
         for (const { heading } of planned) {
