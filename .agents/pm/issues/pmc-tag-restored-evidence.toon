@@ -1,0 +1,18 @@
+id: pmc-tag-restored-evidence
+title: Count tag-restored released sections as publication evidence for release membership and late closures
+description: "Since #472, a released section can be restored from a later release tag's copy. Release membership (the git carry-forward into Unreleased) and late-recorded closure evidence still read only the working changelog and HEAD. When a tag's copy lists an item that the tag's own tracker had not recorded as closed, or a release has no published section and is rendered fresh, the item can be listed both in the restored section and in Unreleased or the reconstructed release. PR 473 round 2 tried feeding the restored sections into that evidence and reverted it: matching by id hid reopened work, write and check could disagree, the retained rendering profiles stopped reproducing their output, SDK calls without changelogPath were not covered, reference-style links evaded detection, and explicitly bounded releases consulted later tags."
+type: Issue
+status: open
+priority: 3
+tags: []
+created_at: "2026-12-13T05:28:31.094Z"
+updated_at: "2026-12-13T05:28:31.094Z"
+author: codex
+acceptance_criteria: "Evidence from tag-restored sections matches the completion occurrence, not only the item id; write and check agree; each retained rendering profile still reproduces its own output; bounded releases ignore tags outside their bounds; a real-Git test covers a tag copy that lists an item its tracker had not closed"
+risk: low
+confidence: medium
+severity: low
+component: generator
+dependencies[1]{id,kind,created_at,author,source_kind,author_source}:
+  pmc-released-corrections-472,discovered_from,"2026-12-13T05:28:31.094Z",codex,"cli:create:dep",detected
+body: ""

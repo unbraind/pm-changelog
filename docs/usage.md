@@ -367,11 +367,14 @@ without a Git repository must omit `--all-release-tags` and use tracker-only
 generation or `--milestones`.
 
 Full file writes, checks, and previews use the same release selection. A
-released section comes first from the newest release tag whose committed
-changelog holds it, then from the section's own tag. The newest tag records the
-latest published copy of every older section, so a correction that a later
-release shipped is kept, while an edit made on the branch after the newest tag
-is replaced. A block from a release tag is eligible only when its
+released section comes first from the newest release tag that contains the
+section's own tag and whose committed changelog holds a usable copy, then from
+the section's own tag. A later tag records the latest published copy of every
+older section, so a correction that a later release shipped is kept, while an
+edit made on the branch after the newest tag is replaced. A tag that does not
+contain the own tag, such as an earlier release with the same commit time or a
+diverged tag, never supplies the section. A copy that ends inside an open code
+fence is skipped, because it would hide the next release heading. A block from a release tag is eligible only when its
 reference-style links, images, and footnotes resolve to definitions inside that
 block. The inherited committed section is the next source. Replace mode and standalone exports require that
 section to be self-contained too. Prepend mode keeps the file's preamble and

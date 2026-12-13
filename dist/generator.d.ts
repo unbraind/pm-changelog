@@ -351,7 +351,7 @@ interface MarkdownHeadingMatch {
 export declare function findMarkdownHeadings(markdown: string, marker: "#" | "##" | "both", renderingVersion?: RenderingVersion): MarkdownHeadingMatch[];
 /** Find the latest released occurrence of each item mentioned in release
  * bullets. Tag or milestone cutoffs take precedence over a display date. */
-export declare function publishedChangelogItems(options: GenerateChangelogOptions, windows?: readonly ChangelogReleaseWindow[], tagsOnly?: boolean): {
+export declare function publishedChangelogItems(options: GenerateChangelogOptions, windows?: readonly ChangelogReleaseWindow[]): {
     items: ReadonlyMap<PmItem, number>;
     newestDate: string | undefined;
 };

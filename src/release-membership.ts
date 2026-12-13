@@ -132,13 +132,6 @@ async function resolveGitReleaseEvidence(
   const trackerPath = relative(cwd, realpathSync(pmRoot)).split(sep).join("/");
   const trackerPrefix = trackerPath ? `${trackerPath}/` : "";
   const sections = sourceReleaseSections({ ...options, releaseMembership: undefined });
-  let restored: ReadonlySet<string | undefined> | undefined;
-  /** A release tag that published an item in a released section records where
-   * it shipped; carrying it forward as well would list it twice (#472). */
-  const carried = (items: readonly PmItem[]): PmItem[] => {
-    restored ??= new Set([...publishedChangelogItems(options, windows, true).items.keys()].map((item) => item.id));
-    return items.filter((item) => !restored!.has(item.id));
-  };
   let pending: PmItem[] = [];
   for (const window of [...windows].reverse()) {
     const original = sections.find((section) => section.heading === window.heading)!.items;
@@ -146,7 +139,7 @@ async function resolveGitReleaseEvidence(
       item.id && !item.release?.trim() && !String(item.metadata?.release ?? "").trim())];
     if (candidates.length === 0 && (!preserveHistory || currentItems.size === 0)) continue;
     if (!window.releaseTag || !window.until) {
-      for (const item of carried(pending)) assignments.set(item.id!, window.heading);
+      for (const item of pending) assignments.set(item.id!, window.heading);
       pending = [];
       continue;
     }
@@ -226,7 +219,7 @@ async function resolveGitReleaseEvidence(
   }
   // An explicit includeUnreleased:false window list must not re-date work into
   // an older release when no containing tag exists.
-  for (const item of carried(pending)) assignments.set(item.id!, null);
+  for (const item of pending) assignments.set(item.id!, null);
   result.items.push(...historical);
   return result;
 }

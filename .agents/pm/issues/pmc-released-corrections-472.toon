@@ -2,11 +2,13 @@ id: pmc-released-corrections-472
 title: Keep corrections that later release tags published for older changelog sections
 description: "Since 2026.12.12 (#453, the fix for #451), replace-mode generation with --all-release-tags copies every released section from its own release tag. Corrections that a later release published for an older section are discarded, and an item those corrections moved into an older section is listed in no section. On pm-cli's tracker at the v2026.12.12 cut, 2026.12.11 reproduces the committed changelog byte for byte (3026 item links); 2026.12.12 writes 2354 and drops 686 links across 32 sections, with no warning, and --check accepts the result."
 type: Issue
-status: in_progress
+status: closed
 priority: 1
 tags[1]: "gh:unbraind/pm-changelog#472"
 created_at: "2026-12-13T03:25:16.529Z"
-updated_at: "2026-12-13T04:19:12.431Z"
+updated_at: "2026-12-13T05:28:59.791Z"
+closed_at: "2026-12-13T05:28:59.776Z"
+completed_at: "2026-12-13T05:28:59.776Z"
 author: codex
 estimated_minutes: 120
 acceptance_criteria: "A released section comes from the newest release tag whose committed changelog holds a usable copy, then from its own tag, then from the inherited file; A real-Git test proves a correction published by a later tag is kept in both modes, a later branch edit is still replaced, write and check agree, and the retained 2026.12.12-1 profile still reproduces the old output for drift diagnostics; pm-cli's tracker at the v2026.12.12 cut regenerates byte-identical to its committed changelog and its --check exits 0"
@@ -14,11 +16,14 @@ risk: medium
 confidence: high
 severity: high
 repro_steps: "In unbraind/pm-cli at the v2026.12.12 cut with all tags, run its changelog:pm script (changelog generate --mode replace --all-release-tags --status closed --exclude-tag changelog-exclude) with pm-changelog 2026.12.11 and with 2026.12.12, each from the committed CHANGELOG.md, and compare the item links."
+resolution: Implemented in PR 473 (fixes #472).
 expected_result: Every link of the committed changelog remains; released sections keep the bytes the newest release tag published; write and check agree.
-actual_result: "2026.12.12 drops 686 links: whole sections revert to tag-time prose and entries such as pm-wv47pf and pm-r8yytk appear nowhere."
+actual_result: "On pm-cli's tracker at the v2026.12.12 cut, the build regenerates CHANGELOG.md byte-identical to the committed file (3026 item links) and --check exits 0. On pm-cli's open PR branch it gives the committed links plus three Unreleased items, none missing, and --check exits 0. Coverage 100% lines, branches and functions; seven real-Git regressions, each failing on an earlier generator."
 component: generator
 dependencies[1]{id,kind,created_at,author,source_kind,author_source}:
   pmc-released-rendering-451,related,"2026-12-13T03:25:16.529Z",codex,"cli:create:dep",detected
-comments[1]{created_at,author,text}:
+comments[2]{created_at,author,text}:
   "2026-12-13T04:19:12.431Z",codex,"Review round 1 (Codex gpt-6.3-astra and Greptile on PR 473). Fixed, with real-Git regressions that fail on the first commit's generator: (1) a newest tag without a usable copy skipped an intermediate tag's correction, so candidates now run newest first; (3) a candidate must contain the section's own tag (git tag --merged), so an earlier release sharing the commit time or a diverged tag is never a source; (5) the first copy of a repeated heading is kept, as the old find() did; (6) a restored copy that ended its tag's file without a line break gets its separator before the next section. (2) Late-closure and git-membership evidence now include the tag-restored sections: publishedChangelogItems reads them, and the carry-forward no longer moves an item that a release tag published in a released section into Unreleased, which removes the duplicate. Not changed: (4) two released sections defining the same reference label differently already collide under own-tag selection, and the fleet scan recorded on pmc-released-rendering-451 found no reference definitions. pm-cli check: main byte-identical (3026 links, --check 0); the PR branch gives 3029 links with the same 26 repeats, none missing, --check 0."
+  "2026-12-13T05:28:49.013Z",codex,"Review round 2 (Codex gpt-6.3-astra, Greptile, CodeRabbit on PR 473). Fixed, with real-Git regressions that fail on the round-2 generator: tags that share the release's commit time can come in either window order, so every tag that contains the own tag is a candidate before the own tag; a newer copy that ends inside an open code fence is skipped, because it would hide the next release heading; tag listings pass --no-column (also the two in release-context.ts), so column.tag=always cannot join names. Reverted under the stopping rule in the PR: the round-2 publication evidence (the restored sections fed into late-closure evidence and the git carry-forward). It matched by item id and interacted with reopened work, write/check agreement, the retained profiles, SDK calls without a path, reference-style links and bounded releases. Tracked as pmc-tag-restored-evidence."
+close_reason: "Delivered by PR 473: a released section comes from the newest release tag that contains its own tag and holds a usable copy, then from its own tag, then from the inherited file (rendering contract 2026.12.13-1)."
 body: ""
