@@ -173,11 +173,15 @@ jobs:
       # One full gate per job: two sequential slow-pool gates exceed 120 minutes.
       - name: Full npm release gate
         if: matrix.package-manager == 'npm'
-        run: npm run release:check
+        uses: unbraind/pm-ops/.github/actions/release-gate@601ada0ad65556fd0ae4d74d71f5cc43d84f9d35 # pm-ops main #466
+        with:
+          command: npm run release:check
 
       - name: Full Bun release gate
         if: matrix.package-manager == 'bun'
-        run: bun run release:check
+        uses: unbraind/pm-ops/.github/actions/release-gate@601ada0ad65556fd0ae4d74d71f5cc43d84f9d35 # pm-ops main #466
+        with:
+          command: bun run release:check
 
       - name: Verify Bun can install the package graph
         if: matrix.package-manager == 'bun'

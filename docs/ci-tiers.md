@@ -53,6 +53,20 @@ combinations without copying the pilot's longer sequential-job exception.
 self-hosted pool queues normally; only `PM_LOCAL_DEEP=off` selects hosted Ubuntu.
 Changing the variable affects newly queued jobs, not existing queued jobs.
 
+Quick runs `npm run release:check` on Node 26. Deep runs
+`npm run release:check` and `bun run release:check` in their respective matrix
+legs. Every gate runs after Node setup through the SHA-pinned pm-ops
+`release-gate` composite action. Each invocation gets its own temp directory
+and npm and Bun caches. The action reclaims them on success and failure,
+logs a bounded byte and inode summary, and preserves the gate status and
+the checkout's build and coverage files.
+
+To verify cleanup with disposable npm and Bun packages, run
+`node test/ci-release-gate.proof.ts <release-gate-directory>` with Bash, Node,
+npm, Bun, and GNU coreutils available. Supply the action directory from the
+pm-ops commit pinned in the workflows. The proof exercises all three gate
+steps at exit 0 and 42.
+
 `test/support/depth.ts` uses the pilot's helper: quick is one tenth rounded up,
 with a floor of 25 capped by the full count; unset, full and unknown values retain
 full depth. Each quick corpus uses the same initial seeds, PRNG and assertions.

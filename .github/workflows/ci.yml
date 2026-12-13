@@ -129,7 +129,9 @@ jobs:
 
       - name: Quick npm release gate
         if: steps.changes.outputs.code == 'true' && matrix.node-version == 26
-        run: npm run release:check
+        uses: unbraind/pm-ops/.github/actions/release-gate@601ada0ad65556fd0ae4d74d71f5cc43d84f9d35 # pm-ops main #466
+        with:
+          command: npm run release:check
 
       - name: Committed dist matches a fresh build
         if: steps.changes.outputs.code == 'true' && matrix.node-version == 26
