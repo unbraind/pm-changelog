@@ -41,7 +41,7 @@ import {
   resolveReleaseTagWindowResolution,
 } from "./release-context.ts";
 import { resolveGitReleaseHistory, resolveLateRecordedClosures } from "./release-membership.ts";
-import type { ChangelogEntryFrom, ChangelogGroupBy, ChangelogItemRefStyle, ChangelogSectionBy, GenerateChangelogOptions, PmItem } from "./types.ts";
+import type { ChangelogEntryFrom, ChangelogGroupBy, ChangelogItemRefStyle, ChangelogSectionBy, GenerateChangelogOptions, PmItem, PublishedSectionOverride } from "./types.ts";
 
 /** Flags with the same spelling and help in generate and export. */
 const releaseContextFlags = [
@@ -146,6 +146,32 @@ function compactHostedDriftDetail(title: string, explanation: string,
   action: Pick<HostedDriftPayload, "required" | "verification_errors" | "details">, json?: boolean): string {
   const detail = `${title}\n${explanation}`;
   return hostedDriftPayloadFits({ ...action, title, detail }, json) ? detail : `Changelog is out of date.\n${explanation}`;
+}
+
+/** Preserve the selection after dropping replay fields. Bound the full
+ * structured payload and include an explicit count for any omitted rows. */
+function compactPublishedSectionDetails(
+  payload: Omit<HostedDriftPayload, "details"> & { details: NonNullable<PmCliError["context"]["details"]> },
+  selection: readonly PublishedSectionOverride[],
+): NonNullable<PmCliError["context"]["details"]> {
+  const full = { ...payload.details, published_section_overrides: [...selection] };
+  if (hostedDriftPayloadFits({ ...payload, details: full }, true)) return full;
+  // Give the override rows the details budget. The error message already
+  // summarizes drift, so samples need not compete with the receipt.
+  const { drift: _drift, ...rendering } = payload.details;
+  const prefix: PublishedSectionOverride[] = [];
+  const partial = { ...rendering, drift_omitted: true, published_section_overrides: prefix,
+    published_section_overrides_omitted_count: selection.length };
+  for (const entry of selection) {
+    prefix.push(entry);
+    partial.published_section_overrides_omitted_count--;
+    if (!hostedDriftPayloadFits({ ...payload, details: partial }, true)) {
+      prefix.pop();
+      partial.published_section_overrides_omitted_count++;
+      break;
+    }
+  }
+  return partial;
 }
 
 /** A bounded action for invocations that do not fit as an exact replay. */
@@ -595,8 +621,9 @@ export default defineExtension({
           const json = ctx.global.json || ctx.global.outputFormat === "json";
           const structured = json || ctx.global.outputFormat;
           const fullDetails = structured ? { ...hostedDriftReceiptDetails(details, guidance), ...receipt } : undefined;
-          const fits = hostedDriftPayloadFits({ title, detail, required: guidance?.command, verification_errors: verificationErrors,
-            details: fullDetails }, json);
+          const selection = result.publishedSectionOverrides;
+          const payload = { title, detail, required: guidance?.command, verification_errors: verificationErrors, details: fullDetails };
+          const fits = hostedDriftPayloadFits(payload, json) && (!structured || !selection || hostedDriftPayloadFits(payload, true));
           const rerunOriginal = !fits && guidance !== undefined && !privateReplay;
           const action = {
             required: rerunOriginal ? RERUN_ORIGINAL_REGENERATION : guidance?.command,
@@ -605,12 +632,15 @@ export default defineExtension({
           // A withheld replay stays atomic: the structured receipt drops every
           // regeneration field with it instead of leaking the oversized argv.
           const compactManual = !fits && guidance === undefined;
-          const receiptDetails = rerunOriginal || compactManual
-            ? { drift: details.drift, rendering_version: details.rendering_version, previous_rendering_version: details.previous_rendering_version,
-              ...(details.rendering_changed_in ? { rendering_changed_in: details.rendering_changed_in, compared_rendering_version: details.compared_rendering_version } : {}) }
-            : fullDetails;
           const compactRemedy = compactManual ? "\nRemedy: Manual repair required. Review a read-only check preview."
             : rerunOriginal ? "" : remedy;
+          const compactTitle = "Changelog is out of date.";
+          const compactDetails = { drift: details.drift, rendering_version: details.rendering_version, previous_rendering_version: details.previous_rendering_version,
+            ...(details.rendering_changed_in ? { rendering_changed_in: details.rendering_changed_in, compared_rendering_version: details.compared_rendering_version } : {}) };
+          const receiptDetails = fits ? fullDetails : structured && selection
+            ? compactPublishedSectionDetails({ ...action, title: compactTitle,
+              detail: `${compactTitle}\n${driftExplanation}${compactRemedy}`, details: compactDetails }, selection)
+            : compactDetails;
           const message = fits ? detail : compactHostedDriftDetail(title, `${driftExplanation}${compactRemedy}`,
             { ...action, details: receiptDetails }, json);
           // The default text diagnostic stays compact; the structured details

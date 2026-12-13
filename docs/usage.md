@@ -436,7 +436,12 @@ The history file selected by `--history-path` also applies to overrides.
 Writes, checks, Markdown previews and tagged exports share that selection.
 The SDK reports `publishedSectionOverrides` on the result. CLI `--json` and
 pm JSON and TOON receipts use `published_section_overrides`, with `version`,
-`tag` and `redundant` for each selected override. The `--changelog-json`
+`tag` and `redundant` for each selected override. If a check error exceeds the
+host's diagnostic budget after replay guidance is removed, it reports how
+many rows were omitted in `published_section_overrides_omitted_count`.
+When the error drops structured drift samples to make room for the selection,
+`drift_omitted` marks their omission and the error text summarizes the drift.
+The `--changelog-json`
 document includes the source block's `markdown` alongside that metadata.
 Its item records, summaries and claim audits still describe tracker data.
 Tracker-only and milestone generation need no Git history.

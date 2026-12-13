@@ -1406,7 +1406,6 @@ function newestTaggedBlocks<T extends { markdown: string }>(gitCwd: string, tags
   // Each release tag once, in window order, with the key of its own section.
   const ownKeys = new Map(tags.map(window => [shortTag(window.releaseTag!), normalizeReleaseHeadingKey(window.heading)]));
   const names = [...ownKeys.keys()];
-  const publishes = (tag: string): boolean => document(`refs/tags/${tag}`).has(ownKeys.get(tag));
   const line = new Set(firstParentTags(gitCwd).flat());
   // Orphan recovery can supply an own-tag window on a diverged branch.
   // Require exact, reachable Git tag names even for that fallback.
@@ -1424,9 +1423,10 @@ function newestTaggedBlocks<T extends { markdown: string }>(gitCwd: string, tags
     const own = windows.get(key);
     if (own === undefined) continue;
     const ownName = shortTag(own.releaseTag!);
-    const copy = (tag: string): T | undefined => {
-      const block = document(`refs/tags/${tag}`).get(key);
-      return block !== undefined && usable(block) && publishes(tag) ? block : undefined;
+    const copy = (tag: string, windowTag = tag): T | undefined => {
+      const blocks = document(`refs/tags/${tag}`);
+      const block = blocks.get(key);
+      return block !== undefined && usable(block) && blocks.has(ownKeys.get(windowTag)) ? block : undefined;
     };
     // A tag that no release on the line contains, such as a squash-merged
     // maintenance release, has no ancestry there: releases on the line that
@@ -1439,12 +1439,16 @@ function newestTaggedBlocks<T extends { markdown: string }>(gitCwd: string, tags
     const block = latest === undefined ? document(`refs/tags/${ownName}`).get(key) : copy(latest);
     const tag = overrides.get(key);
     if (tag !== undefined) {
-      // Reuse the same candidates and parsed blocks. A declaration is never
-      // a revision expression, a way to include a side branch, or a fallback.
-      if (!ancestors.has(tag) || (tag !== ownName && !later.includes(tag)) || ownKeys.get(tag) === UNRELEASED_HEADING_KEY) {
+      // Deduplication may have kept another spelling of the same publication.
+      // Only a release identity at the same commit inherits window eligibility.
+      const candidates = [ownName, ...later];
+      const windowTag = ancestors.has(tag) ? candidates.find(candidate => candidate === tag
+        || (normalizeReleaseKey(candidate) === normalizeReleaseKey(tag)
+          && containing(candidate).has(tag) && containing(tag).has(candidate))) : undefined;
+      if (windowTag === undefined || ownKeys.get(windowTag) === UNRELEASED_HEADING_KEY) {
         throw new InvalidSectionOverrideError(`Override for ${key} requires an eligible release tag at or before HEAD: ${tag}.`);
       }
-      const restored = copy(tag);
+      const restored = copy(tag, windowTag);
       if (!restored) throw new InvalidSectionOverrideError(`Tag ${tag} does not publish a usable section for ${key}.`);
       if (!requested.has(key)) continue;
       // When a former last section now precedes another heading, the writer
@@ -2671,14 +2675,13 @@ function updateChangelogBlocks(
 
   const parts = [preamble];
   const planned = new Map<number, { heading: string; offset: number }>();
-  const retainedSet = new Set(retained);
   let action: MergeChangelogResult["action"] = mode === "prepend" && !omittedPending
     && retained.length === previous.length ? "inserted" : "replaced";
   const incomingByKey = new Map(incoming.map(section => [section.key, section]));
   const actualTargets = headings.size ? releaseReferenceTargets(existing, previous) : undefined;
   const generatedTargets = actualTargets && releaseReferenceTargets(generated, incoming);
   const referenceDrift: string[] = [];
-  const trailingAppendix = previous.findIndex(section => section.key === undefined);
+  const verifyRestoredLinks = mode === "prepend" && overridden.size > 0;
   let index = 0;
   /** Attach one new block and its separator while keeping preceding parts intact. */
   const insert = (hasNext: boolean): void => {
@@ -2696,11 +2699,10 @@ function updateChangelogBlocks(
         + ending.repeat(hasNext ? 2 : 1));
     }
   };
-  for (const [position, section] of previous.entries()) {
-    if (position === trailingAppendix) {
+  for (const [position, section] of retained.entries()) {
+    if (section.key === undefined) {
       while (index < additions.length) insert(true);
     }
-    if (!retainedSet.has(section)) continue;
     if (section.key !== undefined) {
       while (index < additions.length && precedes(additions[index]!.key!, section.key)) insert(true);
     }
@@ -2722,14 +2724,14 @@ function updateChangelogBlocks(
     const expectedBody = trimMarkdownBlankLinesAtEnd(expected.markdown.slice(headingLength));
     const bodyMatches = sameChangelogText(trimMarkdownBlankLinesAtEnd(body), expectedBody);
     planned.set(parts.length, { heading: headingMatches ? section.heading : expected.heading, offset: 0 });
-    const hasNext = section.end !== existing.length || index < additions.length;
+    const hasNext = position + 1 < retained.length || index < additions.length;
     const taggedBytes = published?.fromTag
       ? expected.markdown + (hasNext ? separatorBeforeRelease(expected.markdown, ending) : "") : undefined;
     if (headingMatches && bodyMatches) {
       // Compare the effective preamble against the chosen committed document
       // or, when using tracker notes, against the fresh render.
       const expectedTargets = published ? published.referenceTargets : generatedTargets?.get(expected.index);
-      if (tagged && (expectedTargets || !published)
+      if (tagged && !(verifyRestoredLinks && overridden.has(section.key!)) && (expectedTargets || !published)
         && preambleReferenceChanged(actualTargets!.get(section.index), expectedTargets)) referenceDrift.push(section.heading);
       // An explicit restoration also owns the original line endings and
       // trailing bytes, even if a normalized check would accept this edit.
@@ -2766,6 +2768,18 @@ function updateChangelogBlocks(
       throw hiddenReleaseHeading(release.heading);
     }
     offset += text.length;
+  }
+  if (verifyRestoredLinks) {
+    // The preamble can shadow a newly inserted or replaced tag block. Compare
+    // the assembled output so the first operation reports the effective links.
+    const blocks = changelogBlocks(markdown, version, preamble.length, knownKeys);
+    const targets = releaseReferenceTargets(markdown, blocks);
+    for (const block of blocks) {
+      if (block.key !== undefined && overridden.has(block.key)
+        && preambleReferenceChanged(targets.get(block.index), publishedBlocks.get(block.key)!.referenceTargets)) {
+        referenceDrift.push(block.heading);
+      }
+    }
   }
   const changed = markdown !== existing || referenceDrift.length > 0;
   return { markdown, changed, action: changed ? action : "unchanged",

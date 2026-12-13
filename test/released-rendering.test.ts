@@ -857,6 +857,70 @@ test("#476 restore the exact tag-two copy after tag three shortened it, includin
   assert.deepEqual(JSON.parse(document.stdout).published_section_overrides, [{ ...receipt[0], markdown: RESTORED }]);
 });
 
+test("#476 review keeps selected overrides when JSON drift diagnostics compact", async t => {
+  const f = await shortenedHistory(t);
+  installBuiltExtension(f.pmRoot, true);
+  writeFileSync(f.output, SHORTENED);
+  const run = runNodeFixture([resolve("node_modules/@unbrained/pm-cli/dist/cli.js"),
+    "--json", "--path", f.pmRoot, "changelog", "generate", "--all-release-tags",
+    "--no-dependency-updates", "--no-verify-remote-release-tags",
+    "--output", f.output, "--check-pending", "--exclude-tag=" + "x".repeat(2200)],
+    f.cwd, fixtureEnvironment());
+  assert.equal(run.status, 1, run.stderr);
+  const error = JSON.parse(run.stdout || run.stderr);
+  assert.ok(error.verification_errors.includes("regeneration_replay=rerun_original"));
+  assert.deepEqual(error.details.published_section_overrides, [{ version: OLDEST_RELEASE, tag: SOURCE_TAG, redundant: false }]);
+  assert.equal(error.details.regeneration_argv, undefined);
+  assert.equal(readFileSync(f.output, "utf8"), SHORTENED);
+});
+
+test("#476 review accepts an exact same-commit release alias removed from the windows", async t => {
+  const f = await shortenedHistory(t);
+  f.git("tag", "--no-sign", PRIOR_RELEASE, "refs/tags/" + SOURCE_TAG);
+  f.git("tag", "--no-sign", OLDEST_RELEASE, "refs/tags/v" + OLDEST_RELEASE);
+  const releaseWindows = resolveReleaseTagWindows({ cwd: f.cwd });
+  assert.ok(releaseWindows.some(window => window.releaseTag === PRIOR_RELEASE));
+  assert.ok(releaseWindows.every(window => window.releaseTag !== SOURCE_TAG));
+  assert.equal(writeChangelog({ ...f.options, releaseWindows }).markdown, COMPLETE);
+  const single = createChangelogExport({ ...f.options, releaseWindows: undefined, version: OLDEST_RELEASE,
+    dependencyUntilRef: OLDEST_RELEASE, respectItemRelease: true });
+  assert.equal(single.markdown, TITLE + RESTORED);
+  declareSources(f.cwd, { [OLDEST_RELEASE]: "v" + OLDEST_RELEASE });
+  assert.equal(writeChangelog({ ...f.options, releaseWindows }).markdown, SHORTENED);
+  // An ambiguous spelling at a different commit cannot masquerade as the ranked release.
+  f.git("tag", "--no-sign", "V" + PRIOR_RELEASE, "refs/tags/v" + RELEASE);
+  declareSources(f.cwd, { [OLDEST_RELEASE]: "V" + PRIOR_RELEASE });
+  assert.throws(() => writeChangelog({ ...f.options, releaseWindows }), /eligible release tag/u);
+  f.git("tag", "--no-sign", "-f", "V" + PRIOR_RELEASE, "refs/tags/v" + OLDEST_RELEASE);
+  assert.throws(() => writeChangelog({ ...f.options, releaseWindows }), /eligible release tag/u);
+});
+
+test("#476 review a removed trailing block cannot add a separator to the override", async t => {
+  const f = await shortenedHistory(t);
+  for (const dropped of [FIRST, "## Unreleased\n\nNo changes.\n"]) {
+    writeFileSync(f.output, SHORTENED + "\n" + dropped);
+    const written = writeChangelog({ ...f.options, mode: "prepend" });
+    assert.equal(written.markdown, COMPLETE);
+    assert.equal(writeChangelog({ ...f.options, mode: "prepend", checkPending: true }).changed, false);
+  }
+});
+
+test("#476 review a prepended override reports its shadowed reference on the same operation", async t => {
+  const f = await shortenedHistory(t, FIRST + "\n- Read [guide].\n\n[guide]: /published\n");
+  for (const shortened of [SHORTENED, SHORTENED.slice(0, -FIRST.length)]) {
+    const before = shortened.replace(TITLE, TITLE + "[guide]: /shadow\n\n");
+    writeFileSync(f.output, before);
+    const options = { ...f.options, mode: "prepend" as const };
+    const checked = writeChangelog({ ...options, check: true });
+    assert.deepEqual(checked.referenceDrift, [OLDEST_HEADING.slice(3)]);
+    assert.equal(readFileSync(f.output, "utf8"), before);
+    assert.deepEqual(writeChangelog(options).referenceDrift, checked.referenceDrift);
+    assert.deepEqual(writeChangelog({ ...options, checkPending: true }).referenceDrift, checked.referenceDrift);
+  }
+  writeFileSync(f.output, SHORTENED.replace(TITLE, TITLE + "[guide]: /published\n\n"));
+  assert.equal(writeChangelog({ ...f.options, mode: "prepend", check: true }).referenceDrift, undefined);
+});
+
 test("#476 prepend preview preserves the tagged final bytes in the pm extension", async t => {
   const f = await shortenedHistory(t, RESTORED + "\r\n");
   const before = readFileSync(f.output, "utf8");

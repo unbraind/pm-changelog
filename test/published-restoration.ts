@@ -57,8 +57,9 @@ const markdown = readFileSync(join(cwd, "CHANGELOG.md"), "utf8");
 const restored = releases(markdown);
 const expected = links(baseline);
 assert.equal(expected.length, glossary ? 42 : 310);
+assert.equal(new Set(expected).size, expected.length, "distinct pre-merge references");
 assert.deepEqual(missing(expected, links(markdown)), [], "missing pre-merge references");
-assert.deepEqual([...restored.keys()], [...published.keys()], "release order and membership");
+assert.deepEqual([...restored.keys()].filter(key => published.has(key)), [...published.keys()], "historical release order and membership");
 assert.deepEqual(original, releases(baseline), "pre-merge release bytes equal the source publication");
 let changed = 0;
 for (const [version, latest] of published) {
@@ -72,4 +73,21 @@ for (const [version, latest] of published) {
   assert.equal(restored.get(version), block, "published bytes in " + version);
 }
 assert.equal(changed, glossary ? 3 : 41);
-console.log(`${name} recovered ${expected.length} references across ${changed} restored and ${published.size - changed} unchanged releases.`);
+
+// Keep the fixed baseline proof, and validate the headings of subsequent
+// reachable releases separately against tag files. A temporary branch edit
+// or an untagged version cannot satisfy the publication check.
+const tags = execFileSync("git", ["tag", "--list", "--no-column", "--merged", "HEAD",
+  "--contains", "refs/tags/" + shortened, "--format=%(refname:lstrip=2)"], { cwd, encoding: "utf8" }).trim().split("\n");
+const newer = new Map(tags.filter(tag => tag && tag !== shortened).flatMap(tag => {
+  const key = normalizeReleaseHeadingKey(tag);
+  if (published.has(key)) return [];
+  const blocks = releases(snapshot("refs/tags/" + tag));
+  return blocks.has(key) ? [[key, blocks] as const] : [];
+}));
+const extra = [...restored.keys()].filter(key => !published.has(key));
+assert.deepEqual(new Set(extra), new Set(newer.keys()), "newer published release membership");
+for (const key of extra) {
+  assert.ok([...newer.values()].some(blocks => blocks.get(key) === restored.get(key)), "published bytes in " + key);
+}
+console.log(`${name} recovered ${expected.length} references across ${restored.size} releases (${changed} restored, ${published.size - changed} unchanged, ${extra.length} newer).`);
