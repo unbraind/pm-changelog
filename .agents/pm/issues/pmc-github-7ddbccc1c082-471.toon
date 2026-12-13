@@ -7,13 +7,13 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#471","github_author:unbraind"
 created_at: "2026-12-13T02:38:39Z"
-updated_at: "2026-12-13T11:57:44.014Z"
+updated_at: "2026-12-13T12:21:27.337Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #471. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #471. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #471. Required fields can be filled after triage.
-comments[7]{created_at,author,text}:
+comments[9]{created_at,author,text}:
   "2026-12-13T10:47:25.891Z",codex-agent,"Port the omission warning only onto the merged #473 ranking. Reproduce the original pin and unpin sequence in a real tracker, verify advisory output across the writer, checks and export, and preserve the rendered bytes."
   "2026-12-13T10:50:49.458Z",codex-agent,"Reproduced #471 on merged main with the pinned CLI and a real tagged tracker. The close appears under Unreleased, pinning removes it while preserving the tagged bytes and check=false, and clearing the pin returns it. The regression then fails specifically because stderr has no closed_item_omitted warning."
   "2026-12-13T10:53:37.588Z",codex-agent,"Behavioral revert proof: removed only the advisory attachment from planChangelogMerge in a disposable copy, rebuilt dist, and ran the four #471 tests. All four failed on the missing warning: original pin and CLI check/preview, installed hosted receipts/export, SDK release scope and reference links, and inherited preamble/appendix placement. The fixed build passed all four."
@@ -21,6 +21,8 @@ comments[7]{created_at,author,text}:
   "2026-12-13T11:54:13.446Z",codex-agent,"Local gates passed: typecheck, source and test builds, lint, docstring and zero duplication. All 1452 tests across 66 reference files passed with zero skips under isolated Git identity. The pinned pm test runner passed all four linked regressions. Package allowlist and privacy scan passed for 135 files. Coverage and full release gates are delegated to exact-head CI."
   "2026-12-13T11:55:56.802Z",codex-agent,Main advanced by the #484 release metadata commit during the reference run. Fast-forwarded to 1cc1694 and adopted its version string in the extension and rebuilt dist. The candidate ranking and warning implementation are unchanged.
   "2026-12-13T11:57:40.640Z",codex-agent,"On refreshed main, typecheck, source and test builds and lint passed again. The release-rendering and package-metadata files passed 46 of 46 with zero skips, including all four warning regressions. The rebuilt 2026.12.13 archive passed the same four assertions via both npm and Bun."
+  "2026-12-13T12:13:55.832Z",codex-agent,"Exact-head CI run https://github.com/unbraind/pm-changelog/actions/runs/49106786102 passed all 1636 tests, but the Node 26 gate reported 99.95% branch coverage. Windows portability, Node 22 and CodeQL passed. Diagnosing the newly added paths with a focused raw execution trace and preserving all release thresholds."
+  "2026-12-13T12:21:22.973Z",codex-agent,"Added source-registered preview, check and export assertions to the installed-host tests, plus a linked delivery, quoted example and present Unreleased row to the SDK fixture. A focused Node 26 execution trace reached every range of the newly added warning helpers. The four expanded regressions failed again when the planner advisory was removed in a rebuilt disposable copy, and passed through the pinned pm runner after restoration. Release-rendering passed 41 of 41 with zero skips, and test compilation and lint passed. Production source and release thresholds are unchanged in this follow-up."
 files[5]{path,scope}:
   src/cli.ts,project
   src/extension.ts,project

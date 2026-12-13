@@ -3,12 +3,14 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import test, { type TestContext } from "node:test";
 import { listAllComplete, runCreate, runInit, runUpdate, schemaAddField } from "@unbrained/pm-cli/sdk";
+import { runRegisteredCommandForTest } from "@unbrained/pm-cli/sdk/testing";
 import { resolveReleaseTagWindows, writeChangelog } from "../src/index.ts";
 import { describeCheckDrift } from "../src/check-diagnostics.ts";
 import { createChangelogExport, PREVIOUS_RENDERING_VERSION } from "../src/generator.ts";
 import { commitDatedFixture, fixtureEnvironment, fixtureGitIdentity, gitFixtureDirectory, initGitFixture, textGitFixture } from "./git-fixture.ts";
-import { decodeReport, runNodeFixture } from "./support/cli-fixture.ts";
+import { captureConsoleErrors, decodeReport, runNodeFixture } from "./support/cli-fixture.ts";
 import { installBuiltExtension } from "./support/installed-extension.ts";
+import { activateChangelog } from "./support/manifest-activation.ts";
 
 const RELEASE = "2026.11.19";
 const CUT = "2026-11-19T12:00:00Z";
@@ -167,6 +169,30 @@ test("#471 reports omissions in installed pm JSON and TOON file receipts and exp
   const staged = join(f.cwd, "export.json");
   const exported = invoke(true, ...args, "--format=json", "--output", staged);
   assert.deepEqual(JSON.parse(readFileSync(staged, "utf8")).warnings, exported.warnings);
+  const { commands } = await activateChangelog();
+  const errors: string[] = [];
+  captureConsoleErrors(t, errors);
+  /** Run the source extension over the same files as the installed host. */
+  const generate = (flag: "check" | "check-preview") => runRegisteredCommandForTest(commands, {
+    command: "changelog generate", pmRoot: f.pmRoot,
+    options: { [flag]: true, output: f.output, mode: "replace", "all-release-tags": true, "no-verify-remote-release-tags": true },
+  });
+  for (const flag of ["check-preview", "check"] as const) {
+    const { result } = await generate(flag);
+    const receipt = result as { warnings: string[]; changed: boolean };
+    assert.deepEqual(receipt.warnings, exported.warnings);
+    assert.equal(receipt.changed, false);
+  }
+  const { result } = await runRegisteredCommandForTest(commands, {
+    command: "changelog export", pmRoot: f.pmRoot,
+    options: { "release-version": RELEASE, "until-release-tag": true, "respect-item-release": true, format: "json" },
+  });
+  assert.deepEqual(JSON.parse((result as { output: string }).output).warnings, exported.warnings);
+  await runUpdate("released-late-pin", { unset: ["release"] }, { path: f.pmRoot });
+  const cleared = (await generate("check-preview")).result as { warnings?: string[]; changelog: string };
+  assert.equal(cleared.warnings, undefined);
+  assert.match(cleared.changelog, /## Unreleased[^]*\(released-late-pin\)/u);
+  assert.equal(errors.filter(line => expected.test(line)).length, 3);
   assert.equal(readFileSync(f.output, "utf8"), published);
 });
 
@@ -178,7 +204,8 @@ test("#471 respects release scope and recognizes placements in corrected release
   commit("2026-11-18T12:00:00Z", true);
   git("tag", "--no-sign", `v${PRIOR_RELEASE}`);
   const later = HEADING + "\n\n- Fixed [linked][tracker], ([inline](https://example.com/items/by-inline.toon)), (by-label) and [issue][].\n"
-    + "- [Empty target]() and `(only-code)`.\n\n"
+    + "- Fixed the linked delivery (linked-delivery) (linked-mirror).\n"
+    + "- [Empty target]() and `(only-code)`.\n- > Quoted example (only-quote).\n\n"
     + "[tracker]: https://example.com/items/by-reference.toon\n"
     + "[tracker]: https://example.com/items/shadowed.toon\n"
     + "[issue]: https://github.com/example/project/issues/51\n"
@@ -189,12 +216,16 @@ test("#471 respects release scope and recognizes placements in corrected release
   git("tag", "--no-sign", `v${RELEASE}`);
   const options = await afterCutOptions(f);
   const pinned = { title: "Pinned issue", status: "closed", release: `v${PRIOR_RELEASE}` };
-  const items = ["by-reference", "by-inline", "by-label", "by-issue", "shadowed", "unused", "only-code"]
+  const items = ["by-reference", "by-inline", "by-label", "by-issue", "shadowed", "unused", "only-code", "only-quote"]
     .map(id => ({ ...pinned, id, tags: id === "by-issue" ? ["gh:example/project#51"] : [] }));
   items.push({ ...pinned, id: "excluded", tags: ["hidden"] }, { ...pinned, id: "open", status: "open", tags: [] });
-  const scope = { ...options, items: [...items, { id: "no-window", title: "No available window", status: "closed" },
+  const linkedDelivery = { ...pinned, id: "linked-delivery", type: "Feature", tags: ["gh:example/project#52"] };
+  const linkedMirror = { ...pinned, id: "linked-mirror", type: "Issue", author: "pm-github", github_number: 52,
+    github_url: "https://github.com/example/project/issues/52", tags: linkedDelivery.tags,
+    dependencies: [{ id: linkedDelivery.id, kind: "related" }] };
+  const scope = { ...options, items: [...items, linkedDelivery, linkedMirror, { id: "no-window", title: "No available window", status: "closed" },
     { ...pinned, id: "duplicate", close_reason: "Duplicate" }], excludeTags: ["hidden"], includeStatuses: ["closed", "open"] };
-  const expected = ["no-window", "only-code", "shadowed", "unused"];
+  const expected = ["no-window", "only-code", "only-quote", "shadowed", "unused"];
   for (const mode of ["prepend", "replace"] as const) {
     const result = writeChangelog({ ...scope, mode, check: true });
     assert.equal(result.markdown, published);
@@ -202,12 +233,16 @@ test("#471 respects release scope and recognizes placements in corrected release
     assert.deepEqual(result.warnings?.map(w => w.split('"')[1]).sort(), expected);
     assert.match(result.warnings!.find(w => w.includes('"no-window"'))!, /no release window matched/u);
   }
+  const withUnreleased = writeChangelog({ ...scope, checkPending: true, items: [...scope.items,
+    { id: "next-release", title: "Upcoming work", status: "closed", completed_at: "2026-11-20T08:00:00Z" }] });
+  assert.match(withUnreleased.markdown, /## Unreleased[^]*\(next-release\)/u);
+  assert.deepEqual(withUnreleased.warnings?.map(w => w.split('"')[1]).sort(), expected);
   assert.equal(writeChangelog({ ...scope, sinceVersion: RELEASE, check: true }).warnings, undefined);
   const exportResult = createChangelogExport({ ...scope, version: PRIOR_RELEASE, releaseWindows: undefined,
     dependencyUntilRef: `v${PRIOR_RELEASE}` });
   assert.equal(exportResult.markdown, TITLE + earlier);
   assert.deepEqual(exportResult.warnings?.map(w => w.split('"')[1]).sort(),
-    ["by-inline", "by-issue", "by-label", "by-reference", "only-code", "shadowed", "unused"]);
+    ["by-inline", "by-issue", "by-label", "by-reference", "linked-delivery", "linked-mirror", "only-code", "only-quote", "shadowed", "unused"]);
 });
 
 test("#471 counts preamble-defined references and ignores preamble or appendix lists", async (t) => {
