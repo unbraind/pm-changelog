@@ -1,8 +1,8 @@
-import { newProofDirectory, readProofSource, stageProofWorkspace } from "./proof-workspace.ts";
+import { readProofSource, stageProofWorkspace, withProofDirectory } from "./proof-workspace.ts";
 /** Verify tag-stability regressions reject behavioral reverts in a disposable copy. */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { rmSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { isMainInvocation } from "./main-invocation.ts";
@@ -20,8 +20,7 @@ export const stableItemlessMutations = [
 
 /** Run the behavioral reverts only on direct invocation. */
 function main(): void {
-  const scratch = newProofDirectory("pm-stable-revert-");
-  try {
+  withProofDirectory("pm-stable-revert-", (scratch) => {
     stageProofWorkspace(scratch, ["src", "package.json"], ["stable-itemless-check.test.ts", "git-fixture.ts"]);
     /** Run only the stability property and visibility regressions with isolated Git identity. */
     const run = (pattern = "^property:|^empty Unreleased") => spawnSync(process.execPath, ["--test", "--test-reporter=tap", "--test-concurrency=2", `--test-name-pattern=${pattern}`, "test/stable-itemless-check.test.ts"], {
@@ -49,7 +48,7 @@ function main(): void {
       assert.match(restored.stdout, passes);
       console.log(JSON.stringify({ mutation: mutation.name, fixed_pass: tests, reverted_fail: mutation.failures, restored_pass: tests }));
     }
-  } finally { rmSync(scratch, { recursive: true, force: true }); }
+  });
 }
 
 if (isMainInvocation(process.argv, import.meta.url)) main();

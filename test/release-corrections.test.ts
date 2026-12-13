@@ -5,6 +5,8 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { childEnvironment } from "./support/child-environment.ts";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import fsPromises from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { decode } from "@toon-format/toon";
@@ -423,4 +425,46 @@ test("competing writers at every compensation boundary recognize the immutable p
     assert.equal(view.chain.length, 1);
     assert.equal(view.current, request.wording);
   }
+});
+
+test("correction input preserves read and JSON failures and refuses to append after a failed close", async (t) => {
+  const { root, cwd, milestone, client } = await fixture(t);
+  const file = join(cwd, "input.json");
+  const sibling = join(cwd, "sibling.json");
+  writeFileSync(sibling, "sibling");
+  const open = fsPromises.open;
+  const closeFailure = new Error("injected close failure");
+  let closes = 0;
+  let failRead = false;
+  const activation = await activateExtensionForTest(extension, { name: "pm-changelog", capabilities: ["commands", "schema", "importers", "renderers"] });
+  t.mock.method(fsPromises, "open", async (...args: Parameters<typeof open>) => {
+    const handle = await open(...args);
+    if (args[0] === file) {
+      const close = handle.close.bind(handle);
+      t.mock.method(handle, "close", async () => { closes++; await close(); throw closeFailure; });
+      if (failRead) t.mock.method(handle, "read", async () => { throw new Error("input read denied"); });
+    }
+    return handle;
+  });
+  syncBuiltinESMExports();
+  try {
+    for (const format of ["json", "toon"]) {
+      writeFileSync(file, "{");
+      await assert.rejects(runReleaseCorrectionsCommand(root, "append", { input: file, format }), /Read an accessible regular JSON correction file/);
+      writeFileSync(file, JSON.stringify(input(milestone)));
+      failRead = true;
+      await assert.rejects(runReleaseCorrectionsCli(["append", "--input", file, "--pm-root", root, "--format", format]), /Read an accessible regular JSON correction file/);
+      failRead = false;
+      await assert.rejects(runRegisteredCommandForTest(activation.commands, {
+        command: "changelog corrections", pmRoot: root, args: ["append"], options: { input: file, format },
+      }), /Could not close the correction input file/);
+    }
+    assert.equal(closes, 6);
+    assert.equal((await client.notes("fix-claim0")).count, 0);
+    assert.equal(readFileSync(sibling, "utf8"), "sibling");
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+  assert.equal(JSON.parse(await runReleaseCorrectionsCommand(root, "append", { input: file, format: "json" })).changed, true);
 });

@@ -1,3 +1,4 @@
+import { withTeardown } from "../src/teardown.ts";
 import { stageDriftProofTracker } from "./proof-workspace.ts";
 import { installBuiltExtension } from "../test/support/installed-extension.ts";
 /** Prove issue 339 regressions reject behavioral reverts in an owned disposable package. */
@@ -144,8 +145,7 @@ export function assertGeneratorDriftMutationTargets(readSource: ReadProofTarget)
 /** Run selected cases in an owned package and remove it even when a control fails. */
 export async function proveGeneratorDrift(only?: RegExp, controlPattern?: string): Promise<void> {
   const scratch = mkdtempSync(join(tmpdir(), "pm-check-drift-revert-"));
-  try { await runCases(scratch, only, controlPattern); }
-  finally { rmSync(scratch, { recursive: true, force: true }); }
+  await withTeardown(() => runCases(scratch, only, controlPattern), () => rmSync(scratch, { recursive: true, force: true }));
 }
 
 /** Stage the checked-out sources and run each requested behavioral mutation. */

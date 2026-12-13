@@ -1,3 +1,4 @@
+import { withTeardownSync } from "../src/teardown.ts";
 /** Compare public tracker snapshots before/after tagging without modifying the supplied clones. */
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -11,9 +12,9 @@ const cli = resolve("src/cli.ts");
 const pmBin = resolve("node_modules/.bin/pm");
 for (const source of process.argv.slice(2)) {
   const scratch = mkdtempSync(join(tmpdir(), "pm-stable-fleet-"));
-  const cwd = join(scratch, "repo");
-  const env = { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", DO_NOT_TRACK: "1", PM_TELEMETRY_DISABLED: "1", PM_SENTRY_DISABLED: "1" };
-  try {
+  withTeardownSync(() => {
+    const cwd = join(scratch, "repo");
+    const env = { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", DO_NOT_TRACK: "1", PM_TELEMETRY_DISABLED: "1", PM_SENTRY_DISABLED: "1" };
     execFileSync("git", ["clone", "--quiet", "--shared", resolve(source), cwd], { env, stdio: "pipe" });
     const pkg = JSON.parse(readFileSync(join(cwd, "package.json"), "utf8")) as { name: string; version: string; scripts: Record<string, string> };
     const context = resolveReleaseContext({ cwd, version: pkg.version });
@@ -54,5 +55,5 @@ for (const source of process.argv.slice(2)) {
       bytes: Buffer.byteLength(before.stdout), sha256: createHash("sha256").update(before.stdout).digest("hex"),
       original_diff: originalAfter.stderr.split("\n").filter((line) => /^[+-]/.test(line) && !/^(---|\+\+\+)/.test(line)).slice(0, 8),
     }));
-  } finally { rmSync(scratch, { recursive: true, force: true }); }
+  }, () => rmSync(scratch, { recursive: true, force: true }));
 }

@@ -7,18 +7,54 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#495","github_author:unbraind"
 created_at: "2026-12-13T22:03:54Z"
-updated_at: "2026-12-13T22:04:50.415Z"
+updated_at: "2026-12-13T23:32:09.450Z"
 author: pm-github
-deferred_fields[4]{field,reason}:
+deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #495. Required fields can be filled after triage.
-  assignee,Imported from GitHub issue #495. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #495. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #495. Required fields can be filled after triage.
-files[4]{path,scope}:
+comments[5]{created_at,author,text}:
+  "2026-12-13T22:45:44.906Z",codex-agent,Claimed. Tracing resource ownership and the public error boundaries before fault injection. Package verification waits for its synchronous npm and tar children. Bun smoke awaits each child before file removal. Correction input holds one read-only descriptor. Milestone publication acquires the writer lock with mkdir and the temporary file with exclusive open; a hard link commits the name before directory sync and teardown.
+  "2026-12-13T22:54:37.370Z",codex-agent,"The red tests reproduced diagnostic replacement on package packing, Bun smoke, milestone capture-order checks, correction close, and verification script staging. All proof and acceptance children are synchronous or awaited on their normal exit paths; the wrappers release only the directory returned by that invocation. The watchdog termination failure reproduced separately and is tracked in #498. Source restoration within mutation proofs and release snapshot materialization have distinct rollback and refusal contracts and stay open under #495."
+  "2026-12-13T22:57:50.047Z",codex-agent,"The implemented scope includes every accept script, every prove script that creates scratch, release-correction validation, release-lifecycle verification, and the fleet stability verifier. Their writer lifetimes end at synchronous child exit, awaited command completion, or return from the validation operation. Each scratch test independently injects a primary command or staging failure and removal failure and verifies invocation ownership. The original source reversion failed 32 of 34 targeted results; the two passing controls cover already-safe acquisition ownership and reporting a file close failure before link. Mutation-level controls exercise those two protections."
+  "2026-12-13T23:00:03.560Z",codex-agent,"Behavioral proof in a disposable copy: the original functions failed 32 of 34 selected results. Suppressing teardown failures after successful async operations caused 6 failures, unlinking without exclusive ownership caused 1, and skipping synchronous cleanup on a primary failure caused 14. Restoring the fixed functions passed all 34 selected results with zero skips. The unchanged historical restoration verifier recovered 310 references across 143 releases. Package dry-run and content scan each accepted 139 members with zero findings."
+  "2026-12-13T23:32:04.357Z",codex-agent,"Targeted local gate: 497 of 497 results passed across 24 files, zero skips. The full-depth lifecycle attempt was stopped after the replacement file run passed all 3 tests at PR CI depth, including 50 seeded lifecycles. The other targeted files passed 494 results, including the 500-sequence correction model and packed npm consumers in Node and Bun. The pinned PM linked command passed 39 of 39 without skips. The packed Bun and bunx smoke passed, and the direct Bun CLI and SDK checks passed 2 of 2. Typecheck, test typecheck, lint, docstring and duplication gates passed."
+files[29]{path,scope}:
+  scripts/accept-markdown-retention.ts,project
+  scripts/accept-release-corrections.ts,project
+  scripts/accept-stable-review.ts,project
   scripts/bun-packed-smoke.ts,project
+  scripts/proof-workspace.ts,project
+  scripts/prove-agent-contract-drift-revert.ts,project
+  scripts/prove-check-generator-drift-revert.ts,project
+  scripts/prove-contract-changes-revert.ts,project
+  scripts/prove-empty-unreleased-revert.ts,project
+  scripts/prove-include-empty-tracker-revert.ts,project
+  scripts/prove-itemless-fleet-churn.ts,project
+  scripts/prove-itemless-pending-revert.ts,project
+  scripts/prove-markdown-retention-revert.ts,project
+  scripts/prove-stable-fixture-hygiene.ts,project
+  scripts/prove-stable-itemless-check-revert.ts,project
+  scripts/prove-stable-review-revert.ts,project
+  scripts/validate-release-corrections.ts,project
   scripts/verify-package.ts,project
+  scripts/verify-release-lifecycles.ts,project
+  scripts/verify-stable-check-fleet.ts,project
   src/milestones.ts,project
   src/release-correction-command.ts,project
+  src/release-membership.ts,project
+  src/teardown.ts,project
+  test/milestones.test.ts,project
+  test/release-corrections.test.ts,project
+  test/support/verification-teardown-faults.ts,project
+  test/verification-teardown.test.ts,project
+  test/verify-package.test.ts,project
+tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-concurrency=2 --test-name-pattern='milestone teardown|owned scratch removal|dirty success|correction input preserves|Bun smoke handles|preserves operation failure|preserves copy failure|tagged schema cleanup' test/verification-teardown.test.ts test/verify-package.test.ts test/milestones.test.ts test/release-corrections.test.ts test/release-membership.test.ts,project,codex-agent,"2026-12-13T23:11:30.454Z",local_mutation,fix/teardown-paths-1213
+docs[3]{path,scope}:
+  docs/development.md,project
+  docs/release-corrections.md,project
+  docs/tracker-milestones.md,project
 github_close_reason: ""
 github_closed_at: ""
 github_created_at: "2026-12-13T22:03:54Z"

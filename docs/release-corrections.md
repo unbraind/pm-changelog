@@ -65,6 +65,11 @@ Prose, including CRLF and surrounding whitespace, is preserved exactly. JSON inp
 must be a regular UTF-8 file of at most 128 KiB. No evidence reference is fetched or
 executed. Keep public corrections free of private data.
 
+The append command closes the input file before writing a correction. Read or
+parse failures retain their input diagnostic even if close fails. If the file
+parses but cannot be closed, the command reports `correction_invalid` with a
+file-close message and leaves the tracker untouched.
+
 ```ts
 import {
   appendReleaseCorrection, readReleaseCorrectionView,

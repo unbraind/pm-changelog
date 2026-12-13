@@ -1,8 +1,7 @@
-import { runEmptySectionProof, stageProofWorkspace } from "./proof-workspace.ts";
+import { runEmptySectionProof, stageProofWorkspace, withProofDirectory } from "./proof-workspace.ts";
 /** Prove issue 337 regressions reject behavioral reverts in an owned disposable copy. */
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ProofRun } from "./proof-run.ts";
 import { assertEmptySectionRevert, emptyUnreleasedMutation } from "./empty-unreleased-proof.ts";
@@ -22,8 +21,7 @@ export function assertEmptyUnreleasedMutationTargets(readSource: ReadProofTarget
 
 /** Run the behavioral reverts only on direct invocation. */
 function main(): void {
-  const scratch = mkdtempSync(join(tmpdir(), "pm-empty-unreleased-revert-"));
-  try {
+  withProofDirectory("pm-empty-unreleased-revert-", (scratch) => {
     stageProofWorkspace(scratch, ["src", "package.json"], ["empty-unreleased.test.ts", "git-fixture.ts"]);
     const file = join(scratch, "src/generator.ts");
     const fixed = readFileSync(file, "utf8");
@@ -53,7 +51,7 @@ function main(): void {
       console.log(JSON.stringify({ restored_pass: 9 }));
     });
     proof.finish();
-  } finally { rmSync(scratch, { recursive: true, force: true }); }
+  });
 }
 
 if (isMainInvocation(process.argv, import.meta.url)) main();

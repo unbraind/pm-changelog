@@ -1,12 +1,11 @@
 /** Prove each Markdown retention fix rejects its behavioral revert in an owned copy. */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 import { isMainInvocation } from "./main-invocation.ts";
-import { readProofSource } from "./proof-workspace.ts";
+import { readProofSource, withProofDirectory } from "./proof-workspace.ts";
 import { ProofRun } from "./proof-run.ts";
 import { applyProofTarget } from "./proof-targets.ts";
 
@@ -54,8 +53,7 @@ export const markdownRetentionMutations = [
 
 /** Run the behavioral reverts only on direct invocation. */
 function main(): void {
-  const scratch = mkdtempSync(join(tmpdir(), "pm-markdown-revert-"));
-  try {
+  withProofDirectory("pm-markdown-revert-", (scratch) => {
     for (const directory of ["src", "test", "scripts"]) cpSync(resolve(directory), join(scratch, directory), { recursive: true });
     cpSync(resolve("package.json"), join(scratch, "package.json"));
     symlinkSync(resolve("node_modules"), join(scratch, "node_modules"), "junction");
@@ -98,7 +96,7 @@ function main(): void {
     assert.equal(performanceRestored.status, 0, performanceRestored.stdout + performanceRestored.stderr);
     assert.match(performanceRestored.stdout, /# pass 5\b/);
     console.log(JSON.stringify({ restored_pass: 35, performance_restored_pass: 5 }));
-  } finally { rmSync(scratch, { recursive: true, force: true }); }
+  });
 }
 
 if (isMainInvocation(process.argv, import.meta.url)) main();

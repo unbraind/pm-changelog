@@ -1,11 +1,11 @@
 /** Prove every review regression rejects its old behavior in a disposable copy. */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { rmSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { isMainInvocation } from "./main-invocation.ts";
-import { newProofDirectory, proofEnvironment, readProofSource, stageProofWorkspace } from "./proof-workspace.ts";
+import { proofEnvironment, readProofSource, stageProofWorkspace, withProofDirectory } from "./proof-workspace.ts";
 import { applyProofTarget } from "./proof-targets.ts";
 
 /** Pin the exact comparator being reverted instead of silently accepting a new body. */
@@ -44,8 +44,7 @@ export const stableReviewMutations = [
 
 /** Run the behavioral reverts only on direct invocation. */
 function main(): void {
-  const scratch = newProofDirectory("pm-stable-review-revert-");
-  try {
+  withProofDirectory("pm-stable-review-revert-", (scratch) => {
     stageProofWorkspace(scratch, ["src", "docs", "README.md", "CHANGELOG.md", "package.json"], ["stable-itemless-check.test.ts", "release-context.test.ts", "shipped-docs.test.ts", "git-fixture.ts"]);
     const env = proofEnvironment(scratch);
     for (const mutation of stableReviewMutations) {
@@ -66,7 +65,7 @@ function main(): void {
       assert.match(restored.stdout, /pass 1\b/);
       console.log(JSON.stringify({ mutation: mutation.name, fixed_pass: 1, reverted_fail: 1, restored_pass: 1 }));
     }
-  } finally { rmSync(scratch, { recursive: true, force: true }); }
+  });
 }
 
 if (isMainInvocation(process.argv, import.meta.url)) main();

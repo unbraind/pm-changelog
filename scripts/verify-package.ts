@@ -1,3 +1,4 @@
+import { withTeardownSync } from "../src/teardown.ts";
 /** Verify npm's actual file list and scan every packed member before release. */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -130,13 +131,13 @@ export function verifyPackage(root: string, dryRun = false): { files: number; fa
 /** Scan original bytes and redact names before assembling diagnostic prose. */
 function scanPackage(root: string, dryRun: boolean): { files: number; failures: string[] } {
   const scratch = mkdtempSync(join(tmpdir(), "pm-changelog-pack-"));
-  try {
+  const failures: string[] = [];
+  return withTeardownSync(() => {
     packageCommand("npm", ["pack", "--ignore-scripts", "--json", "--pack-destination", scratch], root);
     // npm sanitizes some credential-shaped names in its JSON metadata. Inspect
     // the actual archive even in allowlist mode, which still skips file contents.
     const archives = readdirSync(scratch).filter((name) => name.endsWith(".tgz"));
     if (archives.length !== 1) throw new Error("npm pack did not produce exactly one archive");
-    const failures: string[] = [];
     const archive = join(scratch, archives[0]);
     // Inspect the tar directory itself, not just npm's advertised file list.
     const files = packageCommand("tar", ["-tzf", archive]).toString("utf8").split("\n").slice(0, -1).map((escaped) => {
@@ -159,9 +160,14 @@ function scanPackage(root: string, dryRun: boolean): { files: number; failures: 
     }
     if (!files.includes("dist/index.js") || !files.includes("dist/cli.js")) failures.push("built runtime missing");
     return { files: files.length, failures };
-  } finally {
-    rmSync(scratch, { recursive: true, force: true });
-  }
+  }, () => {
+    try { rmSync(scratch, { recursive: true, force: true }); }
+    catch {
+      const diagnostic = "could not remove package verification scratch";
+      if (failures.length === 0) throw new Error(diagnostic);
+      failures.push(diagnostic);
+    }
+  });
 }
 
 /** Run the release gate and report only safe file names and rule categories. */

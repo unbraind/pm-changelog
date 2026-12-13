@@ -1,11 +1,10 @@
 /** Reject stale packed code and redirected fixture commands using disposable copies. */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { scaledBudget } from "./acceptance-process.ts";
-import { proofEnvironment, readProofSource, restoreProofSource } from "./proof-workspace.ts";
+import { proofEnvironment, readProofSource, restoreProofSource, withProofDirectory } from "./proof-workspace.ts";
 
 import { isMainInvocation } from "./main-invocation.ts";
 import { applyProofTarget } from "./proof-targets.ts";
@@ -22,8 +21,7 @@ export const stableFixtureMutations = [
 function main(): void {
   const selectedMutation = process.argv[2];
   let tested = false;
-  const scratch = mkdtempSync(join(tmpdir(), "pm-stable-hygiene-proof-"));
-  try {
+  withProofDirectory("pm-stable-hygiene-proof-", (scratch) => {
     for (const file of ["src", "scripts", "test", "dist", "docs", "README.md", "CHANGELOG.md", "package.json", "manifest.json", "tsconfig.json"]) {
       cpSync(resolve(file), join(scratch, file), { recursive: true });
     }
@@ -55,7 +53,7 @@ function main(): void {
       if (mutation.name === "stale-packed-dist") console.log(restored.stdout.trim());
     }
     assert.ok(tested, "No fixture hygiene proof matched the selected mutation");
-  } finally { rmSync(scratch, { recursive: true, force: true }); }
+  });
 }
 
 if (isMainInvocation(process.argv, import.meta.url)) main();

@@ -1,3 +1,4 @@
+import { withTeardown } from "./teardown.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { link, mkdir, open, readFile, readdir, rmdir, unlink } from "node:fs/promises";
 import { join } from "node:path";
@@ -357,33 +358,38 @@ export class DirectoryReleaseMilestoneStore implements ReleaseMilestoneStore {
   async publish(name: string, milestone: ReleaseMilestone): Promise<boolean> {
     checkName(name);
     const temporary = join(this.directory, `.${randomUUID()}.tmp`);
+    let linked = false;
     try {
       await mkdir(this.directory, { recursive: true });
       const lock = await lockPublication(this.directory);
-      try {
+      return await withTeardown(async () => {
         if (await this.read(name) !== undefined) return false;
         await assertCaptureOrder(this, milestone);
         const handle = await open(temporary, "wx");
-        try {
-          try {
+        return withTeardown(async () => {
+          await withTeardown(async () => {
             await handle.writeFile(JSON.stringify(milestone) + "\n");
             await handle.sync();
-          } finally { await handle.close(); }
+          }, () => handle.close());
           try { await link(temporary, join(this.directory, `${name}.json`)); }
           catch (error) {
             if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;
             throw error;
           }
+          linked = true;
           if (process.platform !== "win32") {
             const directory = await open(this.directory, "r");
-            try { await directory.sync(); }
-            finally { await directory.close(); }
+            await withTeardown(() => directory.sync(), () => directory.close());
           }
-        } finally { await unlink(temporary); }
-        return true;
-      } finally { await rmdir(lock); }
+          return true;
+        }, () => unlink(temporary));
+      }, () => rmdir(lock));
     } catch (error) {
       if (error instanceof ReleaseMilestoneError) throw error;
+      if (linked) {
+        throw new ReleaseMilestoneError("milestone_storage", "Release milestone was linked, but publication did not finish.",
+          "Read the existing milestone before retrying. Wait for active writers and inspect any abandoned .writer-lock.");
+      }
       throw new ReleaseMilestoneError("milestone_storage", "Cannot publish release milestone storage.", "Wait for active writers and inspect any abandoned .writer-lock; use writable storage supporting atomic hard links or a transactional SDK store adapter.");
     }
   }
