@@ -1,0 +1,18 @@
+id: pmc-restored-dependency-separator
+title: Strict check disagrees with write after a restored released section loses its Dependencies subsection
+description: "With dependency updates disabled, a published released section that holds a Dependencies subsection is restored without it. When that section replaces a different working copy and an empty Unreleased block follows it, the write ends the section with a blank line (- B followed by two line breaks), while the immediate --check-pending expects one line break and reports a change. Reproduced on main 049ca84 through the own-tag path (the published copy of 2026.11.18 = Dependencies + Fixed, working copy = a single other bullet followed by an empty Unreleased heading), in both replace and prepend modes. Found by Codex on PR 473, where the newest-tag selection makes the replacement come from a later tag; the disagreement itself predates that PR."
+type: Issue
+status: open
+priority: 2
+tags: []
+created_at: "2026-12-13T06:37:13.521Z"
+updated_at: "2026-12-13T06:37:13.521Z"
+author: codex
+acceptance_criteria: Writing and then strictly checking a restored released section whose Dependencies subsection is filtered out converges in replace and prepend modes; a real-Git test covers an empty Unreleased block after the restored section
+risk: low
+confidence: high
+severity: medium
+component: generator
+dependencies[1]{id,kind,created_at,author,source_kind,author_source}:
+  pmc-released-corrections-472,discovered_from,"2026-12-13T06:37:13.521Z",codex,"cli:create:dep",detected
+body: ""

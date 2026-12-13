@@ -342,8 +342,8 @@ test("replace reconstructs a release when both committed sections use outside de
   const options = await afterCutOptions(f);
   assert.equal(writeChangelog({ ...options, mode: "prepend" }).markdown, inherited);
   assert.equal(writeChangelog({ ...options, mode: "prepend", checkPending: true }).changed, false);
-  const legacy = writeChangelog({ ...options, mode: "replace", check: true }, PREVIOUS_RENDERING_VERSION);
-  assert.match(legacy.markdown, /Read \[guide\]/u, "the previous renderer remains available for diagnostics");
+  const legacy = writeChangelog({ ...options, mode: "replace", check: true }, "2026.12.11-1");
+  assert.match(legacy.markdown, /Read \[guide\]/u, "the 2026.12.11-1 renderer remains available for diagnostics");
   assert.doesNotMatch(legacy.markdown, /\[guide\]:/u);
   const exported = createChangelogExport(options);
   const written = writeChangelog({ ...options, mode: "replace" });
@@ -353,4 +353,441 @@ test("replace reconstructs a release when both committed sections use outside de
   const checked = writeChangelog({ ...options, mode: "replace", checkPending: true });
   assert.equal(checked.changed, false);
   assert.equal(checked.markdown, written.markdown);
+});
+
+test("a released section keeps the correction that a later release tag published (#472)", async (t) => {
+  const f = await fixture(t);
+  const { pmRoot, output, git, commit, run } = f;
+  await close(pmRoot, "first-shipped", "Ship the first fix", "2026-11-18T08:00:00Z", { release: PRIOR_RELEASE });
+  writeFileSync(output, TITLE + PRIOR_HEADING + "\n\n### Fixed\n\n- Ship the first fix (first-shipped)\n");
+  commit("2026-11-18T12:00:00Z", true);
+  git("tag", "--no-sign", `v${PRIOR_RELEASE}`);
+  // The prior release shipped this change, but it was recorded after that tag.
+  // The next release's changelog corrects the prior section to list it.
+  await close(pmRoot, "recorded-late", "Ship the late-recorded fix", "2026-11-18T09:00:00Z", { release: PRIOR_RELEASE });
+  await close(pmRoot, "second-shipped", "Ship the second fix", "2026-11-19T10:00:00Z", { release: RELEASE });
+  const corrected = TITLE + HEADING + "\n\n### Fixed\n\n- Ship the second fix (second-shipped)\n\n" + PRIOR_HEADING
+    + "\n\n### Fixed\n\n- Ship the first fix (first-shipped)\n- Ship the late-recorded fix (recorded-late)\n";
+  writeFileSync(output, corrected);
+  commit(CUT, true);
+  git("tag", "--no-sign", `v${RELEASE}`);
+  // Columned tag listings must not hide which tags contain the release.
+  git("config", "column.tag", "always");
+  const columns = process.env.COLUMNS;
+  process.env.COLUMNS = "20";
+  t.after(() => { if (columns === undefined) delete process.env.COLUMNS; else process.env.COLUMNS = columns; });
+  // A later branch edit to the released section is not published, so it is still replaced (#431).
+  const edited = corrected.replace("- Ship the first fix (first-shipped)", "- Ship the first fix, edited on the branch (first-shipped)");
+  writeFileSync(output, edited);
+  const options = await afterCutOptions(f);
+
+  for (const mode of ["replace", "prepend"] as const) {
+    writeFileSync(output, edited);
+    const written = writeChangelog({ ...options, mode });
+    assert.equal(written.markdown, corrected, `${mode} takes each released section from the newest release tag`);
+    assert.equal(writeChangelog({ ...options, mode, checkPending: true }).changed, false, `${mode} check accepts the written file`);
+  }
+  // 2026.12.12-1 copied each section from its own tag, so the corrected entry was listed nowhere.
+  writeFileSync(output, edited);
+  const legacy = writeChangelog({ ...options, mode: "replace" }, PREVIOUS_RENDERING_VERSION).markdown;
+  assert.doesNotMatch(legacy, /recorded-late/u);
+  assert.match(legacy, /second-shipped/u);
+  const checked = writeChangelog({ ...options, mode: "replace", checkPending: true });
+  assert.equal(checked.changed, true);
+  const drift = describeCheckDrift(legacy, checked.markdown, { ...options, mode: "replace", checkPending: true }, {}, ["pm-changelog"]);
+  assert.equal(drift.classification, "rendering_changed", "a file the previous generator wrote is a one-time regeneration");
+  assert.equal(drift.details.rendering_changed_in, "2026.12.13-1");
+  assert.equal(drift.details.compared_rendering_version, PREVIOUS_RENDERING_VERSION);
+
+  // The standalone CLI writes and then checks the same bytes.
+  const written = run("--output=CHANGELOG.md");
+  assert.equal(written.status, 0, written.stderr);
+  assert.equal(readFileSync(output, "utf8"), corrected);
+  const cliCheck = run("--output=CHANGELOG.md", "--check");
+  assert.equal(cliCheck.status, 0, cliCheck.stderr);
+});
+
+const OLDEST_RELEASE = "2026.11.17";
+const OLDEST_HEADING = `## ${OLDEST_RELEASE} - 2026-11-17`;
+const FIRST = OLDEST_HEADING + "\n\n- Ship the first fix (first-shipped)\n";
+const SECOND = PRIOR_HEADING + "\n\n- Ship the second fix (second-shipped)\n";
+const THIRD = HEADING + "\n\n- Ship the third fix (third-shipped)\n";
+
+/** Record one item per release, plus any extra items, and cut the oldest release with only its own entry. */
+async function threeReleases(t: TestContext, extra: (pmRoot: string) => Promise<unknown> = async () => undefined) {
+  const f = await fixture(t);
+  await close(f.pmRoot, "first-shipped", "Ship the first fix", "2026-11-17T08:00:00Z", { release: OLDEST_RELEASE });
+  await extra(f.pmRoot);
+  await close(f.pmRoot, "second-shipped", "Ship the second fix", "2026-11-18T08:00:00Z", { release: PRIOR_RELEASE });
+  await close(f.pmRoot, "third-shipped", "Ship the third fix", "2026-11-19T08:00:00Z", { release: RELEASE });
+  writeFileSync(f.output, TITLE + FIRST);
+  f.commit("2026-11-17T12:00:00Z", true);
+  f.git("tag", "--no-sign", `v${OLDEST_RELEASE}`);
+  return f;
+}
+
+/** Cut the prior release with its own section above the oldest one. */
+function cutPrior(f: Awaited<ReturnType<typeof fixture>>): void {
+  writeFileSync(f.output, TITLE + SECOND + "\n" + FIRST);
+  f.commit("2026-11-18T12:00:00Z", true);
+  f.git("tag", "--no-sign", `v${PRIOR_RELEASE}`);
+}
+
+/** Replace a working file holding the newest and oldest sections after the cut. */
+async function replacedAfterCut(f: Awaited<ReturnType<typeof fixture>>): Promise<string> {
+  const options = await afterCutOptions(f);
+  writeFileSync(f.output, TITLE + THIRD + "\n" + FIRST);
+  return writeChangelog({ ...options, mode: "replace" }).markdown;
+}
+
+/** Cut the newest release with the given changelog file. */
+function cutNewest(f: Awaited<ReturnType<typeof fixture>>, markdown: string): void {
+  writeFileSync(f.output, markdown);
+  f.commit(CUT, true);
+  f.git("tag", "--no-sign", `v${RELEASE}`);
+}
+
+test("a correction published by an intermediate tag survives a newest tag without a usable copy (#472)", async (t) => {
+  for (const newestCopy of ["omitted", "outside-definition"] as const) {
+    const f = await threeReleases(t, pmRoot =>
+      close(pmRoot, "recorded-late", "Ship the late-recorded fix", "2026-11-17T09:00:00Z", { release: OLDEST_RELEASE }));
+    const { output, git, commit } = f;
+    const [first, second] = [FIRST, SECOND];
+    const corrected = OLDEST_HEADING + "\n\n- Ship the first fix (first-shipped)\n- Ship the late-recorded fix (recorded-late)\n";
+    writeFileSync(output, TITLE + second + "\n" + corrected);
+    commit("2026-11-18T12:00:00Z", true);
+    git("tag", "--no-sign", `v${PRIOR_RELEASE}`);
+    const third = THIRD;
+    // The newest tag either drops the oldest section or keeps it only with a link defined outside it.
+    const newest = newestCopy === "omitted" ? TITLE + third + "\n" + second
+      : TITLE + "[fix]: /fixes\n\n" + third + "\n" + second + "\n" + OLDEST_HEADING + "\n\n- Ship the [first fix][fix] (first-shipped)\n";
+    writeFileSync(output, newest);
+    commit(CUT, true);
+    git("tag", "--no-sign", `v${RELEASE}`);
+    writeFileSync(output, TITLE + third + "\n" + second + "\n" + first);
+    const options = await afterCutOptions(f);
+    for (const mode of ["replace", "prepend"] as const) {
+      writeFileSync(output, TITLE + third + "\n" + second + "\n" + first);
+      const written = writeChangelog({ ...options, mode });
+      assert.equal(written.markdown, TITLE + third + "\n" + second + "\n" + corrected, `${newestCopy}, ${mode}`);
+      assert.equal(writeChangelog({ ...options, mode, checkPending: true }).changed, false, `${newestCopy}, ${mode} converges`);
+    }
+  }
+});
+
+test("a tag that does not contain the release never supplies its section, even at the same commit time (#472)", async (t) => {
+  const f = await fixture(t);
+  const { pmRoot, output, git, commit } = f;
+  await close(pmRoot, "second-shipped", "Ship the second fix", "2026-11-18T08:00:00Z", { release: PRIOR_RELEASE });
+  await close(pmRoot, "third-shipped", "Ship the third fix", "2026-11-19T08:00:00Z", { release: RELEASE });
+  const prepared = HEADING.replace(" - 2026-11-19", "") + "\n\nNo changes.\n";
+  const second = PRIOR_HEADING + "\n\n- Ship the second fix (second-shipped)\n";
+  // Both release commits share one timestamp, so window order alone cannot tell which came later.
+  writeFileSync(output, TITLE + prepared + "\n" + second);
+  commit(CUT, true);
+  git("tag", "--no-sign", `v${PRIOR_RELEASE}`);
+  const third = HEADING + "\n\n- Ship the third fix (third-shipped)\n";
+  writeFileSync(output, TITLE + third + "\n" + second);
+  commit(CUT, true);
+  git("tag", "--no-sign", `v${RELEASE}`);
+  const options = await afterCutOptions(f);
+  for (const mode of ["replace", "prepend"] as const) {
+    const written = writeChangelog({ ...options, mode });
+    assert.match(written.markdown, /Ship the third fix \(third-shipped\)/u, mode);
+    assert.doesNotMatch(written.markdown, /No changes\./u, mode);
+    assert.equal(writeChangelog({ ...options, mode, checkPending: true }).changed, false, `${mode} converges`);
+  }
+});
+
+test("the first copy of a repeated release heading in a tag is the one restored (#472)", async (t) => {
+  const f = await fixture(t);
+  const { pmRoot, output, git, commit } = f;
+  await close(pmRoot, "kept-entry", "Keep me", "2026-11-19T08:00:00Z", { release: RELEASE });
+  const published = TITLE + HEADING + "\n\n- Keep me. (kept-entry)\n\n" + `## [v${RELEASE}] - 2026-11-19` + "\n\nNo changes.\n";
+  writeFileSync(output, published);
+  commit(CUT, true);
+  git("tag", "--no-sign", `v${RELEASE}`);
+  writeFileSync(output, TITLE);
+  const options = await afterCutOptions(f);
+  const written = writeChangelog({ ...options, mode: "replace" });
+  assert.match(written.markdown, /Keep me\. \(kept-entry\)/u);
+  assert.equal(writeChangelog({ ...options, mode: "replace", checkPending: true }).changed, false);
+});
+
+test("a restored section that ended its tag's file without a blank line does not run into the next section (#472)", async (t) => {
+  for (const end of ["", "\n"]) {
+    const f = await threeReleases(t);
+    const { output } = f;
+    cutPrior(f);
+    const corrected = PRIOR_HEADING + "\n\n- Ship the second fix, corrected (second-shipped)" + end;
+    cutNewest(f, TITLE + THIRD + "\n" + corrected);
+    const options = await afterCutOptions(f);
+    for (const mode of ["replace", "prepend"] as const) {
+      writeFileSync(output, TITLE + THIRD + "\n" + FIRST);
+      const written = writeChangelog({ ...options, mode });
+      assert.equal(written.markdown, TITLE + THIRD + "\n" + corrected.trimEnd() + "\n\n" + FIRST, `${JSON.stringify(end)}, ${mode}`);
+      assert.equal(writeChangelog({ ...options, mode, checkPending: true }).changed, false, `${JSON.stringify(end)}, ${mode} converges`);
+    }
+  }
+});
+
+test("a later tag that shares the release's commit time still supplies its correction (#472)", async (t) => {
+  const f = await fixture(t);
+  const { pmRoot, output, git, commit } = f;
+  await close(pmRoot, "recorded-late", "Ship the late-recorded fix", "2026-11-18T09:00:00Z", { release: PRIOR_RELEASE });
+  await close(pmRoot, "third-shipped", "Ship the third fix", "2026-11-19T08:00:00Z", { release: RELEASE });
+  await close(pmRoot, "second-shipped", "Ship the second fix", "2026-11-18T08:00:00Z", { release: PRIOR_RELEASE });
+  writeFileSync(output, TITLE + SECOND);
+  commit(CUT, true);
+  git("tag", "--no-sign", `v${PRIOR_RELEASE}`);
+  // Same commit time: window order alone may list the earlier release first.
+  const corrected = PRIOR_HEADING + "\n\n- Ship the second fix (second-shipped)\n- Ship the late-recorded fix (recorded-late)\n";
+  writeFileSync(output, TITLE + THIRD + "\n" + corrected);
+  commit(CUT, true);
+  git("tag", "--no-sign", `v${RELEASE}`);
+  writeFileSync(output, TITLE + THIRD + "\n" + SECOND);
+  const options = await afterCutOptions(f);
+  for (const mode of ["replace", "prepend"] as const) {
+    writeFileSync(output, TITLE + THIRD + "\n" + SECOND);
+    const written = writeChangelog({ ...options, mode });
+    assert.match(written.markdown, /Ship the late-recorded fix \(recorded-late\)/u, mode);
+    assert.match(written.markdown, /Ship the third fix \(third-shipped\)/u, mode);
+    assert.equal(writeChangelog({ ...options, mode, checkPending: true }).changed, false, `${mode} converges`);
+  }
+});
+
+test("a newer copy that would hide the next release heading is skipped (#472)", async (t) => {
+  for (const tail of ["~~~js\nconst corrected = true;\n", "<!-- note\n", "<pre>\n"]) {
+    const f = await threeReleases(t);
+    const { output } = f;
+    cutPrior(f);
+    cutNewest(f, TITLE + THIRD + "\n" + SECOND + "\n" + tail);
+    const all = TITLE + THIRD + "\n" + SECOND + "\n" + FIRST;
+    const options = await afterCutOptions(f);
+    for (const mode of ["replace", "prepend"] as const) {
+      writeFileSync(output, all);
+      const written = writeChangelog({ ...options, mode });
+      assert.equal(written.markdown, all, `${JSON.stringify(tail)}, ${mode} keeps the prior release's own copy`);
+      assert.equal(writeChangelog({ ...options, mode, checkPending: true }).changed, false, `${JSON.stringify(tail)}, ${mode} converges`);
+    }
+  }
+});
+
+test("a descendant tag's correction outranks an earlier tag that shares its commit time (#472)", async (t) => {
+  const f = await threeReleases(t, pmRoot =>
+    close(pmRoot, "recorded-late", "Ship the late-recorded fix", "2026-11-17T09:00:00Z", { release: OLDEST_RELEASE }));
+  const { output, git, commit } = f;
+  writeFileSync(output, TITLE + SECOND + "\n" + FIRST);
+  commit(CUT, true);
+  git("tag", "--no-sign", `v${PRIOR_RELEASE}`);
+  const corrected = FIRST + "- Ship the late-recorded fix (recorded-late)\n";
+  writeFileSync(output, TITLE + THIRD + "\n" + SECOND + "\n" + corrected);
+  commit(CUT, true);
+  git("tag", "--no-sign", `v${RELEASE}`);
+  const options = await afterCutOptions(f);
+  // Equal commit times leave window order to the tag names, which can list the earlier release first.
+  assert.deepEqual(options.releaseWindows.flatMap(window => window.releaseTag ?? []).slice(0, 2), [`v${PRIOR_RELEASE}`, `v${RELEASE}`]);
+  for (const mode of ["replace", "prepend"] as const) {
+    writeFileSync(output, TITLE + THIRD + "\n" + SECOND + "\n" + FIRST);
+    const written = writeChangelog({ ...options, mode });
+    assert.equal(written.markdown, TITLE + THIRD + "\n" + SECOND + "\n" + corrected, mode);
+    assert.equal(writeChangelog({ ...options, mode, checkPending: true }).changed, false, `${mode} converges`);
+  }
+});
+
+test("tags beside a diverged release never let its stale sibling supply a section (#472)", async (t) => {
+  for (const beside of ["build tag", "later release"] as const) {
+    const f = await threeReleases(t, pmRoot =>
+      close(pmRoot, "recorded-late", "Ship the late-recorded fix", "2026-11-17T09:00:00Z", { release: OLDEST_RELEASE }));
+    const { output, git, commit } = f;
+    // The prior release branches off the oldest one and keeps its original copy.
+    git("checkout", "-q", "-b", "side");
+    cutPrior(f);
+    git("checkout", "-q", "main");
+    const corrected = FIRST + "- Ship the late-recorded fix (recorded-late)\n";
+    cutNewest(f, TITLE + THIRD + "\n" + corrected);
+    if (beside === "build tag") {
+      git("tag", "--no-sign", "build-42");
+    } else {
+      // A later release that omits the section comes first but cannot supply it.
+      writeFileSync(output, TITLE + "## 2026.11.20 - 2026-11-20\n\n- Ship the fourth fix (fourth-shipped)\n\n" + THIRD);
+      commit("2026-11-20T06:00:00Z", true);
+      git("tag", "--no-sign", "v2026.11.20");
+    }
+    git("-c", "commit.gpgsign=false", "merge", "-q", "--no-edit", "-s", "ours", "side");
+    assert.ok((await replacedAfterCut(f)).endsWith("\n" + corrected), beside);
+  }
+});
+
+test("a later tag without the section does not hand a correction to a stale sibling branch (#472)", async (t) => {
+  const f = await threeReleases(t, pmRoot =>
+    close(pmRoot, "recorded-late", "Ship the late-recorded fix", "2026-11-17T09:00:00Z", { release: OLDEST_RELEASE }));
+  const { output, git, commit } = f;
+  const corrected = FIRST + "- Ship the late-recorded fix (recorded-late)\n";
+  writeFileSync(output, TITLE + SECOND + "\n" + corrected);
+  commit(CUT, true);
+  git("tag", "--no-sign", `v${PRIOR_RELEASE}`);
+  // A sibling branch of the oldest release keeps the original copy.
+  git("checkout", "-q", "-b", "side", `v${OLDEST_RELEASE}`);
+  cutNewest(f, TITLE + THIRD + "\n" + FIRST);
+  git("checkout", "-q", "main");
+  // A later release on the corrected branch omits the section; all three share one commit time.
+  writeFileSync(output, TITLE + "## 2026.11.20 - 2026-11-20\n\n- Ship the fourth fix (fourth-shipped)\n\n" + SECOND);
+  commit(CUT, true);
+  git("tag", "--no-sign", "v2026.11.20");
+  git("-c", "commit.gpgsign=false", "merge", "-q", "--no-edit", "-s", "ours", "side");
+  assert.ok((await replacedAfterCut(f)).endsWith("\n" + corrected));
+});
+
+test("duplicated or fully qualified SDK release windows select the same copies (#472)", async (t) => {
+  const f = await threeReleases(t);
+  cutPrior(f);
+  const corrected = FIRST + "- Ship the first fix again (first-shipped)\n";
+  cutNewest(f, TITLE + THIRD + "\n" + SECOND + "\n" + corrected);
+  // HEAD lacks the correction, so only the tag can supply it.
+  writeFileSync(f.output, TITLE + THIRD + "\n" + SECOND + "\n" + FIRST);
+  const options = await afterCutOptions(f);
+  const newest = options.releaseWindows.find(window => window.releaseTag === `v${RELEASE}`)!;
+  writeFileSync(f.output, TITLE + THIRD + "\n" + SECOND + "\n" + FIRST);
+  const once = writeChangelog({ ...options, mode: "replace" }).markdown;
+  assert.ok(once.endsWith("\n" + corrected), once);
+  writeFileSync(f.output, TITLE + THIRD + "\n" + SECOND + "\n" + FIRST);
+  assert.equal(writeChangelog({ ...options, releaseWindows: [newest, ...options.releaseWindows], mode: "replace" }).markdown, once);
+  const qualified = options.releaseWindows.map(window =>
+    window.releaseTag ? { ...window, releaseTag: `refs/tags/${window.releaseTag}` } : window);
+  writeFileSync(f.output, TITLE + THIRD + "\n" + SECOND + "\n" + FIRST);
+  assert.equal(writeChangelog({ ...options, releaseWindows: qualified, mode: "replace" }).markdown, once);
+});
+
+test("a later copy is read through its tag even when a branch shares the tag's name (#472)", async (t) => {
+  const f = await threeReleases(t);
+  const { output, git } = f;
+  cutPrior(f);
+  cutNewest(f, TITLE + THIRD + "\n" + SECOND + "\n" + FIRST);
+  // A release tag named like a branch: an unqualified read would find refs/heads/main first.
+  git("tag", "--no-sign", "heads/main");
+  const edited = TITLE + THIRD + "\n" + SECOND + "\n" + FIRST.replace("first fix", "first fix, edited later");
+  writeFileSync(output, edited);
+  const options = await afterCutOptions(f);
+  const releaseWindows = options.releaseWindows.map(window =>
+    window.releaseTag === `v${RELEASE}` ? { ...window, releaseTag: "heads/main" } : window);
+  writeFileSync(output, edited);
+  assert.ok(writeChangelog({ ...options, releaseWindows, mode: "replace" }).markdown.endsWith("\n" + SECOND + "\n" + FIRST));
+});
+
+test("an entry a later release moved between sections survives a merged maintenance release (#472)", async (t) => {
+  for (const after of ["merge", "later release"] as const) {
+    const f = await threeReleases(t);
+    const { output, git, commit } = f;
+    cutPrior(f);
+    // The newest release moves the prior release's entry into the oldest section.
+    const moved = FIRST + "- Ship the second fix (second-shipped)\n";
+    cutNewest(f, TITLE + THIRD + "\n" + PRIOR_HEADING + "\n\n" + moved);
+    // A maintenance release branches from the oldest one, keeps its original copy, and is merged last.
+    git("checkout", "-q", "-b", "maintenance", `v${OLDEST_RELEASE}`);
+    writeFileSync(output, TITLE + "## 2026.11.17-1 - 2026-11-19\n\n- Ship the maintenance fix (maintenance-shipped)\n\n" + FIRST);
+    commit("2026-11-19T18:00:00Z", true);
+    git("tag", "--no-sign", "v2026.11.17-1");
+    git("checkout", "-q", "main");
+    git("-c", "commit.gpgsign=false", "merge", "-q", "--no-edit", "-s", "ours", "maintenance");
+    if (after === "later release") {
+      // A release after the merge whose changelog keeps only its own section.
+      writeFileSync(output, TITLE + "## 2026.11.20 - 2026-11-20\n\n- Ship the fourth fix (fourth-shipped)\n");
+      commit("2026-11-20T06:00:00Z", true);
+      git("tag", "--no-sign", "v2026.11.20");
+    }
+    const markdown = await replacedAfterCut(f);
+    assert.equal(markdown.match(/\(second-shipped\)/gu)?.length, 1, `${after}: ${markdown}`);
+    assert.ok(markdown.endsWith("\n" + moved), after);
+  }
+});
+
+test("an entry a later release moved into a squash-merged maintenance release survives (#472)", async (t) => {
+  const f = await threeReleases(t);
+  const { output, git, commit } = f;
+  // A maintenance release is tagged on its branch, then squash-merged, so main never contains the tag.
+  const maintenance = "## 2026.11.17-1 - 2026-11-17\n\n- Ship the maintenance fix (maintenance-shipped)\n";
+  git("checkout", "-q", "-b", "maintenance");
+  writeFileSync(output, TITLE + maintenance + "\n" + FIRST);
+  commit("2026-11-17T18:00:00Z", true);
+  git("tag", "--no-sign", "v2026.11.17-1");
+  git("checkout", "-q", "main");
+  writeFileSync(output, TITLE + maintenance + "\n" + FIRST);
+  commit("2026-11-17T20:00:00Z", true);
+  cutPrior(f);
+  // The newest release moves the prior release's entry into the maintenance section.
+  const moved = maintenance + "- Ship the second fix (second-shipped)\n";
+  const published = TITLE + THIRD + "\n" + PRIOR_HEADING + "\n\n" + moved + "\n" + FIRST;
+  cutNewest(f, published);
+  const options = await afterCutOptions(f);
+  const releaseWindows = resolveReleaseTagWindows({ cwd: f.cwd, includeOrphaned: true });
+  assert.ok(releaseWindows.some(window => window.releaseTag === "v2026.11.17-1"));
+  writeFileSync(output, TITLE + THIRD + "\n" + SECOND + "\n" + maintenance + "\n" + FIRST);
+  const { markdown } = writeChangelog({ ...options, releaseWindows, mode: "replace" });
+  assert.equal(markdown.match(/\(second-shipped\)/gu)?.length, 1, markdown);
+});
+
+test("a later copy of the oldest release that ends its file inside an open fence is kept (#472)", async (t) => {
+  const f = await threeReleases(t);
+  cutPrior(f);
+  const fenced = FIRST + "\n~~~sh\nexample\n";
+  cutNewest(f, TITLE + THIRD + "\n" + SECOND + "\n" + fenced);
+  assert.ok((await replacedAfterCut(f)).endsWith("\n" + fenced));
+});
+
+test("a tag that never published its own release section supplies no correction (#472)", async (t) => {
+  const f = await threeReleases(t);
+  const { output, git, commit } = f;
+  // A validation tag matches the default release names but marks a branch edit.
+  writeFileSync(output, TITLE + FIRST.replace("first fix", "first fix, edited on a branch"));
+  commit("2026-11-18T12:00:00Z", true);
+  git("tag", "--no-sign", "validation-ci");
+  cutNewest(f, TITLE + THIRD);
+  assert.ok((await replacedAfterCut(f)).endsWith("\n" + FIRST));
+});
+
+test("an own-tag copy that ends inside an open fence is still restored as the last section (#472)", async (t) => {
+  const f = await threeReleases(t);
+  const { output, git, commit } = f;
+  const fenced = OLDEST_HEADING + "\n\n- Ship the first fix (first-shipped)\n\n~~~\nexample\n";
+  writeFileSync(output, TITLE + fenced);
+  git("tag", "-d", `v${OLDEST_RELEASE}`);
+  commit("2026-11-17T12:30:00Z", true);
+  git("tag", "--no-sign", `v${OLDEST_RELEASE}`);
+  cutNewest(f, TITLE + THIRD);
+  assert.ok((await replacedAfterCut(f)).endsWith("\n" + fenced));
+});
+
+test("a later tag that emptied a released section is kept as published (#472)", async (t) => {
+  for (const emptied of [OLDEST_HEADING + "\n", OLDEST_HEADING + "\n\nNo changes.\n"]) {
+    const f = await threeReleases(t);
+    const { output } = f;
+    cutPrior(f);
+    // A later release moved the entries out and published the section empty.
+    const published = TITLE + THIRD + "\n" + SECOND + "\n" + emptied;
+    cutNewest(f, published);
+    const options = await afterCutOptions(f);
+    for (const mode of ["replace", "prepend"] as const) {
+      writeFileSync(output, TITLE + THIRD + "\n" + SECOND + "\n" + FIRST);
+      assert.equal(writeChangelog({ ...options, mode }).markdown, published, `${JSON.stringify(emptied)}, ${mode}`);
+      assert.equal(writeChangelog({ ...options, mode, checkPending: true }).changed, false, `${JSON.stringify(emptied)}, ${mode} converges`);
+    }
+  }
+});
+
+test("a release tag that Git cannot list keeps the inherited section instead of failing (#472)", async (t) => {
+  const f = await threeReleases(t);
+  const { output } = f;
+  cutPrior(f);
+  const options = await afterCutOptions(f);
+  // An SDK caller can name a tag that does not exist; its listing fails and names no other tag.
+  const releaseWindows = options.releaseWindows.map(window =>
+    window.releaseTag === `v${OLDEST_RELEASE}` ? { ...window, releaseTag: "v0.0.0-missing" } : window);
+  writeFileSync(output, TITLE + SECOND + "\n" + FIRST);
+  const { markdown } = writeChangelog({ ...options, releaseWindows });
+  assert.ok(markdown.endsWith("\n" + SECOND + "\n" + FIRST), markdown);
+  // With no window tag on HEAD's first-parent chain, every section keeps its inherited copy.
+  const missing = options.releaseWindows.map(window => window.releaseTag ? { ...window, releaseTag: `${window.releaseTag}-missing` } : window);
+  writeFileSync(output, TITLE + SECOND + "\n" + FIRST);
+  assert.ok(writeChangelog({ ...options, releaseWindows: missing }).markdown.endsWith("\n" + SECOND + "\n" + FIRST));
 });

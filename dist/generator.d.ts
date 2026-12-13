@@ -1,12 +1,27 @@
 import type { ChangelogClaimSource, ChangelogStatusContext, ChangelogDocument, ChangelogEntryFrom, ChangelogReleaseWindow, ChangelogSelectionReport, ChangelogSection, ChangelogSummaryEntry, DependencyCommit, GeneratedChangelog, GenerateChangelogOptions, MergeChangelogOptions, MergeChangelogResult, PmItem, ReadPmItemsOptions, SemverSuggestion, WriteChangelogOptions, WriteChangelogResult } from "./types.ts";
 /** Rendering contract revision. Bump on every output-affecting change and retain
  * the preceding rules in this shared pipeline for exact check diagnostics. */
-export declare const RENDERING_VERSION = "2026.12.12-1";
-/** Previous output contract could copy inherited blocks with outside definitions in replace mode. */
-export declare const PREVIOUS_RENDERING_VERSION = "2026.12.11-1";
+export declare const RENDERING_VERSION = "2026.12.13-1";
+/** Previous output contract copied each released section from its own tag, losing later published corrections. */
+export declare const PREVIOUS_RENDERING_VERSION = "2026.12.12-1";
 /** Retained output contracts in the same generator. Never remove older ordering
- * comparisons when advancing the current/previous Markdown rendering revisions. */
+ * comparisons when advancing the current/previous Markdown rendering revisions.
+ * `releasedSections` names where a released section's bytes come from first:
+ * the inherited committed file, the section's own tag, or the newest release
+ * tag. `inheritedReferences` indexes inherited link destinations. */
 export declare const RENDERING_PROFILES: {
+    readonly "2026.12.13-1": {
+        readonly metadataFirst: true;
+        readonly linkedDeliveries: true;
+        readonly dependencySubject: RegExp;
+        readonly contractFormatting: true;
+        readonly modernMarkdown: true;
+        readonly completionOrder: true;
+        readonly emptyUnreleased: false;
+        readonly releasedSections: "newest-tag";
+        readonly inheritedReferences: true;
+        readonly changedIn: "2026.12.13-1";
+    };
     readonly "2026.12.12-1": {
         readonly metadataFirst: true;
         readonly linkedDeliveries: true;
@@ -15,7 +30,9 @@ export declare const RENDERING_PROFILES: {
         readonly modernMarkdown: true;
         readonly completionOrder: true;
         readonly emptyUnreleased: false;
-        readonly changedIn: "2026.12.12-1";
+        readonly releasedSections: "own-tag";
+        readonly inheritedReferences: true;
+        readonly changedIn: "2026.12.13-1";
     };
     readonly "2026.12.11-1": {
         readonly metadataFirst: true;
@@ -25,6 +42,8 @@ export declare const RENDERING_PROFILES: {
         readonly modernMarkdown: true;
         readonly completionOrder: true;
         readonly emptyUnreleased: false;
+        readonly releasedSections: "own-tag";
+        readonly inheritedReferences: false;
         readonly changedIn: "2026.12.12-1";
     };
     readonly "2026.12.4": {
@@ -35,6 +54,8 @@ export declare const RENDERING_PROFILES: {
         readonly modernMarkdown: true;
         readonly completionOrder: true;
         readonly emptyUnreleased: false;
+        readonly releasedSections: "inherited";
+        readonly inheritedReferences: false;
         readonly changedIn: "2026.12.11-1";
     };
     readonly "2026.11.29-1": {
@@ -45,6 +66,8 @@ export declare const RENDERING_PROFILES: {
         readonly modernMarkdown: true;
         readonly completionOrder: true;
         readonly emptyUnreleased: false;
+        readonly releasedSections: "inherited";
+        readonly inheritedReferences: false;
         readonly changedIn: "2026.12.4";
     };
     readonly "2026.11.29": {
@@ -55,6 +78,8 @@ export declare const RENDERING_PROFILES: {
         readonly modernMarkdown: true;
         readonly completionOrder: true;
         readonly emptyUnreleased: false;
+        readonly releasedSections: "inherited";
+        readonly inheritedReferences: false;
         readonly changedIn: "2026.11.29-1";
     };
     readonly "2026.11.12": {
@@ -65,6 +90,8 @@ export declare const RENDERING_PROFILES: {
         readonly modernMarkdown: true;
         readonly completionOrder: true;
         readonly emptyUnreleased: false;
+        readonly releasedSections: "inherited";
+        readonly inheritedReferences: false;
         readonly changedIn: "2026.11.29";
     };
     readonly "2026.11.11": {
@@ -75,6 +102,8 @@ export declare const RENDERING_PROFILES: {
         readonly modernMarkdown: true;
         readonly completionOrder: true;
         readonly emptyUnreleased: false;
+        readonly releasedSections: "inherited";
+        readonly inheritedReferences: false;
         readonly changedIn: "2026.11.12";
     };
     readonly "2026.11.10": {
@@ -85,6 +114,8 @@ export declare const RENDERING_PROFILES: {
         readonly modernMarkdown: false;
         readonly completionOrder: true;
         readonly emptyUnreleased: false;
+        readonly releasedSections: "inherited";
+        readonly inheritedReferences: false;
         readonly changedIn: "2026.11.11";
     };
     readonly "2026.11.7": {
@@ -95,6 +126,8 @@ export declare const RENDERING_PROFILES: {
         readonly modernMarkdown: false;
         readonly completionOrder: true;
         readonly emptyUnreleased: true;
+        readonly releasedSections: "inherited";
+        readonly inheritedReferences: false;
         readonly changedIn: "2026.11.10";
     };
     readonly "2026.11.6": {
@@ -105,13 +138,15 @@ export declare const RENDERING_PROFILES: {
         readonly modernMarkdown: false;
         readonly completionOrder: false;
         readonly emptyUnreleased: true;
+        readonly releasedSections: "inherited";
+        readonly inheritedReferences: false;
         readonly changedIn: "2026.11.7";
     };
 };
 /** Supported output contracts; package dependency upgrades need not bump these. */
 export type RenderingVersion = keyof typeof RENDERING_PROFILES;
 /** Older profiles survive subsequent current/previous rendering-version bumps. */
-export declare const HISTORICAL_RENDERING_VERSIONS: ("2026.11.10" | "2026.11.11" | "2026.11.12" | "2026.11.29" | "2026.11.29-1" | "2026.11.6" | "2026.11.7" | "2026.12.11-1" | "2026.12.12-1" | "2026.12.4")[];
+export declare const HISTORICAL_RENDERING_VERSIONS: ("2026.11.10" | "2026.11.11" | "2026.11.12" | "2026.11.29" | "2026.11.29-1" | "2026.11.6" | "2026.11.7" | "2026.12.11-1" | "2026.12.12-1" | "2026.12.13-1" | "2026.12.4")[];
 type PmCommand = {
     bin: string;
     argsPrefix: string[];

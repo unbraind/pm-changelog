@@ -433,7 +433,7 @@ function findPreviousTag(cwd, releaseTag) {
 }
 /** List tags that point strictly past HEAD using the release listing's name format. */
 function listDescendantTagNames(cwd, patterns) {
-    const output = runGit(cwd, ["tag", "--list", "--contains", "HEAD", "--no-merged", "HEAD", "--format=%(refname:lstrip=2)", "--", ...patterns]);
+    const output = runGit(cwd, ["tag", "--list", "--no-column", "--contains", "HEAD", "--no-merged", "HEAD", "--format=%(refname:lstrip=2)", "--", ...patterns]);
     return new Set(output ? output.split("\n") : []);
 }
 /** Read matching release tags with their commit timestamps, newest first.
@@ -443,7 +443,8 @@ function listDescendantTagNames(cwd, patterns) {
  * later publication cannot become this checkout's leading window. */
 function listReleaseTags(cwd, pattern, includeOrphaned = false) {
     const tagPattern = pattern ?? "*";
-    const args = ["tag", "--list", tagPattern];
+    // column.tag would otherwise join several tags on one line even with --format.
+    const args = ["tag", "--list", "--no-column", tagPattern];
     // Default to reachable tags only. When includeOrphaned is set the `--merged
     // HEAD` filter is dropped so tags orphaned by rebases/history rewrites are
     // still discovered. Descendant tags are removed afterwards: they contain

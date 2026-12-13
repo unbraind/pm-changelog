@@ -50,9 +50,9 @@ import type {
 
 /** Rendering contract revision. Bump on every output-affecting change and retain
  * the preceding rules in this shared pipeline for exact check diagnostics. */
-export const RENDERING_VERSION = "2026.12.12-1";
-/** Previous output contract could copy inherited blocks with outside definitions in replace mode. */
-export const PREVIOUS_RENDERING_VERSION = "2026.12.11-1";
+export const RENDERING_VERSION = "2026.12.13-1";
+/** Previous output contract copied each released section from its own tag, losing later published corrections. */
+export const PREVIOUS_RENDERING_VERSION = "2026.12.12-1";
 /** Dependabot's squash-merged subjects: a conventional-commit type, a `deps` or
  * `deps-dev` scope, and the `bump` verb (`build(deps-dev): bump jscpd from …`,
  * `chore(deps): bump the codeql-action group with 2 updates`). The type, scope
@@ -64,18 +64,22 @@ const DEPENDABOT_SUBJECT = /^[\w-]+\((?:deps|deps-dev)\): bump /i;
 /** Published dependency acceptance through 2026.11.11; keep it when advancing profiles. */
 const LEGACY_DEPENDABOT_SUBJECT = /^[\w-]+\((?:deps|deps-dev)\): bump /;
 /** Retained output contracts in the same generator. Never remove older ordering
- * comparisons when advancing the current/previous Markdown rendering revisions. */
+ * comparisons when advancing the current/previous Markdown rendering revisions.
+ * `releasedSections` names where a released section's bytes come from first:
+ * the inherited committed file, the section's own tag, or the newest release
+ * tag. `inheritedReferences` indexes inherited link destinations. */
 export const RENDERING_PROFILES = {
-  "2026.12.12-1": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, changedIn: "2026.12.12-1" },
-  "2026.12.11-1": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, changedIn: "2026.12.12-1" },
-  "2026.12.4": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, changedIn: "2026.12.11-1" },
-  "2026.11.29-1": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, changedIn: "2026.12.4" },
-  "2026.11.29": { metadataFirst: false, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, changedIn: "2026.11.29-1" },
-  "2026.11.12": { metadataFirst: false, linkedDeliveries: false, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, changedIn: "2026.11.29" },
-  "2026.11.11": { metadataFirst: false, linkedDeliveries: false, dependencySubject: LEGACY_DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, changedIn: "2026.11.12" },
-  "2026.11.10": { metadataFirst: false, linkedDeliveries: false, dependencySubject: LEGACY_DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: false, completionOrder: true, emptyUnreleased: false, changedIn: "2026.11.11" },
-  "2026.11.7": { metadataFirst: false, linkedDeliveries: false, dependencySubject: LEGACY_DEPENDABOT_SUBJECT, contractFormatting: false, modernMarkdown: false, completionOrder: true, emptyUnreleased: true, changedIn: "2026.11.10" },
-  "2026.11.6": { metadataFirst: false, linkedDeliveries: false, dependencySubject: LEGACY_DEPENDABOT_SUBJECT, contractFormatting: false, modernMarkdown: false, completionOrder: false, emptyUnreleased: true, changedIn: "2026.11.7" },
+  "2026.12.13-1": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "newest-tag", inheritedReferences: true, changedIn: "2026.12.13-1" },
+  "2026.12.12-1": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "own-tag", inheritedReferences: true, changedIn: "2026.12.13-1" },
+  "2026.12.11-1": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "own-tag", inheritedReferences: false, changedIn: "2026.12.12-1" },
+  "2026.12.4": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "inherited", inheritedReferences: false, changedIn: "2026.12.11-1" },
+  "2026.11.29-1": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "inherited", inheritedReferences: false, changedIn: "2026.12.4" },
+  "2026.11.29": { metadataFirst: false, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "inherited", inheritedReferences: false, changedIn: "2026.11.29-1" },
+  "2026.11.12": { metadataFirst: false, linkedDeliveries: false, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "inherited", inheritedReferences: false, changedIn: "2026.11.29" },
+  "2026.11.11": { metadataFirst: false, linkedDeliveries: false, dependencySubject: LEGACY_DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "inherited", inheritedReferences: false, changedIn: "2026.11.12" },
+  "2026.11.10": { metadataFirst: false, linkedDeliveries: false, dependencySubject: LEGACY_DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: false, completionOrder: true, emptyUnreleased: false, releasedSections: "inherited", inheritedReferences: false, changedIn: "2026.11.11" },
+  "2026.11.7": { metadataFirst: false, linkedDeliveries: false, dependencySubject: LEGACY_DEPENDABOT_SUBJECT, contractFormatting: false, modernMarkdown: false, completionOrder: true, emptyUnreleased: true, releasedSections: "inherited", inheritedReferences: false, changedIn: "2026.11.10" },
+  "2026.11.6": { metadataFirst: false, linkedDeliveries: false, dependencySubject: LEGACY_DEPENDABOT_SUBJECT, contractFormatting: false, modernMarkdown: false, completionOrder: false, emptyUnreleased: true, releasedSections: "inherited", inheritedReferences: false, changedIn: "2026.11.7" },
 } as const;
 /** Supported output contracts; package dependency upgrades need not bump these. */
 export type RenderingVersion = keyof typeof RENDERING_PROFILES;
@@ -1253,11 +1257,124 @@ interface TaggedReleasePlan {
   omittedKeys: ReadonlySet<string>;
 }
 
+/** Run a read-only Git listing; a failed one, such as an unknown tag or no Git at all, lists nothing. */
+function gitLines(gitCwd: string, args: readonly string[]): string[] {
+  const result = spawnSync("git", args, {
+    cwd: gitCwd, encoding: "utf8", maxBuffer: DEFAULT_PM_JSON_MAX_BUFFER, stdio: ["ignore", "pipe", "ignore"],
+  });
+  return result.status === 0 ? result.stdout.split(/\r?\n/u).filter(Boolean) : [];
+}
+
+/** Tag names whose commits contain a tag's commit, the tag itself included. */
+function tagsContaining(gitCwd: string, tag: string): ReadonlySet<string> {
+  // One name per line whatever column.tag says.
+  return new Set(gitLines(gitCwd, ["tag", "--list", "--no-column", "--format=%(refname:lstrip=2)", "--contains", `refs/tags/${tag}`]));
+}
+
+/** The tags marking each commit HEAD's first parents pass through, newest first. */
+function firstParentTags(gitCwd: string): string[][] {
+  const marked = new Map<string, string[]>();
+  for (const line of gitLines(gitCwd, ["for-each-ref", "--format=%(objectname) %(*objectname) %(refname:lstrip=2)", "refs/tags"])) {
+    const [object, peeled, name] = line.split(" ");
+    const commit = peeled || object!;
+    marked.set(commit, [...marked.get(commit) ?? [], name!]);
+  }
+  return gitLines(gitCwd, ["rev-list", "--first-parent", "HEAD"]).map(commit => marked.get(commit) ?? []);
+}
+
+/** Parse one revision's committed release blocks under the given rendering rules. */
+function readCommittedBlocks(gitCwd: string, revision: string, path: string | undefined, version: RenderingVersion,
+  title: string | undefined, keys: ReadonlySet<string | undefined>) {
+  const markdown = readCommittedChangelog(gitCwd, revision, path);
+  return markdown === undefined ? undefined
+    : { markdown, blocks: changelogBlocks(markdown, version, configuredTitleEnd(markdown, title, version), keys) };
+}
+
+/** Index blocks by key, keeping the first copy as a heading lookup reads a document. */
+function firstBlockByKey<T extends { key?: string }>(blocks: readonly T[]): ReadonlyMap<string | undefined, T> {
+  const byKey = new Map<string | undefined, T>();
+  for (const block of blocks) if (!byKey.has(block.key)) byKey.set(block.key, block);
+  return byKey;
+}
+
+/** Select each released section from the latest release tag that contains the
+ * section's own tag and holds a usable copy, so a correction that any later
+ * release published survives (#472).
+ * - One line of history supplies every later copy, so copies from diverged
+ *   releases are never mixed and an entry one of them moved between sections
+ *   cannot vanish. The line is the releases on HEAD's first-parent chain, the
+ *   line being generated, so a merged maintenance branch is never a source,
+ *   even when a later release follows the merge. For a release no tag on the
+ *   line contains, such as a squash-merged maintenance release, the line's
+ *   releases that come before it in window order are its later releases.
+ * - A correction source must publish its own release section, so a validation
+ *   or build tag that matches the release pattern is no source.
+ * - Within the line the choice is the first usable copy in window order that
+ *   no other usable copy descends from. Ancestry, not commit time, decides, so
+ *   tags that share a commit time rank correctly.
+ * - The own tag's copy is the fallback, read as its release published it.
+ * - An empty later copy is a correction too: a later release can empty a
+ *   section whose entries moved.
+ * Later copies are read through their tag refs, and each listing and file is
+ * read once. */
+function newestTaggedBlocks<T>(gitCwd: string, tags: readonly ChangelogReleaseWindow[], keys: Iterable<string>,
+  read: (revision: string) => ReadonlyMap<string | undefined, T>, usable: (block: T) => boolean): Map<string, T> {
+  const short = (tag: string): string => tag.replace(/^refs\/tags\//u, "");
+  const documents = new Map<string, ReadonlyMap<string | undefined, T>>();
+  const document = (ref: string): ReadonlyMap<string | undefined, T> => {
+    if (!documents.has(ref)) documents.set(ref, read(ref));
+    return documents.get(ref)!;
+  };
+  const listings = new Map<string, ReadonlySet<string>>();
+  const containing = (tag: string): ReadonlySet<string> => {
+    if (!listings.has(tag)) listings.set(tag, tagsContaining(gitCwd, tag));
+    return listings.get(tag)!;
+  };
+  // Tags at the same commit contain each other; neither descends from the other.
+  const descends = (tag: string, from: string): boolean =>
+    tag !== from && containing(from).has(tag) && !containing(tag).has(from);
+  // Each release tag once, in window order, with the key of its own section.
+  const ownKeys = new Map(tags.map(window => [short(window.releaseTag!), normalizeReleaseHeadingKey(window.heading)]));
+  const names = [...ownKeys.keys()];
+  const publishes = (tag: string): boolean => document(`refs/tags/${tag}`).has(ownKeys.get(tag));
+  const line = new Set(firstParentTags(gitCwd).flat());
+  const windows = new Map(tags.map(window => [normalizeReleaseHeadingKey(window.heading), window]));
+  const selected = new Map<string, T>();
+  for (const key of keys) {
+    const own = windows.get(key);
+    if (own === undefined) continue;
+    const ownName = short(own.releaseTag!);
+    const copy = (tag: string): T | undefined => {
+      const block = document(`refs/tags/${tag}`).get(key);
+      return block !== undefined && usable(block) && publishes(tag) ? block : undefined;
+    };
+    // A tag that no release on the line contains, such as a squash-merged
+    // maintenance release, has no ancestry there: releases on the line that
+    // come before it in window order are its later releases.
+    const reached = line.has(ownName) || names.some(tag => line.has(tag) && containing(ownName).has(tag));
+    const later = names.filter((tag, index) => tag !== ownName && line.has(tag)
+      && (reached ? containing(ownName).has(tag) : index < names.indexOf(ownName)));
+    const latest = later.find(tag => copy(tag) !== undefined
+      && !later.some(other => descends(other, tag) && copy(other) !== undefined));
+    const block = latest === undefined ? document(own.releaseTag!).get(key) : copy(latest);
+    if (block !== undefined) selected.set(key, block);
+  }
+  return selected;
+}
+
+/** A copy is usable before another section only if a following heading stays a
+ * top-level heading: an open fence, HTML block or comment would hide it. */
+function composable(block: { markdown: string }): boolean {
+  const probe = block.markdown + separatorBeforeRelease(block.markdown, "\n");
+  const { blocks, shift } = parseMarkdownBlocks(probe + "## 0.0.0\n");
+  return blocks.some(node => node.type === "heading" && node.position!.start.offset! + shift === probe.length);
+}
+
 /** Select the same published bytes or fresh render for writing and checking. */
 function planTaggedReleases(sections: ChangelogSection[], options: WriteChangelogOptions,
   renderingVersion: RenderingVersion, checking: boolean): TaggedReleasePlan {
-  const trackInheritedReferences = renderingVersion === RENDERING_VERSION;
-  const taggedFirst = trackInheritedReferences || renderingVersion === PREVIOUS_RENDERING_VERSION;
+  const { releasedSections, inheritedReferences: trackInheritedReferences } = RENDERING_PROFILES[renderingVersion];
+  const taggedFirst = releasedSections !== "inherited";
   const verifyTagged = taggedFirst || checking;
   const tagged = isInReleaseWindowMode(options)
     ? options.releaseWindows!.filter(window => window.releaseTag && !window.pending
@@ -1280,24 +1397,40 @@ function planTaggedReleases(sections: ChangelogSection[], options: WriteChangelo
   if (options.gitCwd && gitTagged.length) {
     const keys = new Set(headings.keys());
     const path = options.changelogPath;
+    // The oldest release's copy that ended its own file is last in the output
+    // too, so an open fence there hides nothing.
+    const terminal = new WeakSet<PublishedChangelogBlock>();
+    const oldestKey = normalizeReleaseHeadingKey(gitTagged.at(-1)!.heading);
     /** Read version blocks from a committed file without recomputing dates or prose. */
     const committed = (revision: string, fromTag = false): PublishedChangelogBlock[] => {
-      const markdown = readCommittedChangelog(options.gitCwd!, revision, path);
-      if (markdown === undefined) return [];
-      const blocks = changelogBlocks(markdown, renderingVersion, configuredTitleEnd(markdown, options.title, renderingVersion), keys);
+      const document = readCommittedBlocks(options.gitCwd!, revision, path, renderingVersion, options.title, keys);
+      if (document === undefined) return [];
+      const { markdown, blocks } = document;
       // Replace and standalone export rebuild the preamble. Only prepend
       // can carry forward an inherited section's outside definitions.
       const needOwnDefinitions = fromTag || (trackInheritedReferences && options.mode !== "prepend");
       const external = needOwnDefinitions ? externallyDefinedReleaseBlocks(markdown, blocks) : undefined;
       const indexReferences = fromTag || trackInheritedReferences;
       const targets = indexReferences && verifyTagged ? releaseReferenceTargets(markdown, blocks) : undefined;
-      return blocks.filter(block => !external?.has(block.index)).map(block => ({
-        ...block, fromTag, referenceTargets: indexReferences ? targets?.get(block.index) ?? new Map() : undefined,
-      }));
+      const lastIndex = blocks.at(-1)?.index;
+      return blocks.filter(block => !external?.has(block.index)).map(block => {
+        const published = {
+          ...block, fromTag, referenceTargets: indexReferences ? targets?.get(block.index) ?? new Map() : undefined,
+        };
+        if (block.index === lastIndex) terminal.add(published);
+        return published;
+      });
     };
-    // The release's own tag records what shipped. Older tags with no notes
-    // can still recover their historical section from the inherited file.
+    // A newer release tag records the latest published copy of an older
+    // section, including a correction it shipped (#472). A section's own tag
+    // records it as first shipped, and older tags with no notes can still
+    // recover it from the inherited file.
     const base = new Map(committed(committedChangelogBase(options.gitCwd)).map(block => [block.key, block]));
+    const newest = releasedSections === "newest-tag"
+      ? newestTaggedBlocks(options.gitCwd, gitTagged, planned.map(({ heading }) => normalizeReleaseHeadingKey(heading)),
+        revision => firstBlockByKey(committed(revision, true)),
+        block => (block.key === oldestKey && terminal.has(block)) || composable(block))
+      : undefined;
     const taggedByKey = new Map(gitTagged.map(window => [normalizeReleaseHeadingKey(window.heading), window]));
     for (const { heading } of planned) {
       const key = normalizeReleaseHeadingKey(heading);
@@ -1305,7 +1438,7 @@ function planTaggedReleases(sections: ChangelogSection[], options: WriteChangelo
       if (!tag) continue;
       const taggedBlock = () => committed(tag.releaseTag!, true).find(block => block.key === key);
       const block = taggedFirst
-        ? taggedBlock() ?? base.get(key)
+        ? (newest ? newest.get(key) : taggedBlock()) ?? base.get(key)
         : base.get(key) ?? taggedBlock();
       if (block) published.set(key, block);
     }
@@ -2440,7 +2573,11 @@ function updateChangelogBlocks(
     const separator = separatorBeforeRelease(parts.at(-1)!, ending);
     planned.set(parts.length, { heading: section.heading, offset: separator.length });
     if (publishedBlocks.get(section.key!) === section) {
-      parts.push(separator + section.markdown);
+      // A copy that ended its own file without a blank line must not run into
+      // the next section. Profiles before 2026.12.13-1 wrote it unchanged.
+      const closing = hasNext && RENDERING_PROFILES[version].releasedSections === "newest-tag"
+        ? separatorBeforeRelease(section.markdown, ending) : "";
+      parts.push(separator + section.markdown + closing);
     } else {
       parts.push(separator + withFileEnding(trimMarkdownBlankLinesAtEnd(section.markdown))
         + ending.repeat(hasNext ? 2 : 1));
