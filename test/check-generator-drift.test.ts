@@ -1369,8 +1369,8 @@ test("registered generate checks preserve scoped Windows words through host reda
   const prefix = process.platform === "win32" ? [host.bin, ...host.argsPrefix] : ["pm"];
   const expected = [...prefix, "--path", f.pmRoot, "--json", "changelog", "generate"];
   const activation = await activateExtensionForTest(extension, { name: "pm-changelog", capabilities: ["commands", "schema", "importers", "renderers"] });
-  const childEnv = childEnvironment({ ...process.env, PATH: dirname(PM) + delimiter + process.env.PATH });
-  const bun = spawnSync("bun", ["-e", "process.stdout.write(process.execPath)"], { env: childEnv, encoding: "utf8" });
+  const childEnv = { ...process.env, PATH: dirname(PM) + delimiter + process.env.PATH };
+  const bun = spawnSync("bun", ["-e", "process.stdout.write(process.execPath)"], { env: childEnvironment(childEnv), encoding: "utf8" });
   const safeLauncher = process.platform === "win32" ? [String.raw`C:\runtime\node.exe`, "pm-cli.js"] : ["pm"];
   const relative = String.raw`node_modules\@unbrained\pm-cli\dist\cli.js`;
   const absolute = "C:\\work\\" + relative;
@@ -1390,7 +1390,7 @@ test("registered generate checks preserve scoped Windows words through host reda
     const flags = ["--path", f.pmRoot, "changelog", "generate", "--release-version=1.2.0", "--date=2026-11-01",
       "--mode=prepend", `--output=${f.output}`, `--title=${entry}`];
     const run = (runtime = host.bin, format = ["--json"], check: string[] = []) => spawnSync(runtime, [...host.argsPrefix, ...format, ...flags, ...check],
-      { cwd: f.cwd, encoding: "utf8", env: childEnv });
+      { cwd: f.cwd, encoding: "utf8", env: childEnvironment(childEnv) });
     const current = addLegacyEmptyPending(f.output, () => run(), entry);
     const legacy = readFileSync(f.output, "utf8");
     // On Windows the real PM launcher path can itself contain a scoped package.
@@ -1428,7 +1428,7 @@ test("registered generate checks preserve scoped Windows words through host reda
         assert.equal(readFileSync(f.output, "utf8"), legacy);
         rmSync(f.output);
         try {
-          const replay = spawnSync(argv[0]!, argv.slice(1), { cwd: f.cwd, encoding: "utf8", env: childEnv });
+          const replay = spawnSync(argv[0]!, argv.slice(1), { cwd: f.cwd, encoding: "utf8", env: childEnvironment(childEnv) });
           assert.equal(replay.status, 0, replay.error?.message ?? replay.stderr);
           assert.equal(readFileSync(f.output, "utf8"), current);
         } finally {
