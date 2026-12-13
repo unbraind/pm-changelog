@@ -247,6 +247,7 @@ async function readTaggedSchema(
   const configuredFiles = typeof files === "object" && files !== null && !Array.isArray(files)
     ? files as Record<string, unknown> : {};
   const scratch = mkdtempSync(join(tmpdir(), "pm-changelog-tag-schema-"));
+  let taggedSchema: typeof SETTINGS_DEFAULTS.schema;
   try {
     const root = resolve(scratch, trackerPath);
     mkdirSync(root, { recursive: true });
@@ -269,10 +270,17 @@ async function readTaggedSchema(
     const failures = loaded.warnings.filter((warning) => !warning.startsWith("runtime_schema_bootstrap_created:")
       && warning !== "settings_item_format_legacy_json_markdown_coerced_to_toon");
     if (failures.length) throw new Error(`Invalid tagged schema evidence: ${failures.join(", ")}`);
-    return loaded.settings.schema;
-  } finally {
-    rmSync(scratch, { recursive: true, force: true });
+    taggedSchema = loaded.settings.schema;
+  } catch (error) {
+    try {
+      rmSync(scratch, { recursive: true, force: true });
+    } catch {
+      // Preserve the original schema read or validation failure.
+    }
+    throw error;
   }
+  rmSync(scratch, { recursive: true, force: true });
+  return taggedSchema;
 }
 
 /**

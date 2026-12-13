@@ -3,7 +3,8 @@ import { initGitFixture, removeGitFixture } from "./git-fixture.ts";
 import { deepEqual, equal, rejects, throws } from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { childEnvironment } from "./support/child-environment.ts";
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import fs, { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -318,6 +319,105 @@ test("historical schema evidence fails closed for malformed documents and escapi
   git(root, ["commit", "-m", "Default schema"]);
   git(root, ["tag", "default-schema"]);
   equal((await resolveGitReleaseMembership({ ...options, releaseWindows: [{ heading: "default", releaseTag: "default-schema", until: "2026-09-10T07:00:00Z" }] }, pmRoot)).size, 0);
+});
+
+test("tagged schema cleanup preserves failure precedence and invocation ownership", async (t) => {
+  const root = createRepository();
+  t.after(() => removeGitFixture(root));
+  const pmRoot = join(root, ".agents/pm");
+  const goodTag = "v2026.9.10";
+  const badTag = "v2026.9.11";
+  const settings = join(pmRoot, "settings.json");
+  writeItem(root, "closed");
+  git(root, ["commit", "-am", "Valid tagged schema"], "2026-09-10T07:00:00Z");
+  git(root, ["tag", goodTag]);
+  writeFileSync(settings, JSON.stringify({
+    ...SETTINGS_DEFAULTS, schema: { files: { types: "../../../outside.json" } },
+  }));
+  git(root, ["commit", "-am", "Escaping tagged schema"], "2026-09-11T07:00:00Z");
+  git(root, ["tag", badTag]);
+  writeFileSync(settings, JSON.stringify(SETTINGS_DEFAULTS));
+  const activation = await activateExtensionForTest(extension, {
+    name: "pm-changelog", capabilities: ["commands", "schema", "importers", "renderers"],
+  });
+  const sibling = mkdtempSync(join(root, "pm-changelog-tag-schema-"));
+  const marker = join(sibling, "sentinel");
+  writeFileSync(marker, "sibling contents");
+  const items = [{
+    id: "pm-test", title: "Ship branch work", status: "closed", completed_at: "2026-09-10T05:00:00Z",
+  }];
+  const { mkdtempSync: makeScratch, rmSync: removeScratch, writeFileSync: persist } = fs;
+  const cleanupError = Object.assign(new Error("Cannot remove tagged schema scratch"), { code: "EACCES" });
+  const validationMessage = "Tagged schema path is outside the repository: types";
+  const readError = Object.assign(new Error("Cannot materialize tagged settings"), { code: "EIO" });
+  for (const scenario of [
+    { name: "validation failure wins", tag: badTag, cleanupFails: true },
+    { name: "materialization failure wins", tag: goodTag, cleanupFails: true, readFails: true },
+    { name: "dirty success rejects", tag: goodTag, cleanupFails: true },
+    { name: "clean success removes scratch", tag: goodTag, cleanupFails: false },
+  ]) {
+    await t.test(scenario.name, async (subtest) => {
+      const owned: string[] = [];
+      const removals: string[] = [];
+      const schemaPrefix = "pm-changelog-tag-schema-";
+      subtest.mock.method(fs, "mkdtempSync", (prefix: string) => {
+        if (prefix !== join(tmpdir(), schemaPrefix)) return makeScratch(prefix);
+        const scratch = makeScratch(join(root, schemaPrefix));
+        owned.push(scratch);
+        return scratch;
+      });
+      subtest.mock.method(fs, "writeFileSync", (...args: Parameters<typeof writeFileSync>) => {
+        if (scenario.readFails && owned.some((scratch) => args[0] === join(scratch, ".agents/pm/settings.json"))) throw readError;
+        persist(...args);
+      });
+      subtest.mock.method(fs, "rmSync", (path: Parameters<typeof rmSync>[0], options?: Parameters<typeof rmSync>[1]) => {
+        const target = String(path);
+        removals.push(target);
+        equal(owned.includes(target), true, "remove only invocation-owned scratch");
+        if (scenario.cleanupFails) throw cleanupError;
+        removeScratch(path, options);
+      });
+      syncBuiltinESMExports();
+      try {
+        const result = resolveGitReleaseHistory({
+          items, releaseWindows: [{ heading: scenario.tag, releaseTag: scenario.tag, until: "2026-09-10T07:00:00Z" }],
+        }, pmRoot);
+        if (scenario.tag === badTag) {
+          await rejects(result, { message: validationMessage });
+        } else if (scenario.readFails) {
+          await rejects(result, (error: unknown) => error === readError);
+        } else if (scenario.cleanupFails) {
+          await rejects(result, (error: unknown) => error === cleanupError);
+        } else {
+          deepEqual((await result).items, items);
+        }
+        equal(owned.length, 1);
+        if (scenario.cleanupFails && !scenario.readFails) {
+          const expected = scenario.tag === badTag ? validationMessage : cleanupError.message;
+          const writes = captureTextStdout(subtest);
+          for (const json of [false, true]) {
+            await rejects(cliTestSurface.main([
+              "--all-release-tags", "--release-tag-pattern", scenario.tag, "--pm-cwd", root, "--pm-root", pmRoot,
+              "--audit-evidence", ...(json ? ["--format", "json"] : []),
+            ]), { message: expected });
+            await rejects(runRegisteredCommandForTest(activation.commands, {
+              command: "changelog generate", pmRoot,
+              options: { "all-release-tags": true, "release-tag-pattern": scenario.tag, "audit-evidence": true,
+                ...(json ? { format: "json" } : {}) },
+            }), { message: `Cannot verify release membership: Error: ${expected}` });
+          }
+          deepEqual(writes, []);
+          equal(owned.length, 5);
+        }
+        deepEqual(removals, owned);
+        deepEqual(owned.map((scratch) => fs.existsSync(scratch)), owned.map(() => scenario.cleanupFails));
+        equal(readFileSync(marker, "utf8"), "sibling contents");
+      } finally {
+        subtest.mock.restoreAll();
+        syncBuiltinESMExports();
+      }
+    });
+  }
 });
 
 test("membership reports the tracker root when Git has no working tree", async (t) => {

@@ -526,6 +526,11 @@ use `createChangelog({ ...options, ...await resolveGitReleaseHistory(options, pm
 Import `resolveGitReleaseHistory` from `pm-changelog`; it returns a new item array
 plus placement corrections without mutating the tracker or caller input.
 
+Tagged schema verification removes its temporary directory on either outcome.
+If verification and removal both fail, the SDK and commands report the original
+verification error. A permanent removal failure after successful verification
+also fails the call, before Markdown, JSON, or TOON output is produced.
+
 Pure API inputs and standalone `--input`/`--stdin` documents retain timestamp
 placement because they need not describe the local tracker. SDK callers can opt
 into the same verification by passing

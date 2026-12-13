@@ -1,0 +1,32 @@
+id: pmc-github-7ddbccc1c082-495
+title: Preserve primary failures during package verification and release storage teardown
+description: "GH issue #495: https://github.com/unbraind/pm-changelog/issues/495 · author @unbraind · created 2026-12-13T22:03:54Z · updated 2026-12-13T22:03:54Z"
+type: Issue
+pm_format_version: 4
+status: open
+priority: 2
+tags[2]: "gh:unbraind/pm-changelog#495","github_author:unbraind"
+created_at: "2026-12-13T22:03:54Z"
+updated_at: "2026-12-13T22:04:50.415Z"
+author: pm-github
+deferred_fields[4]{field,reason}:
+  acceptance_criteria,Imported from GitHub issue #495. Required fields can be filled after triage.
+  assignee,Imported from GitHub issue #495. Required fields can be filled after triage.
+  deadline,Imported from GitHub issue #495. Required fields can be filled after triage.
+  estimated_minutes,Imported from GitHub issue #495. Required fields can be filled after triage.
+files[4]{path,scope}:
+  scripts/bun-packed-smoke.ts,project
+  scripts/verify-package.ts,project
+  src/milestones.ts,project
+  src/release-correction-command.ts,project
+github_close_reason: ""
+github_closed_at: ""
+github_created_at: "2026-12-13T22:03:54Z"
+github_link_only: false
+github_number: 495
+github_release: ""
+github_state: open
+github_state_reason: unspecified
+github_updated_at: "2026-12-13T22:03:54Z"
+github_url: "https://github.com/unbraind/pm-changelog/issues/495"
+body: "The tagged schema scratch reader is covered by #494. Other components put fallible teardown directly in a finally block, where a second failure can replace the original diagnostic.\n\n- `scripts/verify-package.ts` removes the packing tree after npm, tar and archive scanning. `scripts/bun-packed-smoke.ts` removes two separate install trees, and a failure on the first removal can skip the second. Review the same pattern in the repository's `scripts/accept-*.ts`, `scripts/prove-*.ts` and other disposable verification scripts.\n- `src/milestones.ts` closes handles, unlinks a temporary publication file and removes its writer lock. Later teardown can replace an earlier storage or capture-order failure. Review the committed state explicitly when publication succeeds and teardown fails.\n- `src/release-correction-command.ts` closes an input handle from finally, which can replace the earlier read or JSON parse failure before the command maps it to its public diagnostic.\n\nInject operation and teardown failures independently in each affected component. Preserve the original failure, report permanent teardown failures after success, attempt all applicable cleanup, and keep sibling state intact."
