@@ -1,0 +1,39 @@
+id: pmc-github-7ddbccc1c082-494
+title: Preserve tagged schema validation failures when scratch cleanup also fails
+description: "GH issue #494: https://github.com/unbraind/pm-changelog/issues/494 · author @unbraind · created 2026-12-13T21:22:52Z · updated 2026-12-13T21:32:41Z"
+type: Issue
+pm_format_version: 4
+status: open
+priority: 2
+tags[2]: "gh:unbraind/pm-changelog#494","github_author:unbraind"
+created_at: "2026-12-13T21:22:52Z"
+updated_at: "2026-12-13T22:13:18.948Z"
+author: pm-github
+deferred_fields[3]{field,reason}:
+  acceptance_criteria,Imported from GitHub issue #494. Required fields can be filled after triage.
+  deadline,Imported from GitHub issue #494. Required fields can be filled after triage.
+  estimated_minutes,Imported from GitHub issue #494. Required fields can be filled after triage.
+comments[4]{created_at,author,text}:
+  "2026-12-13T22:02:01.061Z",codex-agent,"Reproduced on main in a real disposable Git tracker. Permanent EACCES from the tagged schema scratch removal replaced the escaping types path diagnostic and a separate EIO during settings materialization. The dirty-success and clean-success controls passed. Plan: fix the shared tagged schema reader, retain invocation ownership, and verify SDK, CLI and extension output paths."
+  "2026-12-13T22:07:09.503Z",codex-agent,"Behavioral revert proof in a disposable copy, using node --test --test-concurrency=2 with the tagged schema cleanup name filter: the original finally failed both primary-error assertions; swallowing post-success EACCES failed dirty success; skipping failed-read cleanup failed validation and materialization; removing the parent failed both dirty and clean success ownership assertions. The fixed implementation is restored in the package worktree. The SDK and both command transports share the awaited read, and the CLI and extension tests reject before producing JSON or TOON. Related but separate teardown components are tracked in GitHub #495 and pmc-github-7ddbccc1c082-495."
+  "2026-12-13T22:08:39.375Z",codex-agent,"Build, test typecheck, typecheck, lint, docstring and duplication gates passed. The focused pinned PM test passed all 5 results after replacing a broad link that hit the default 120-second deadline. One packed candidate installed with npm and Bun passed the SDK and CLI JSON/TOON failure matrix on Node and on Bun, with eight owned-removal assertions per runtime and a preserved sibling. The package privacy scan passed 135 members. The original published-restoration proof passed 310 references across 143 releases. PR CI owns the coverage gate and npm release gate, with the exhaustive npm and Bun matrix in CI Deep."
+  "2026-12-13T22:13:15.822Z",codex-agent,"The 11-file local targeted Node run passed 258 of 258 results with zero skips, including every test file referencing the changed source or usage guide. The final focused PM regression passed 5 of 5. All four disposable revert controls failed on their intended assertions, and the restored implementation passed 5 of 5."
+files[3]{path,scope}:
+  dist/release-membership.js,project
+  src/release-membership.ts,project
+  test/release-membership.test.ts,project
+tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-concurrency=2 --test-name-pattern=tagged.schema.cleanup test/release-membership.test.ts,project,codex-agent,"2026-12-13T22:07:55.177Z",local_mutation,fix/schema-cleanup-precedence-1213
+docs[1]{path,scope}:
+  docs/usage.md,project
+github_close_reason: ""
+github_closed_at: ""
+github_created_at: "2026-12-13T21:22:52Z"
+github_link_only: false
+github_number: 494
+github_release: ""
+github_state: open
+github_state_reason: unspecified
+github_updated_at: "2026-12-13T21:32:41Z"
+github_url: "https://github.com/unbraind/pm-changelog/issues/494"
+body: "The published pm-changelog 2026.12.11 engine can replace a tagged schema validation error with a removal error. This is separate from the release receipt staging fix in unbraind/pm-ops#476.\n\nReproduced with `resolveGitReleaseHistory` in a disposable Git repository. The selected tree contains a synthetic item and tracker settings whose configured type schema resolves outside the repository. With normal teardown, the call rejects with `Tagged schema path is outside the repository: types`. Injecting permanent `EACCES` only for removal of the invocation's `pm-changelog-tag-schema-` directory replaces that diagnostic with the removal exception.\n\nThe installed `dist/release-membership.js` implementation of `readTaggedSchema` calls recursive removal from `finally`. Preserve the original validation or read exception if teardown also fails. Continue to report a permanent teardown failure after a successful read. Cover both outcomes using invocation-owned scratch and leave sibling directories unchanged."
