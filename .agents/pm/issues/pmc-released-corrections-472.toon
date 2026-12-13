@@ -6,7 +6,7 @@ status: in_progress
 priority: 1
 tags[1]: "gh:unbraind/pm-changelog#472"
 created_at: "2026-12-13T03:25:16.529Z"
-updated_at: "2026-12-13T03:25:16.529Z"
+updated_at: "2026-12-13T04:19:12.431Z"
 author: codex
 estimated_minutes: 120
 acceptance_criteria: "A released section comes from the newest release tag whose committed changelog holds a usable copy, then from its own tag, then from the inherited file; A real-Git test proves a correction published by a later tag is kept in both modes, a later branch edit is still replaced, write and check agree, and the retained 2026.12.12-1 profile still reproduces the old output for drift diagnostics; pm-cli's tracker at the v2026.12.12 cut regenerates byte-identical to its committed changelog and its --check exits 0"
@@ -19,4 +19,6 @@ actual_result: "2026.12.12 drops 686 links: whole sections revert to tag-time pr
 component: generator
 dependencies[1]{id,kind,created_at,author,source_kind,author_source}:
   pmc-released-rendering-451,related,"2026-12-13T03:25:16.529Z",codex,"cli:create:dep",detected
+comments[1]{created_at,author,text}:
+  "2026-12-13T04:19:12.431Z",codex,"Review round 1 (Codex gpt-6.3-astra and Greptile on PR 473). Fixed, with real-Git regressions that fail on the first commit's generator: (1) a newest tag without a usable copy skipped an intermediate tag's correction, so candidates now run newest first; (3) a candidate must contain the section's own tag (git tag --merged), so an earlier release sharing the commit time or a diverged tag is never a source; (5) the first copy of a repeated heading is kept, as the old find() did; (6) a restored copy that ended its tag's file without a line break gets its separator before the next section. (2) Late-closure and git-membership evidence now include the tag-restored sections: publishedChangelogItems reads them, and the carry-forward no longer moves an item that a release tag published in a released section into Unreleased, which removes the duplicate. Not changed: (4) two released sections defining the same reference label differently already collide under own-tag selection, and the fleet scan recorded on pmc-released-rendering-451 found no reference definitions. pm-cli check: main byte-identical (3026 links, --check 0); the PR branch gives 3029 links with the same 26 repeats, none missing, --check 0."
 body: ""

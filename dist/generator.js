@@ -1079,6 +1079,61 @@ function planChangelogMerge(existing, generated, options, renderingVersion, chec
     }
     return result;
 }
+/** Tag names whose commits a revision contains, itself included. */
+function tagsContainedIn(gitCwd, revision) {
+    const result = spawnSync("git", ["tag", "--merged", revision], {
+        cwd: gitCwd, encoding: "utf8", maxBuffer: DEFAULT_PM_JSON_MAX_BUFFER, stdio: ["ignore", "pipe", "ignore"],
+    });
+    return new Set(result.stdout.split(/\r?\n/u).filter(Boolean));
+}
+/** Parse one revision's committed release blocks under the given rendering rules. */
+function readCommittedBlocks(gitCwd, revision, path, version, title, keys) {
+    const markdown = readCommittedChangelog(gitCwd, revision, path);
+    return markdown === undefined ? undefined
+        : { markdown, blocks: changelogBlocks(markdown, version, configuredTitleEnd(markdown, title, version), keys) };
+}
+/** Index blocks by key, keeping the first copy as a heading lookup reads a document. */
+function firstBlockByKey(blocks) {
+    const byKey = new Map();
+    for (const block of blocks)
+        if (!byKey.has(block.key))
+            byKey.set(block.key, block);
+    return byKey;
+}
+/** Select each released section from the newest release tag that contains the
+ * section's own tag and holds a usable copy, so a correction that any later
+ * release published survives (#472). Windows run newest first. Candidates stop
+ * at the own tag and skip a tag that does not contain it, such as an earlier
+ * release sharing its commit time or a diverged tag. Each file is read once. */
+function newestTaggedBlocks(gitCwd, tags, keys, read) {
+    const documents = new Map();
+    const containing = new Map();
+    const ownIndex = new Map(tags.map((window, index) => [normalizeReleaseHeadingKey(window.heading), index]));
+    const selected = new Map();
+    for (const key of keys) {
+        const own = ownIndex.get(key);
+        if (own === undefined)
+            continue;
+        const ownTag = tags[own].releaseTag;
+        for (let index = 0; index <= own; index++) {
+            const candidate = tags[index].releaseTag;
+            if (index < own) {
+                if (!containing.has(candidate))
+                    containing.set(candidate, tagsContainedIn(gitCwd, candidate));
+                if (!containing.get(candidate).has(ownTag))
+                    continue;
+            }
+            if (!documents.has(candidate))
+                documents.set(candidate, read(candidate));
+            const block = documents.get(candidate).get(key);
+            if (block !== undefined) {
+                selected.set(key, block);
+                break;
+            }
+        }
+    }
+    return selected;
+}
 /** Select the same published bytes or fresh render for writing and checking. */
 function planTaggedReleases(sections, options, renderingVersion, checking) {
     const { releasedSections, inheritedReferences: trackInheritedReferences } = RENDERING_PROFILES[renderingVersion];
@@ -1107,10 +1162,10 @@ function planTaggedReleases(sections, options, renderingVersion, checking) {
         const path = options.changelogPath;
         /** Read version blocks from a committed file without recomputing dates or prose. */
         const committed = (revision, fromTag = false) => {
-            const markdown = readCommittedChangelog(options.gitCwd, revision, path);
-            if (markdown === undefined)
+            const document = readCommittedBlocks(options.gitCwd, revision, path, renderingVersion, options.title, keys);
+            if (document === undefined)
                 return [];
-            const blocks = changelogBlocks(markdown, renderingVersion, configuredTitleEnd(markdown, options.title, renderingVersion), keys);
+            const { markdown, blocks } = document;
             // Replace and standalone export rebuild the preamble. Only prepend
             // can carry forward an inherited section's outside definitions.
             const needOwnDefinitions = fromTag || (trackInheritedReferences && options.mode !== "prepend");
@@ -1121,13 +1176,14 @@ function planTaggedReleases(sections, options, renderingVersion, checking) {
                 ...block, fromTag, referenceTargets: indexReferences ? targets?.get(block.index) ?? new Map() : undefined,
             }));
         };
-        // The newest release tag (windows run newest first) records the latest
-        // published copy of every older section, including corrections a later
-        // release shipped (#472). A section's own tag records it as first shipped,
-        // and older tags with no notes can still recover it from the inherited file.
+        // A newer release tag records the latest published copy of an older
+        // section, including a correction it shipped (#472). A section's own tag
+        // records it as first shipped, and older tags with no notes can still
+        // recover it from the inherited file.
         const base = new Map(committed(committedChangelogBase(options.gitCwd)).map(block => [block.key, block]));
         const newest = releasedSections === "newest-tag"
-            ? new Map(committed(gitTagged[0].releaseTag, true).map(block => [block.key, block])) : undefined;
+            ? newestTaggedBlocks(options.gitCwd, gitTagged, planned.map(({ heading }) => normalizeReleaseHeadingKey(heading)), revision => firstBlockByKey(committed(revision, true)))
+            : undefined;
         const taggedByKey = new Map(gitTagged.map(window => [normalizeReleaseHeadingKey(window.heading), window]));
         for (const { heading } of planned) {
             const key = normalizeReleaseHeadingKey(heading);
@@ -1136,7 +1192,7 @@ function planTaggedReleases(sections, options, renderingVersion, checking) {
                 continue;
             const taggedBlock = () => committed(tag.releaseTag, true).find(block => block.key === key);
             const block = taggedFirst
-                ? newest?.get(key) ?? taggedBlock() ?? base.get(key)
+                ? (newest ? newest.get(key) : taggedBlock()) ?? base.get(key)
                 : base.get(key) ?? taggedBlock();
             if (block)
                 published.set(key, block);
@@ -1983,7 +2039,7 @@ function changelogBlocks(markdown, version, preamblePrefix = 0, knownKeys = new 
 }
 /** Find the latest released occurrence of each item mentioned in release
  * bullets. Tag or milestone cutoffs take precedence over a display date. */
-export function publishedChangelogItems(options, windows = options.releaseWindows ?? []) {
+export function publishedChangelogItems(options, windows = options.releaseWindows ?? [], tagsOnly = false) {
     const items = new Map();
     const path = options.changelogPath && resolve(options.gitCwd ?? process.cwd(), options.changelogPath);
     if (!path)
@@ -1992,13 +2048,22 @@ export function publishedChangelogItems(options, windows = options.releaseWindow
     const releases = windows.filter(window => window.releaseTag && !window.pending);
     const tagHistory = releases.some(window => !window.trackerMilestone) || options.dependencySinceRef || options.dependencyUntilRef;
     const committed = options.gitCwd && tagHistory ? readCommittedChangelog(options.gitCwd, "HEAD", path) : undefined;
-    const sources = new Set([existing, committed].filter(markdown => markdown !== undefined));
+    // tagsOnly reads only sections restored from release tags: a working file or branch commit is not published.
+    const sources = new Set(tagsOnly ? [] : [existing, committed].filter(markdown => markdown !== undefined));
     const pending = preparedReleaseHeading(options.releaseWindows)
         ?? (options.pendingRelease && options.version ? options.version : undefined);
     const pendingKey = pending && normalizeReleaseHeadingKey(pending);
     const cutoffs = new Map(releases.map(window => [normalizeReleaseHeadingKey(window.heading), Date.parse(window.until ?? "")]));
     const keys = new Set(cutoffs.keys());
-    const released = [...sources].flatMap(markdown => changelogBlocks(markdown, RENDERING_VERSION, configuredTitleEnd(markdown, options.title, RENDERING_VERSION), keys)).filter(block => block.key && block.key !== pendingKey
+    // The sections the planner restores from release tags are published too, so
+    // a close they list is not also late-recorded into Unreleased (#472).
+    const gitTagged = releases.filter(window => !window.trackerMilestone);
+    const tagged = options.gitCwd && gitTagged.length ? newestTaggedBlocks(options.gitCwd, gitTagged, keys, revision => {
+        const document = readCommittedBlocks(options.gitCwd, revision, path, RENDERING_VERSION, options.title, keys);
+        const external = document && externallyDefinedReleaseBlocks(document.markdown, document.blocks);
+        return firstBlockByKey(document?.blocks.filter(block => !external.has(block.index)) ?? []);
+    }).values() : [];
+    const released = [...[...sources].flatMap(markdown => changelogBlocks(markdown, RENDERING_VERSION, configuredTitleEnd(markdown, options.title, RENDERING_VERSION), keys)), ...tagged].filter(block => block.key && block.key !== pendingKey
         && (keys.has(block.key) || /^\d+(?:\.\d+)+(?:[-+][\w.+-]+)?$/u.test(block.key)));
     const dates = [];
     const references = new Map();
@@ -2206,7 +2271,9 @@ function updateChangelogBlocks(existing, generated, mode, title, version, prepar
         const separator = separatorBeforeRelease(parts.at(-1), ending);
         planned.set(parts.length, { heading: section.heading, offset: separator.length });
         if (publishedBlocks.get(section.key) === section) {
-            parts.push(separator + section.markdown);
+            // A copy that ended its own file without a line break must not run into the next section.
+            const closing = hasNext && !/[\r\n]$/u.test(section.markdown) ? separatorBeforeRelease(section.markdown, ending) : "";
+            parts.push(separator + section.markdown + closing);
         }
         else {
             parts.push(separator + withFileEnding(trimMarkdownBlankLinesAtEnd(section.markdown))
