@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { readLocatedItem, readSettingsWithMetadata, resolveRuntimeStatusRegistry, SETTINGS_DEFAULTS } from "@unbrained/pm-cli/sdk";
 import { parseContractRelease } from "../src/contract-versions.ts";
+import { withTeardown } from "../src/teardown.ts";
 import type { ChangelogStatusContext, PmItem } from "../src/types.ts";
 
 /** Registry observation; unknown publication must never authorize a new window. */
@@ -96,25 +97,30 @@ export async function resolveRenderingReleaseBoundary(cwd: string, pmRoot: strin
   if (!Number.isFinite(timestamp) || files === undefined) return refuse("release_snapshot_unavailable");
   const items = new Map<string, PmItem>();
   const scratch = mkdtempSync(join(tmpdir(), "pm-release-snapshot-"));
-  let context: ChangelogStatusContext | undefined;
+  const unavailable = new Error("release_snapshot_unavailable");
   try {
-    const snapshot = await readSnapshotContext(cwd, commit, path, scratch);
-    if (!snapshot) return refuse("release_snapshot_unavailable");
-    context = snapshot.context;
-    for (const file of files.split("\0").filter((file) => /\.(?:toon|md)$/.test(file))) {
-      const raw = git(cwd, ["show", `${commit}:${file}`]);
-      if (raw === undefined) continue;
-      try {
-        const format = file.endsWith(".toon") ? "toon" : "md";
-        const itemPath = join(scratch, path, `snapshot.${format}`);
-        writeFileSync(itemPath, raw);
-        const { document } = await readLocatedItem({ id: basename(file, `.${format}`), type: "Issue", itemPath, item_format: format === "toon" ? "toon" : "json_markdown" }, { schema: snapshot.schema, extensionFieldNames: ["change_facets", "contract_change"] });
-        const item = document.metadata;
-        if (item.id) items.set(item.id, item);
-      } catch { /* An unreadable legacy row supplies no completion proof. */ }
-    }
-  } finally { rmSync(scratch, { recursive: true, force: true }); }
-  return { commit, timestamp, items, context };
+    return await withTeardown(async () => {
+      const snapshot = await readSnapshotContext(cwd, commit, path, scratch);
+      // Carry a refusal through teardown as a primary failure, then report it at the boundary.
+      if (!snapshot) throw unavailable;
+      for (const file of files.split("\0").filter((file) => /\.(?:toon|md)$/.test(file))) {
+        const raw = git(cwd, ["show", `${commit}:${file}`]);
+        if (raw === undefined) continue;
+        try {
+          const format = file.endsWith(".toon") ? "toon" : "md";
+          const itemPath = join(scratch, path, `snapshot.${format}`);
+          writeFileSync(itemPath, raw);
+          const { document } = await readLocatedItem({ id: basename(file, `.${format}`), type: "Issue", itemPath, item_format: format === "toon" ? "toon" : "json_markdown" }, { schema: snapshot.schema, extensionFieldNames: ["change_facets", "contract_change"] });
+          const item = document.metadata;
+          if (item.id) items.set(item.id, item);
+        } catch { /* An unreadable legacy row supplies no completion proof. */ }
+      }
+      return { commit, timestamp, items, context: snapshot.context };
+    }, () => rmSync(scratch, { recursive: true, force: true }));
+  } catch (error) {
+    if (error === unavailable) return refuse(unavailable.message);
+    throw error;
+  }
 }
 
 /** Confirm publication from exact metadata, or absence from the full packument. */

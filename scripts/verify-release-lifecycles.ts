@@ -33,17 +33,17 @@ withTeardownSync(() => {
     { name: "mutable current roles reinterpret history", source: mutate("eligible", "new Set(doneIds(milestone.items, _registry ?? resolveRuntimeStatusRegistry(SETTINGS_DEFAULTS.schema)))") },
   ];
   for (const mutant of mutants) {
-    try {
+    withTeardownSync(() => {
       writeFileSync(path, mutant.source);
       execFileSync(process.execPath, [join(scratch, "node_modules/typescript/bin/tsc")], { cwd: scratch, env: childEnv, stdio: "pipe" });
       const result = spawnSync(process.execPath, ["--test", "--test-concurrency=2", "--test-name-pattern=500 seeded native lifecycles", "test/release-lifecycles.test.ts"], { cwd: scratch, env: childEnv, encoding: "utf8", maxBuffer: 8 * 1024 * 1024 });
       assert.notEqual(result.status, 0, `${mutant.name} unexpectedly passed`);
       assert.match(result.stdout + result.stderr, /ERR_ASSERTION|AssertionError/, `${mutant.name} must fail a behavioral assertion`);
       console.log(JSON.stringify({ mutant: mutant.name, behavioral_failure: true }));
-    } finally {
+    }, () => {
       writeFileSync(path, original);
       execFileSync(process.execPath, [join(scratch, "node_modules/typescript/bin/tsc")], { cwd: scratch, env: childEnv, stdio: "pipe" });
-    }
+    });
     assert.equal(readFileSync(path, "utf8"), original);
   }
   execFileSync(process.execPath, ["--test", "--test-concurrency=2", "--test-name-pattern=500 seeded native lifecycles", "test/release-lifecycles.test.ts"], { cwd: scratch, env: childEnv, stdio: "inherit" });

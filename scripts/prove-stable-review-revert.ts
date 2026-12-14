@@ -1,5 +1,6 @@
 /** Prove every review regression rejects its old behavior in a disposable copy. */
 import assert from "node:assert/strict";
+import { withTeardownSync } from "../src/teardown.ts";
 import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -53,13 +54,13 @@ function main(): void {
       const run = () => spawnSync(process.execPath, ["--test", "--test-concurrency=2", `--test-name-pattern=${mutation.pattern}`, `test/${mutation.test}`], { cwd: scratch, encoding: "utf8", timeout: 120000, env });
       const fixed = run();
       assert.equal(fixed.status, 0, fixed.stdout + fixed.stderr);
-      try {
+      withTeardownSync(() => {
         writeFileSync(file, applyProofTarget(source, mutation, mutation.name));
         const reverted = run();
         assert.equal(reverted.status, 1, reverted.stdout + reverted.stderr);
         assert.match(reverted.stdout, /fail 1\b/);
         assert.match(reverted.stdout, /ERR_ASSERTION|AssertionError/);
-      } finally { writeFileSync(file, original); }
+      }, () => writeFileSync(file, original));
       const restored = run();
       assert.equal(restored.status, 0, restored.stdout + restored.stderr);
       assert.match(restored.stdout, /pass 1\b/);

@@ -1,6 +1,7 @@
 import { readProofSource, stageProofWorkspace, withProofDirectory } from "./proof-workspace.ts";
 /** Verify tag-stability regressions reject behavioral reverts in a disposable copy. */
 import assert from "node:assert/strict";
+import { withTeardownSync } from "../src/teardown.ts";
 import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -36,13 +37,13 @@ function main(): void {
       assert.equal(control.status, 0, control.stdout + control.stderr);
       const passes = new RegExp(`# pass ${tests}\\b`);
       assert.match(control.stdout, passes);
-      try {
+      withTeardownSync(() => {
         writeFileSync(file, applyProofTarget(fixed, mutation, mutation.name));
         const reverted = run(pattern);
         assert.equal(reverted.status, 1, reverted.stdout + reverted.stderr);
         assert.match(reverted.stdout, new RegExp(`fail ${mutation.failures}\\b`));
         assert.match(reverted.stdout, /ERR_ASSERTION|AssertionError/);
-      } finally { writeFileSync(file, original); }
+      }, () => writeFileSync(file, original));
       const restored = run(pattern);
       assert.equal(restored.status, 0, restored.stdout + restored.stderr);
       assert.match(restored.stdout, passes);

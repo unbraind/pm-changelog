@@ -1,5 +1,6 @@
 /** Prove contract review regressions fail under isolated behavioral reverts. */
 import assert from "node:assert/strict";
+import { withTeardownSync } from "../src/teardown.ts";
 import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -92,18 +93,18 @@ function main(): void {
       if (proof.path !== "src/closure-policy.ts" && /^import[^\n]*needsNeutralClosure/m.test(reverted) === false && /needsNeutralClosure\(/.test(reverted)) {
         reverted = 'import { needsNeutralClosure } from "./closure-policy.ts";\n' + reverted;
       }
-      let restored_sha256: string;
-      try {
+      let restored_sha256!: string;
+      withTeardownSync(() => {
         writeFileSync(path, reverted);
         if (proof.rebuild) build();
         const result = run(proof.pattern, testFile);
         assert.notEqual(result.status, 0, `revert must fail: ${proof.rule}`);
         assert.equal(result.signal, null, `revert must fail normally: ${proof.rule}`);
         assert.match(result.stdout + result.stderr, /ERR_ASSERTION|AssertionError|extension_item_field_unknown/, `behavioral failure: ${proof.rule}`);
-      } finally {
+      }, () => {
         restored_sha256 = restoreProofSource(path, original);
         if (proof.rebuild) build();
-      }
+      });
       const restored = run(proof.pattern, testFile);
       assert.equal(restored.status, 0, `restored: ${proof.rule}\n${restored.stdout}${restored.stderr}`);
       assert.match(restored.stdout, /^# pass [1-9]\d*$/m);
