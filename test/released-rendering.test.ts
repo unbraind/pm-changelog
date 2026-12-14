@@ -1785,6 +1785,14 @@ test("#513 reports both sides of a scoped release export without adding an out-o
   assert.match(result.markdown, /^## 2026\.11\.17 - 2026-11-17$/mu);
   assert.doesNotMatch(result.markdown, /^## 2026\.11\.18/mu);
   assert.deepEqual(result.publishedSectionOverrides?.[0]?.displacedEntries?.map(entry => entry.targetTag), [SOURCE_TAG]);
+
+  const target = createChangelogExport({ ...f.options, releaseWindows: undefined, version: PRIOR_RELEASE,
+    dependencyUntilRef: SOURCE_TAG, respectItemRelease: true });
+  assert.match(target.markdown, /^## 2026\.11\.18 - 2026-11-18$/mu);
+  assert.doesNotMatch(target.markdown, /^## 2026\.11\.17/mu);
+  assert.ok(target.markdown.includes(DISPLACED_ENTRY));
+  assert.deepEqual(target.publishedSectionOverrides?.[0]?.displacedEntries, result.publishedSectionOverrides?.[0]?.displacedEntries);
+
   const unrelated = createChangelogExport({ ...f.options, sinceVersion: RELEASE });
   assert.equal(unrelated.publishedSectionOverrides, undefined);
 });
