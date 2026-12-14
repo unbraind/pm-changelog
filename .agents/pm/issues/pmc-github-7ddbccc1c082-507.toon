@@ -7,13 +7,13 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#507","github_author:unbraind"
 created_at: "2026-12-14T05:46:22Z"
-updated_at: "2026-12-14T06:27:08.687Z"
+updated_at: "2026-12-14T07:09:45.018Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #507. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #507. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #507. Required fields can be filled after triage.
-comments[7]{created_at,author,text}:
+comments[11]{created_at,author,text}:
   "2026-12-14T05:51:03.586Z",codex-agent,"Imported with GitHub provenance. Comparing the locked host and 2026.12.12 in disposable trackers. The linked Windows CI log shows both missing argv fields and an explicit budget fallback, so the producer budget and host projection are being checked independently."
   "2026-12-14T05:56:29.916Z",codex-agent,"Reproduced 13/13 on the locked host and 7/13 on 2026.12.12. The newer SDK decodes JSON Unicode escapes before credential redaction and rewrites a public scoped Windows path. The old serializer then expands the entire vector, which exhausts the producer budget, or the host rewrites the verification fact. Link the existing upstream reproduction at unbraind/pm-cli#1847 and the existing downstream follow-up at unbraind/pm-changelog#474. A compact, valid JSON representation preserves the same argv fields and budgets. Screen decoded JSON inputs before replay encoding."
   "2026-12-14T05:59:18.208Z",codex-agent,"Behavioral reverts in a disposable 2026.12.12 copy: restoring only the old serializer caused the JSON-aware Windows budget test to fail (0 pass, 1 fail), restoring only the previous credential screen caused the JSON credential test to fail (0 pass, 1 fail), and reverting only the usage guidance caused its contract assertion to fail (0 pass, 1 fail). Restoring each change returned its test to 1 pass, 0 failures. The unmodified newer-host integration baseline independently failed the typed, npm JSON, explicit JSON, Bun and TOON paths."
@@ -21,15 +21,20 @@ comments[7]{created_at,author,text}:
   "2026-12-14T06:14:25.957Z",codex-agent,"Local verification passed 364/364 targeted drift, referenced, documentation and package tests. The linked Windows selection passed 36/36 through pinned pm in a disposable tracker running Node 26 and PowerShell on Linux, and 36/36 with the scratch 2026.12.12 host. Typecheck, test build, lint, docstring gate (464 declarations), package allowlist and content scan (143 files each), identity and CRLF portability passed. The related test batch initially passed 47/48 with one watchdog-SIGTERM timing failure. The isolated verification-teardown retry passed 27/27. Exact-head PR CI covers the release gates and native Windows."
   "2026-12-14T06:20:58.253Z",codex-agent,"Exact head a8451a4901ca failed the Node 26 quick release gate at duplication. The gate found one eight-line copy between the JSON and TOON replay tests. Share fixture setup, cleanup and regenerated-byte assertions, then rerun the existing tests and the zero-threshold duplication gate."
   "2026-12-14T06:27:04.895Z",codex-agent,"Reproduced the exact-head duplication failure locally before the test refactor: 8 duplicated lines and 1 clone pair. Sharing the replay setup and byte assertions restored 0 duplicated lines and 0 clone pairs at the existing threshold. On the revised tests, the pinned drift file passed 77/77 and the 2026.12.12 scoped host selection passed 12/12. Typecheck, test build, lint, docstrings, and the 143-file content scan passed again. The first head also passed the native Windows copied-command step. Product source, generated artifacts and lock match the first head."
+  "2026-12-14T06:51:30.033Z",codex-agent,"Reopened the review round for Greptile thread PRRT_kwDOSfkApc7Dpb8H. Raw replay text must be screened even when decoding succeeds. Added tests before changing the implementation for duplicate keys, nested keys, Unicode escapes and nested encoded strings."
+  "2026-12-14T06:56:25.093Z",codex-agent,"Behavioral revert in an owned fixture restored the review-head scanner and compiled extension. It yielded 3 passes and 7 failures, including the hosted duplicate-field refusal. Restoring the fix returned 10/10 passes. Each original JSON literal is screened with its quote boundaries before the decoder adds nested detections. No telemetry-named test files are tracked, so the existing child-process opt-out tests and generator delayed-telemetry regression are included."
+  "2026-12-14T06:57:47.224Z",codex-agent,Independent revert proof also skipped only the first raw-spelling scan in a disposable copy. The malformed quoted credential test failed while all seven decode-compatible cases still passed. The fixed scanner kept the existing exact Windows argv controls and public JSON values with empty auth parameters.
+  "2026-12-14T07:09:41.724Z",codex-agent,"Review round gates passed. The referenced and telemetry subprocess batch passed 401/401. The final pinned drift file passed 87/87, the 2026.12.12 compatibility selection passed 32/32, and the linked credential test passed 10/10. The delayed-telemetry regression passed 1/1. Before the final compatibility guards, the JSON WebDAV case and the escaped relative item URL case each failed its focused trial. Both passed after preserving lexical WebDAV recognition and carrying the URL-base policy into decoded values. Typecheck, test build, lint, docstrings, 0% duplication, and 143-file package allowlist and content checks passed. Lock and argv serialization remain byte-identical to the previous head."
 files[5]{path,scope}:
   dist/check-drift.d.ts.map,project
   dist/check-drift.js,project
   dist/check-drift.js.map,project
   src/check-drift.ts,project
   test/check-generator-drift.test.ts,project
-tests[2]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
+tests[3]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
   node --test --test-concurrency=2 test/check-generator-drift.test.ts,project,900,codex-agent,"2026-12-14T05:57:38.718Z",local_mutation,fix/pm-cli-1212-refusal-details-1214
   "node --test --test-concurrency=2 --test-name-pattern=\"regeneration model|registered generate checks|real non-git tracker. a current-rendering reorder|standalone diagnostics withhold|win32 regeneration|Windows regeneration streams|regeneration screens credentials|copied-command fixtures|documented drift proof|regeneration preserves ordinary titles|scoped Windows replay paths|quoted regeneration runs\" test/check-generator-drift.test.ts",project,600,codex-agent,"2026-12-14T05:59:13.380Z",local_mutation,fix/pm-cli-1212-refusal-details-1214
+  "node --test --test-concurrency=2 --test-name-pattern=\"original and decoded replay arguments|withhold replay for duplicate JSON credentials\" test/check-generator-drift.test.ts",project,300,codex-agent,"2026-12-14T06:56:19.424Z",local_mutation,fix/pm-cli-1212-refusal-details-1214
 docs[1]{path,scope}:
   docs/usage.md,project
 github_close_reason: ""

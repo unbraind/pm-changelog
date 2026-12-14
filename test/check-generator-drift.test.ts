@@ -13,7 +13,7 @@ import { listAllComplete, PmClient, PmCliError, redactUrlCredentialsInText, runC
 import { activateExtensionForTest, runRegisteredCommandForTest } from "@unbrained/pm-cli/sdk/testing";
 import { buildConsumerUpgrades, readConsumerUpgrades } from "../src/consumer-upgrades.ts";
 import { createChangelog, HISTORICAL_RENDERING_VERSIONS, RENDERING_PROFILES, mergeChangelog, PREVIOUS_RENDERING_VERSION, resolveInstalledPmCommand, RENDERING_VERSION, writeChangelog } from "../src/generator.ts";
-import { checkDriftTestSurface, diagnoseCheckDrift, classifyCheckDrift as classify, regenerationCommand, canonicalRegenerationOptions, isEntryReorder } from "../src/check-drift.ts";
+import { checkDriftTestSurface, diagnoseCheckDrift, classifyCheckDrift as classify, regenerationCommand, regenerationOptionsCarryCredentials, canonicalRegenerationOptions, isEntryReorder } from "../src/check-drift.ts";
 import type { RegenerationGuidance } from "../src/check-drift.ts";
 import type { GenerateChangelogOptions } from "../src/types.ts";
 import { describeCheckDrift, observeCheckDrift } from "../src/check-diagnostics.ts";
@@ -675,6 +675,16 @@ test("scoped Windows replay paths distinguish WebDAV UNC syntax from URL credent
       assert.deepEqual(guide.argv.slice(-3), [path, `--output=${path}`, `--title=Notes at ${path}`]);
       assert.deepEqual(JSON.parse(redactUrlCredentialsInText(guide.argv_json)), guide.argv);
     }
+    const jsonTitle = JSON.stringify({ path: paths[0] });
+    const allowed = regenerationCommand({ title: jsonTitle }, [process.execPath, "cli.js"], platform);
+    assert.ok(allowed.command, "JSON-escaped WebDAV remains replayable");
+    assert.ok(allowed.argv.includes(`--title=${jsonTitle}`));
+    const privatePath = JSON.stringify({ path: String.raw`\\fixture:synthetic-marker@SSL\DavWWWRoot\notes` });
+    assert.equal(regenerationCommand({ title: privatePath }, [process.execPath, "cli.js"], platform).omission_reason, "credentials");
+    const privateBase = String.raw`{"path":"/docs?access_token\u003dsynthetic-json-base-marker"}`;
+    assert.equal(regenerationCommand({ "item-url-base": privateBase }, [process.execPath, "cli.js"], platform).omission_reason, "credentials");
+    const privateFlag = JSON.stringify({ option: "--item-url-base=/docs?access_token=synthetic-json-base-marker" });
+    assert.equal(regenerationCommand({ title: privateFlag }, [process.execPath, "cli.js"], platform).omission_reason, "credentials");
     for (const title of ["https://fixture@SSL/notes", "//fixture@SSL/notes", String.raw`\\fixture:synthetic-marker@SSL\DavWWWRoot\notes`,
       String.raw`\\server@SSL\DavWWWRoot\notes https://example.invalid/callback?code=synthetic-marker`]) {
       const guide = regenerationCommand({ title }, [process.execPath, "cli.js"], platform);
@@ -771,10 +781,40 @@ test("regeneration screens credentials inside JSON arguments before encoding rep
     assert.match(guide.message, /credentials supplied privately/u);
   }
   for (const value of [JSON.stringify({ flag: false, number: 2, empty: null,
-    selector: [title, "https://example.invalid/path?access_token="] }), "[ordinary title"]) {
+    selector: [title, "https://example.invalid/path?access_token="] }), "[ordinary title", String.raw`Notes "legacy \q escape"`]) {
     const guide = regenerationCommand({ "exclude-tag": value }, invocation, "linux");
     assert.ok(guide.command);
     assert.deepEqual(JSON.parse(guide.argv_json), [...invocation, `--exclude-tag=${value}`]);
+  }
+});
+
+test("regeneration screens credentials in original and decoded replay arguments", async (t) => {
+  const marker = "synthetic-duplicate-marker";
+  const privateUrl = `https://fixture:${marker}@example.invalid/path`;
+  const escapedUrl = String.raw`"https\u003a//fixture:${marker}\u0040example.invalid/path"`;
+  const options = [
+    ["duplicate credential first", `{"url":"${privateUrl}","url":null}`],
+    ["duplicate credential last", `{"url":null,"url":"${privateUrl}"}`],
+    ["nested duplicate credential", `{"outer":[{"url":"${privateUrl}","url":null}]}`],
+    ["unclosed JSON string with literal credentials", `{"url":"${privateUrl}`],
+    ["escaped URL credentials", `{"url":${escapedUrl}}`],
+    ["escaped duplicate credential", `{"url":${escapedUrl},"url":null}`],
+    ["JSON string inside a JSON string", JSON.stringify(escapedUrl)],
+    ["TOON field with an encoded JSON string", `url: ${JSON.stringify(escapedUrl)}`],
+  ] as const;
+  for (const [label, title] of options) {
+    await t.test(label, () => {
+      const flags = { title };
+      assert.equal(regenerationOptionsCarryCredentials(flags), true);
+      for (const platform of ["linux", "win32"] as const) {
+        const guide = regenerationCommand(flags, [process.execPath, "cli.js"], platform);
+        assert.equal(guide.omission_reason, "credentials");
+        assert.deepEqual(guide.argv, []);
+        assert.equal(guide.argv_json, "[]");
+        assert.equal(guide.command, undefined);
+        assert.doesNotMatch(guide.message, new RegExp(marker, "u"));
+      }
+    });
   }
 });
 
@@ -1524,6 +1564,31 @@ test("registered generate checks preserve scoped Windows words through host reda
       assertCopiedCommand(command, argv, details.regeneration_shell);
       assertReplay(() => runCopiedCommand(command, details.regeneration_shell, f.cwd, childEnv));
     });
+  }
+});
+
+test("registered generate checks withhold replay for duplicate JSON credentials", async (t) => {
+  const f = await fixture(t);
+  installFixtureExtension(f.pmRoot);
+  const marker = "synthetic-duplicate-replay-marker";
+  const title = String.raw`{"url":"https\u003a//fixture:${marker}\u0040example.invalid/path","url":null}`;
+  const host = resolveInstalledPmCommand();
+  const flags = ["--path", f.pmRoot, "changelog", "generate", "--release-version=1.2.0", "--date=2026-11-01",
+    "--mode=prepend", "--output=CHANGELOG.md", `--title=${title}`];
+  const run = (format: string[] = [], extra: string[] = []) => spawnSync(host.bin,
+    [...host.argsPrefix, ...format, ...flags, ...extra], { cwd: f.cwd, encoding: "utf8", env: childEnvironment(process.env) });
+  addLegacyEmptyPending(f.output, () => run(), title);
+  const legacy = readFileSync(f.output, "utf8");
+  for (const format of [["--json"], ["--output-format", "json"], ["--output-format", "toon"]]) {
+    const checked = run(format, ["--check-pending"]);
+    assert.equal(checked.status, 1, checked.error?.message ?? checked.stderr);
+    const raw = checked.stdout + checked.stderr;
+    assert.ok(!raw.includes(marker), "the refusal must keep the original credential private");
+    assert.match(raw, /rendering_changed/u);
+    assert.match(raw, /credentials supplied privately/u);
+    assert.ok(raw.includes("regeneration_argv=[]"));
+    assert.doesNotMatch(raw, /--title=|regeneration_command|regeneration_argv_json|FromBase64String|printf '%b'/u);
+    assert.equal(readFileSync(f.output, "utf8"), legacy);
   }
 });
 

@@ -449,30 +449,45 @@ function carriesUrlCredentials(candidate: string, base?: string): boolean {
   return hash !== -1 && hasFragmentCredential(network.slice(hash + 1));
 }
 
-/** Screen URL values embedded in flags, prose or JSON before encoding replay data. */
+/** Screen each original spelling before adding decoded JSON or TOON string values. */
 function carriesRegenerationCredentials(arg: string): boolean {
-  const pending: unknown[] = [arg];
+  const relativeItemUrl = arg.startsWith("--item-url-base=");
+  const pending = [arg];
   while (pending.length > 0) {
-    const entry = pending.pop();
-    if (typeof entry !== "string") {
-      if (entry !== null && typeof entry === "object") {
-        for (const [key, value] of Object.entries(entry)) pending.push(key, value);
-      }
-      continue;
-    }
+    const entry = pending.pop()!;
     const value = entry.replace(/^(?:--[^=\s]+=[ \t]*)+/, "");
-    const base = entry.startsWith("--item-url-base=") ? "https://example.invalid" : undefined;
-    if (/^\s*[[{]/u.test(value)) {
+    const base = relativeItemUrl || entry.startsWith("--item-url-base=") ? "https://example.invalid" : undefined;
+    // Consume an incomplete quoted tail in one match so invalid text does
+    // not cause a retry at each quote it contains.
+    const literals = Array.from(value.matchAll(/"(?:[^"\\]|\\[\s\S])*(?:"|\\?$)/gu), ([literal]) => literal);
+    if (replayRawCarriesCredentials(value, base, literals)) return true;
+    // Read each literal so duplicate keys cannot erase any value.
+    for (const literal of literals) {
       try {
-        pending.push(JSON.parse(value));
-        continue;
+        pending.push(JSON.parse(literal) as string);
       } catch {
-        // Screen malformed JSON as literal text.
+        // Invalid quoted text was already screened as written.
       }
     }
-    if (replayTextCarriesCredentials(value, base)) return true;
   }
   return false;
+}
+
+/** Screen original JSON strings at their lexical boundaries, where quotes delimit URL values. */
+function replayRawCarriesCredentials(value: string, base: string | undefined, literals: readonly string[]): boolean {
+  if (!/^\s*[[{"]/u.test(value)) return replayTextCarriesCredentials(value, base);
+  try {
+    // Syntax only. The parsed object would discard earlier duplicate values.
+    JSON.parse(value);
+  } catch {
+    return replayTextCarriesCredentials(value, base);
+  }
+  return literals.some((literal) => {
+    const raw = literal.slice(1, -1);
+    // JSON doubles the backslash separators in a whole WebDAV UNC path.
+    if (base === undefined && WEB_DAV_UNC.test(raw.replaceAll("\\\\", "\\"))) return false;
+    return replayTextCarriesCredentials(raw, base);
+  });
 }
 
 /** Screen raw and URL-normalized text, including embedded credentials. */
