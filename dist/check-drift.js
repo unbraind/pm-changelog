@@ -425,10 +425,36 @@ function carriesUrlCredentials(candidate, base) {
         return true;
     return hash !== -1 && hasFragmentCredential(network.slice(hash + 1));
 }
-/** Screen URL values embedded in flags or prose before encoding replay data. */
+/** Screen URL values embedded in flags, prose or JSON before encoding replay data. */
 function carriesRegenerationCredentials(arg) {
-    const value = arg.replace(/^(?:--[^=\s]+=[ \t]*)+/, "");
-    const base = arg.startsWith("--item-url-base=") ? "https://example.invalid" : undefined;
+    const pending = [arg];
+    while (pending.length > 0) {
+        const entry = pending.pop();
+        if (typeof entry !== "string") {
+            if (entry !== null && typeof entry === "object") {
+                for (const [key, value] of Object.entries(entry))
+                    pending.push(key, value);
+            }
+            continue;
+        }
+        const value = entry.replace(/^(?:--[^=\s]+=[ \t]*)+/, "");
+        const base = entry.startsWith("--item-url-base=") ? "https://example.invalid" : undefined;
+        if (/^\s*[[{]/u.test(value)) {
+            try {
+                pending.push(JSON.parse(value));
+                continue;
+            }
+            catch {
+                // Screen malformed JSON as literal text.
+            }
+        }
+        if (replayTextCarriesCredentials(value, base))
+            return true;
+    }
+    return false;
+}
+/** Screen raw and URL-normalized text, including embedded credentials. */
+function replayTextCarriesCredentials(value, base) {
     if (carriesUrlCredentials(value, base))
         return true;
     // The URL parser ignores tab, CR and LF anywhere, including inside userinfo and
@@ -505,7 +531,12 @@ function regenerationArgvJson(argv, protect, redact = Reflect.get(pmSdk, "redact
         return redact(protectedWord) === protectedWord ? protectedWord : encode(arg);
     });
     const compact = `[${words.join(",")}]`;
-    return redact(compact) === compact ? compact : `[${argv.map(encode).join(",")}]`;
+    if (redact(compact) === compact)
+        return compact;
+    // A host can inspect decoded strings in a compact JSON token. Use JSON
+    // whitespace between already screened words before expanding the vector.
+    const spaced = `[ ${words.join(", ")} ]`;
+    return redact(spaced) === spaced ? spaced : `[${argv.map(encode).join(",")}]`;
 }
 /** Exposes the replay serializer for testing projections with and without a host redactor. */
 export const checkDriftTestSurface = { regenerationArgvJson };
