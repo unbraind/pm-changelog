@@ -1884,6 +1884,58 @@ test("#513 review includes inherited sections in cross-release reference validat
   assertPublicationRefusalParity(options, "INVALID_PUBLISHED_SECTION_OVERRIDE");
 });
 
+/** Prepare a named release whose old draft shares a reference label with a restored release. */
+async function preparedOverrideHistory(t: TestContext, second: string, withReplacement = true) {
+  const restored = FIRST + "\n- Read [guide][shared].\n\n[shared]: /original\n";
+  const f = await overrideEdgeHistory(t, restored, second);
+  const stale = TITLE + HEADING + "\n\n- Obsolete draft.\n\n[shared]: /old\n\n" + second + "\n" + FIRST;
+  writeFileSync(f.output, stale);
+  if (withReplacement) {
+    await close(f.pmRoot, "prepared-fix", "Replace the old draft", "2026-11-19T08:00:00Z", { release: RELEASE });
+  }
+  const { items } = await listAllComplete({ includeBody: true }, { pmRoot: f.pmRoot });
+  const releaseWindows = resolveReleaseTagWindows({ cwd: f.cwd, pendingVersion: RELEASE, pendingTimestamp: CUT });
+  return { ...f, stale, options: { ...f.options, items, releaseWindows, respectItemRelease: true } };
+}
+
+for (const mode of ["replace", "prepend"] as const) {
+  test(`#513 review validates the replacement notes instead of the stale named draft in ${mode} mode`, async t => {
+    const f = await preparedOverrideHistory(t, SECOND);
+    const options = { ...f.options, mode };
+    for (const scope of [{}, { limit: 1 }, { sinceVersion: RELEASE }]) {
+      const preview = writeChangelog({ ...options, ...scope, check: true });
+      assert.match(preview.markdown, /## 2026\.11\.19 - 2026-11-19[^]*Replace the old draft/u);
+      assert.doesNotMatch(preview.markdown, /Obsolete draft|\[shared\]: \/old/u);
+      assert.equal(readFileSync(f.output, "utf8"), f.stale);
+    }
+    const preview = writeChangelog({ ...options, check: true });
+    assert.match(preview.markdown, /\[shared\]: \/original/u);
+    assert.equal(writeChangelog(options).markdown, preview.markdown);
+    assert.equal(readFileSync(f.output, "utf8"), preview.markdown);
+    assert.equal(writeChangelog({ ...options, checkPending: true }).changed, false);
+  });
+}
+
+test("#513 review validates an empty replacement that removes the stale named draft", async t => {
+  const f = await preparedOverrideHistory(t, SECOND, false);
+  const preview = writeChangelog({ ...f.options, check: true });
+  assert.doesNotMatch(preview.markdown, /## 2026\.11\.19|Obsolete draft|\[shared\]: \/old/u);
+  assert.match(preview.markdown, /\[shared\]: \/original/u);
+  assert.equal(readFileSync(f.output, "utf8"), f.stale);
+  assert.equal(writeChangelog(f.options).markdown, preview.markdown);
+});
+
+test("#513 review refuses references that survive named draft replacement in any scope", async t => {
+  const f = await preparedOverrideHistory(t, SECOND + "\n[shared]: /different\n");
+  const expected = { code: "INVALID_PUBLISHED_SECTION_OVERRIDE",
+    message: `Conflicting destinations for Markdown reference "shared" in release sections ${PRIOR_HEADING.slice(3)}, ${OLDEST_HEADING.slice(3)}.` };
+  for (const scope of [{}, { limit: 1 }, { sinceVersion: RELEASE }]) {
+    assert.throws(() => writeChangelog({ ...f.options, ...scope, check: true }), expected);
+    assert.throws(() => writeChangelog({ ...f.options, ...scope }), expected);
+    assert.equal(readFileSync(f.output, "utf8"), f.stale);
+  }
+});
+
 test("#513 review refuses an ineligible hidden source or destination in every export scope", async t => {
   const f = await displacedHistory(t);
   declareRelocation(f.cwd, "v2026.11.99");

@@ -785,12 +785,12 @@ function groupSectionItems(
  * Source-item attribution ledgers request each eligible record to retain its individual declarations.
  */
 export function buildChangelogDocument(options: GenerateChangelogOptions, projection: "entries" | "source-items" = "entries"): ChangelogDocument {
-  const selection = selectChangelogSections(options, RENDERING_VERSION, projection);
-  const { sections, visibleSections, sectionBy } = selection;
+  const { visibleSections, sectionBy } = selectChangelogSections(options, RENDERING_VERSION, projection);
   const overrides = sectionOverrides(options, RENDERING_VERSION);
-  const published = overrides.size ? planTaggedReleases(sections, options, RENDERING_VERSION, false, overrides) : undefined;
-  if (published?.overrides.length) {
-    const generated = renderTrackerChangelog(options, undefined, RENDERING_VERSION, selection);
+  let published: TaggedReleasePlan | undefined;
+  if (overrides.size) {
+    const generated = renderTrackerChangelog(options);
+    published = planTaggedReleases(generated.sections, options, RENDERING_VERSION, false, overrides);
     planChangelogMerge(undefined, generated, options, RENDERING_VERSION, false, overrides, published);
   }
 
@@ -1237,14 +1237,32 @@ function withoutPublishedDependencyNotes(markdown: string): string {
   return parts.join("") + markdown.slice(cursor);
 }
 
+/** Recover the full write options when a publication is projected to a smaller range. */
+function unscopedPublicationOptions(options: WriteChangelogOptions): WriteChangelogOptions | undefined {
+  if (!isInReleaseWindowMode(options)) {
+    const releaseWindows = resolveReleaseTagWindows({ cwd: options.gitCwd, includeOrphaned: true });
+    return { ...options, releaseWindows, limit: undefined, sinceVersion: undefined };
+  }
+  if (options.limit || options.sinceVersion) return { ...options, limit: undefined, sinceVersion: undefined };
+  return undefined;
+}
+
 /** Plan the same merge for a file write, file check, or regeneration preview. */
 function planChangelogMerge(
   existing: string | undefined, generated: GeneratedChangelog, options: WriteChangelogOptions,
   renderingVersion: RenderingVersion, checking: boolean,
-  overrides?: ReadonlyMap<string, PublishedSectionSource>,
+  overrides = sectionOverrides(options, renderingVersion),
   releases = preservesPublishedBlocks(options, renderingVersion)
-    ? planTaggedReleases(generated.sections, options, renderingVersion, checking, overrides, existing) : undefined,
+    ? planTaggedReleases(generated.sections, options, renderingVersion, checking, overrides) : undefined,
 ): MergeChangelogResult & { warnings?: readonly string[] } {
+  if (releases && overrides.size) {
+    const unscoped = unscopedPublicationOptions(options);
+    if (unscoped) {
+      // Validate the full publication using its actual render and the same merge as a write.
+      planChangelogMerge(existing, renderTrackerChangelog(unscoped, undefined, renderingVersion),
+        unscoped, renderingVersion, checking, overrides);
+    }
+  }
   const mode = options.mode ?? "replace";
   let result: MergeChangelogResult;
   if (releases && (existing !== undefined || releases.published.size)) {
@@ -1740,7 +1758,7 @@ function composable(block: { markdown: string }): boolean {
 /** Select the same published bytes or fresh render for writing and checking. */
 function planTaggedReleases(sections: ChangelogSection[], options: WriteChangelogOptions,
   renderingVersion: RenderingVersion, checking: boolean,
-  overrides = sectionOverrides(options, renderingVersion), existing?: string): TaggedReleasePlan {
+  overrides = sectionOverrides(options, renderingVersion)): TaggedReleasePlan {
   let receipts: PublishedSectionOverride[] = [];
   const overrideMarkdown = new Map<string, string>();
   const relocations = new Map<string, RelocationEntry[]>();
@@ -1782,8 +1800,7 @@ function planTaggedReleases(sections: ChangelogSection[], options: WriteChangelo
     // A single-release export needs the same candidate line as a full export.
     const candidates = overrides.size && !isInReleaseWindowMode(options)
       ? resolveReleaseTagWindows({ cwd: options.gitCwd, includeUnreleased: false, includeOrphaned: true }) : gitTagged;
-    const candidateHeadings = new Map(candidates.map(({ heading }) => [normalizeReleaseHeadingKey(heading), undefined]));
-    const keys = new Set([...headings.keys(), ...candidateHeadings.keys()]);
+    const keys = new Set([...headings.keys(), ...candidates.map(({ heading }) => normalizeReleaseHeadingKey(heading))]);
     const path = options.changelogPath;
     // The oldest release's copy that ended its own file is last in the output
     // too, so an open fence there hides nothing.
@@ -1821,14 +1838,6 @@ function planTaggedReleases(sections: ChangelogSection[], options: WriteChangelo
         block => (block.key === oldestKey && terminal.has(block)) || composable(block), overrides, receipts, relocations)
       : undefined;
     if (overrides.size) {
-      const validationBlocks = new Map<string, PublishedChangelogBlock>();
-      for (const key of candidateHeadings.keys()) {
-        const block = newest!.get(key) ?? base.get(key);
-        if (block) validationBlocks.set(key, block);
-      }
-      validateUnscopedPublication(options, renderingVersion, candidates, {
-        published: validationBlocks, headings: candidateHeadings, omittedKeys: new Set(), overrides: receipts, overrideMarkdown, relocations,
-      }, existing);
       const requested = new Set(planned.map(({ heading }) => normalizeReleaseHeadingKey(heading)));
       receipts = receipts.filter(entry => requested.has(entry.version)
         || entry.displacedEntries?.some(move => requested.has(move.targetVersion)));
@@ -1857,18 +1866,6 @@ function planTaggedReleases(sections: ChangelogSection[], options: WriteChangelo
     }
   }
   return { published, headings, omittedKeys, overrides: receipts, overrideMarkdown, relocations };
-}
-
-/** Validate the same assembled tagged history before applying any output scope. */
-function validateUnscopedPublication(options: WriteChangelogOptions, version: RenderingVersion,
-  windows: readonly ChangelogReleaseWindow[], releases: TaggedReleasePlan, existing: string | undefined): void {
-  const title = `# ${options.title ?? DEFAULT_TITLE}\n\n`;
-  const mode = options.mode ?? "replace";
-  const merged = updateChangelogBlocks(existing ?? "", title, mode, options.title, version, undefined,
-    mode === "replace" ? windows : undefined, releases, false);
-  const markdown = options.dependencyUpdates === false ? withoutPublishedDependencyNotes(merged.markdown) : merged.markdown;
-  verifyPublishedRelocations(markdown, options, version, releases);
-  assertRestoredReferences(markdown, options, version, releases);
 }
 
 /** Render a standalone export with the same published release bytes as a file write. */

@@ -7,13 +7,13 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#513","github_author:unbraind"
 created_at: "2026-12-14T11:39:16Z"
-updated_at: "2026-12-14T14:41:02.796Z"
+updated_at: "2026-12-14T16:06:19.941Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #513. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #513. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #513. Required fields can be filled after triage.
-comments[11]{created_at,author,text}:
+comments[16]{created_at,author,text}:
   "2026-12-14T11:59:16.837Z",codex-agent,"Reproduced on a read-only copy of pm-web main f93cc97. A plain 2026.11.29 -> v2026.11.29 override restores the heading and drops the #369 close bullet while warning about its current 2026.12.12 tracker assignment. The original November 30 closure was open in v2026.11.29 and first published in v2026.12.03. The December 11 re-closure is a different occurrence. Design: object-form overrides opt into an explicit exact Markdown-entry to tag map. Compare the selected and newest published copies, keep existing identical target entries, and refuse with PUBLISHED_SECTION_RELOCATION_* when a displacement has no eligible published target. Share the planner for export, preview, check and write."
   "2026-12-14T12:11:59.017Z",codex-agent,"The copied pm-web main f93cc97 restored 2026-11-29 and moved the original #369 bullet verbatim to v2026.12.03. Packed npm/Node and Bun consumers produced byte-identical read-only receipts. The npm write matched the preview and Bun strict check reported unchanged. Fleet rollout for the verified pm-web, pm-beads and pm-changelog headings is tracked separately in #514."
   "2026-12-14T12:19:14.446Z",codex-agent,"Behavioral revert proofs in a disposable copy: disabling heading restoration, entry append, the dry-run receipt, already-present detection, the missing-map guard, the published-target guard, first-parent eligibility, or final Markdown link validation each failed its focused assertion (8 reverts, 8 failures). The restored pinned pm linked command passed 24/24 regressions, zero skips."
@@ -25,7 +25,13 @@ comments[11]{created_at,author,text}:
   "2026-12-14T14:07:26.218Z",codex-agent,A sixth reversible row verifies that an inherited release section with conflicting reference definitions participates in the same full and scoped validation. A focused diagnostic exercised inherited fallback and validation with both dependency-note settings.
   "2026-12-14T14:18:55.770Z",codex-agent,"Three further reverts failed their expected rows. A scoped file preview must leave untouched sections alone after validating the unscoped publication. A real, in-place write that restores a source must preserve the relocated entry in the destination even when the scope excludes that destination."
   "2026-12-14T14:40:58.430Z",codex-agent,"Review-round gates passed: 1106 of 1106 tests across 39 targeted files, zero failures and 0 skips. The checkout has no telemetry-named test files. All 15 test files that reference telemetry were included. The pinned linked command passed all eleven focused review tests. Typecheck, test build, lint, docstrings, duplication and package privacy scan also passed. Nine isolated behavioral reverts failed their expected tests."
-files[7]{path,scope}:
+  "2026-12-14T15:30:44.203Z",codex-agent,"Round three on PR #515. Reproduce the conflict from a stale named draft, then remove the separate title-only validation merge. Full publication and scoped previews must use the write planner with rendered pending notes, the prepared block, and the actual preamble. Keep the existing refusal matrix and prove the stale-draft regression by reverting the affected behavior."
+  "2026-12-14T15:35:53.047Z",codex-agent,"Revert proof for PRRT_kwDOSfkApc7D28f3. The four named-draft rows passed on the fix. In an isolated copy with only src/generator.ts restored to bb1658f, all four failed. The stale draft was reported as a conflict in replace, prepend and empty replacement. The surviving-conflict diagnostic incorrectly included the removed draft. A narrower revert that removed only the shared full-publication invocation let the scoped real conflict through and failed the expected-refusal assertion. The pinned PM linked command also passed."
+  "2026-12-14T15:35:57.024Z",codex-agent,"Validator audit. sectionOverrides and relocationMap validate the manifest. planTaggedReleases and newestTaggedBlocks validate tag eligibility, usable committed blocks, missing or stale map entries and existing link fingerprints before projection. The common write merge validates heading offsets, generated heading survival, and effective preamble references on the composed document. verifyPublishedRelocations checks target presence, entry fingerprints and conflicting definitions. assertRestoredReferences checks cross-release reference destinations. The write callback sees the resulting file Markdown. Structured output invokes the same publication planner even when the scope hides the override receipt."
+  "2026-12-14T15:59:33.896Z",codex-agent,"The targeted generator, packaging, and telemetry-reference run passed 1110 tests across 39 files, with no skips or failures. The four named-draft regressions also passed through pinned pm test. Typecheck, lint, test compilation, and the 147-file package privacy scan completed successfully. The additional tests of public SDK exports are running before the final changelog check and push."
+  "2026-12-14T16:06:16.386Z",codex-agent,The public SDK export tests passed 380 tests across 20 files. The combined targeted run passed 1490 tests across 59 files.
+files[8]{path,scope}:
+  dist/generator.js,project
   src/cli.ts,project
   src/extension.ts,project
   src/generator.ts,project
@@ -33,9 +39,10 @@ files[7]{path,scope}:
   src/published-relocations.ts,project
   src/types.ts,project
   test/released-rendering.test.ts,project
-tests[2]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+tests[3]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   node --test --test-concurrency=2 --test-name-pattern=#513 test/released-rendering.test.ts,project,codex-agent,"2026-12-14T12:11:56.485Z",local_mutation,feat/relocate-displaced-entries-1214
   node --test --test-concurrency=2 --test-name-pattern=#513.review test/released-rendering.test.ts,project,codex-agent,"2026-12-14T14:00:53.266Z",local_mutation,feat/relocate-displaced-entries-1214
+  node --test --test-concurrency=2 --test-name-pattern=named.draft test/released-rendering.test.ts,project,codex-agent,"2026-12-14T15:35:07.526Z",local_mutation,feat/relocate-displaced-entries-1214
 docs[2]{path,scope}:
   docs/usage.md,project
   README.md,project

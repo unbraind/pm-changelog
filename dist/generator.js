@@ -660,12 +660,12 @@ function groupSectionItems(items, sectionBy, options, renderingVersion = RENDERI
  * Source-item attribution ledgers request each eligible record to retain its individual declarations.
  */
 export function buildChangelogDocument(options, projection = "entries") {
-    const selection = selectChangelogSections(options, RENDERING_VERSION, projection);
-    const { sections, visibleSections, sectionBy } = selection;
+    const { visibleSections, sectionBy } = selectChangelogSections(options, RENDERING_VERSION, projection);
     const overrides = sectionOverrides(options, RENDERING_VERSION);
-    const published = overrides.size ? planTaggedReleases(sections, options, RENDERING_VERSION, false, overrides) : undefined;
-    if (published?.overrides.length) {
-        const generated = renderTrackerChangelog(options, undefined, RENDERING_VERSION, selection);
+    let published;
+    if (overrides.size) {
+        const generated = renderTrackerChangelog(options);
+        published = planTaggedReleases(generated.sections, options, RENDERING_VERSION, false, overrides);
         planChangelogMerge(undefined, generated, options, RENDERING_VERSION, false, overrides, published);
     }
     const releases = visibleSections.map((section) => {
@@ -1068,9 +1068,26 @@ function withoutPublishedDependencyNotes(markdown) {
     }
     return parts.join("") + markdown.slice(cursor);
 }
+/** Recover the full write options when a publication is projected to a smaller range. */
+function unscopedPublicationOptions(options) {
+    if (!isInReleaseWindowMode(options)) {
+        const releaseWindows = resolveReleaseTagWindows({ cwd: options.gitCwd, includeOrphaned: true });
+        return { ...options, releaseWindows, limit: undefined, sinceVersion: undefined };
+    }
+    if (options.limit || options.sinceVersion)
+        return { ...options, limit: undefined, sinceVersion: undefined };
+    return undefined;
+}
 /** Plan the same merge for a file write, file check, or regeneration preview. */
-function planChangelogMerge(existing, generated, options, renderingVersion, checking, overrides, releases = preservesPublishedBlocks(options, renderingVersion)
-    ? planTaggedReleases(generated.sections, options, renderingVersion, checking, overrides, existing) : undefined) {
+function planChangelogMerge(existing, generated, options, renderingVersion, checking, overrides = sectionOverrides(options, renderingVersion), releases = preservesPublishedBlocks(options, renderingVersion)
+    ? planTaggedReleases(generated.sections, options, renderingVersion, checking, overrides) : undefined) {
+    if (releases && overrides.size) {
+        const unscoped = unscopedPublicationOptions(options);
+        if (unscoped) {
+            // Validate the full publication using its actual render and the same merge as a write.
+            planChangelogMerge(existing, renderTrackerChangelog(unscoped, undefined, renderingVersion), unscoped, renderingVersion, checking, overrides);
+        }
+    }
     const mode = options.mode ?? "replace";
     let result;
     if (releases && (existing !== undefined || releases.published.size)) {
@@ -1547,7 +1564,7 @@ function composable(block) {
     return blocks.some(node => node.type === "heading" && node.position.start.offset + shift === probe.length);
 }
 /** Select the same published bytes or fresh render for writing and checking. */
-function planTaggedReleases(sections, options, renderingVersion, checking, overrides = sectionOverrides(options, renderingVersion), existing) {
+function planTaggedReleases(sections, options, renderingVersion, checking, overrides = sectionOverrides(options, renderingVersion)) {
     let receipts = [];
     const overrideMarkdown = new Map();
     const relocations = new Map();
@@ -1590,8 +1607,7 @@ function planTaggedReleases(sections, options, renderingVersion, checking, overr
         // A single-release export needs the same candidate line as a full export.
         const candidates = overrides.size && !isInReleaseWindowMode(options)
             ? resolveReleaseTagWindows({ cwd: options.gitCwd, includeUnreleased: false, includeOrphaned: true }) : gitTagged;
-        const candidateHeadings = new Map(candidates.map(({ heading }) => [normalizeReleaseHeadingKey(heading), undefined]));
-        const keys = new Set([...headings.keys(), ...candidateHeadings.keys()]);
+        const keys = new Set([...headings.keys(), ...candidates.map(({ heading }) => normalizeReleaseHeadingKey(heading))]);
         const path = options.changelogPath;
         // The oldest release's copy that ended its own file is last in the output
         // too, so an open fence there hides nothing.
@@ -1629,15 +1645,6 @@ function planTaggedReleases(sections, options, renderingVersion, checking, overr
             ? newestTaggedBlocks(options.gitCwd, candidates, planned.map(({ heading }) => normalizeReleaseHeadingKey(heading)), revision => firstBlockByKey(committed(revision, true)), block => (block.key === oldestKey && terminal.has(block)) || composable(block), overrides, receipts, relocations)
             : undefined;
         if (overrides.size) {
-            const validationBlocks = new Map();
-            for (const key of candidateHeadings.keys()) {
-                const block = newest.get(key) ?? base.get(key);
-                if (block)
-                    validationBlocks.set(key, block);
-            }
-            validateUnscopedPublication(options, renderingVersion, candidates, {
-                published: validationBlocks, headings: candidateHeadings, omittedKeys: new Set(), overrides: receipts, overrideMarkdown, relocations,
-            }, existing);
             const requested = new Set(planned.map(({ heading }) => normalizeReleaseHeadingKey(heading)));
             receipts = receipts.filter(entry => requested.has(entry.version)
                 || entry.displacedEntries?.some(move => requested.has(move.targetVersion)));
@@ -1671,15 +1678,6 @@ function planTaggedReleases(sections, options, renderingVersion, checking, overr
         }
     }
     return { published, headings, omittedKeys, overrides: receipts, overrideMarkdown, relocations };
-}
-/** Validate the same assembled tagged history before applying any output scope. */
-function validateUnscopedPublication(options, version, windows, releases, existing) {
-    const title = `# ${options.title ?? DEFAULT_TITLE}\n\n`;
-    const mode = options.mode ?? "replace";
-    const merged = updateChangelogBlocks(existing ?? "", title, mode, options.title, version, undefined, mode === "replace" ? windows : undefined, releases, false);
-    const markdown = options.dependencyUpdates === false ? withoutPublishedDependencyNotes(merged.markdown) : merged.markdown;
-    verifyPublishedRelocations(markdown, options, version, releases);
-    assertRestoredReferences(markdown, options, version, releases);
 }
 /** Render a standalone export with the same published release bytes as a file write. */
 export function createChangelogExport(options) {
