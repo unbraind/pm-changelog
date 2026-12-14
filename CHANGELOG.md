@@ -18,6 +18,7 @@
 
 ### Fixed
 
+- Preserve primary failures during package verification and release storage teardown ([pmc-github-7ddbccc1c082-495](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-495.toon))
 - Preserve tagged schema validation failures when scratch cleanup also fails ([pmc-github-7ddbccc1c082-494](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-494.toon))
 - Plan published-section overrides from the emitted releases and refuse conflicting restored references ([pmc-github-7ddbccc1c082-486](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-486.toon))
 - Run the release gates through the pinned pm-ops release-gate action ([pmc-github-db3225403a4b-465](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-db3225403a4b-465.toon))
