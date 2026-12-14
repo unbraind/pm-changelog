@@ -18,6 +18,7 @@
 
 ### Fixed
 
+- Preserve primary diagnostics when subprocess or transport termination fails ([pmc-github-7ddbccc1c082-502](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-502.toon))
 - Preserve watchdog diagnostics when acceptance subprocess termination fails ([pmc-github-7ddbccc1c082-498](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-498.toon))
 - Preserve primary failures during package verification and release storage teardown ([pmc-github-7ddbccc1c082-495](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-495.toon))
 - Preserve tagged schema validation failures when scratch cleanup also fails ([pmc-github-7ddbccc1c082-494](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-494.toon))
