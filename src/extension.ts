@@ -1,4 +1,5 @@
 import { PublishedSectionRelocationError } from "./published-relocations.ts";
+import { assertOmissionCheckApplicable, ChangelogOmissionError } from "./omission-check.ts";
 import { stringifyUnicodeOutput } from "./output-unicode.ts";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -291,7 +292,7 @@ export default defineExtension({
         return { name: milestone.name, fingerprint: milestone.fingerprint, item_count: milestone.items.length, captured_at: milestone.capturedAt };
       },
     });
-    const generateCommand: Parameters<typeof api.registerCommand>[0] = {
+    const generateCommand = {
       name: "changelog generate",
       description: "Generate a CHANGELOG.md file from pm items.",
       intent: "generate changelog release notes from completed pm items",
@@ -345,6 +346,7 @@ export default defineExtension({
         { long: "--check-pending", description: "Strict file check including pending notes; implies --check" },
         { long: "--check-preview", description: "Return the full output expected by a file check without writing it" },
         { long: "--check", description: "Check released history; pending notes are advisory" },
+        { long: "--fail-on-omitted", description: "Fail a file check or check preview when selected closed items are missing" },
       ],
       async run(ctx) {
         const explicitOutput = stringOption(ctx.options, "output", "output");
@@ -353,6 +355,7 @@ export default defineExtension({
         const stdout = checkPreview || Boolean(ctx.options["stdout"]);
         const checkPending = booleanOption(ctx.options, "check-pending", "checkPending");
         const check = checkPreview || checkPending || Boolean(ctx.options["check"]);
+        const checkOptions = { check, checkPending, failOnOmitted: booleanOption(ctx.options, "fail-on-omitted", "failOnOmitted") };
         const groupByOption = stringOption(ctx.options, "group-by", "groupBy") ?? "version";
         const modeOption = (ctx.options["mode"] as string | undefined) ?? "replace";
 
@@ -378,6 +381,12 @@ export default defineExtension({
           throw new PmCliError("--format must be 'md' or 'json'", EXIT_CODE.USAGE);
         }
         const wantsJsonFormat = normalizedFormat === "json";
+        const auditEvidence = booleanOption(ctx.options, "audit-evidence", "auditEvidence");
+        const summaryOption = booleanOption(ctx.options, "summary", "summary");
+        const suggestSemverOption = booleanOption(ctx.options, "suggest-semver", "suggestSemver");
+        const changelogJson = booleanOption(ctx.options, "changelog-json", "changelogJson") || (wantsJsonFormat && !suggestSemverOption);
+        const projectedOutput = auditEvidence || summaryOption || changelogJson || suggestSemverOption;
+        assertOmissionCheckApplicable(checkOptions, !projectedOutput && (!stdout || checkPreview));
         const limitValue = parseLimitOption(ctx.options);
         const groupBy: ChangelogGroupBy = groupByOption;
         const dependencyUpdates = refuseDependencyGrouping(ctx.options, groupBy);
@@ -486,12 +495,7 @@ export default defineExtension({
             throw new PmCliError(`Cannot verify release membership: ${String(error)}`, EXIT_CODE.GENERIC_FAILURE);
           }
         }
-        const auditEvidence = booleanOption(ctx.options, "audit-evidence", "auditEvidence");
-        const summaryOption = booleanOption(ctx.options, "summary", "summary");
-        const suggestSemverOption = booleanOption(ctx.options, "suggest-semver", "suggestSemver");
-        const changelogJson = booleanOption(ctx.options, "changelog-json", "changelogJson") || (wantsJsonFormat && !suggestSemverOption);
         // Keep the full-file history exception for Markdown previews, as in the CLI.
-        const projectedOutput = auditEvidence || summaryOption || changelogJson || suggestSemverOption;
         const fullFileHistory = allReleaseTags && (!stdout || checkPreview) && !projectedOutput
           && limitValue === undefined && generationOptions.sinceVersion === undefined;
         if (!fullFileHistory && !requestedReleaseSuppressed(generationOptions)) {
@@ -569,7 +573,7 @@ export default defineExtension({
 
         if (stdout) {
           const preview = checkPreview
-            ? withTagHistoryDiagnostics(() => writeChangelog({ ...generationOptions, output, mode, check, checkPending }))
+            ? withTagHistoryDiagnostics(() => writeChangelog({ ...generationOptions, output, mode, ...checkOptions }))
             : undefined;
           const generated = preview ?? withTagHistoryDiagnostics(() => createChangelog(generationOptions));
           // A planned tag copy already includes its final line endings. A
@@ -593,8 +597,7 @@ export default defineExtension({
           ...generationOptions,
           output,
           mode,
-          check,
-          checkPending,
+          ...checkOptions,
         }));
         if (result.changed && check) {
           const committed = existsSync(result.output) ? readFileSync(result.output, "utf-8") : "";
@@ -687,16 +690,28 @@ export default defineExtension({
           ...(selectionReport ? { selection_report: selectionReport } : {}),
         };
       },
-    };
-    api.registerCommand(generateCommand);
-    api.registerCommand({
+    } satisfies Parameters<typeof api.registerCommand>[0];
+    const generateCommandWithDiagnostics = {
       ...generateCommand,
+      async run(ctx) {
+        try {
+          return await generateCommand.run(ctx);
+        } catch (error) {
+          // A native exit_code result keeps the full receipt in the host's selected encoding.
+          if (error instanceof ChangelogOmissionError) return error.receipt;
+          throw error;
+        }
+      },
+    } satisfies Parameters<typeof api.registerCommand>[0];
+    api.registerCommand(generateCommandWithDiagnostics);
+    api.registerCommand({
+      ...generateCommandWithDiagnostics,
       name: "changelog audit",
       intent: "audit generated release-note claims against recorded tracker evidence before publication",
       description: "Map every release-note line to recorded evidence and explicit gaps.",
       examples: ["pm changelog audit", "pm changelog audit --format json", "pm changelog audit --audit-receipts receipts.json --check"],
       async run(ctx) {
-        return generateCommand.run!({ ...ctx, options: { ...ctx.options, "audit-evidence": true } });
+        return generateCommandWithDiagnostics.run({ ...ctx, options: { ...ctx.options, "audit-evidence": true } });
       },
     });
 

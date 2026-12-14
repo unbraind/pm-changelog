@@ -5,6 +5,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { describeCheckDrift, observeCheckDrift } from "../src/check-diagnostics.ts";
+import { regenerationCommand } from "../src/check-drift.ts";
 import { createChangelog, writeChangelog } from "../src/generator.ts";
 import { fixtureEnvironment, initGitFixture, textGitFixture } from "./git-fixture.ts";
 
@@ -35,6 +36,11 @@ function assertUnprovenOrder(before: string, after: string) {
   assert.equal(drift.order_only, false);
   return drift;
 }
+
+test("#517 regeneration suggestions drop the omission check along with the check mode", () => {
+  const plan = regenerationCommand({ check: true, "fail-on-omitted": true, output: "CHANGELOG.md" }, ["pm-changelog"]);
+  assert.deepEqual(plan.argv, ["pm-changelog", "--output=CHANGELOG.md"]);
+});
 
 test("shared citations in different releases remain unidentified when an occurrence disappears", () => {
   const citation = " ([#42](https://github.com/example/project/issues/42))";

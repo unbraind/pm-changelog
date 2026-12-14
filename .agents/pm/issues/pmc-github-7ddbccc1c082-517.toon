@@ -1,0 +1,50 @@
+id: pmc-github-7ddbccc1c082-517
+title: Offer a check mode that fails when a closed item is omitted from the changelog
+description: "GH issue #517: https://github.com/unbraind/pm-changelog/issues/517 · author @unbraind · created 2026-12-14T19:40:23Z · updated 2026-12-14T19:40:23Z"
+type: Issue
+pm_format_version: 4
+status: open
+priority: 2
+tags[2]: "gh:unbraind/pm-changelog#517","github_author:unbraind"
+created_at: "2026-12-14T19:40:23Z"
+updated_at: "2026-12-14T21:58:29.018Z"
+author: pm-github
+deferred_fields[3]{field,reason}:
+  acceptance_criteria,Imported from GitHub issue #517. Required fields can be filled after triage.
+  deadline,Imported from GitHub issue #517. Required fields can be filled after triage.
+  estimated_minutes,Imported from GitHub issue #517. Required fields can be filled after triage.
+comments[7]{created_at,author,text}:
+  "2026-12-14T20:24:02.966Z",codex-agent,"Reproduced on the parent commit with the existing #471 fixtures. A late closed item pinned to v2026.11.19 is absent from the file and --check still exits 0 with changed:false and closed_item_omitted. Both standalone and installed pm receipts expose the advisory. Plan: use the same publication planner and named refusal for the SDK and command surfaces, retain the default receipt bytes, and verify packed npm and Bun consumers."
+  "2026-12-14T20:32:16.438Z",codex-agent,"Downstream adoption is tracked by pmc-23ig and unbraind/pm-cli#1864. The installed host consumes the package receipt's exit_code, which the peer floor already supports, and renders the same complete receipt as the standalone CLI. Existing drift replays strip the check-only flag so their repair commands remain usable."
+  "2026-12-14T20:33:40.195Z",codex-agent,"Revert controls ran on disposable copies with the compiled command rebuilt. Suppressing only the omission failure made all eight opted-in surface rows fail, while the parent-commit golden bytes still passed. Forcing strict behavior by default broke the golden row. Removing only invalid-mode validation broke the nonwriting refusal row. Leaving the option in replay argv or removing the help line broke the respective focused test. The fixed implementation passed all 13 focused tests including the large hosted receipt."
+  "2026-12-14T20:38:44.583Z",codex-agent,"Pinned pm test passed 1/1 linked command with 12 tests, including no-Git operation and the named refusal on standalone and hosted audit. A single packed candidate passed both real language runtimes: npm exec on Node and bun run --bun returned default 0 and strict 1, with matching receipts from installed writeChangelog and createChangelog. The package allowlist and privacy scan each passed 151 files. Typecheck, lint, test compilation, and docstring validation passed."
+  "2026-12-14T21:39:35.495Z",codex-agent,"The 72-file reference and audit suite passed 1,608 tests with zero failures or skips at two workers. Lint and typecheck passed, duplication stayed at 0 percent across 202 sources, the project changelog regeneration and check passed with four existing omission advisories, and the post-change package scan found zero privacy failures across 151 files. Coverage and full release gates are delegated to CI at the existing thresholds."
+  "2026-12-14T21:48:49.467Z",codex-agent,"Exact-head CI is running on the initial PR commit. A follow-up check removes an unused default argument and adds a real registered-handler parity row in source, complementing the existing installed JSON and TOON rows."
+  "2026-12-14T21:58:25.197Z",codex-agent,"The registered-handler parity row passed in the full 117-test release-rendering file with zero skips. Disabling only the shared failure in a disposable copy made all nine strict parity rows fail and left the golden row passing. The explicit validation argument and source test passed typecheck, lint, docstrings, and zero-clone duplication. A fresh package passed allowlist and privacy checks across all 151 files and passed the installed CLI and both SDK exports on npm/Node and Bun/Bun."
+files[10]{path,scope}:
+  scripts/project-changelog.ts,project
+  src/check-drift.ts,project
+  src/cli.ts,project
+  src/extension.ts,project
+  src/generator.ts,project
+  src/index.ts,project
+  src/omission-check.ts,project
+  src/types.ts,project
+  test/check-diagnostics.test.ts,project
+  test/released-rendering.test.ts,project
+tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-concurrency=2 --test-name-pattern=#517 test/released-rendering.test.ts test/check-diagnostics.test.ts,project,codex-agent,"2026-12-14T20:32:13.299Z",local_mutation,feat/fail-on-omitted-1214
+docs[2]{path,scope}:
+  docs/usage.md,project
+  README.md,project
+github_close_reason: ""
+github_closed_at: ""
+github_created_at: "2026-12-14T19:40:23Z"
+github_link_only: false
+github_number: 517
+github_release: ""
+github_state: open
+github_state_reason: unspecified
+github_updated_at: "2026-12-14T19:40:23Z"
+github_url: "https://github.com/unbraind/pm-changelog/issues/517"
+body: "#485 added the `closed_item_omitted` advisory: a selected closed item that no release section lists is named with its id and pinned release. By design it kept the check's exit status, so `changelog generate --check` exits 0 on an omission and prints only a warning.\n\npm-cli runs that check in its hosted static gate (`changelog:pm:check`). A pinned omission therefore passes CI, and only someone reading the log sees the warning. pm-cli's record for GH-1856 now carries an explicit waiver for this gap instead of claiming a strengthened gate.\n\n### Request\n\nAdd an opt-in check mode that exits non-zero when `closed_item_omitted` is reported, for example a `--fail-on-omitted` flag beside `--check` and `--check-pending`. Leave the default unchanged so current consumers keep their exit status.\n\n### Acceptance criteria\n\n- With the new option, `--check` exits non-zero when a selected closed item is pinned to a released version but missing from every section. The refusal names each omitted id and its pinned release, as the advisory does today.\n- Without the option, the exit status and output are unchanged.\n- SDK writes, standalone JSON, hosted JSON and TOON all report the failure the same way.\n- A negative control is recorded: removing the exit-status change makes the new test fail.\n\nOnce a release carries this mode, pm-cli adds the option to `changelog:pm:check` and replaces GH-1856's waiver with the gate."

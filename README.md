@@ -362,8 +362,9 @@ Use `--check-pending` to enforce the pending notes during checks.
 If a selected closed item is missing from every release section, the file
 generator, check, preview and hosted export report `closed_item_omitted`. The
 warning names the item and explains why it was left out, for example when it
-names a published release whose section never listed it. The advisory leaves
-published text and check status unchanged. See [usage](docs/usage.md).
+names a published release whose section never listed it. Checks treat it as
+an advisory by default. Add `--fail-on-omitted` to make an omission fail
+the check. See [usage](docs/usage.md).
 
 `--stdout --limit 1` with a requested pending version returns that version's own section. If no section
 survives selection, the CLI exits non-zero with typed `MISSING_REQUESTED_RELEASE` before writing output;

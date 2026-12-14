@@ -7,7 +7,7 @@ const PROJECT_CHANGELOG_TITLE = "Changelog\n\n> Compatibility: explicit tag opti
 const forwarded = process.argv.slice(2);
 const dependencyNotes = forwarded.some(argument => argument === "--dependency-updates" || argument === "--no-dependency-updates") ? [] : ["--dependency-updates"];
 
-await cliTestSurface.main([
+await cliTestSurface.runWithOmissionDiagnostics([
   "--pm-root",
   ".agents/pm",
   "--mode",

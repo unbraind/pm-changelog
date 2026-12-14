@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { PublishedSectionRelocationError } from "./published-relocations.ts";
+import { assertOmissionCheckApplicable, ChangelogOmissionError } from "./omission-check.ts";
 import { stringifyUnicodeOutput, UnicodeOutputError } from "./output-unicode.ts";
 import { appendFileSync, existsSync, readFileSync, realpathSync } from "node:fs";
 import { basename, resolve } from "node:path";
@@ -138,6 +139,7 @@ interface CliOptions {
   check: boolean;
   checkPending: boolean;
   checkPreview: boolean;
+  failOnOmitted: boolean;
   checkDiff: boolean;
   explain: boolean;
   githubOutput: boolean;
@@ -200,6 +202,7 @@ const KNOWN_OPTIONS = [
   "--check-links",
   "--check-pending",
   "--check-preview",
+  "--fail-on-omitted",
   "--conventional",
   "--contributors",
   "--dependency-updates",
@@ -339,6 +342,8 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
   const regenerationOptions = cliRegenerationOptions(options);
   const projectedOutput = options.auditEvidence || options.summary || options.changelogJson
     || options.suggestSemver || options.format === "json";
+  const checkOptions = { check: options.check, checkPending: options.checkPending, failOnOmitted: options.failOnOmitted };
+  assertOmissionCheckApplicable(checkOptions, !projectedOutput && (!options.stdout || options.checkPreview));
   const unboundedHistory = options.allReleaseTags && !projectedOutput
     && options.limit === undefined && options.sinceVersion === undefined;
   const filePreview = options.checkPreview
@@ -468,8 +473,7 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
       ...generationOptions,
       output: outputPath,
       mode: options.mode,
-      check: options.check,
-      checkPending: options.checkPending,
+      ...checkOptions,
       validateMarkdown,
     });
     for (const warning of result.warnings ?? []) console.error(`Warning: ${warning}`);
@@ -519,7 +523,7 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
   }
 
   const preview = filePreview
-    ? writeChangelog({ ...generationOptions, output: outputPath, mode: options.mode, check: true, checkPending: options.checkPending })
+    ? writeChangelog({ ...generationOptions, output: outputPath, mode: options.mode, ...checkOptions, check: true })
     : undefined;
   const generated = preview ?? createChangelog(generationOptions);
   const planned = preview ?? (options.mode === "prepend" && generated.publishedSectionOverrides
@@ -592,6 +596,7 @@ function parseArgs(args: string[]): CliOptions {
     check: false,
     checkPending: false,
     checkPreview: false,
+    failOnOmitted: false,
     checkDiff: true,
     explain: false,
     githubOutput: false,
@@ -649,6 +654,9 @@ function parseArgs(args: string[]): CliOptions {
         break;
       case "--check":
         options.check = true;
+        break;
+      case "--fail-on-omitted":
+        options.failOnOmitted = true;
         break;
       case "--no-check-diff":
         options.checkDiff = false;
@@ -1305,6 +1313,7 @@ Options:
                             On drift, also print a unified diff
                             (--- committed vs +++ generated) to stderr
       --check-pending       Strict file check including pending notes; implies --check
+      --fail-on-omitted     Fail a file check or check preview when selected closed items are missing
       --check-preview       Print the full output expected by a file check without writing it
       --no-check-diff       With --check, suppress the drift diff; exit code unchanged
       --github-output       Write summary fields to $GITHUB_OUTPUT
@@ -1400,6 +1409,7 @@ export const cliTestSurface = {
   errorMessage,
   loadItems,
   main,
+  runWithOmissionDiagnostics,
   normalizeArgs,
   optionToken,
   parseArgs,
@@ -1437,12 +1447,23 @@ export async function runCliEntry(argv: readonly string[] = process.argv): Promi
     return false;
   }
   try {
-    await main(argv.slice(2));
+    await runWithOmissionDiagnostics(argv.slice(2));
   } catch (error: unknown) {
     console.error(errorMessage(error));
     process.exitCode = 1;
   }
   return true;
+}
+
+/** Give each standalone launcher the same named refusal and exit status. */
+async function runWithOmissionDiagnostics(args: string[]): Promise<void> {
+  try {
+    await main(args);
+  } catch (error) {
+    if (!(error instanceof ChangelogOmissionError)) throw error;
+    console.error(stringifyUnicodeOutput(error.receipt));
+    process.exitCode = error.receipt.exit_code;
+  }
 }
 
 /** Convert an unknown CLI failure into a stable human-readable message. */

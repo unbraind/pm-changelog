@@ -1,4 +1,4 @@
-import type { ChangelogClaimSource, ChangelogStatusContext, ChangelogDocument, ChangelogEntryFrom, ChangelogReleaseWindow, ChangelogSelectionReport, ChangelogSection, ChangelogSummaryEntry, DependencyCommit, GeneratedChangelog, GenerateChangelogOptions, MergeChangelogOptions, MergeChangelogResult, PmItem, PublishedSectionOverride, ReadPmItemsOptions, SemverSuggestion, WriteChangelogOptions, WriteChangelogResult } from "./types.ts";
+import type { ChangelogClaimSource, ChangelogStatusContext, ChangelogDocument, ChangelogEntryFrom, ChangelogReleaseWindow, ChangelogSelectionReport, ChangelogSection, ChangelogSummaryEntry, CreateChangelogOptions, DependencyCommit, GeneratedChangelog, GenerateChangelogOptions, MergeChangelogOptions, MergeChangelogResult, PmItem, PublishedSectionOverride, ReadPmItemsOptions, SemverSuggestion, WriteChangelogOptions, WriteChangelogResult } from "./types.ts";
 /** Rendering contract revision. Bump on every output-affecting change and retain
  * the preceding rules in this shared pipeline for exact check diagnostics. */
 export declare const RENDERING_VERSION = "2026.12.13-2";
@@ -202,11 +202,11 @@ export declare class MissingChangelogHistoryError extends Error {
 export declare function resolveChangelogHistory(options: GenerateChangelogOptions, requested: string | undefined, output: string | undefined): string;
 /** Render a changelog and return only its markdown. Convenience wrapper over
  * {@link createChangelog} for callers that do not need the selected sections. */
-export declare function generateChangelog(options: GenerateChangelogOptions): string;
+export declare function generateChangelog(options: CreateChangelogOptions): string;
 /** Render a changelog, returning the markdown alongside the sections and item
  * count it was built from so a caller can report on the selection without
  * re-parsing its own output. */
-export declare function createChangelog(options: GenerateChangelogOptions, onClaim?: (source: ChangelogClaimSource) => void, renderingVersion?: RenderingVersion): GeneratedChangelog;
+export declare function createChangelog(options: CreateChangelogOptions, onClaim?: (source: ChangelogClaimSource) => void, renderingVersion?: RenderingVersion): GeneratedChangelog;
 /** A requested release must survive the same selection used by every renderer. */
 export declare class MissingRequestedReleaseError extends Error {
     /** Stable discriminator for release automation. */
