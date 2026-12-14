@@ -304,7 +304,7 @@ test("usage describes the remote-advertised missing local tag refusal", async (t
 });
 
 for (const mode of ["deadline", "output", "toon", "group-descendant", "group-gone", "stdout-close", "taskkill", "taskkill-ok",
-  "taskkill-fallback", "taskkill-false", "taskkill-error", "taskkill-emit"]) test(`remote probe retains the watchdog outcome through ${mode}`, {
+  "taskkill-fallback", "taskkill-false", "taskkill-error", "taskkill-emit", "taskkill-throw", "taskkill-no-status"]) test(`remote probe retains the watchdog outcome through ${mode}`, {
   skip: !mode.startsWith("taskkill") && process.platform === "win32",
 }, (t) => {
   const { args, cwd, env, git, output } = releaseFixture(t);
@@ -328,12 +328,14 @@ for (const mode of ["deadline", "output", "toon", "group-descendant", "group-gon
   try {
     assert.equal(result.status, 0, result.stderr);
     const windows = mode.startsWith("taskkill");
-    assert.equal(readFileSync(`${trace}.stop`, "utf8"), windows ? "taskkill" : "group");
+    assert.equal(readFileSync(`${trace}.stop`, "utf8").trim(), windows ? "taskkill" : "group", "the watchdog attempts tree termination once");
     const warning = probeWarning(result.stderr);
     assert.match(warning, mode === "deadline" ? /timed out after \d+ ms \(budget 5000 ms\)/ : /exceeded the 1 MiB output budget/);
     if (mode === "group-gone" || mode === "taskkill-ok") assert.doesNotMatch(warning, /Termination failed/u);
     else if (!windows) assert.match(warning, /Termination failed \(SIGKILL\): EPERM/u);
     else if (mode === "taskkill-error") assert.match(warning, /Termination failed \(taskkill\): ETIMEDOUT/u);
+    else if (mode === "taskkill-throw") assert.match(warning, /Termination failed \(taskkill\): EPERM/u);
+    else if (mode === "taskkill-no-status") assert.match(warning, /Termination failed \(taskkill\): no exit status/u);
     else assert.match(warning, /Termination failed \(taskkill\): status 5/u);
     if (mode === "stdout-close") assert.match(warning, /Termination failed \(stdout\): unknown error/u);
     if (mode === "taskkill") assert.match(warning, /Termination failed \(SIGKILL\): unknown error/u);

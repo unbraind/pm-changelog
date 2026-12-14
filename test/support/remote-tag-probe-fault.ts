@@ -1,6 +1,6 @@
 /** Interpose on the probe's termination calls while running a disposable transport. */
 import childProcess, { type SpawnOptions } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { appendFileSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { fileURLToPath } from "node:url";
 
@@ -18,12 +18,14 @@ if (mode && probe) {
       writeFileSync(`${trace}.stop`, "taskkill");
       if (mode === "taskkill-ok") return { status: 0, stderr: "" };
       if (mode === "taskkill-error") return { status: null, error: Object.assign(new Error("private.remote.invalid taskkill detail"), { code: "ETIMEDOUT" }) };
+      if (mode === "taskkill-throw") throw Object.assign(new Error("private.remote.invalid taskkill launcher"), { code: "EPERM" });
+      if (mode === "taskkill-no-status") return { status: null, stderr: null };
       return { status: 5, stderr: "private.remote.invalid taskkill detail" };
     }) as typeof spawnSync;
   } else {
     process.kill = (pid, signal) => {
       if (pid < 0 && signal === "SIGKILL") {
-        writeFileSync(`${trace}.stop`, "group");
+        appendFileSync(`${trace}.stop`, "group\n");
         if (mode === "group-gone") {
           kill(pid, signal);
           throw Object.assign(new Error("group vanished"), { code: "ESRCH" });

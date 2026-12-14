@@ -13,7 +13,7 @@ if (mode === "group-descendant") {
 }
 if (mode !== "writer") {
   process.stderr.write("private.remote.invalid synthetic-secret\n");
-  if (mode !== "deadline") process.stdout.write(Buffer.alloc(1024 * 1024 + 1, 120));
+  if (mode !== "deadline") process.stdout.write(Buffer.alloc(mode === "output" ? 2 * 1024 * 1024 : 1024 * 1024 + 1, 120));
 }
 
 const check = setInterval(() => {
