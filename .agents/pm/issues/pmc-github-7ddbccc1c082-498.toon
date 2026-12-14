@@ -1,0 +1,32 @@
+id: pmc-github-7ddbccc1c082-498
+title: Preserve watchdog diagnostics when acceptance subprocess termination fails
+description: "GH issue #498: https://github.com/unbraind/pm-changelog/issues/498 · author @unbraind · created 2026-12-13T22:51:28Z · updated 2026-12-13T22:51:43Z"
+type: Issue
+pm_format_version: 4
+status: open
+priority: 2
+tags[2]: "gh:unbraind/pm-changelog#498","github_author:unbraind"
+created_at: "2026-12-13T22:51:28Z"
+updated_at: "2026-12-13T22:56:44.604Z"
+author: pm-github
+deferred_fields[4]{field,reason}:
+  acceptance_criteria,Imported from GitHub issue #498. Required fields can be filled after triage.
+  assignee,Imported from GitHub issue #498. Required fields can be filled after triage.
+  deadline,Imported from GitHub issue #498. Required fields can be filled after triage.
+  estimated_minutes,Imported from GitHub issue #498. Required fields can be filled after triage.
+comments[1]{created_at,author,text}:
+  "2026-12-13T22:56:44.580Z",codex-agent,"Confirmed with an isolated child process: simulated EPERM from process-group termination replaced the elapsed-time and budget diagnostic. The real termination call removed the fixture child after restoring the native binding."
+files[2]{path,scope}:
+  scripts/acceptance-process.ts,project
+  test/acceptance-process.test.ts,project
+github_close_reason: ""
+github_closed_at: ""
+github_created_at: "2026-12-13T22:51:28Z"
+github_link_only: false
+github_number: 498
+github_release: ""
+github_state: open
+github_state_reason: unspecified
+github_updated_at: "2026-12-13T22:51:43Z"
+github_url: "https://github.com/unbraind/pm-changelog/issues/498"
+body: "Related to #495. This issue concerns subprocess supervision in `scripts/acceptance-process.ts`.\n\nReproduced with `runCommand` launching a disposable child. When the operation reached its deadline, injecting EPERM from the process-group kill caused the promise to reject with the termination error. The original timeout, including its measured elapsed time and budget, was lost. The fixture removed the spawned process group after restoring the real kill function.\n\nThe output-budget path and nested SIGTERM escalation also return a teardown exception directly. Preserve the primary timeout, output-limit or cancellation result and report termination failure alongside it. Establish when child writers have exited before releasing consumer scratch, including when termination fails. Cover POSIX process groups and Windows taskkill with bounded tests."

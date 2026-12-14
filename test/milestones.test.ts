@@ -748,3 +748,150 @@ test("publication preserves insert-only results when synchronization wins the ha
     t.mock.restoreAll(); syncBuiltinESMExports(); sql.db.close(); rmSync(root, { recursive: true, force: true });
   }
 });
+
+/** Isolate each injected publication fault and restore the builtin bindings before deleting the fixture. */
+function milestoneTeardownFixture(t: TestContext): DirectoryReleaseMilestoneStore {
+  const root = mkdtempSync(join(tmpdir(), "pm-milestone-teardown-"));
+  t.after(() => {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+    rmSync(root, { recursive: true, force: true });
+  });
+  return new DirectoryReleaseMilestoneStore(root);
+}
+
+/** Inject a close failure on the chosen filesystem handle while releasing the real descriptor. */
+function failMilestoneClose(t: TestContext, directory: string, kind: string, onClose: () => void = () => {}, onSync?: () => never): void {
+  const open = fsPromises.open;
+  t.mock.method(fsPromises, "open", async (...args: Parameters<typeof open>) => {
+    const handle = await open(...args);
+    const opened = args[0] === directory ? "directory" : "file";
+    if (opened === kind) {
+      const close = handle.close.bind(handle);
+      if (onSync) t.mock.method(handle, "sync", async () => onSync());
+      t.mock.method(handle, "close", async () => {
+        onClose();
+        await close();
+        throw new Error("close denied");
+      });
+    }
+    return handle;
+  });
+}
+
+test("milestone teardown preserves capture-order refusal and sibling state", async (t) => {
+  const store = milestoneTeardownFixture(t);
+  const original = await createReleaseMilestone(store, "original", initial);
+  const sibling = join(store.directory, ".other-writer.tmp");
+  writeFileSync(sibling, "sibling");
+  const releaseLock = t.mock.method(fsPromises, "rmdir", async () => { throw new Error("lock removal denied"); });
+  syncBuiltinESMExports();
+  await assert.rejects(store.publish("older", { ...original, name: "older" }), refusal("milestone_invalid"));
+  assert.deepEqual(releaseLock.mock.calls.map(({ arguments: args }) => args), [[join(store.directory, ".writer-lock")]]);
+  assert.deepEqual(await store.names(), ["original"]);
+  assert.equal(readFileSync(sibling, "utf8"), "sibling");
+});
+
+test("milestone teardown still releases every resource and keeps the first storage error", async (t) => {
+  const cases = process.platform === "win32" ? ["file"] : ["file", "directory"];
+  for (const kind of cases) await t.test(kind, async (subtest) => {
+    const store = milestoneTeardownFixture(subtest);
+    const unlink = fsPromises.unlink;
+    const rmdir = fsPromises.rmdir;
+    const primary = new ReleaseMilestoneError("milestone_storage", "sync failure", "inspect storage");
+    const secondary = new Error("teardown failure");
+    const seen: string[] = [];
+    failMilestoneClose(subtest, store.directory, kind, () => { seen.push(kind); }, () => { throw primary; });
+    subtest.mock.method(fsPromises, "unlink", async (path: string) => {
+      seen.push("temporary");
+      await unlink(path);
+      throw secondary;
+    });
+    subtest.mock.method(fsPromises, "rmdir", async (path: string) => {
+      seen.push("lock");
+      await rmdir(path);
+      throw secondary;
+    });
+    syncBuiltinESMExports();
+    await assert.rejects(createReleaseMilestone(store, "candidate", initial), (error) => error === primary);
+    assert.deepEqual(seen, [kind, "temporary", "lock"]);
+    assert.deepEqual(await store.names(), kind === "file" ? [] : ["candidate"]);
+  });
+});
+
+test("milestone teardown reports dirty publication and retry returns the committed snapshot", async (t) => {
+  const store = milestoneTeardownFixture(t);
+  await createReleaseMilestone(store, "original", initial);
+  const later = { ...initial, capturedAt: "2026-10-04T00:00:00Z" };
+  const sibling = join(store.directory, ".other-writer.tmp");
+  writeFileSync(sibling, "sibling");
+  const rmdir = fsPromises.rmdir;
+  const cleanup = t.mock.method(fsPromises, "unlink", async () => { throw new Error("temporary removal denied"); });
+  const release = t.mock.method(fsPromises, "rmdir", rmdir);
+  syncBuiltinESMExports();
+  await assert.rejects(createReleaseMilestone(store, "candidate", later), /Release milestone was linked, but publication did not finish/);
+  const committed = readFileSync(join(store.directory, "candidate.json"));
+  assert.deepEqual(await store.names(), ["candidate", "original"]);
+  const removals = cleanup.mock.calls.map(({ arguments: args }) => String(args[0]));
+  assert.equal(removals.length, 1);
+  assert.equal(dirname(removals[0]), store.directory);
+  assert.notEqual(removals[0], sibling);
+  assert.deepEqual(release.mock.calls.map(({ arguments: args }) => args), [[join(store.directory, ".writer-lock")]]);
+  assert.deepEqual(await createReleaseMilestone(store, "candidate", later), JSON.parse(committed.toString("utf8")));
+  assert.deepEqual(readFileSync(join(store.directory, "candidate.json")), committed);
+  assert.equal(readFileSync(sibling, "utf8"), "sibling");
+});
+
+test("milestone teardown leaves an unacquired temporary path and lock alone", async (t) => {
+  const store = milestoneTeardownFixture(t);
+  const open = fsPromises.open;
+  const mkdir = fsPromises.mkdir;
+  const unlink = fsPromises.unlink;
+  const rmdir = fsPromises.rmdir;
+  let collision: string | undefined;
+  t.mock.method(fsPromises, "open", async (...args: Parameters<typeof open>) => {
+    if (args[1] === "wx") {
+      collision = String(args[0]);
+      writeFileSync(collision, "other file");
+    }
+    return open(...args);
+  });
+  const removeTemp = t.mock.method(fsPromises, "unlink", unlink);
+  const releaseLock = t.mock.method(fsPromises, "rmdir", rmdir);
+  syncBuiltinESMExports();
+  await assert.rejects(createReleaseMilestone(store, "candidate", initial), refusal("milestone_storage"));
+  assert.equal(readFileSync(collision!, "utf8"), "other file");
+  assert.equal(removeTemp.mock.callCount(), 0);
+  assert.equal(releaseLock.mock.callCount(), 1);
+  const lock = join(store.directory, ".writer-lock");
+  await mkdir(lock);
+  t.mock.method(fsPromises, "mkdir", async (...args: Parameters<typeof mkdir>) => {
+    if (args[0] === lock) throw new Error("lock acquisition denied");
+    return mkdir(...args);
+  });
+  syncBuiltinESMExports();
+  await assert.rejects(createReleaseMilestone(store, "candidate", initial), refusal("milestone_storage"));
+  assert.equal(releaseLock.mock.callCount(), 1);
+  assert.deepEqual(await fsPromises.readdir(lock), []);
+  assert.deepEqual(await store.names(), []);
+});
+
+test("milestone teardown reports each failed close and lock release after its operation succeeds", async (t) => {
+  const cases = process.platform === "win32" ? ["file", "lock"] : ["file", "directory", "lock"];
+  for (const kind of cases) await t.test(kind, async (subtest) => {
+    const store = milestoneTeardownFixture(subtest);
+    const rmdir = fsPromises.rmdir;
+    failMilestoneClose(subtest, store.directory, kind);
+    subtest.mock.method(fsPromises, "rmdir", async (path: string) => {
+      if (kind === "lock") throw new Error("lock removal denied");
+      await rmdir(path);
+    });
+    syncBuiltinESMExports();
+    await assert.rejects(createReleaseMilestone(store, "candidate", initial),
+      kind === "file" ? /Cannot publish release milestone storage/ : /Release milestone was linked/);
+    assert.deepEqual(await store.names(), kind === "file" ? [] : ["candidate"]);
+    const remaining = await fsPromises.readdir(store.directory);
+    assert.ok(remaining.every((name) => !name.endsWith(".tmp")));
+    assert.equal(remaining.includes(".writer-lock"), kind === "lock");
+  });
+});

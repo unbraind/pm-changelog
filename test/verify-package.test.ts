@@ -1,8 +1,9 @@
 /** Regression coverage for publication boundaries and packed-content privacy. */
-import { deepEqual, equal, match, ok } from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { throws, deepEqual, equal, match, ok } from "node:assert/strict";
+import childProcess, { execFileSync, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import fs, { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { it } from "node:test";
@@ -290,4 +291,57 @@ it("packs a non-git fixture, excludes internal records and scans runtime bytes a
 it("executes the real release entry point and scans the checked-out package", () => {
   const output = execFileSync(process.execPath, ["scripts/verify-package.ts"], { cwd: ROOT, encoding: "utf8" });
   match(output, /package content scan: \d+ files, 0 failures/);
+});
+
+for (const program of ["npm", "tar"] as const) {
+  it(`package verification keeps the ${program} failure when owned scratch removal also fails`, (t) => {
+    const parent = mkdtempSync(join(tmpdir(), "pm-pack-teardown-test-"));
+    const root = fixture();
+    const sibling = join(parent, "sibling");
+    writeFileSync(sibling, "keep");
+    const owned = mkdtempSync(join(parent, "owned-"));
+    const remove = rmSync;
+    const run = childProcess.execFileSync;
+    t.mock.method(childProcess, "execFileSync", (executable: string, args: string[], options: { cwd?: string }) => {
+      if (executable === program || executable === `${program}.cmd`) throw new Error("command denied");
+      return run(executable, args, options);
+    });
+    t.mock.method(fs, "mkdtempSync", () => owned);
+    const cleanup = t.mock.method(fs, "rmSync", () => { throw new Error("pack removal denied"); });
+    syncBuiltinESMExports();
+    try {
+      throws(() => verifyPackage(root), new RegExp(`^Error: ${program} failed during package verification$`));
+      deepEqual(cleanup.mock.calls.map(({ arguments: args }) => args[0]), [owned]);
+      equal(readFileSync(sibling, "utf8"), "keep");
+    } finally {
+      t.mock.restoreAll();
+      syncBuiltinESMExports();
+      remove(parent, { recursive: true, force: true });
+      remove(root, { recursive: true, force: true });
+    }
+  });
+}
+
+it("package verification reports dirty success and preserves existing scan findings", (t) => {
+  const root = fixture();
+  const owned = mkdtempSync(join(tmpdir(), "pm-pack-teardown-test-"));
+  const remove = fs.rmSync;
+  t.mock.method(fs, "mkdtempSync", () => owned);
+  const cleanup = t.mock.method(fs, "rmSync", (path: string) => {
+    remove(path, { recursive: true, force: true });
+    mkdirSync(path);
+    throw new Error("pack removal denied");
+  });
+  syncBuiltinESMExports();
+  try {
+    throws(() => verifyPackage(root), /could not remove package verification scratch/);
+    writeFileSync(join(root, "dist/extra.js"), ["-----BEGIN ", "PRIVATE KEY-----"].join(""));
+    deepEqual(verifyPackage(root).failures, ["dist/extra.js: private key", "could not remove package verification scratch"]);
+    deepEqual(cleanup.mock.calls.map(({ arguments: args }) => args[0]), [owned, owned]);
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+    remove(owned, { recursive: true, force: true });
+    remove(root, { recursive: true, force: true });
+  }
 });

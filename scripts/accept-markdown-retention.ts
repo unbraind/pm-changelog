@@ -1,3 +1,4 @@
+import { withTeardown } from "../src/teardown.ts";
 import { buildProofArchive, copyInstalledProofExtension, packedInstallArgs, pinnedProofHost } from "./packed-proof-fixture.ts";
 /** Verify one packed artifact through real npm/Bun consumers and non-Git trackers. */
 import assert from "node:assert/strict";
@@ -11,22 +12,21 @@ import { runInit } from "@unbrained/pm-cli/sdk";
 
 const repository = resolve(import.meta.dirname, "..");
 const scratch = mkdtempSync(join(tmpdir(), "pm-markdown-consumers-"));
-const pinned = pinnedProofHost(repository);
-const env = { PATH: process.env.PATH, HOME: scratch, NPM_CONFIG_USERCONFIG: devNull, npm_config_userconfig: devNull,
-  NPM_CONFIG_AUDIT: "false", NPM_CONFIG_FUND: "false", DO_NOT_TRACK: "1", GIT_CONFIG_GLOBAL: devNull,
-  GIT_CONFIG_NOSYSTEM: "1", GIT_CEILING_DIRECTORIES: dirname(scratch) };
-const example = "    retained code  \n\n# Changelog\n\n~~~~markdown\n# Example title\n## Unreleased\n\nNo changes.\n\n## 1.0.0\n~~~~\n\n"
-  + "* * *\n  ```markdown\n## Unreleased\n\nNo changes.\n\n# Example title\n## 9.0.0\n```\n\n";
-const history = "## 1.0.0\n\nRetained delivery.  \n";
-const existing = example + "## Unreleased\n\nNo changes.\n\n" + history;
-const expected = example + history;
+await withTeardown(async () => {
+  const pinned = pinnedProofHost(repository);
+  const env = { PATH: process.env.PATH, HOME: scratch, NPM_CONFIG_USERCONFIG: devNull, npm_config_userconfig: devNull,
+    NPM_CONFIG_AUDIT: "false", NPM_CONFIG_FUND: "false", DO_NOT_TRACK: "1", GIT_CONFIG_GLOBAL: devNull,
+    GIT_CONFIG_NOSYSTEM: "1", GIT_CEILING_DIRECTORIES: dirname(scratch) };
+  const example = "    retained code  \n\n# Changelog\n\n~~~~markdown\n# Example title\n## Unreleased\n\nNo changes.\n\n## 1.0.0\n~~~~\n\n"
+    + "* * *\n  ```markdown\n## Unreleased\n\nNo changes.\n\n# Example title\n## 9.0.0\n```\n\n";
+  const history = "## 1.0.0\n\nRetained delivery.  \n";
+  const existing = example + "## Unreleased\n\nNo changes.\n\n" + history;
+  const expected = example + history;
 
-/** Run only owned consumers with bounded output and no inherited credentials. */
-function run(binary: string, args: string[], cwd: string): string {
-  return execFileSync(binary, args, { cwd, env, encoding: "utf8", stdio: "pipe", timeout: 240000, maxBuffer: 8 * 1024 * 1024 });
-}
-
-try {
+  /** Run only owned consumers with bounded output and no inherited credentials. */
+  function run(binary: string, args: string[], cwd: string): string {
+    return execFileSync(binary, args, { cwd, env, encoding: "utf8", stdio: "pipe", timeout: 240000, maxBuffer: 8 * 1024 * 1024 });
+  }
   const archive = buildProofArchive(run, repository, scratch);
   const sha512 = createHash("sha512").update(readFileSync(archive)).digest("hex");
   for (const installer of ["npm", "bun"]) {
@@ -109,4 +109,4 @@ try {
     }
     console.log(JSON.stringify({ installer, checks, non_git_tracker: true, archive_sha512: sha512 }));
   }
-} finally { rmSync(scratch, { recursive: true, force: true }); }
+}, () => rmSync(scratch, { recursive: true, force: true }));

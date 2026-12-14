@@ -134,6 +134,12 @@ Run the full release gate:
 npm run release:check
 ```
 
+Package verification, packed consumer acceptance and proof workspaces release only scratch
+directories created by that invocation. A failed operation keeps its original
+diagnostic if removal also fails. A permanent removal failure after a
+successful operation fails the check. The Bun smoke attempts to remove both
+of its directories even when one removal fails.
+
 ## pm Project Management
 
 Use pm items for release governance, features, tasks, chores, issues, and verification evidence.

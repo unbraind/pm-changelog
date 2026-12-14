@@ -1,3 +1,4 @@
+import { withTeardown } from "./teardown.ts";
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import { parseArgs } from "node:util";
@@ -15,7 +16,7 @@ export const RELEASE_CORRECTION_FLAGS = [
 /** Read at most one bounded regular file; no unbounded file allocation or git lookup. */
 async function readInput(path: string): Promise<unknown> {
   const handle = await open(path, constants.O_RDONLY | constants.O_NONBLOCK);
-  try {
+  return withTeardown(async () => {
     if (!(await handle.stat()).isFile()) throw new Error("regular file required");
     const bytes = Buffer.alloc(131073);
     let length = 0;
@@ -26,7 +27,12 @@ async function readInput(path: string): Promise<unknown> {
     }
     if (length > 131072) throw new Error("input too large");
     return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(0, length)));
-  } finally { await handle.close(); }
+  }, async () => {
+    try { await handle.close(); }
+    catch {
+      throw new ReleaseCorrectionError("correction_invalid", "Could not close the correction input file. Check file access and retry.");
+    }
+  });
 }
 /** Validate command selectors before touching storage, then delegate to the typed SDK surface. */
 export async function runReleaseCorrectionsCommand(pmRoot: string, action: string, options: Record<string, unknown>, json = false, author?: string): Promise<string> {
@@ -39,7 +45,10 @@ export async function runReleaseCorrectionsCommand(pmRoot: string, action: strin
   if (action === "view") return formatReleaseCorrectionView(await readReleaseCorrectionView(pmRoot, options.release as string, options.item as string), format);
   let input: unknown;
   try { input = await readInput(options.input as string); }
-  catch { throw new ReleaseCorrectionError("correction_invalid", "Read an accessible regular JSON correction file no larger than 128 KiB; see docs/release-corrections.md."); }
+  catch (error) {
+    if (error instanceof ReleaseCorrectionError) throw error;
+    throw new ReleaseCorrectionError("correction_invalid", "Read an accessible regular JSON correction file no larger than 128 KiB; see docs/release-corrections.md.");
+  }
   const { changed, correction } = await appendReleaseCorrection(pmRoot, input, { author });
   const result = { changed, correction };
   return (format === "json" ? stringifyUnicodeOutput(result) : encode(result)) + "\n";

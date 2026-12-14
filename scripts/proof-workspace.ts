@@ -1,7 +1,8 @@
+import { withTeardownSync } from "../src/teardown.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, mkdirSync, readdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readdirSync, mkdtempSync, rmSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { devNull, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { normalizeLineEndings } from "../src/line-endings.ts";
@@ -107,7 +108,8 @@ export function runEmptySectionProof(cwd: string, file: string) {
   });
 }
 
-/** Make a uniquely owned scratch directory for the proof caller to remove. */
-export function newProofDirectory(prefix: string): string {
-  return mkdtempSync(join(tmpdir(), prefix));
+/** Run a synchronous proof in its own scratch directory and release it after its writers finish. */
+export function withProofDirectory<T>(prefix: string, operation: (scratch: string) => T): T {
+  const scratch = mkdtempSync(join(tmpdir(), prefix));
+  return withTeardownSync(() => operation(scratch), () => rmSync(scratch, { recursive: true, force: true }));
 }

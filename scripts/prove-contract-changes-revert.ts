@@ -1,10 +1,9 @@
 /** Prove contract review regressions fail under isolated behavioral reverts. */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { proofEnvironment, readProofSource, restoreProofSource } from "./proof-workspace.ts";
+import { proofEnvironment, readProofSource, restoreProofSource, withProofDirectory } from "./proof-workspace.ts";
 
 import { isMainInvocation } from "./main-invocation.ts";
 import { applyProofTarget } from "./proof-targets.ts";
@@ -52,8 +51,7 @@ export const contractChangeMutations = [
 function main(): void {
   const selectedRule = process.argv[2];
   let tested = false;
-  const scratch = mkdtempSync(join(tmpdir(), "pm-contract-revert-"));
-  try {
+  withProofDirectory("pm-contract-revert-", (scratch) => {
     for (const path of ["src", "dist", "package.json", "manifest.json", "tsconfig.json"]) {
       cpSync(resolve(path), join(scratch, path), { recursive: true });
     }
@@ -112,9 +110,7 @@ function main(): void {
       console.log(JSON.stringify({ rule: proof.rule, fixed_pass: 1, behavioral_revert_fail: 1, restored_pass: 1, restored_sha256 }));
     }
     assert.ok(tested, "No contract-change proof matched the selected rule");
-  } finally {
-    rmSync(scratch, { recursive: true, force: true });
-  }
+  });
 }
 
 if (isMainInvocation(process.argv, import.meta.url)) main();

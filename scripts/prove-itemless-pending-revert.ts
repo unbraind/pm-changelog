@@ -1,11 +1,11 @@
 /** Prove stable itemless defaults and the extraction guard reject behavioral reverts in a disposable copy. */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { applyProofTarget, assertProofTargets, type ReadProofTarget } from "./proof-targets.ts";
 import { isMainInvocation } from "./main-invocation.ts";
-import { newProofDirectory, readProofSource, stageProofWorkspace } from "./proof-workspace.ts";
+import { readProofSource, stageProofWorkspace, withProofDirectory } from "./proof-workspace.ts";
 
 /** The shared seam for mutating committed-heading retention and its rendering profile. */
 export const committedHeadingLookup = 'return findMarkdownHeadings(markdown, "##", renderingVersion).some((match) => {';
@@ -35,8 +35,7 @@ export function assertItemlessMutationTargets(readSource: ReadProofTarget): void
 
 /** Run fixed, mutated, and restored controls in a disposable workspace. */
 function main(): void {
-  const scratch = newProofDirectory("pm-itemless-revert-");
-  try {
+  withProofDirectory("pm-itemless-revert-", (scratch) => {
     stageProofWorkspace(scratch, ["src", "package.json", "manifest.json"], ["itemless-pending.test.ts", "extension.test.ts", "git-fixture.ts"]);
     /** Execute real-git regressions without printing scratch paths or inherited environment. */
     const run = (pattern: string, testFile = "itemless-pending.test.ts") => spawnSync(process.execPath, ["--test", `--test-name-pattern=${pattern}`, `test/${testFile}`], {
@@ -66,7 +65,7 @@ function main(): void {
       assert.match(restored.stdout, /skipped 0\b/);
       console.log(JSON.stringify({ mutation: mutation.name, source: mutation.path.slice(4), fixed_pass: mutation.tests, reverted_fail: mutation.failures, restored_pass: mutation.tests, disposable_copy: true }));
     }
-  } finally { rmSync(scratch, { recursive: true, force: true }); }
+  });
 }
 
 if (isMainInvocation(process.argv, import.meta.url)) main();

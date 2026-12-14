@@ -1,3 +1,4 @@
+import { withTeardown } from "../src/teardown.ts";
 /** Validate public tracker data on an immutable source copy and a disposable writable overlay. */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -30,7 +31,7 @@ const roles = resolveRuntimeStatusRegistry((await readSettings(source)).schema);
 const done = snapshot.items.filter((item) => roles.terminal_done_statuses.has(normalizeStatusInput(item.status, roles) ?? ""));
 assert.ok(done.length);
 const temporary = mkdtempSync(join(tmpdir(), "pm-correction-public-"));
-try {
+await withTeardown(async () => {
   const root = join(temporary, ".agents/pm");
   cpSync(source, root, { recursive: true });
   const writable = (directory: string): void => { chmodSync(directory, 0o700); for (const entry of readdirSync(directory, { withFileTypes: true })) { const target = join(directory, entry.name); if (entry.isDirectory()) writable(target); else chmodSync(target, 0o600); } };
@@ -58,4 +59,4 @@ try {
     milestone_items: milestone.items.length, original_bytes: Buffer.byteLength(before), historical_sha256: createHash("sha256").update(before).digest("hex"),
     corrections_created: Number(first.changed) + Number(second.changed), replay_created: Number(replay.changed), chain_length: second.view.chain.length,
     unchanged_source: true, unchanged_native_fields: Object.keys(nativeBefore.item).filter((key) => !["notes", "notes_count", "updated_at", "collection_counts"].includes(key)).length, non_git: true }));
-} finally { rmSync(temporary, { recursive: true, force: true }); }
+}, () => rmSync(temporary, { recursive: true, force: true }));

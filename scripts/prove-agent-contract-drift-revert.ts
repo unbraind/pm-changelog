@@ -1,11 +1,10 @@
 /** Prove the regression detects a behavioral revert in a disposable copy only. */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fixedRunFailureSummary } from "./fixed-run-diagnostic.ts";
-import { stageProofWorkspace, proofEnvironment, readProofSource, restoreProofSource } from "./proof-workspace.ts";
+import { stageProofWorkspace, proofEnvironment, readProofSource, restoreProofSource, withProofDirectory } from "./proof-workspace.ts";
 
 import { normalizeLineEndings } from "../src/line-endings.ts";
 import { isMainInvocation } from "./main-invocation.ts";
@@ -105,8 +104,7 @@ function main(): void {
   // CI passes no arguments and proves every case. Exact local rule filters save CPU; unknown rules refuse.
   const selectedRules = process.argv.slice(2);
   const testedRules = new Set<string>();
-  const scratch = mkdtempSync(join(tmpdir(), "pm-drift-revert-"));
-  try {
+  withProofDirectory("pm-drift-revert-", (scratch) => {
     stageProofWorkspace(scratch, ["src", "dist", "package.json"], ["agent-contract-drift.test.ts", "contract-report-closure.test.ts", "help-parser-contract.test.ts", "unicode-contract-output.test.ts"]);
     const childEnv = proofEnvironment(scratch);
     const replayRule = "complete release replay";
@@ -156,7 +154,7 @@ function main(): void {
       console.log(JSON.stringify({ function: mutant.name, rule: mutant.rule, fixed_pass: true, behavioral_revert_fail: true, restored_pass: true, restored_sha256, pure_source_tests: true }));
     }
     assert.ok(selectedRules.every((rule) => testedRules.has(rule)), "Every explicitly selected revert rule must exist and execute");
-  } finally { rmSync(scratch, { recursive: true, force: true }); }
+  });
 }
 
 if (isMainInvocation(process.argv, import.meta.url)) main();

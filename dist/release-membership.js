@@ -1,3 +1,4 @@
+import { withTeardown } from "./teardown.js";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -242,8 +243,7 @@ async function readTaggedSchema(cwd, trackerPath, treeObjects) {
     const configuredFiles = typeof files === "object" && files !== null && !Array.isArray(files)
         ? files : {};
     const scratch = mkdtempSync(join(tmpdir(), "pm-changelog-tag-schema-"));
-    let taggedSchema;
-    try {
+    return withTeardown(async () => {
         const root = resolve(scratch, trackerPath);
         mkdirSync(root, { recursive: true });
         writeFileSync(join(root, "settings.json"), content);
@@ -268,19 +268,8 @@ async function readTaggedSchema(cwd, trackerPath, treeObjects) {
             && warning !== "settings_item_format_legacy_json_markdown_coerced_to_toon");
         if (failures.length)
             throw new Error(`Invalid tagged schema evidence: ${failures.join(", ")}`);
-        taggedSchema = loaded.settings.schema;
-    }
-    catch (error) {
-        try {
-            rmSync(scratch, { recursive: true, force: true });
-        }
-        catch {
-            // Preserve the original schema read or validation failure.
-        }
-        throw error;
-    }
-    rmSync(scratch, { recursive: true, force: true });
-    return taggedSchema;
+        return loaded.settings.schema;
+    }, () => rmSync(scratch, { recursive: true, force: true }));
 }
 /**
  * Decode length-prefixed Git batch blobs with the public SDK item parser.

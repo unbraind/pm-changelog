@@ -1,3 +1,4 @@
+import { withTeardown } from "../src/teardown.ts";
 import { buildProofArchive, copyInstalledProofExtension, packedInstallArgs, pinnedProofHost } from "./packed-proof-fixture.ts";
 /** Exercise alias publication through one packed artifact in real npm and Bun consumers. */
 import assert from "node:assert/strict";
@@ -12,16 +13,16 @@ import { scaledBudget, selectCommand } from "./acceptance-process.ts";
 import { proofEnvironment, proofHasBun, resolveProofCache } from "./proof-workspace.ts";
 
 const scratch = mkdtempSync(join(tmpdir(), "pm-stable-review-pack-"));
-const repository = resolve(import.meta.dirname, "..");
-const cache = resolveProofCache(process.argv[2], scratch);
-const pinned = pinnedProofHost(repository);
-const childEnv: NodeJS.ProcessEnv = { ...proofEnvironment(scratch), npm_config_userconfig: devNull, NPM_CONFIG_PREFER_OFFLINE: "true", npm_config_cache: join(cache, "npm-cache"), BUN_INSTALL_CACHE_DIR: join(cache, "bun-cache"), NPM_CONFIG_AUDIT: "false", NPM_CONFIG_FUND: "false", GIT_CEILING_DIRECTORIES: dirname(scratch), GIT_AUTHOR_NAME: "Fixture", GIT_COMMITTER_NAME: "Fixture", GIT_AUTHOR_EMAIL: "fixture@example.invalid", GIT_COMMITTER_EMAIL: "fixture@example.invalid", GIT_AUTHOR_DATE: "2026-11-07T10:00:00Z", GIT_COMMITTER_DATE: "2026-11-07T10:00:00Z" };
-/** Capture installer output and run the packed launchers without inherited credentials. */
-function run(binary: string, args: string[], cwd: string): string {
-  const command = selectCommand(binary, args, { platform: process.platform, execPath: process.execPath, npmExecPath: childEnv.npm_execpath, exists: existsSync });
-  return execFileSync(command.command, command.args, { cwd, env: childEnv, shell: command.shell, encoding: "utf8", stdio: "pipe", timeout: scaledBudget(240000), maxBuffer: 8 * 1024 * 1024 });
-}
-try {
+await withTeardown(async () => {
+  const repository = resolve(import.meta.dirname, "..");
+  const cache = resolveProofCache(process.argv[2], scratch);
+  const pinned = pinnedProofHost(repository);
+  const childEnv: NodeJS.ProcessEnv = { ...proofEnvironment(scratch), npm_config_userconfig: devNull, NPM_CONFIG_PREFER_OFFLINE: "true", npm_config_cache: join(cache, "npm-cache"), BUN_INSTALL_CACHE_DIR: join(cache, "bun-cache"), NPM_CONFIG_AUDIT: "false", NPM_CONFIG_FUND: "false", GIT_CEILING_DIRECTORIES: dirname(scratch), GIT_AUTHOR_NAME: "Fixture", GIT_COMMITTER_NAME: "Fixture", GIT_AUTHOR_EMAIL: "fixture@example.invalid", GIT_COMMITTER_EMAIL: "fixture@example.invalid", GIT_AUTHOR_DATE: "2026-11-07T10:00:00Z", GIT_COMMITTER_DATE: "2026-11-07T10:00:00Z" };
+  /** Capture installer output and run the packed launchers without inherited credentials. */
+  function run(binary: string, args: string[], cwd: string): string {
+    const command = selectCommand(binary, args, { platform: process.platform, execPath: process.execPath, npmExecPath: childEnv.npm_execpath, exists: existsSync });
+    return execFileSync(command.command, command.args, { cwd, env: childEnv, shell: command.shell, encoding: "utf8", stdio: "pipe", timeout: scaledBudget(240000), maxBuffer: 8 * 1024 * 1024 });
+  }
   const bunAvailable = proofHasBun(childEnv);
   const archive = buildProofArchive(run, repository, scratch);
   const sha512 = createHash("sha512").update(readFileSync(archive)).digest("hex");
@@ -71,4 +72,4 @@ try {
     if (bunAvailable) run("bun", [...standalone, "--mode", "replace", "--output", "CHANGELOG.md", "--check"], cwd);
     console.log(JSON.stringify({ installer, projections: before.length, alias_invariant: true, node_check: true, bun_check: bunAvailable, archive_sha512: sha512 }));
   }
-} finally { rmSync(scratch, { recursive: true, force: true }); }
+}, () => rmSync(scratch, { recursive: true, force: true }));

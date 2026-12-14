@@ -50,8 +50,11 @@ using an atomic hard link after syncing its data, then syncs the containing
 directory before reporting success on POSIX. Windows skips directory syncing;
 file data is still synced before publication. Storage must support hard links,
 file syncing and, on POSIX, directory syncing; other backends need a transactional
-adapter. If directory sync fails after publication, the call reports a storage
-fault; retrying the same name safely recovers the existing verified snapshot.
+adapter. If directory sync or teardown fails after the hard link succeeds, the
+call reports `milestone_storage` and the linked snapshot remains in place. Read
+the existing milestone before retrying. Creating the same name with the same
+membership returns the original verified snapshot. If later writes remain
+blocked, wait for active writers and inspect any abandoned `.writer-lock`.
 Do not edit or delete milestone records to change notes.
 
 SDK refusals are `ReleaseMilestoneError` values with typed `code` and `remedy`.

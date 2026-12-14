@@ -1,3 +1,4 @@
+import { withTeardownSync } from "../src/teardown.ts";
 /** Run consumers' full checks in disposable clones, proving declared rendering
  * upgrades need just one regeneration and leave subsequent checks read-only. */
 import assert from "node:assert/strict";
@@ -8,9 +9,9 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const scratch = mkdtempSync(join(tmpdir(), "pm-itemless-fleet-"));
-const build = join(scratch, "build");
-const results: { up_to_date: boolean; one_time_regeneration: boolean }[] = [];
-try {
+withTeardownSync(() => {
+  const build = join(scratch, "build");
+  const results: { up_to_date: boolean; one_time_regeneration: boolean }[] = [];
   cpSync(resolve("dist"), build, { recursive: true });
   const buildSha256 = createHash("sha256").update(readFileSync(join(build, "generator.js"))).update(readFileSync(join(build, "cli.js"))).digest("hex");
   console.log(JSON.stringify({ build_sha256: buildSha256 }));
@@ -73,4 +74,4 @@ try {
   console.log(JSON.stringify({ consumers: results.length, passed, read_only_checks: results.length,
     one_time_regenerations: results.filter((result) => result.one_time_regeneration).length, remote_writes: 0 }));
   assert.equal(passed, 5, "Every consumer must report up to date");
-} finally { rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); }
+}, () => rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
