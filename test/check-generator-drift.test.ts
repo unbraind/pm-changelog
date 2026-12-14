@@ -1453,6 +1453,18 @@ test("registered generate checks preserve scoped Windows words through host reda
       { cwd: f.cwd, encoding: "utf8", env: childEnvironment(childEnv) });
     const current = addLegacyEmptyPending(f.output, () => run(), entry);
     const legacy = readFileSync(f.output, "utf8");
+    /** Check read-only refusal and replay from a missing file, then reset the drift fixture. */
+    const assertReplay = (execute: () => ReturnType<typeof runCopiedCommand>): void => {
+      assert.equal(readFileSync(f.output, "utf8"), legacy);
+      rmSync(f.output);
+      try {
+        const replay = execute();
+        assert.equal(replay.status, 0, replay.error?.message ?? replay.stderr);
+        assert.equal(readFileSync(f.output, "utf8"), current);
+      } finally {
+        writeFileSync(f.output, legacy);
+      }
+    };
     // On Windows the real PM launcher path can itself contain a scoped package.
     const handlerEscapes = requiresEscaping || expected.some((word) => redactUrlCredentialsInText(word) !== word);
     await t.test(`${label}, typed handler`, async () => {
@@ -1486,15 +1498,7 @@ test("registered generate checks preserve scoped Windows words through host reda
         assertCopiedCommand(receipt.required, argv, receipt.details.regeneration_shell);
         const cliEscapes = requiresEscaping || invocation.some((word) => redactUrlCredentialsInText(word) !== word);
         assert.deepEqual(receipt.details.regeneration_argv, cliEscapes ? undefined : argv);
-        assert.equal(readFileSync(f.output, "utf8"), legacy);
-        rmSync(f.output);
-        try {
-          const replay = spawnSync(argv[0]!, argv.slice(1), { cwd: f.cwd, encoding: "utf8", env: childEnvironment(childEnv) });
-          assert.equal(replay.status, 0, replay.error?.message ?? replay.stderr);
-          assert.equal(readFileSync(f.output, "utf8"), current);
-        } finally {
-          writeFileSync(f.output, legacy);
-        }
+        assertReplay(() => spawnSync(argv[0]!, argv.slice(1), { cwd: f.cwd, encoding: "utf8", env: childEnvironment(childEnv) }));
       });
     }
     await t.test(`${label}, explicit TOON`, () => {
@@ -1518,15 +1522,7 @@ test("registered generate checks preserve scoped Windows words through host reda
       assert.deepEqual(details.regeneration_argv, handlerEscapes ? undefined : argv);
       const command = requiredCommand(raw);
       assertCopiedCommand(command, argv, details.regeneration_shell);
-      assert.equal(readFileSync(f.output, "utf8"), legacy);
-      rmSync(f.output);
-      try {
-        const replay = runCopiedCommand(command, details.regeneration_shell, f.cwd, childEnv);
-        assert.equal(replay.status, 0, replay.error?.message ?? replay.stderr);
-        assert.equal(readFileSync(f.output, "utf8"), current);
-      } finally {
-        writeFileSync(f.output, legacy);
-      }
+      assertReplay(() => runCopiedCommand(command, details.regeneration_shell, f.cwd, childEnv));
     });
   }
 });

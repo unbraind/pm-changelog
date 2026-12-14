@@ -7,18 +7,20 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#507","github_author:unbraind"
 created_at: "2026-12-14T05:46:22Z"
-updated_at: "2026-12-14T06:14:29.855Z"
+updated_at: "2026-12-14T06:27:08.687Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #507. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #507. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #507. Required fields can be filled after triage.
-comments[5]{created_at,author,text}:
+comments[7]{created_at,author,text}:
   "2026-12-14T05:51:03.586Z",codex-agent,"Imported with GitHub provenance. Comparing the locked host and 2026.12.12 in disposable trackers. The linked Windows CI log shows both missing argv fields and an explicit budget fallback, so the producer budget and host projection are being checked independently."
   "2026-12-14T05:56:29.916Z",codex-agent,"Reproduced 13/13 on the locked host and 7/13 on 2026.12.12. The newer SDK decodes JSON Unicode escapes before credential redaction and rewrites a public scoped Windows path. The old serializer then expands the entire vector, which exhausts the producer budget, or the host rewrites the verification fact. Link the existing upstream reproduction at unbraind/pm-cli#1847 and the existing downstream follow-up at unbraind/pm-changelog#474. A compact, valid JSON representation preserves the same argv fields and budgets. Screen decoded JSON inputs before replay encoding."
   "2026-12-14T05:59:18.208Z",codex-agent,"Behavioral reverts in a disposable 2026.12.12 copy: restoring only the old serializer caused the JSON-aware Windows budget test to fail (0 pass, 1 fail), restoring only the previous credential screen caused the JSON credential test to fail (0 pass, 1 fail), and reverting only the usage guidance caused its contract assertion to fail (0 pass, 1 fail). Restoring each change returned its test to 1 pass, 0 failures. The unmodified newer-host integration baseline independently failed the typed, npm JSON, explicit JSON, Bun and TOON paths."
   "2026-12-14T06:07:22.992Z",codex-agent,"The Windows portability test selection passed 36/36 with the scratch 2026.12.12 host, Node 22, PowerShell on Linux, and the npm and Bun host launches. The original CLI and pm-ops pins are byte-identical to main. Native Windows and the full release gate remain for exact-head CI."
   "2026-12-14T06:14:25.957Z",codex-agent,"Local verification passed 364/364 targeted drift, referenced, documentation and package tests. The linked Windows selection passed 36/36 through pinned pm in a disposable tracker running Node 26 and PowerShell on Linux, and 36/36 with the scratch 2026.12.12 host. Typecheck, test build, lint, docstring gate (464 declarations), package allowlist and content scan (143 files each), identity and CRLF portability passed. The related test batch initially passed 47/48 with one watchdog-SIGTERM timing failure. The isolated verification-teardown retry passed 27/27. Exact-head PR CI covers the release gates and native Windows."
+  "2026-12-14T06:20:58.253Z",codex-agent,"Exact head a8451a4901ca failed the Node 26 quick release gate at duplication. The gate found one eight-line copy between the JSON and TOON replay tests. Share fixture setup, cleanup and regenerated-byte assertions, then rerun the existing tests and the zero-threshold duplication gate."
+  "2026-12-14T06:27:04.895Z",codex-agent,"Reproduced the exact-head duplication failure locally before the test refactor: 8 duplicated lines and 1 clone pair. Sharing the replay setup and byte assertions restored 0 duplicated lines and 0 clone pairs at the existing threshold. On the revised tests, the pinned drift file passed 77/77 and the 2026.12.12 scoped host selection passed 12/12. Typecheck, test build, lint, docstrings, and the 143-file content scan passed again. The first head also passed the native Windows copied-command step. Product source, generated artifacts and lock match the first head."
 files[5]{path,scope}:
   dist/check-drift.d.ts.map,project
   dist/check-drift.js,project
