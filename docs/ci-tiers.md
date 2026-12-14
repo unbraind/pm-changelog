@@ -86,8 +86,14 @@ scaled by PM_TEST_TIME_SCALE; each individual command also uses the async
 process-tree runner with a scaled three-minute budget. Expected CLI refusals
 retain their captured stderr and use awaited rejection assertions. Each command
 owns its process group; the outer watchdog gives the acceptance supervisor one
-second to forward cancellation before hard termination. POSIX uses process-group termination and Windows
-uses taskkill /T /F. Small process-tree fixtures verify deadline and cancellation.
+second to forward cancellation before hard termination. This grace period also
+applies when a nested supervisor exceeds the output limit. POSIX uses process-group
+termination and Windows uses taskkill /T /F. The runner reports termination
+failures after the original timeout, output-limit or cancellation diagnostic.
+The nested supervisor forwards its writer exit result over IPC. The runner
+waits briefly for the writers to exit and retains owned consumer scratch
+when exit cannot be confirmed. The packed consumer's success receipts remain
+JSON, and its cancellation exits are 143 for SIGTERM and 130 for SIGINT.
 
 Run 43623024195 failed five hostile container tests on CPU budgets of 1000ms:
 Node 22 failed all five (1022–1345ms CPU); Node 26 failed four of them

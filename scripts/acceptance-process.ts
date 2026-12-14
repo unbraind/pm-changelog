@@ -1,6 +1,9 @@
+import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { win32 } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { withTeardown } from "../src/teardown.ts";
 
 /** One stalled install/CLI operation gets five minutes; a whole acceptance run gets six such budgets. */
 export const ACCEPTANCE_CHILD_BUDGET_MS = 5 * 60_000;
@@ -81,102 +84,224 @@ export function taskkillError(result: { readonly error?: Error; readonly status:
   return new Error(`taskkill failed with status ${String(result.status)}: ${stderr}`);
 }
 
+/** Capture diagnostics from a command that closed with an unsuccessful status. */
+class CommandExitError extends Error implements CommandResult {
+  readonly status: number | null;
+  readonly stdout: string;
+  readonly stderr: string;
+
+  constructor(result: CommandResult) {
+    super(`Packed command failed with status ${result.status}`);
+    this.status = result.status;
+    this.stdout = result.stdout;
+    this.stderr = result.stderr;
+  }
+}
+
+/** Return successful output or tag the completed command's exit diagnostics. */
+export function commandOutput(result: CommandResult): string {
+  if (result.status !== 0) throw new CommandExitError(result);
+  return result.stdout;
+}
+
+/** Check a completed command's refusal while propagating watchdog and launch failures unchanged. */
+export async function expectCommandRefusal(operation: () => Promise<unknown>, diagnostic: RegExp): Promise<void> {
+  await assert.rejects(operation, (error: unknown) => {
+    if (!(error instanceof CommandExitError) || error.status === null) throw error;
+    assert.match(error.stderr, diagnostic);
+    return true;
+  });
+}
+
+/** Bound the wait for writer exit even after a termination request fails. */
+const WRITER_EXIT_BUDGET_MS = 750;
+
+/** Keep the primary watchdog diagnostic first and record whether scratch can be released. */
+class WatchdogError extends Error {
+  readonly writersExited: boolean;
+  readonly terminationFailures: readonly string[];
+  readonly signal?: "SIGTERM" | "SIGINT";
+
+  constructor(primary: string, failures: string[], writersExited: boolean, signal?: "SIGTERM" | "SIGINT") {
+    super([primary, ...failures, ...(writersExited ? [] : ["Writer exit could not be confirmed. Consumer scratch may still be in use."])].join("\n"));
+    this.writersExited = writersExited;
+    this.terminationFailures = failures;
+    this.signal = signal;
+  }
+}
+
+/** Remove owned scratch once the operation settles and its writer lifetime is known. */
+export async function withAcceptanceTeardown<T>(operation: () => Promise<T>, teardown: () => void): Promise<T> {
+  let canRelease = true;
+  return withTeardown(async () => {
+    try { return await operation(); }
+    catch (error) {
+      if (error instanceof WatchdogError) canRelease = error.writersExited;
+      throw error;
+    }
+  }, () => { if (canRelease) teardown(); });
+}
+
+/** Forward writer exit evidence to the outer watchdog without mixing it with stdout or stderr. */
+interface WriterExitReceipt {
+  readonly kind: "acceptance-writer-exit";
+  readonly writersExited: boolean;
+  readonly terminationFailures: readonly string[];
+}
+
+/** Report cancellation after the consumer has unwound its scratch scopes. */
+export async function reportAcceptanceCancellation(error: unknown): Promise<void> {
+  if (!(error instanceof WatchdogError)) throw error;
+  const send = process.connected ? process.send?.bind(process) : undefined;
+  if (send) {
+    const receipt: WriterExitReceipt = {
+      kind: "acceptance-writer-exit", writersExited: error.writersExited, terminationFailures: error.terminationFailures,
+    };
+    await new Promise<void>(resolve => { send(receipt, () => resolve()); });
+  }
+  if (!error.signal) throw error;
+  console.error(error.message);
+  process.exitCode = error.signal === "SIGTERM" ? 143 : 130;
+}
+
+/** Accept only the nested acceptance supervisor's writer exit fields. */
+function isWriterExitReceipt(message: unknown): message is WriterExitReceipt {
+  return typeof message === "object" && message !== null && "kind" in message && message.kind === "acceptance-writer-exit" &&
+    "writersExited" in message && typeof message.writersExited === "boolean" &&
+    "terminationFailures" in message && Array.isArray(message.terminationFailures) &&
+    message.terminationFailures.every(failure => typeof failure === "string");
+}
+
+/** A POSIX group with only zombies left has no process which can still write. */
+function posixWritersExited(pid: number): boolean {
+  try { process.kill(-pid, 0); }
+  catch (error) { if ((error as NodeJS.ErrnoException).code === "ESRCH") return true; }
+  const { status, stdout } = spawnSync("ps", ["-ax", "-o", "pgid=", "-o", "stat="], {
+    encoding: "utf8", timeout: 100, killSignal: "SIGKILL",
+  });
+  return status === 0 && !stdout.split("\n").some(row => {
+    const [group, state] = row.trim().split(/\s+/);
+    return group === String(pid) && !state?.startsWith("Z");
+  });
+}
+
 /**
  * Capture a command with a bounded output buffer and a deadline that kills its process tree.
- * POSIX children own a process group, including npm/Bun grandchildren; Windows uses taskkill /T.
- * A nested supervisor may get SIGTERM first so it can kill its own detached operation before
- * the final group SIGKILL. External termination is forwarded to the active operation too.
+ * POSIX children own a process group, including npm/Bun grandchildren. Windows uses taskkill /T.
+ * A nested supervisor may get SIGTERM first so it can stop its own detached operation.
  */
 export function runCommand(command: string, args: string[], options: CommandOptions): Promise<CommandResult> {
   return new Promise((resolve, reject) => {
-    scaledBudget(options.timeoutMs, "1"); // Validate the supplied deadline before spawning.
+    scaledBudget(options.timeoutMs, "1");
     const started = performance.now();
+    const windows = process.platform === "win32";
+    const grace = windows ? 0 : options.terminationGraceMs;
     const selected = selectCommand(command, args, {
       platform: process.platform, execPath: process.execPath,
       npmExecPath: (options.env ?? process.env).npm_execpath, exists: existsSync,
     });
     const child = spawn(selected.command, selected.args, {
-      cwd: options.cwd, env: options.env, detached: process.platform !== "win32",
-      stdio: ["ignore", "pipe", "pipe"], windowsHide: true, shell: selected.shell,
+      cwd: options.cwd, env: options.env, detached: !windows,
+      stdio: ["ignore", "pipe", "pipe", grace ? "ipc" : "ignore"], windowsHide: true, shell: selected.shell,
     });
+    const childStdout = child.stdout!, childStderr = child.stderr!;
     const stdout: Buffer[] = [], stderr: Buffer[] = [];
+    let nestedReceipt: WriterExitReceipt | undefined;
+    if (grace) child.on("message", message => { if (isWriterExitReceipt(message)) nestedReceipt = message; });
     let bytes = 0;
+    let closed = false;
+    let stopping = false;
     let settled = false;
-    let escalation: ReturnType<typeof setTimeout> | undefined;
-    const deadline = setTimeout(expire, options.timeoutMs);
+    const deadline = setTimeout(() => {
+      void stop(`${command} ${args.join(" ")} timed out after ${Math.round(performance.now() - started)} ms (budget ${options.timeoutMs} ms)`);
+    }, options.timeoutMs);
 
-    /** Stop every member of the command's group, even if its immediate parent has exited. */
-    function killTree(): void {
-      if (child.pid === undefined) return;
-      if (process.platform === "win32") {
-        const result = spawnSync("taskkill", ["/T", "/F", "/PID", String(child.pid)], { windowsHide: true, timeout: 10_000, encoding: "utf8" });
-        const error = taskkillError(result);
-        if (error) throw error;
-      } else {
-        try { process.kill(-child.pid, "SIGKILL"); }
-        catch (error) { if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error; }
+    /** Attempt a group signal and keep a refusal alongside the primary failure. */
+    function signalGroup(pid: number, signal: "SIGTERM" | "SIGKILL", failures: string[]): void {
+      try { process.kill(-pid, signal); }
+      catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ESRCH") {
+          failures.push(`Termination failed (${signal}): ${error instanceof Error ? error.message : String(error)}`);
+        }
       }
     }
 
-    /** Settle once and release pipes/listeners so inherited descriptors cannot keep a timeout pending. */
+    /** Wait for pipe closure and for the process group or Windows tree to stop writing. */
+    async function waitForWriters(pid: number, treeStopped: boolean): Promise<boolean> {
+      const limit = performance.now() + WRITER_EXIT_BUDGET_MS;
+      do {
+        if (closed && (windows ? treeStopped : posixWritersExited(pid))) return true;
+        await delay(25);
+      } while (performance.now() < limit);
+      return false;
+    }
+
+    /** Settle once and release listeners and handles, including on an unconfirmed exit. */
     function finish(error?: Error, status: number | null = null): void {
       if (settled) return;
       settled = true;
       clearTimeout(deadline);
-      clearTimeout(escalation);
       process.removeListener("SIGTERM", terminate);
       process.removeListener("SIGINT", interrupt);
-      child.stdout.destroy(); child.stderr.destroy();
+      childStdout.destroy();
+      childStderr.destroy();
+      if (child.connected) child.disconnect();
       if (error) reject(error);
       else resolve({ status, stdout: Buffer.concat(stdout).toString("utf8"), stderr: Buffer.concat(stderr).toString("utf8") });
     }
 
-    /** Kill before rejecting; timeout diagnostics name the operation and measured elapsed time. */
-    function hardExpire(): void {
-      try { killTree(); }
-      catch (error) { finish(error as Error); return; }
-      finish(new Error(`${command} ${args.join(" ")} timed out after ${Math.round(performance.now() - started)} ms (budget ${options.timeoutMs} ms)`));
-    }
-
-    /** Give only nested supervisors a short chance to forward termination across process groups. */
-    function expire(afterGrace = hardExpire): void {
-      if (options.terminationGraceMs && process.platform !== "win32" && child.pid !== undefined) {
-        // Keep the timeout error even if the supervisor exits during the cleanup grace.
-        child.removeAllListeners("close");
-        try { process.kill(-child.pid, "SIGTERM"); }
-        catch (error) { if ((error as NodeJS.ErrnoException).code !== "ESRCH") { finish(error as Error); return; } }
-        escalation = setTimeout(afterGrace, options.terminationGraceMs);
-      } else afterGrace();
-    }
-
-    /** Share deadline escalation so a nested supervisor can forward cancellation before exiting. */
-    function cancel(exitCode: number): void {
+    /** Own the first failure through grace, hard termination, and a bounded exit check. */
+    async function stop(primary: string, signal?: "SIGTERM" | "SIGINT"): Promise<void> {
+      if (stopping || settled) return;
+      stopping = true;
       clearTimeout(deadline);
-      expire(() => {
-        try { killTree(); }
-        catch (error) { console.error(error); process.exit(1); }
-        process.exit(exitCode);
-      });
+      const failures: string[] = [];
+      let writersExited = true;
+      if (child.pid !== undefined) {
+        const pid = child.pid;
+        let treeStopped = false;
+        if (windows) {
+          const result = spawnSync("taskkill", ["/T", "/F", "/PID", String(pid)], { windowsHide: true, timeout: 10_000, killSignal: "SIGKILL", encoding: "utf8" });
+          const error = taskkillError(result);
+          if (error) failures.push(`Termination failed (taskkill): ${error.message}`);
+          // A missing root is benign for the diagnostic, but says nothing about descendants.
+          treeStopped = result.status === 0;
+        } else {
+          if (grace) {
+            signalGroup(pid, "SIGTERM", failures);
+            await delay(grace);
+          }
+          if (!closed || !posixWritersExited(pid)) signalGroup(pid, "SIGKILL", failures);
+        }
+        const childExited = await waitForWriters(pid, treeStopped);
+        // The supervisor's own group can be gone while its detached operation still writes.
+        writersExited = childExited && (!grace || nestedReceipt?.writersExited === true);
+        if (nestedReceipt) failures.push(...nestedReceipt.terminationFailures);
+        if (!childExited) child.unref();
+      }
+      finish(new WatchdogError(primary, failures, writersExited, signal));
     }
-    /** Preserve the conventional signal exit code after descendant cleanup completes. */
-    function terminate(): void { cancel(143); }
-    /** Interactive cancellation uses the same bounded cleanup as external termination. */
-    function interrupt(): void { cancel(130); }
-    process.once("SIGTERM", terminate);
-    process.once("SIGINT", interrupt);
 
-    /** Refuse unlimited diagnostics from a misbehaving child. */
+    /** Preserve conventional signal exits through the same cleanup used by deadlines. */
+    function terminate(): void { void stop(`${command} cancelled by SIGTERM`, "SIGTERM"); }
+    /** Interactive cancellation shares the watchdog's settlement and scratch rules. */
+    function interrupt(): void { void stop(`${command} cancelled by SIGINT`, "SIGINT"); }
+    process.on("SIGTERM", terminate);
+    process.on("SIGINT", interrupt);
+
+    /** Drain after failure without retaining more data or replacing the first diagnostic. */
     function capture(chunk: Buffer, target: Buffer[]): void {
+      if (stopping) return;
       bytes += chunk.length;
-      if (bytes > 64 * 1024 * 1024) {
-        try { killTree(); }
-        catch (error) { finish(error as Error); return; }
-        finish(new Error(`${command} exceeded the 64 MiB acceptance output budget`));
-      } else target.push(chunk);
+      if (bytes > 64 * 1024 * 1024) void stop(`${command} exceeded the 64 MiB acceptance output budget`);
+      else target.push(chunk);
     }
-    child.stdout.on("data", (chunk: Buffer) => capture(chunk, stdout));
-    child.stderr.on("data", (chunk: Buffer) => capture(chunk, stderr));
-    child.once("error", finish);
-    child.once("close", status => finish(undefined, status));
+    childStdout.on("data", (chunk: Buffer) => capture(chunk, stdout));
+    childStderr.on("data", (chunk: Buffer) => capture(chunk, stderr));
+    child.once("error", error => { if (!stopping) finish(error); });
+    child.once("close", status => {
+      closed = true;
+      if (!stopping) finish(undefined, status);
+    });
   });
 }

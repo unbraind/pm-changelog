@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import childProcess, { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { resolve, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
 import {
-  runCommand, selectCommand, taskkillError, scaledBudget, ACCEPTANCE_CHILD_BUDGET_MS, ACCEPTANCE_TOTAL_BUDGET_MS, ACCEPTANCE_CLEANUP_GRACE_MS,
+  commandOutput, expectCommandRefusal, runCommand, selectCommand, taskkillError, scaledBudget, ACCEPTANCE_CHILD_BUDGET_MS, ACCEPTANCE_TOTAL_BUDGET_MS, ACCEPTANCE_CLEANUP_GRACE_MS,
 } from "../scripts/acceptance-process.ts";
 
 const cwd = resolve(import.meta.dirname, "..");
@@ -53,6 +54,16 @@ test("acceptance runner captures output and status and reports spawn failures", 
   }), /ENOENT/);
 });
 
+test("an expected refusal requires a completed command with the expected diagnostic", async () => {
+  const completed = { status: 7, stdout: "", stderr: "correction_missing" };
+  assert.equal(commandOutput({ ...completed, status: 0, stdout: "ok" }), "ok");
+  await expectCommandRefusal(async () => commandOutput(completed), /correction_missing/);
+  await assert.rejects(expectCommandRefusal(async () => commandOutput(completed), /invalid_drift_options/), { code: "ERR_ASSERTION" });
+  await assert.rejects(expectCommandRefusal(async () => commandOutput({ ...completed, status: null }), /correction_missing/), /Packed command failed with status null/);
+  const unrelated = Object.assign(new Error("unrelated failure"), { stderr: "correction_missing" });
+  await assert.rejects(expectCommandRefusal(async () => { throw unrelated; }, /correction_missing/), error => error === unrelated);
+});
+
 for (const nested of [false, true]) test(`acceptance ${nested ? "outer" : "child"} deadline kills a sleeping child and its grandchild`, {
   timeout: scaledBudget(15_000),
 }, async () => {
@@ -61,21 +72,19 @@ for (const nested of [false, true]) test(`acceptance ${nested ? "outer" : "child
   let pids: number[] = [];
   const budget = scaledBudget(3_000);
   const started = performance.now();
-  const args = ["test/fixtures/sleeping-process-tree.mjs", ...(nested ? ["supervisor"] : []), pidsFile];
+  const args = ["test/fixtures/sleeping-process-tree.ts", ...(nested ? ["supervisor"] : []), pidsFile];
   try {
     await assert.rejects(runCommand(process.execPath, args, {
       cwd, timeoutMs: budget, terminationGraceMs: nested ? ACCEPTANCE_CLEANUP_GRACE_MS : 0,
     }), error => {
       assert.ok(error instanceof Error);
-      assert.match(error.message, /sleeping-process-tree\.mjs.*timed out after \d+ ms/);
+      assert.match(error.message, /sleeping-process-tree\.ts.*timed out after \d+ ms/);
       assert.ok(error.message.includes(`budget ${budget} ms`));
       return true;
     });
     assert.ok(performance.now() - started < budget + scaledBudget(5_000), "deadline must settle promptly, even with inherited pipes");
     pids = JSON.parse(readFileSync(pidsFile, "utf8")) as number[];
     assert.equal(pids.length, 2);
-    // The kernel may not yet have scheduled both exits when kill(2) returns.
-    for (let attempt = 0; attempt < 50 && pids.some(running); attempt++) await delay(10);
     assert.ok(!running(pids[0]), "stalled child must be dead");
     assert.ok(!running(pids[1]), "sleeping grandchild must be dead");
   } finally {
@@ -85,6 +94,28 @@ for (const nested of [false, true]) test(`acceptance ${nested ? "outer" : "child
     for (const pid of pids) cleanup(pid);
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("outer watchdog preserves a nested supervisor's termination refusal", {
+  skip: process.platform === "win32", timeout: scaledBudget(10_000),
+}, async t => {
+  const root = mkdtempSync(join(tmpdir(), "acceptance-nested-refusal-"));
+  const pidsFile = join(root, "pids.json");
+  t.after(() => {
+    if (existsSync(pidsFile)) {
+      const pids = JSON.parse(readFileSync(pidsFile, "utf8")) as number[];
+      for (const pid of pids) cleanup(pid);
+    }
+    rmSync(root, { recursive: true, force: true });
+  });
+  await assert.rejects(runCommand(process.execPath, ["test/fixtures/sleeping-process-tree.ts", "supervisor-refusal", pidsFile], {
+    cwd, timeoutMs: scaledBudget(1_500), terminationGraceMs: ACCEPTANCE_CLEANUP_GRACE_MS,
+  }), (error: Error) => {
+    assert.match(error.message, /^.* timed out after \d+ ms \(budget \d+ ms\)/);
+    assert.match(error.message, /Termination failed.*nested writer termination denied/);
+    assert.match(error.message, /Writer exit could not be confirmed/);
+    return true;
+  });
 });
 
 test("Windows npm command selection prefers JavaScript entries and preserves direct Linux spawning", () => {
@@ -138,7 +169,7 @@ for (const signal of ["SIGTERM", "SIGINT"] as const) test(`external ${signal} ca
 }, async () => {
   const root = mkdtempSync(join(tmpdir(), "acceptance-cancellation-"));
   const pidsFile = join(root, "pids.json");
-  const outer = spawn(process.execPath, ["test/fixtures/sleeping-process-tree.mjs", "outer", pidsFile], {
+  const outer = spawn(process.execPath, ["test/fixtures/sleeping-process-tree.ts", "outer", pidsFile], {
     cwd, detached: true, stdio: "ignore",
   });
   const closed = new Promise<number | null>((resolve, reject) => {
@@ -155,7 +186,6 @@ for (const signal of ["SIGTERM", "SIGINT"] as const) test(`external ${signal} ca
       throw new Error("outer cancellation did not finish within its bounded cleanup");
     })]);
     assert.equal(code, signal === "SIGTERM" ? 143 : 130);
-    for (let attempt = 0; attempt < 50 && pids.some(running); attempt++) await delay(10);
     assert.ok(!running(pids[0]), "cancelled nested child must be dead");
     assert.ok(!running(pids[1]), "cancelled sleeping grandchild must be dead");
   } finally {
@@ -175,7 +205,12 @@ for (const failCleanup of [false, true]) test(`output overflow settles and relea
   const term = process.listenerCount('SIGTERM'), interrupt = process.listenerCount('SIGINT');
   const realKill = process.kill.bind(process);
   let pid: number | undefined;
+  let requestedGrace = false;
   if (failCleanup) t.mock.method(process, 'kill', (target: number, signal: NodeJS.Signals) => {
+    if (target < 0 && signal === 'SIGTERM') {
+      requestedGrace = true;
+      return true;
+    }
     if (target < 0 && signal === 'SIGKILL') {
       pid = -target;
       throw Object.assign(new Error('Controlled cleanup failure'), { code: 'EPERM' });
@@ -189,8 +224,13 @@ for (const failCleanup of [false, true]) test(`output overflow settles and relea
   }
   try {
     await assert.rejects(runCommand(process.execPath, ['-e', "process.stdout.write(Buffer.alloc(65 * 1024 * 1024)); setInterval(() => {}, 1000)"], {
-      cwd, timeoutMs: scaledBudget(15_000),
-    }), failCleanup ? /Controlled cleanup failure/ : /exceeded the 64 MiB acceptance output budget/);
+      cwd, timeoutMs: scaledBudget(15_000), terminationGraceMs: failCleanup ? 50 : undefined,
+    }), (error: Error) => {
+      assert.match(error.message, /^.* exceeded the 64 MiB acceptance output budget/);
+      if (failCleanup) assert.match(error.message, /Termination failed.*Controlled cleanup failure/);
+      return true;
+    });
+    assert.equal(requestedGrace, failCleanup);
     assert.equal(process.listenerCount('SIGTERM'), term);
     assert.equal(process.listenerCount('SIGINT'), interrupt);
   } finally {
@@ -201,5 +241,64 @@ for (const failCleanup of [false, true]) test(`output overflow settles and relea
 test('invalid explicit deadlines refuse before starting the command', async () => {
   for (const timeoutMs of [0, -1, NaN, Infinity, 2_147_483_648]) {
     await assert.rejects(runCommand('missing-executable', [], { cwd, timeoutMs }), /PM_TEST_TIME_SCALE/);
+  }
+});
+
+for (const nested of [false, true]) test(`watchdog deadline remains primary after ${nested ? "both group signals fail" : "group termination fails"}`, {
+  skip: process.platform === "win32", timeout: 5_000,
+}, async t => {
+  const realKill = process.kill.bind(process);
+  const signals: NodeJS.Signals[] = [];
+  let group: number | undefined;
+  t.mock.method(process, "kill", (target: number, signal: NodeJS.Signals | number) => {
+    if (target < 0 && (signal === "SIGKILL" || signal === "SIGTERM")) {
+      group = target;
+      signals.push(signal);
+      throw Object.assign(new Error(`controlled ${signal} failure`), { code: "EPERM" });
+    }
+    return realKill(target, signal);
+  });
+  try {
+    await assert.rejects(runCommand(process.execPath, ["-e", "setTimeout(() => {}, 400)"], {
+      cwd, timeoutMs: 120, terminationGraceMs: nested ? 50 : undefined,
+    }), (error: Error) => {
+      assert.match(error.message, /^.* timed out after \d+ ms \(budget 120 ms\)/);
+      assert.match(error.message, /Termination failed.*controlled SIGKILL failure/);
+      if (nested) assert.match(error.message, /Termination failed.*controlled SIGTERM failure/);
+      return true;
+    });
+    assert.deepEqual(signals, nested ? ["SIGTERM", "SIGKILL"] : ["SIGKILL"]);
+    assert.ok(group !== undefined && !running(-group), "the runner must await natural exit after a refused signal");
+  } finally {
+    t.mock.restoreAll();
+    if (group !== undefined) cleanup(group);
+  }
+});
+
+test("Windows taskkill denial retains the timeout and leaves writer exit unconfirmed", { timeout: 5_000 }, async t => {
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  Object.defineProperty(process, "platform", { ...platform, value: "win32" });
+  const originalSpawnSync = childProcess.spawnSync;
+  let pid: number | undefined;
+  t.mock.method(childProcess, "spawnSync", (command: string, args: string[], options: Parameters<typeof originalSpawnSync>[2]) => {
+    if (command !== "taskkill") return originalSpawnSync(command, args, options);
+    assert.deepEqual(args.slice(0, 3), ["/T", "/F", "/PID"]);
+    pid = Number(args[3]);
+    assert.ok(Number.isInteger(pid) && pid > 0);
+    return { status: 5, stderr: "Access is denied." };
+  });
+  syncBuiltinESMExports();
+  try {
+    await assert.rejects(runCommand(process.execPath, ["-e", "setTimeout(() => {}, 250)"], { cwd, timeoutMs: 100 }), (error: Error) => {
+      assert.match(error.message, /^.* timed out after \d+ ms \(budget 100 ms\)/);
+      assert.match(error.message, /Termination failed.*taskkill failed with status 5: Access is denied/);
+      assert.match(error.message, /Writer exit could not be confirmed/);
+      return true;
+    });
+  } finally {
+    Object.defineProperty(process, "platform", platform);
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+    if (pid !== undefined && running(pid)) cleanup(pid);
   }
 });

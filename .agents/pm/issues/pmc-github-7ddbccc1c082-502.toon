@@ -1,0 +1,29 @@
+id: pmc-github-7ddbccc1c082-502
+title: Preserve the remote release-tag probe diagnostic when Git transport termination fails
+description: "GH issue #502: https://github.com/unbraind/pm-changelog/issues/502 · author @unbraind · created 2026-12-14T02:02:25Z · updated 2026-12-14T02:02:25Z"
+type: Issue
+pm_format_version: 4
+status: open
+priority: 2
+tags[2]: "gh:unbraind/pm-changelog#502","github_author:unbraind"
+created_at: "2026-12-14T02:02:25Z"
+updated_at: "2026-12-14T02:04:46.737Z"
+author: pm-github
+deferred_fields[4]{field,reason}:
+  acceptance_criteria,Imported from GitHub issue #502. Required fields can be filled after triage.
+  assignee,Imported from GitHub issue #502. Required fields can be filled after triage.
+  deadline,Imported from GitHub issue #502. Required fields can be filled after triage.
+  estimated_minutes,Imported from GitHub issue #502. Required fields can be filled after triage.
+files[1]{path,scope,note}:
+  src/release-context.ts,project,Published remote-tag preflight
+github_close_reason: ""
+github_closed_at: ""
+github_created_at: "2026-12-14T02:02:25Z"
+github_link_only: false
+github_number: 502
+github_release: ""
+github_state: open
+github_state_reason: unspecified
+github_updated_at: "2026-12-14T02:02:25Z"
+github_url: "https://github.com/unbraind/pm-changelog/issues/502"
+body: "Related to #498 and the published preflight introduced by #454.\n\nThe published release-context API runs a separate watchdog for `git ls-remote` in `src/release-context.ts`. In a bounded fault fixture, a finite transport was still alive when the probe exited with an injected EPERM on process-group SIGKILL. The failure became an uncaught termination error, and the wrapper discarded stderr and emitted its generic warning. The Windows taskkill fallback also needs a writer-lifetime check and separate termination reporting.\n\nKeep the original remote-tag deadline or output-budget outcome, retain a sanitized termination diagnostic alongside it, and bound confirmation of transport exit. Any new diagnostic must preserve the existing privacy boundary around Git stderr and remote configuration. Cover process-group and taskkill failures in bounded disposable fixtures."
