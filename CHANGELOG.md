@@ -18,6 +18,7 @@
 
 ### Fixed
 
+- Relocate entries displaced by a published section restoration through a reviewed override map ([pmc-github-7ddbccc1c082-513](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-513.toon))
 - Preserve exact hosted regeneration argv across pm CLI hosts and screen raw credential spellings ([pmc-github-7ddbccc1c082-507](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-507.toon))
 
 ### Dependencies
