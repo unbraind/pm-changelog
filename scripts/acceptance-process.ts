@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { win32 } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { withTeardown } from "../src/teardown.ts";
+import {
+  collectTeardownFailures, posixWritersExited, signalProcessGroup, taskkill, taskkillError, waitForWriters, withTeardown,
+} from "../src/teardown.ts";
+
+export { taskkillError };
 
 /** One stalled install/CLI operation gets five minutes; a whole acceptance run gets six such budgets. */
 export const ACCEPTANCE_CHILD_BUDGET_MS = 5 * 60_000;
@@ -73,17 +77,6 @@ export function selectCommand(command: string, args: string[], host: CommandHost
   return { command: quoted[0], args: quoted.slice(1), shell: true };
 }
 
-/** Classify taskkill failures without hiding real cleanup errors behind a timeout. */
-export function taskkillError(result: { readonly error?: Error; readonly status: number | null; readonly stderr: string | null }): Error | undefined {
-  if (result.error) return result.error;
-  if (result.status === 0) return undefined;
-  const stderr = (result.stderr ?? "").trim();
-  // A root that exited between the deadline and taskkill needs no second kill;
-  // retain the original timeout. Other statuses/messages must expose failed cleanup.
-  if (result.status === 128 && /not found|not exist|no running instance/i.test(stderr)) return undefined;
-  return new Error(`taskkill failed with status ${String(result.status)}: ${stderr}`);
-}
-
 /** Capture diagnostics from a command that closed with an unsuccessful status. */
 class CommandExitError extends Error implements CommandResult {
   readonly status: number | null;
@@ -113,21 +106,30 @@ export async function expectCommandRefusal(operation: () => Promise<unknown>, di
   });
 }
 
-/** Bound the wait for writer exit even after a termination request fails. */
-const WRITER_EXIT_BUDGET_MS = 750;
-
 /** Keep the primary watchdog diagnostic first and record whether scratch can be released. */
 class WatchdogError extends Error {
+  readonly primary: string;
   readonly writersExited: boolean;
   readonly terminationFailures: readonly string[];
   readonly signal?: "SIGTERM" | "SIGINT";
 
-  constructor(primary: string, failures: string[], writersExited: boolean, signal?: "SIGTERM" | "SIGINT") {
+  constructor(primary: string, failures: readonly string[], writersExited: boolean, signal?: "SIGTERM" | "SIGINT") {
     super([primary, ...failures, ...(writersExited ? [] : ["Writer exit could not be confirmed. Consumer scratch may still be in use."])].join("\n"));
+    this.primary = primary;
     this.writersExited = writersExited;
     this.terminationFailures = failures;
     this.signal = signal;
   }
+
+  /** Attach another shutdown failure without changing the prior exit evidence. */
+  withTerminationFailures(failures: readonly string[]): WatchdogError {
+    return new WatchdogError(this.primary, [...this.terminationFailures, ...failures], this.writersExited, this.signal);
+  }
+}
+
+/** Format acceptance teardown errors using the runner's existing diagnostic detail. */
+function terminationFailure(action: string, error: unknown): string {
+  return `Termination failed (${action}): ${error instanceof Error ? error.message : String(error)}`;
 }
 
 /** Remove owned scratch once the operation settles and its writer lifetime is known. */
@@ -152,16 +154,23 @@ interface WriterExitReceipt {
 /** Report cancellation after the consumer has unwound its scratch scopes. */
 export async function reportAcceptanceCancellation(error: unknown): Promise<void> {
   if (!(error instanceof WatchdogError)) throw error;
+  let outcome = error;
   const send = process.connected ? process.send?.bind(process) : undefined;
   if (send) {
     const receipt: WriterExitReceipt = {
       kind: "acceptance-writer-exit", writersExited: error.writersExited, terminationFailures: error.terminationFailures,
     };
-    await new Promise<void>(resolve => { send(receipt, () => resolve()); });
+    try {
+      await new Promise<void>((resolve, reject) => {
+        send(receipt, failure => { if (failure) reject(failure); else resolve(); });
+      });
+    } catch (failure) {
+      outcome = error.withTerminationFailures([terminationFailure("IPC receipt", failure)]);
+    }
   }
-  if (!error.signal) throw error;
-  console.error(error.message);
-  process.exitCode = error.signal === "SIGTERM" ? 143 : 130;
+  if (!outcome.signal) throw outcome;
+  console.error(outcome.message);
+  process.exitCode = outcome.signal === "SIGTERM" ? 143 : 130;
 }
 
 /** Accept only the nested acceptance supervisor's writer exit fields. */
@@ -170,19 +179,6 @@ function isWriterExitReceipt(message: unknown): message is WriterExitReceipt {
     "writersExited" in message && typeof message.writersExited === "boolean" &&
     "terminationFailures" in message && Array.isArray(message.terminationFailures) &&
     message.terminationFailures.every(failure => typeof failure === "string");
-}
-
-/** A POSIX group with only zombies left has no process which can still write. */
-function posixWritersExited(pid: number): boolean {
-  try { process.kill(-pid, 0); }
-  catch (error) { if ((error as NodeJS.ErrnoException).code === "ESRCH") return true; }
-  const { status, stdout } = spawnSync("ps", ["-ax", "-o", "pgid=", "-o", "stat="], {
-    encoding: "utf8", timeout: 100, killSignal: "SIGKILL",
-  });
-  return status === 0 && !stdout.split("\n").some(row => {
-    const [group, state] = row.trim().split(/\s+/);
-    return group === String(pid) && !state?.startsWith("Z");
-  });
 }
 
 /**
@@ -218,35 +214,27 @@ export function runCommand(command: string, args: string[], options: CommandOpti
 
     /** Attempt a group signal and keep a refusal alongside the primary failure. */
     function signalGroup(pid: number, signal: "SIGTERM" | "SIGKILL", failures: string[]): void {
-      try { process.kill(-pid, signal); }
-      catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ESRCH") {
-          failures.push(`Termination failed (${signal}): ${error instanceof Error ? error.message : String(error)}`);
-        }
-      }
-    }
-
-    /** Wait for pipe closure and for the process group or Windows tree to stop writing. */
-    async function waitForWriters(pid: number, treeStopped: boolean): Promise<boolean> {
-      const limit = performance.now() + WRITER_EXIT_BUDGET_MS;
-      do {
-        if (closed && (windows ? treeStopped : posixWritersExited(pid))) return true;
-        await delay(25);
-      } while (performance.now() < limit);
-      return false;
+      try { signalProcessGroup(pid, signal); }
+      catch (error) { failures.push(terminationFailure(signal, error)); }
     }
 
     /** Settle once and release listeners and handles, including on an unconfirmed exit. */
-    function finish(error?: Error, status: number | null = null): void {
+    function finish(error?: Error, status: number | null = null, unref = false): void {
       if (settled) return;
       settled = true;
       clearTimeout(deadline);
       process.removeListener("SIGTERM", terminate);
       process.removeListener("SIGINT", interrupt);
-      childStdout.destroy();
-      childStderr.destroy();
-      if (child.connected) child.disconnect();
-      if (error) reject(error);
+      const failures = collectTeardownFailures([
+        () => { if (unref) child.unref(); },
+        () => childStdout.destroy(),
+        () => childStderr.destroy(),
+        () => { if (child.connected) child.disconnect(); },
+      ]);
+      if (error instanceof WatchdogError && failures.length) {
+        reject(error.withTerminationFailures(failures.map(failure => terminationFailure("process handles", failure))));
+      } else if (error) reject(error);
+      else if (status === 0 && failures.length) reject(failures[0]);
       else resolve({ status, stdout: Buffer.concat(stdout).toString("utf8"), stderr: Buffer.concat(stderr).toString("utf8") });
     }
 
@@ -257,15 +245,18 @@ export function runCommand(command: string, args: string[], options: CommandOpti
       clearTimeout(deadline);
       const failures: string[] = [];
       let writersExited = true;
+      let childExited = true;
       if (child.pid !== undefined) {
         const pid = child.pid;
         let treeStopped = false;
         if (windows) {
-          const result = spawnSync("taskkill", ["/T", "/F", "/PID", String(pid)], { windowsHide: true, timeout: 10_000, killSignal: "SIGKILL", encoding: "utf8" });
-          const error = taskkillError(result);
-          if (error) failures.push(`Termination failed (taskkill): ${error.message}`);
-          // A missing root is benign for the diagnostic, but says nothing about descendants.
-          treeStopped = result.status === 0;
+          try {
+            const result = taskkill(pid, 10_000);
+            // A missing root is benign for the diagnostic, but says nothing about descendants.
+            treeStopped = result.status === 0;
+            const error = taskkillError(result);
+            if (error) throw error;
+          } catch (error) { failures.push(terminationFailure("taskkill", error)); }
         } else {
           if (grace) {
             signalGroup(pid, "SIGTERM", failures);
@@ -273,13 +264,12 @@ export function runCommand(command: string, args: string[], options: CommandOpti
           }
           if (!closed || !posixWritersExited(pid)) signalGroup(pid, "SIGKILL", failures);
         }
-        const childExited = await waitForWriters(pid, treeStopped);
+        childExited = await waitForWriters(() => closed && (windows ? treeStopped : posixWritersExited(pid)));
         // The supervisor's own group can be gone while its detached operation still writes.
         writersExited = childExited && (!grace || nestedReceipt?.writersExited === true);
         if (nestedReceipt) failures.push(...nestedReceipt.terminationFailures);
-        if (!childExited) child.unref();
       }
-      finish(new WatchdogError(primary, failures, writersExited, signal));
+      finish(new WatchdogError(primary, failures, writersExited, signal), null, !childExited);
     }
 
     /** Preserve conventional signal exits through the same cleanup used by deadlines. */

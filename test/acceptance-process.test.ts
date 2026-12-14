@@ -7,7 +7,7 @@ import { resolve, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
 import {
-  commandOutput, expectCommandRefusal, runCommand, selectCommand, taskkillError, scaledBudget, ACCEPTANCE_CHILD_BUDGET_MS, ACCEPTANCE_TOTAL_BUDGET_MS, ACCEPTANCE_CLEANUP_GRACE_MS,
+  commandOutput, expectCommandRefusal, reportAcceptanceCancellation, runCommand, selectCommand, taskkillError, scaledBudget, ACCEPTANCE_CHILD_BUDGET_MS, ACCEPTANCE_TOTAL_BUDGET_MS, ACCEPTANCE_CLEANUP_GRACE_MS,
 } from "../scripts/acceptance-process.ts";
 
 const cwd = resolve(import.meta.dirname, "..");
@@ -301,4 +301,104 @@ test("Windows taskkill denial retains the timeout and leaves writer exit unconfi
     syncBuiltinESMExports();
     if (pid !== undefined && running(pid)) cleanup(pid);
   }
+});
+
+test("the acceptance watchdog settles with the deadline even when releasing its handles fails", {
+  skip: process.platform === "win32", timeout: 5_000,
+}, async t => {
+  const attempted: string[] = [];
+  const realKill = process.kill.bind(process);
+  const realSpawn = spawn;
+  let pid: number | undefined;
+  t.mock.method(process, "kill", (target: number, signal: NodeJS.Signals | number) => {
+    if (pid !== undefined && target === -pid && typeof signal === "string") {
+      throw Object.assign(new Error("signal refused"), { code: "EPERM" });
+    }
+    return realKill(target, signal);
+  });
+  t.mock.method(childProcess, "spawn", (command: string, args: string[], options: Parameters<typeof spawn>[2]) => {
+    const child = realSpawn(command, args, options);
+    pid = child.pid;
+    for (const [label, stream] of [["stdout", child.stdout!], ["stderr", child.stderr!]] as const) {
+      const destroy = stream.destroy.bind(stream);
+      stream.destroy = (error?: Error) => {
+        stream.destroy = destroy;
+        destroy(error);
+        attempted.push(label);
+        throw new Error(`${label} release failed`);
+      };
+    }
+    const disconnect = child.disconnect.bind(child);
+    child.disconnect = () => {
+      child.disconnect = disconnect;
+      disconnect();
+      attempted.push("IPC");
+      throw new Error("IPC release failed");
+    };
+    return child;
+  });
+  syncBuiltinESMExports();
+  try {
+    await assert.rejects(runCommand(process.execPath, ["-e", "setTimeout(() => {}, 4000)"], {
+      cwd, timeoutMs: 120, terminationGraceMs: 25,
+    }), (error: Error) => {
+      assert.match(error.message, /timed out after \d+ ms \(budget 120 ms\)/);
+      assert.match(error.message, /signal refused/);
+      assert.match(error.message, /stdout release failed[\s\S]*stderr release failed[\s\S]*IPC release failed/u);
+      assert.match(error.message, /Writer exit could not be confirmed/);
+      return true;
+    });
+    assert.deepEqual(attempted, ["stdout", "stderr", "IPC"]);
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+    if (pid !== undefined) cleanup(pid);
+  }
+});
+
+test("handle release failures retain a completed refusal and fail an otherwise successful command", async (t) => {
+  const realSpawn = spawn;
+  t.mock.method(childProcess, "spawn", (command: string, args: string[], options: Parameters<typeof spawn>[2]) => {
+    const child = realSpawn(command, args, options);
+    child.prependOnceListener("close", () => {
+      child.stdout!.destroy = () => { throw new Error("pipe release failed"); };
+    });
+    return child;
+  });
+  syncBuiltinESMExports();
+  try {
+    const refusal = await runCommand(process.execPath, ["-e", "console.error('safe refusal'); process.exitCode = 7;"], { cwd, timeoutMs: 5000 });
+    assert.deepEqual(refusal, { status: 7, stdout: "", stderr: "safe refusal\n" });
+    await assert.rejects(runCommand(process.execPath, ["-e", ""], { cwd, timeoutMs: 5000 }), /pipe release failed/);
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+});
+
+for (const synchronous of [true, false]) test(`a ${synchronous ? "synchronous" : "callback"} failure sending the nested writer receipt preserves the watchdog error`, async (t) => {
+  const error = await runCommand(process.execPath, ["-e", "setTimeout(() => {}, 5000)"], {
+    cwd, timeoutMs: 100,
+  }).catch((failure: unknown) => failure);
+  assert.ok(error instanceof Error);
+  assert.match(error.message, /timed out after \d+ ms \(budget 100 ms\)/);
+  const connected = Object.getOwnPropertyDescriptor(process, "connected");
+  const send = Object.getOwnPropertyDescriptor(process, "send");
+  Object.defineProperty(process, "connected", { configurable: true, value: true });
+  Object.defineProperty(process, "send", { configurable: true, value: (_message: unknown, callback: (error: Error) => void) => {
+    const failure = new Error("writer receipt failed");
+    if (synchronous) throw failure;
+    queueMicrotask(() => callback(failure));
+    return true;
+  } });
+  t.after(() => {
+    if (connected) Object.defineProperty(process, "connected", connected);
+    else Reflect.deleteProperty(process, "connected");
+    if (send) Object.defineProperty(process, "send", send);
+    else Reflect.deleteProperty(process, "send");
+  });
+  await assert.rejects(reportAcceptanceCancellation(error), (failure: Error) => {
+    assert.match(failure.message, /timed out after \d+ ms \(budget 100 ms\)[\s\S]*writer receipt failed/u);
+    return true;
+  });
 });

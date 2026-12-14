@@ -4,11 +4,14 @@ import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "
 import { createServer } from "node:net";
 import { delimiter, join, resolve } from "node:path";
 import { once } from "node:events";
+import { pathToFileURL } from "node:url";
 import test, { type TestContext } from "node:test";
 import { PmCliError, runInit } from "@unbrained/pm-cli/sdk";
 import { runRegisteredCommandForTest } from "@unbrained/pm-cli/sdk/testing";
+import { decode } from "@toon-format/toon";
 import { cliTestSurface, runCliEntry } from "../src/cli.ts";
 import { StaleReleaseTagsError } from "../src/index.ts";
+import { remoteTagProbeDiagnostic } from "../src/remote-tag-probe.ts";
 import extension from "../src/extension.ts";
 import { childEnvironment } from "./support/child-environment.ts";
 import { activateChangelogFixture, captureConsoleErrors } from "./support/cli-fixture.ts";
@@ -116,6 +119,13 @@ const BASELINE = `# Changelog
 - Deliver item 9-3 (release-9-3)
 `;
 
+/** The preflight emits one stderr warning per invocation, even with multiple shutdown failures. */
+function probeWarning(stderr: string): string {
+  const warnings = stderr.split("\n").filter(line => line.startsWith("Warning:"));
+  assert.equal(warnings.length, 1, stderr);
+  return warnings[0];
+}
+
 test("complete release refs preserve the rendered bytes despite annotation differences and unrelated tags", async (t) => {
   const { generate, git, output } = releaseFixture(t);
   git("tag", "--no-sign", "internal-marker");
@@ -161,7 +171,9 @@ test("unreachable and stalled Git remotes warn once and proceed, and opt-out doe
     env: childEnvironment({ ...env, GIT_TRACE: trace }), encoding: "utf8", timeout: 12_000,
   });
   assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(result.stderr.split("\n").filter((line) => line.startsWith("Warning:")), [warning]);
+  const diagnostic = probeWarning(result.stderr);
+  assert.ok(diagnostic.startsWith(warning));
+  assert.match(diagnostic, /Git timed out after \d+ ms \(budget 5000 ms\)\.$/u);
   assert.ok(Date.now() - started < 12_000, "the stalled Git subprocess must finish within its time budget");
   assert.match(readFileSync(trace, "utf8"), /ls-remote --tags -- origin/);
   const optedOut = spawnSync(process.execPath, [resolve("src/cli.ts"), ...args, "--no-verify-remote-release-tags"], {
@@ -264,8 +276,7 @@ test("the timeout stops a GIT_SSH wrapper and its child before warning", (t) => 
   assert.ok(pids.every(pid => Number.isSafeInteger(pid) && pid > 0));
   try {
     assert.equal(result.status, 0, result.stderr);
-    assert.deepEqual(result.stderr.split("\n").filter(line => line.startsWith("Warning:")),
-      ["Warning: Release tag set was not verified because Git could not read tags from the selected remote."]);
+    assert.match(probeWarning(result.stderr), /^Warning: Release tag set was not verified because Git could not read tags from the selected remote\. Git timed out after \d+ ms \(budget 5000 ms\)\.$/u);
     for (const pid of pids) {
       if (process.platform === "win32") {
         assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
@@ -290,6 +301,80 @@ test("usage describes the remote-advertised missing local tag refusal", async (t
   git("tag", "-d", tag);
   await assert.rejects(() => generate("--check"), isStale(tag));
   assert.match(readFileSync("docs/usage.md", "utf8"), /release tag advertised by the remote\s+but missing locally/u);
+});
+
+for (const mode of ["deadline", "output", "toon", "group-descendant", "group-gone", "stdout-close", "taskkill", "taskkill-ok",
+  "taskkill-fallback", "taskkill-false", "taskkill-error", "taskkill-emit"]) test(`remote probe retains the watchdog outcome through ${mode}`, {
+  skip: !mode.startsWith("taskkill") && process.platform === "win32",
+}, (t) => {
+  const { args, cwd, env, git, output } = releaseFixture(t);
+  git("remote", "set-url", "origin", "https://fixture:synthetic-secret@private.remote.invalid/upstream");
+  const trace = join(cwd, "fault-transport");
+  const preload = pathToFileURL(resolve("test/support/remote-tag-probe-fault.ts")).href;
+  const started = Date.now();
+  const command = mode === "toon" ? ["audit", ...args] : [...args, "--json"];
+  const result = spawnSync(process.execPath, [resolve("src/cli.ts"), ...command], {
+    env: childEnvironment({
+      ...env, NODE_OPTIONS: `${env.NODE_OPTIONS ?? ""} --import=${preload}`,
+      REMOTE_PROBE_FAULT: mode, REMOTE_PROBE_TRACE: trace,
+    }),
+    encoding: "utf8", timeout: 12_000,
+  });
+  assert.ok(existsSync(trace), "the probe must start the fixture transport");
+  const pid = Number(readFileSync(trace, "utf8"));
+  assert.ok(Number.isSafeInteger(pid) && pid > 0);
+  const descendantPath = `${trace}.descendant`;
+  const descendant = existsSync(descendantPath) ? Number(readFileSync(descendantPath, "utf8")) : undefined;
+  try {
+    assert.equal(result.status, 0, result.stderr);
+    const windows = mode.startsWith("taskkill");
+    assert.equal(readFileSync(`${trace}.stop`, "utf8"), windows ? "taskkill" : "group");
+    const warning = probeWarning(result.stderr);
+    assert.match(warning, mode === "deadline" ? /timed out after \d+ ms \(budget 5000 ms\)/ : /exceeded the 1 MiB output budget/);
+    if (mode === "group-gone" || mode === "taskkill-ok") assert.doesNotMatch(warning, /Termination failed/u);
+    else if (!windows) assert.match(warning, /Termination failed \(SIGKILL\): EPERM/u);
+    else if (mode === "taskkill-error") assert.match(warning, /Termination failed \(taskkill\): ETIMEDOUT/u);
+    else assert.match(warning, /Termination failed \(taskkill\): status 5/u);
+    if (mode === "stdout-close") assert.match(warning, /Termination failed \(stdout\): unknown error/u);
+    if (mode === "taskkill") assert.match(warning, /Termination failed \(SIGKILL\): unknown error/u);
+    if (mode === "taskkill-false") assert.match(warning, /Termination failed \(SIGKILL\): ESRCH/u);
+    if (mode === "taskkill-emit") assert.match(warning, /Termination failed \(SIGKILL\): EACCES/u);
+    if (mode === "taskkill-fallback") assert.equal(readFileSync(`${trace}.fallback`, "utf8"), "root");
+    if (windows && mode !== "taskkill-ok") {
+      assert.match(warning, /Transport exit could not be confirmed/);
+      assert.ok(Date.now() - started < 6500, "unconfirmed exit must not wait for the fixture's lifetime");
+    } else {
+      if (mode !== "group-gone") assert.ok(existsSync(`${trace}.finished`), "wait for all transport writers to exit");
+      assert.doesNotMatch(warning, /exit could not be confirmed/);
+    }
+    if (mode === "group-descendant") assert.ok(descendant, "the group fixture must include a pipe-free writer");
+    assert.doesNotMatch(result.stderr + result.stdout, /private\.remote\.invalid|synthetic-secret|[x]{80}/u);
+    if (mode === "toon") {
+      const local = spawnSync(process.execPath, [resolve("src/cli.ts"), ...command, "--no-verify-remote-release-tags"], {
+        env: childEnvironment(env), encoding: "utf8", timeout: 8000,
+      });
+      assert.equal(local.status, 0, local.stderr);
+      assert.deepEqual(decode(result.stdout), decode(local.stdout));
+      assert.equal(existsSync(output), false);
+    } else {
+      assert.equal(JSON.parse(result.stdout).itemCount, 6);
+      assert.equal(readFileSync(output, "utf8"), BASELINE);
+    }
+  } finally {
+    for (const writer of [pid, descendant]) {
+      if (writer === undefined) continue;
+      assert.ok(Number.isSafeInteger(writer) && writer > 0);
+      try { process.kill(writer, "SIGKILL"); }
+      catch (error) { assert.equal((error as NodeJS.ErrnoException).code, "ESRCH"); }
+    }
+  }
+});
+
+test("the remote watchdog only relays its bounded diagnostic vocabulary", () => {
+  const expected = "Git exceeded the 1 MiB output budget. Termination failed (SIGKILL): EPERM.";
+  assert.equal(remoteTagProbeDiagnostic(expected), ` ${expected}`);
+  assert.equal(remoteTagProbeDiagnostic(`${expected}\nprivate.remote.invalid`), "");
+  assert.equal(remoteTagProbeDiagnostic("Termination failed (taskkill): private.remote.invalid."), "");
 });
 
 test("the selected remote and explicit Git tag glob control verification", async (t) => {

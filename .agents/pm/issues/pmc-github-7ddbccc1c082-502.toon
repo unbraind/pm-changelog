@@ -7,15 +7,44 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#502","github_author:unbraind"
 created_at: "2026-12-14T02:02:25Z"
-updated_at: "2026-12-14T02:04:46.737Z"
+updated_at: "2026-12-14T04:20:05.982Z"
 author: pm-github
-deferred_fields[4]{field,reason}:
+deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #502. Required fields can be filled after triage.
-  assignee,Imported from GitHub issue #502. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #502. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #502. Required fields can be filled after triage.
-files[1]{path,scope,note}:
-  src/release-context.ts,project,Published remote-tag preflight
+comments[5]{created_at,author,text}:
+  "2026-12-14T03:49:45.840Z",codex-agent,Starting the remote tag probe fault reproduction and the src/ and scripts/ subprocess teardown sweep on the merged #503 baseline.
+  "2026-12-14T03:52:14.981Z",codex-agent,"Before changes: finite probe fixtures reproduce the generic warning for deadline plus group SIGKILL EPERM, output cap plus EPERM, and taskkill denial plus fallback error. The acceptance watchdog also surfaces a throwing pipe release instead of the primary timeout. Testing nested IPC receipt failures independently."
+  "2026-12-14T04:04:12.886Z",codex-agent,"Behavioral reverts in a disposable copy: the original remote verifier failed all 12 watchdog regressions. Reverting only acceptance handle settlement failed both groups, and reverting only nested receipt reporting failed the synchronous and callback cases. Skipping remote writer confirmation failed the pipe-free POSIX descendant and Windows root-only fallback assertions. Passing raw watchdog output through failed the synthetic private-data assertion."
+  "2026-12-14T04:04:17.716Z",codex-agent,"Sweep result: remote tag watchdog, acceptance pipe and IPC handle release, and nested writer receipt delivery are the remaining package-owned sites. Both watchdogs share termination and writer-exit helpers. Existing file-handle and scratch teardown uses withTeardown or withTeardownSync; synchronous Node launchers keep the runtime's first timeout or overflow error. Both npm-installed Node and Bun-installed consumers emitted the expected output-budget warning and produced identical JSON to the local-only control."
+  "2026-12-14T04:19:40.225Z",codex-agent,"Node 26 targeted tests passed 576 of 576 across 22 files, including all three subprocess telemetry checks. The pinned PM linked command passed 51 of 51 on Node 22 using its default schema context. Both package privacy checks passed with 143 files each. The unchanged historical verifier recovered 310 references across 143 releases. The isolated tracker health result matched the CI workflow's known advisory baseline."
+files[9]:
+  - path: scripts/acceptance-process.ts
+    scope: project
+  - path: src/release-context.ts
+    scope: project
+    note: Published remote-tag preflight
+  - path: src/remote-tag-probe.ts
+    scope: project
+  - path: src/teardown.ts
+    scope: project
+  - path: test/acceptance-process.test.ts
+    scope: project
+  - path: test/child-process.test.ts
+    scope: project
+  - path: test/remote-release-tags.test.ts
+    scope: project
+  - path: test/support/remote-tag-probe-fault.ts
+    scope: project
+  - path: test/support/remote-tag-probe-transport.ts
+    scope: project
+tests[1]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-concurrency=2 test/remote-release-tags.test.ts test/acceptance-process.test.ts test/child-process.test.ts,project,180,codex-agent,"2026-12-14T04:00:21.188Z",local_mutation,fix/termination-diagnostics-sweep-1214
+docs[3]{path,scope}:
+  docs/ci-tiers.md,project
+  docs/release.md,project
+  docs/usage.md,project
 github_close_reason: ""
 github_closed_at: ""
 github_created_at: "2026-12-14T02:02:25Z"

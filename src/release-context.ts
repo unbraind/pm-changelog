@@ -2,6 +2,7 @@ import { normalizeUnicodeText } from "./output-unicode.ts";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, parse, resolve } from "node:path";
+import { REMOTE_TAG_PROBE, REMOTE_TAG_WATCHDOG_STATUS, remoteTagProbeDiagnostic } from "./remote-tag-probe.ts";
 
 import type { ChangelogReleaseWindow } from "./types.ts";
 
@@ -665,46 +666,6 @@ function tagTargets(output: string): Map<string, string> {
   return direct;
 }
 
-// Keep the public release-context API synchronous while a separate runtime
-// owns Git's deadline and can stop its transport before reporting failure.
-const REMOTE_TAGS_PROBE = `
-  const { spawn, spawnSync } = require("node:child_process");
-  const windows = process.platform === "win32";
-  const git = spawn("git", process.argv.slice(1), {
-    detached: !windows, stdio: ["ignore", "pipe", "ignore"], windowsHide: true,
-  });
-  const chunks = [];
-  let bytes = 0;
-
-  function stopTransport() {
-    if (git.pid !== undefined) {
-      if (windows) {
-        const stopped = spawnSync("taskkill", ["/PID", String(git.pid), "/T", "/F"], {
-          stdio: "ignore", timeout: 2000, windowsHide: true,
-        });
-        if (stopped.status !== 0) git.kill("SIGKILL");
-      } else {
-        try { process.kill(-git.pid, "SIGKILL"); }
-        catch (error) { if (error.code !== "ESRCH") throw error; }
-      }
-    }
-    process.exit(1);
-  }
-
-  const timer = setTimeout(stopTransport, 5000);
-  git.stdout.on("data", (chunk) => {
-    bytes += chunk.length;
-    if (bytes > 1024 * 1024) stopTransport();
-    chunks.push(chunk);
-  });
-  git.on("error", () => { process.exitCode = 1; });
-  git.once("close", (status) => {
-    clearTimeout(timer);
-    if (status === 0) process.stdout.write(Buffer.concat(chunks));
-    else process.exitCode = 1;
-  });
-`;
-
 /** Compare raw ref names before reachability, alias folding or window limits hide them. */
 function verifyRemoteReleaseTags(cwd: string, remote: string, pattern: string | undefined): void {
   if (!runGit(cwd, ["remote", "get-url", "--", remote])) {
@@ -721,13 +682,14 @@ function verifyRemoteReleaseTags(cwd: string, remote: string, pattern: string | 
     env.GIT_SSH_COMMAND = `${sshCommand ?? "ssh"} -o BatchMode=yes`;
   }
   const args = ["-c", "credential.interactive=false", "ls-remote", "--tags", "--", remote, ...patterns];
-  const listed = spawnSync(process.execPath, ["-e", REMOTE_TAGS_PROBE, "--", ...args], {
+  const listed = spawnSync(process.execPath, ["--input-type=module", "-e", REMOTE_TAG_PROBE, "--", ...args], {
     cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], env, windowsHide: true,
-    timeout: 10_000, killSignal: "SIGKILL",
+    timeout: 10_000, killSignal: "SIGKILL", maxBuffer: 1024 * 1024 + 4096,
   });
   if (listed.error || listed.status !== 0) {
     // Git's stderr can contain URLs or credential-helper diagnostics. Never relay it.
-    console.error("Warning: Release tag set was not verified because Git could not read tags from the selected remote.");
+    const detail = !listed.error && listed.status === REMOTE_TAG_WATCHDOG_STATUS ? remoteTagProbeDiagnostic(listed.stdout) : "";
+    console.error(`Warning: Release tag set was not verified because Git could not read tags from the selected remote.${detail}`);
     return;
   }
   const localRefs = spawnSync("git", ["show-ref", "--tags", "--dereference"], {

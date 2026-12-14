@@ -50,8 +50,10 @@ Setting `fetch-tags: true` alone does not make a shallow checkout complete. For
 an already full checkout with missing or moved tags, run
 `git fetch --tags --force origin`. For intentionally offline packaging, use
 `--no-verify-remote-release-tags` if the checkout already has local tag history.
-If the remote is not configured, unreachable, or times out, the command emits
-one warning and proceeds with local history.
+If the remote is not configured or Git cannot complete the probe within five
+seconds and 1 MiB of tag output, the command emits one warning on stderr and
+proceeds with local history. When a deadline or output limit stops the probe,
+the warning also records any transport termination failure or unconfirmed exit.
 
 Remote verification disables Git terminal prompts and applies a five-second
 timeout. It appends `-o BatchMode=yes` to `GIT_SSH_COMMAND`, `core.sshCommand`,
