@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { win32 } from "node:path";
@@ -81,6 +82,35 @@ export function taskkillError(result: { readonly error?: Error; readonly status:
   // retain the original timeout. Other statuses/messages must expose failed cleanup.
   if (result.status === 128 && /not found|not exist|no running instance/i.test(stderr)) return undefined;
   return new Error(`taskkill failed with status ${String(result.status)}: ${stderr}`);
+}
+
+/** Capture diagnostics from a command that closed with an unsuccessful status. */
+class CommandExitError extends Error implements CommandResult {
+  readonly status: number | null;
+  readonly stdout: string;
+  readonly stderr: string;
+
+  constructor(result: CommandResult) {
+    super(`Packed command failed with status ${result.status}`);
+    this.status = result.status;
+    this.stdout = result.stdout;
+    this.stderr = result.stderr;
+  }
+}
+
+/** Return successful output or tag the completed command's exit diagnostics. */
+export function commandOutput(result: CommandResult): string {
+  if (result.status !== 0) throw new CommandExitError(result);
+  return result.stdout;
+}
+
+/** Check a completed command's refusal while propagating watchdog and launch failures unchanged. */
+export async function expectCommandRefusal(operation: () => Promise<unknown>, diagnostic: RegExp): Promise<void> {
+  await assert.rejects(operation, (error: unknown) => {
+    if (!(error instanceof CommandExitError) || error.status === null) throw error;
+    assert.match(error.stderr, diagnostic);
+    return true;
+  });
 }
 
 /** Bound the wait for writer exit even after a termination request fails. */

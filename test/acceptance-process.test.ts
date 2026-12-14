@@ -7,7 +7,7 @@ import { resolve, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
 import {
-  runCommand, selectCommand, taskkillError, scaledBudget, ACCEPTANCE_CHILD_BUDGET_MS, ACCEPTANCE_TOTAL_BUDGET_MS, ACCEPTANCE_CLEANUP_GRACE_MS,
+  commandOutput, expectCommandRefusal, runCommand, selectCommand, taskkillError, scaledBudget, ACCEPTANCE_CHILD_BUDGET_MS, ACCEPTANCE_TOTAL_BUDGET_MS, ACCEPTANCE_CLEANUP_GRACE_MS,
 } from "../scripts/acceptance-process.ts";
 
 const cwd = resolve(import.meta.dirname, "..");
@@ -52,6 +52,16 @@ test("acceptance runner captures output and status and reports spawn failures", 
   await assert.rejects(runCommand(join(cwd, "missing-acceptance-executable"), [], {
     cwd, timeoutMs: scaledBudget(10_000),
   }), /ENOENT/);
+});
+
+test("an expected refusal requires a completed command with the expected diagnostic", async () => {
+  const completed = { status: 7, stdout: "", stderr: "correction_missing" };
+  assert.equal(commandOutput({ ...completed, status: 0, stdout: "ok" }), "ok");
+  await expectCommandRefusal(async () => commandOutput(completed), /correction_missing/);
+  await assert.rejects(expectCommandRefusal(async () => commandOutput(completed), /invalid_drift_options/), { code: "ERR_ASSERTION" });
+  await assert.rejects(expectCommandRefusal(async () => commandOutput({ ...completed, status: null }), /correction_missing/), /Packed command failed with status null/);
+  const unrelated = Object.assign(new Error("unrelated failure"), { stderr: "correction_missing" });
+  await assert.rejects(expectCommandRefusal(async () => { throw unrelated; }, /correction_missing/), error => error === unrelated);
 });
 
 for (const nested of [false, true]) test(`acceptance ${nested ? "outer" : "child"} deadline kills a sleeping child and its grandchild`, {

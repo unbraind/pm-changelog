@@ -96,6 +96,8 @@ for (const [command, fault, status, prefixes] of [
   ["bun-packed-smoke", "watchdog-live", 1, ["pm-bunx-smoke-", "pm-bun-smoke-"]],
   ["bun-packed-smoke", "watchdog-SIGTERM", 143, ["pm-bunx-smoke-", "pm-bun-smoke-"]],
   ["bun-packed-smoke", "watchdog-SIGINT", 130, ["pm-bunx-smoke-", "pm-bun-smoke-"]],
+  ["expected-refusal", "watchdog-refusal-SIGTERM", 143, ["pm-correction-pack-"]],
+  ["expected-refusal", "watchdog-refusal-SIGINT", 130, ["pm-correction-pack-"]],
 ] as const) test(`${command} waits for writers on ${fault} before releasing owned scratch`, {
   skip: process.platform === "win32", timeout: 10_000,
 }, t => {
@@ -112,22 +114,30 @@ for (const [command, fault, status, prefixes] of [
     }
     rmSync(parent, { recursive: true, force: true });
   });
-  const signal = fault.startsWith("watchdog-SIG") ? fault.slice("watchdog-".length) : undefined;
-  const result = spawnSync(process.execPath, ["--import", "./test/support/verification-teardown-faults.ts", `scripts/${command}.ts`], {
+  const last = fault.split("-").at(-1);
+  const signal = last === "SIGTERM" || last === "SIGINT" ? last : undefined;
+  const script = command === "expected-refusal" ? ["test/fixtures/sleeping-process-tree.ts", command] : [`scripts/${command}.ts`];
+  const result = spawnSync(process.execPath, ["--import", "./test/support/verification-teardown-faults.ts", ...script], {
     cwd: repository, encoding: "utf8", timeout: 5_000,
     env: childEnvironment({ ...process.env, VERIFY_FAULT_PARENT: parent, VERIFY_FAULT_CASE: fault, PM_TEST_TIME_SCALE: signal ? "1" : "0.0007" }),
   });
   assert.ifError(result.error);
+  const unconfirmed = fault === "watchdog-live" || command === "expected-refusal";
+  if (unconfirmed) {
+    // The writer's inherited pipes have closed, but its process group still has a live member.
+    const writerPid = Number(readFileSync(`${journal}.writer`, "utf8"));
+    assert.ok(Number.isSafeInteger(writerPid) && writerPid > 0 && process.kill(writerPid, 0));
+    for (const prefix of prefixes) assert.ok(readdirSync(parent).some(entry => entry.startsWith(prefix)), prefix);
+  }
   assert.match(result.stderr, signal ? new RegExp(`cancelled by ${signal}`) : /timed out after \d+ ms \(budget \d+ ms\)/);
   assert.match(result.stderr, /Termination failed.*controlled EPERM/);
   assert.equal(result.status, status, result.stderr);
   assert.equal(result.stdout, "");
   const events = readFileSync(journal, "utf8").trim().split("\n");
-  const commands = command === "bun-packed-smoke" ? ["run npm", "run add"] : ["run npm"];
-  if (fault === "watchdog-live") {
+  const commands = command === "bun-packed-smoke" ? ["run npm", "run add"] : [command === "expected-refusal" ? "run node" : "run npm"];
+  if (unconfirmed) {
     assert.match(result.stderr, /Writer exit could not be confirmed/);
     assert.deepEqual(events, commands);
-    for (const prefix of prefixes) assert.ok(readdirSync(parent).some(entry => entry.startsWith(prefix)), prefix);
   } else {
     assert.deepEqual(events, [...commands, "writer finished", ...prefixes.map(prefix => `remove ${prefix}`)]);
     for (const prefix of prefixes) assert.ok(!readdirSync(parent).some(entry => entry.startsWith(prefix)), prefix);

@@ -1,6 +1,6 @@
 import { createLegacyClaimFixture, initTrackerFixture, createFacetFixture, declareFixtureStatuses } from "../test/support/tracker-fixture.ts";
 import { packProofArgs, proofPackFiles } from "./packed-proof-fixture.ts";
-import { reportAcceptanceCancellation, runCommand, withAcceptanceTeardown, scaledBudget } from "./acceptance-process.ts";
+import { commandOutput, expectCommandRefusal, reportAcceptanceCancellation, runCommand, withAcceptanceTeardown, scaledBudget } from "./acceptance-process.ts";
 /** Exercise the packed correction feature through real npm/Bun installation and launcher modes. */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -20,8 +20,7 @@ await withAcceptanceTeardown(async () => {
   /** Capture commands without publishing installer noise or scratch paths. */
   async function run(binary: string, args: string[], cwd = scratch): Promise<string> {
     const result = await runCommand(binary, args, { cwd, env: childEnv, timeoutMs: scaledBudget(180000) });
-    if (result.status !== 0) throw Object.assign(new Error(`Packed command failed with status ${result.status}`), result);
-    return result.stdout;
+    return commandOutput(result);
   }
   const packed = proofPackFiles(await run("npm", packProofArgs(scratch), repository));
   const archive = join(scratch, packed[0].filename);
@@ -222,11 +221,7 @@ await withAcceptanceTeardown(async () => {
   ): Promise<void> {
     for (const format of ["json", "toon"]) {
       for (const args of [["view", "--release", release, "--item", item], ["append", "--input", file]]) {
-        await assert.rejects(() => launch([...args, "--format", format]), (error: unknown) => {
-          assert.ok(error && typeof error === "object" && "stderr" in error);
-          assert.match(String(error.stderr), /correction_missing/);
-          return true;
-        });
+        await expectCommandRefusal(() => launch([...args, "--format", format]), /correction_missing/);
         checks++;
       }
     }
@@ -312,9 +307,7 @@ await withAcceptanceTeardown(async () => {
       const output = await drift(["--from", "1.0.0", "--to", "5.0.0", "--format", format]);
       assert.deepEqual(format === "json" ? JSON.parse(output) : decode(output), driftExpected); checks++;
     }
-    await assert.rejects(() => drift(["--from", "1.0.0", "--to", "5.0.0", "--format", "xml"]), (error: unknown) => {
-      assert.ok(error && typeof error === "object" && "stderr" in error); assert.match(String(error.stderr), /invalid_drift_options/); return true;
-    }); checks++;
+    await expectCommandRefusal(() => drift(["--from", "1.0.0", "--to", "5.0.0", "--format", "xml"]), /invalid_drift_options/); checks++;
     for (const format of ["json", "toon"]) {
       const output = await raw(host ? ["--path", driftRoot, "changelog", "upgrades", "--audience", "agent-behavior", "--from", "1.0.0", "--to", "5.0.0", "--format", format]
         : ["upgrades", "--pm-root", driftRoot, "--audience", "agent-behavior", "--from", "1.0.0", "--to", "5.0.0", "--format", format]);
