@@ -152,6 +152,15 @@ test("#517 omission checks keep the default bytes and report the same refusal on
       });
     });
   }
+  await t.test("registered generate handler", async () => {
+    const { commands } = await activateChangelog();
+    const failure = await runRegisteredCommandForTest(commands, {
+      command: "changelog generate", pmRoot: f.pmRoot,
+      options: { check: true, "fail-on-omitted": true, output: f.output, mode: "replace", "all-release-tags": true,
+        "no-dependency-updates": true, "no-verify-remote-release-tags": true },
+    });
+    assert.deepEqual(failure.result, expected);
+  });
   for (const [name, invoke, json, channel] of [
     ["standalone default encoding", (flag: string) => standalone(flag, "--fail-on-omitted"), true, "stderr"],
     ["standalone JSON", (flag: string) => standalone(flag, "--fail-on-omitted", "--json"), true, "stderr"],

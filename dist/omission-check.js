@@ -14,7 +14,7 @@ export class ChangelogOmissionError extends Error {
     }
 }
 /** Reject an omission policy before reading or writing when no publication check can run. */
-export function assertOmissionCheckApplicable(options, supported = true) {
+export function assertOmissionCheckApplicable(options, supported) {
     if (options.failOnOmitted && (!supported || (!options.check && !options.checkPending))) {
         throw new ChangelogOmissionError({
             code: "fail_on_omitted_requires_check",

@@ -16,7 +16,7 @@ export declare class ChangelogOmissionError extends Error {
     constructor(receipt: OmissionCheckReceipt);
 }
 /** Reject an omission policy before reading or writing when no publication check can run. */
-export declare function assertOmissionCheckApplicable(options: ChangelogCheckOptions, supported?: boolean): void;
+export declare function assertOmissionCheckApplicable(options: ChangelogCheckOptions, supported: boolean): void;
 /** Promote the final publication planner's advisory without changing its selection. */
 export declare function assertNoChangelogOmissions(options: ChangelogCheckOptions, warnings: readonly string[] | undefined): void;
 export {};

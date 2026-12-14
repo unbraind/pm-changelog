@@ -7,18 +7,20 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#517","github_author:unbraind"
 created_at: "2026-12-14T19:40:23Z"
-updated_at: "2026-12-14T21:39:39.884Z"
+updated_at: "2026-12-14T21:58:29.018Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #517. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #517. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #517. Required fields can be filled after triage.
-comments[5]{created_at,author,text}:
+comments[7]{created_at,author,text}:
   "2026-12-14T20:24:02.966Z",codex-agent,"Reproduced on the parent commit with the existing #471 fixtures. A late closed item pinned to v2026.11.19 is absent from the file and --check still exits 0 with changed:false and closed_item_omitted. Both standalone and installed pm receipts expose the advisory. Plan: use the same publication planner and named refusal for the SDK and command surfaces, retain the default receipt bytes, and verify packed npm and Bun consumers."
   "2026-12-14T20:32:16.438Z",codex-agent,"Downstream adoption is tracked by pmc-23ig and unbraind/pm-cli#1864. The installed host consumes the package receipt's exit_code, which the peer floor already supports, and renders the same complete receipt as the standalone CLI. Existing drift replays strip the check-only flag so their repair commands remain usable."
   "2026-12-14T20:33:40.195Z",codex-agent,"Revert controls ran on disposable copies with the compiled command rebuilt. Suppressing only the omission failure made all eight opted-in surface rows fail, while the parent-commit golden bytes still passed. Forcing strict behavior by default broke the golden row. Removing only invalid-mode validation broke the nonwriting refusal row. Leaving the option in replay argv or removing the help line broke the respective focused test. The fixed implementation passed all 13 focused tests including the large hosted receipt."
   "2026-12-14T20:38:44.583Z",codex-agent,"Pinned pm test passed 1/1 linked command with 12 tests, including no-Git operation and the named refusal on standalone and hosted audit. A single packed candidate passed both real language runtimes: npm exec on Node and bun run --bun returned default 0 and strict 1, with matching receipts from installed writeChangelog and createChangelog. The package allowlist and privacy scan each passed 151 files. Typecheck, lint, test compilation, and docstring validation passed."
   "2026-12-14T21:39:35.495Z",codex-agent,"The 72-file reference and audit suite passed 1,608 tests with zero failures or skips at two workers. Lint and typecheck passed, duplication stayed at 0 percent across 202 sources, the project changelog regeneration and check passed with four existing omission advisories, and the post-change package scan found zero privacy failures across 151 files. Coverage and full release gates are delegated to CI at the existing thresholds."
+  "2026-12-14T21:48:49.467Z",codex-agent,"Exact-head CI is running on the initial PR commit. A follow-up check removes an unused default argument and adds a real registered-handler parity row in source, complementing the existing installed JSON and TOON rows."
+  "2026-12-14T21:58:25.197Z",codex-agent,"The registered-handler parity row passed in the full 117-test release-rendering file with zero skips. Disabling only the shared failure in a disposable copy made all nine strict parity rows fail and left the golden row passing. The explicit validation argument and source test passed typecheck, lint, docstrings, and zero-clone duplication. A fresh package passed allowlist and privacy checks across all 151 files and passed the installed CLI and both SDK exports on npm/Node and Bun/Bun."
 files[10]{path,scope}:
   scripts/project-changelog.ts,project
   src/check-drift.ts,project
