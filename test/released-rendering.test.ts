@@ -5,10 +5,10 @@ import { join, resolve } from "node:path";
 import test, { type TestContext } from "node:test";
 import { listAllComplete, PmCliError, runCreate, runInit, runUpdate, schemaAddField } from "@unbrained/pm-cli/sdk";
 import { runRegisteredCommandForTest } from "@unbrained/pm-cli/sdk/testing";
-import { buildChangelogDocument, resolveReleaseTagWindows, writeChangelog } from "../src/index.ts";
+import { buildChangelogDocument, createChangelog, resolveReleaseTagWindows, writeChangelog } from "../src/index.ts";
 import { describeCheckDrift } from "../src/check-diagnostics.ts";
 import { conflictingRestoredReference } from "../src/check-drift.ts";
-import { createChangelogExport, PREVIOUS_RENDERING_VERSION } from "../src/generator.ts";
+import { createChangelogExport, PREVIOUS_RENDERING_VERSION, regenerationClearsCheck } from "../src/generator.ts";
 import { commitDatedFixture, fixtureEnvironment, fixtureGitIdentity, gitFixtureDirectory, initGitFixture, textGitFixture } from "./git-fixture.ts";
 import { captureConsoleErrors, decodeReport, runNodeFixture } from "./support/cli-fixture.ts";
 import { installBuiltExtension } from "./support/installed-extension.ts";
@@ -1629,6 +1629,7 @@ test("#513 refuses a published target from a merged side branch", async t => {
   const options = { ...f.options, releaseWindows: resolveReleaseTagWindows({ cwd: f.cwd, includeOrphaned: true }) };
   assert.ok(options.releaseWindows.some(window => window.releaseTag === sideTag));
   assert.throws(() => writeChangelog(options), { code: "PUBLISHED_SECTION_RELOCATION_NO_TARGET" });
+  assertPublicationRefusalParity(options, "PUBLISHED_SECTION_RELOCATION_NO_TARGET");
 });
 
 test("#513 published corrections survive a later release and make the override redundant", async t => {
@@ -1795,6 +1796,9 @@ test("#513 reports both sides of a scoped release export without adding an out-o
 
   const unrelated = createChangelogExport({ ...f.options, sinceVersion: RELEASE });
   assert.equal(unrelated.publishedSectionOverrides, undefined);
+  const singleOther = { ...f.options, releaseWindows: undefined, version: RELEASE, dependencyUntilRef: `v${RELEASE}` };
+  assert.equal(createChangelog(singleOther).publishedSectionOverrides, undefined);
+  assert.equal(buildChangelogDocument(singleOther).published_section_overrides, undefined);
 });
 
 test("#513 accepts an exact same-commit release-tag alias", async t => {
@@ -1834,4 +1838,137 @@ test("#513 refuses a tag whose own published section cannot precede another head
   const options = publishWidenedHistory(f, TITLE + THIRD + "\n" + SECOND + "\n" + SHIFTED_FIRST + DISPLACED_ENTRY + "\n\n" + MOVED_DEFINITION + "\n");
   declareRelocation(f.cwd, SOURCE_TAG);
   assert.throws(() => createChangelogExport(options), { code: "PUBLISHED_SECTION_RELOCATION_NO_TARGET" });
+  assertPublicationRefusalParity(options, "PUBLISHED_SECTION_RELOCATION_NO_TARGET");
+});
+
+/** Require projection limits and output formats to preserve a publication refusal verbatim. */
+function assertPublicationRefusalParity(options: ReturnType<typeof publishWidenedHistory>, code: string) {
+  let message = "";
+  assert.throws(() => createChangelogExport(options), (error: unknown) => {
+    assert.ok(error instanceof Error);
+    assert.equal((error as Error & { code?: string }).code, code);
+    message = error.message;
+    return true;
+  });
+  const full = { code, message };
+  for (const scope of [{ limit: 1 }, { sinceVersion: RELEASE }, ...[OLDEST_RELEASE, PRIOR_RELEASE, RELEASE].map(version => ({
+    releaseWindows: undefined, version, dependencyUntilRef: `v${version}`, respectItemRelease: true,
+  }))]) {
+    const scoped = { ...options, ...scope };
+    assert.throws(() => createChangelogExport(scoped), full, JSON.stringify(scope));
+    assert.throws(() => createChangelog(scoped), full, JSON.stringify(scope));
+    assert.throws(() => buildChangelogDocument(scoped), full, JSON.stringify(scope));
+    assert.throws(() => writeChangelog({ ...scoped, check: true }), full, JSON.stringify(scope));
+  }
+}
+
+test("#513 review refuses a conflicting destination in full and scoped publication plans", async t => {
+  const f = await overrideEdgeHistory(t, FIRST, SECOND + "\n[moved]: /different\n");
+  const options = publishWidenedHistory(f, TITLE + THIRD + "\n" + SHIFTED_FIRST + DISPLACED_ENTRY + "\n\n" + MOVED_DEFINITION + "\n");
+  declareRelocation(f.cwd, SOURCE_TAG);
+  assertPublicationRefusalParity(options, "PUBLISHED_SECTION_RELOCATION_CONFLICT");
+});
+
+test("#513 review refuses a hidden Markdown reference conflict in every export scope", async t => {
+  const f = await overrideEdgeHistory(t, FIRST + "\n- Read [guide][shared].\n\n[shared]: /original\n",
+    SECOND + "\n[shared]: /different\n");
+  const options = publishWidenedHistory(f, TITLE + THIRD + "\n" + SECOND + "\n[shared]: /different\n\n" + FIRST);
+  assertPublicationRefusalParity(options, "INVALID_PUBLISHED_SECTION_OVERRIDE");
+});
+
+test("#513 review includes inherited sections in cross-release reference validation", async t => {
+  const f = await overrideEdgeHistory(t, FIRST + "\n[shared]: /original\n", "");
+  const options = publishWidenedHistory(f, TITLE + THIRD + "\n" + FIRST);
+  writeFileSync(f.output, TITLE + THIRD + "\n" + SECOND + "\n[shared]: /different\n\n" + FIRST);
+  f.commit("2026-11-22T12:00:00Z", true);
+  assertPublicationRefusalParity(options, "INVALID_PUBLISHED_SECTION_OVERRIDE");
+});
+
+test("#513 review refuses an ineligible hidden source or destination in every export scope", async t => {
+  const f = await displacedHistory(t);
+  declareRelocation(f.cwd, "v2026.11.99");
+  assertPublicationRefusalParity(f.options, "PUBLISHED_SECTION_RELOCATION_NO_TARGET");
+  declareSources(f.cwd, { [OLDEST_RELEASE]: { tag: `v${OLDEST_RELEASE}`, relocateDisplacedEntries: {} } });
+  assertPublicationRefusalParity(f.options, "PUBLISHED_SECTION_RELOCATION_NO_TARGET");
+  declareSources(f.cwd, { [OLDEST_RELEASE]: "v2026.11.99" });
+  assertPublicationRefusalParity(f.options, "INVALID_PUBLISHED_SECTION_OVERRIDE");
+});
+
+test("#513 review reports an invalid override for a scoped export with no discovered tags", async t => {
+  const f = await fixture(t);
+  f.commit("2026-11-17T12:00:00Z", false);
+  const tag = `v${OLDEST_RELEASE}`;
+  declareSources(f.cwd, { [OLDEST_RELEASE]: tag });
+  assert.throws(() => createChangelogExport({ gitCwd: f.cwd, items: [], version: OLDEST_RELEASE, dependencyUntilRef: tag }),
+    { code: "INVALID_PUBLISHED_SECTION_OVERRIDE", message: `No release tag for overridden version ${OLDEST_RELEASE}.` });
+});
+
+test("#513 review relocates to a published heading without a trailing newline", async t => {
+  const f = await overrideEdgeHistory(t, FIRST, SECOND);
+  writeFileSync(f.output, TITLE + PRIOR_HEADING);
+  f.commit("2026-11-20T10:00:00Z", true);
+  f.git("tag", "--no-sign", "-f", SOURCE_TAG);
+  const options = publishWidenedHistory(f, TITLE + THIRD + "\n" + SHIFTED_FIRST + INLINE_DISPLACED + "\n");
+  declareRelocation(f.cwd, SOURCE_TAG, INLINE_DISPLACED);
+  const result = createChangelogExport({ ...options, dependencyUpdates: true });
+  assert.ok(result.markdown.includes(PRIOR_HEADING + "\n\n### Published corrections\n\n" + INLINE_DISPLACED));
+});
+
+test("#513 review a scoped file preview validates a hidden target against the retained preamble", async t => {
+  const f = await displacedHistory(t);
+  declareRelocation(f.cwd, SOURCE_TAG);
+  const existing = TITLE + "[moved]: /unrelated\n\n" + FIRST;
+  writeFileSync(f.output, existing);
+  const guard = { code: "PUBLISHED_SECTION_RELOCATION_CONFLICT", message: /would hide the entry or change its links/u };
+  assert.throws(() => writeChangelog({ ...f.options, mode: "prepend", check: true }), guard);
+  assert.throws(() => writeChangelog({ ...f.options, mode: "prepend", check: true, limit: 1 }), guard);
+  assert.equal(readFileSync(f.output, "utf8"), existing);
+});
+
+for (const version of [OLDEST_RELEASE, PRIOR_RELEASE]) {
+  test(`#513 review a valid scoped file preview keeps the other release in the file for ${version}`, async t => {
+    const f = await displacedHistory(t);
+    declareRelocation(f.cwd, SOURCE_TAG);
+    const before = readFileSync(f.output, "utf8");
+    const full = writeChangelog({ ...f.options, mode: "prepend", check: true });
+    const scoped = writeChangelog({ ...f.options, releaseWindows: undefined, version,
+      dependencyUntilRef: `v${version}`, respectItemRelease: true, mode: "prepend", check: true });
+    assert.deepEqual(scoped.publishedSectionOverrides, full.publishedSectionOverrides);
+    assert.ok(scoped.markdown.includes(version === OLDEST_RELEASE ? SECOND : f.displaced));
+    assert.equal(readFileSync(f.output, "utf8"), before);
+  });
+}
+
+test("#513 review a scoped write cannot remove the only copy of a displaced entry", async t => {
+  const f = await displacedHistory(t);
+  declareRelocation(f.cwd, SOURCE_TAG);
+  const existing = TITLE + THIRD + "\n" + f.displaced;
+  writeFileSync(f.output, existing);
+  const options = { ...f.options, releaseWindows: undefined, version: OLDEST_RELEASE,
+    dependencyUntilRef: `v${OLDEST_RELEASE}`, respectItemRelease: true, mode: "prepend" as const };
+  const preview = writeChangelog({ ...options, check: true });
+  assert.equal(regenerationClearsCheck(existing, preview.markdown, options), false);
+  assert.throws(() => writeChangelog(options), { code: "PUBLISHED_SECTION_RELOCATION_CONFLICT" });
+  assert.equal(readFileSync(f.output, "utf8"), existing);
+
+  declareSources(f.cwd, { [OLDEST_RELEASE]: "v2026.11.99" });
+  assert.throws(() => regenerationClearsCheck(existing, preview.markdown, options), { code: "INVALID_PUBLISHED_SECTION_OVERRIDE" });
+});
+
+test("#513 review a scoped write can retain a destination with the original entry", async t => {
+  const f = await displacedHistory(t, "has-entry");
+  declareSources(f.cwd, {
+    [OLDEST_RELEASE]: { tag: `v${OLDEST_RELEASE}`, relocateDisplacedEntries: { [INLINE_DISPLACED]: SOURCE_TAG } },
+    [PRIOR_RELEASE]: SOURCE_TAG,
+  });
+  const result = writeChangelog({ ...f.options, releaseWindows: undefined, version: OLDEST_RELEASE,
+    dependencyUntilRef: `v${OLDEST_RELEASE}`, respectItemRelease: true, mode: "prepend" });
+  assert.equal(result.publishedSectionOverrides?.[0]?.displacedEntries?.[0]?.action, "already_present");
+  assert.equal(result.markdown.split(INLINE_DISPLACED).length - 1, 1);
+
+  const destination = writeChangelog({ ...f.options, releaseWindows: undefined, version: PRIOR_RELEASE,
+    dependencyUntilRef: SOURCE_TAG, respectItemRelease: true, mode: "prepend" });
+  assert.equal(destination.markdown.split(INLINE_DISPLACED).length - 1, 1);
+  const full = writeChangelog({ ...f.options, mode: "prepend" });
+  assert.equal(full.markdown, destination.markdown);
 });

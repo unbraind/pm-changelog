@@ -505,9 +505,11 @@ returns the same plan from `writeChangelog({ ...options, check: true })` or
 `published_section_overrides` wire field (`publishedSectionOverrides` in the
 SDK) adds `restoredHeading` and `displacedEntries` to each object-form override.
 Each entry records its original Markdown, target version, tag, heading and
-whether it was relocated or already present. A scoped export can show either
-side of the correction, with the destination still validated. Use the full
-history for the file update and its subsequent check. Once a later release
+whether it was relocated or already present. Scoped exports validate the full
+published correction plan before selecting headings. They report the same
+refusals as a full export, including conflicts in hidden sections. Use full-history
+writes to apply both sides together. A scoped file write that restores a source
+requires its hidden destination to already contain the entry. Once a later release
 publishes the fully corrected changelog, a redundant override can be removed.
 
 On the next regeneration, callers' committed changelogs drop any legacy empty
