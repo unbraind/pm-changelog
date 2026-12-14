@@ -23,6 +23,7 @@ export {
   writeChangelog,
 } from "./generator.ts";
 export { PublishedSectionRelocationError } from "./published-relocations.ts";
+export { ChangelogOmissionError } from "./omission-check.ts";
 export { describeChangelogDrift, formatChangelogDrift } from "./check-diagnostics.ts";
 export {
   assertReleaseTagHistory,
@@ -41,6 +42,8 @@ export type {
   ReleaseTagWindowResolution,
 } from "./release-context.ts";
 export type {
+  ChangelogCheckOptions,
+  CreateChangelogOptions,
   ChangelogStatusContext,
   ChangelogAttributionProvenance,
   ChangelogClaimSource,

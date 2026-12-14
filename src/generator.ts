@@ -23,6 +23,7 @@ import type { SchemaListResult, CompletionTimestampSource } from "@unbrained/pm-
 import { isNonChangeClosure, needsNeutralClosure, countNonChangeClosures, isDoneStatus, normalizeChangelogStatus, defaultDoneStatuses } from "./closure-policy.ts";
 
 import { builtinItemFolder, resolveItemFolder } from "./item-links.ts";
+import { assertNoChangelogOmissions, assertOmissionCheckApplicable } from "./omission-check.ts";
 
 import type {
   ChangelogClaimSource,
@@ -38,6 +39,7 @@ import type {
   ChangelogSectionBy,
   ChangelogSection,
   ChangelogSummaryEntry,
+  CreateChangelogOptions,
   DependencyCommit,
   GeneratedChangelog,
   GenerateChangelogOptions,
@@ -464,7 +466,7 @@ function enrichSectionsWithDependencyCommits(
 
 /** Render a changelog and return only its markdown. Convenience wrapper over
  * {@link createChangelog} for callers that do not need the selected sections. */
-export function generateChangelog(options: GenerateChangelogOptions): string {
+export function generateChangelog(options: CreateChangelogOptions): string {
   return createChangelog(options).markdown;
 }
 
@@ -472,17 +474,19 @@ export function generateChangelog(options: GenerateChangelogOptions): string {
  * count it was built from so a caller can report on the selection without
  * re-parsing its own output. */
 export function createChangelog(
-  options: GenerateChangelogOptions,
+  options: CreateChangelogOptions,
   onClaim?: (source: ChangelogClaimSource) => void,
   renderingVersion: RenderingVersion = RENDERING_VERSION,
 ): GeneratedChangelog {
+  assertOmissionCheckApplicable(options, !onClaim && renderingVersion === RENDERING_VERSION);
   const generated = renderTrackerChangelog(options, onClaim, renderingVersion);
   // Audited claims describe tracker lines. Opaque tag prose has no such provenance.
   if (onClaim) return generated;
   const overrides = sectionOverrides(options, renderingVersion);
-  if (!overrides.size) return generated;
-  const published = exportPublishedSections(options, generated, overrides);
-  return options.releaseWindows || published.publishedSectionOverrides ? published : generated;
+  if (!options.failOnOmitted && !overrides.size) return generated;
+  const published = exportPublishedSections(options, generated, overrides, options.failOnOmitted);
+  assertNoChangelogOmissions(options, published.warnings);
+  return options.failOnOmitted || options.releaseWindows || published.publishedSectionOverrides ? published : generated;
 }
 
 /** Render fresh entries before the publication planner substitutes any released blocks. */
@@ -1875,8 +1879,8 @@ export function createChangelogExport(options: GenerateChangelogOptions): Genera
 
 /** Merge a fresh projection with its selected tagged sections for standalone output. */
 function exportPublishedSections(options: GenerateChangelogOptions, generated: GeneratedChangelog,
-  overrides?: ReadonlyMap<string, PublishedSectionSource>): GeneratedChangelog {
-  const planned = planChangelogMerge(undefined, generated, options, RENDERING_VERSION, false, overrides);
+  overrides?: ReadonlyMap<string, PublishedSectionSource>, checking = false): GeneratedChangelog {
+  const planned = planChangelogMerge(undefined, generated, options, RENDERING_VERSION, checking, overrides);
   return { ...generated, markdown: planned.markdown,
     ...(planned.warnings && { warnings: planned.warnings }),
     ...(planned.publishedSectionOverrides && { publishedSectionOverrides: planned.publishedSectionOverrides }) };
@@ -1950,6 +1954,7 @@ export function regenerationClearsCheck(existing: string, expected: string, opti
  * File checks verify selected tagged sections against fresh renders. Prepend
  * checks also compare selected note bodies without tag evidence. */
 export function writeChangelog(options: WriteChangelogOptions, renderingVersion: RenderingVersion = RENDERING_VERSION): WriteChangelogResult {
+  assertOmissionCheckApplicable(options, renderingVersion === RENDERING_VERSION);
   const output = resolve(options.output ?? "CHANGELOG.md");
   const generated = renderTrackerChangelog(options, undefined, renderingVersion);
   const destination = localChangelog(output);
@@ -1959,6 +1964,7 @@ export function writeChangelog(options: WriteChangelogOptions, renderingVersion:
   const checking = Boolean(options.check || options.checkPending);
   const currentFile = RENDERING_PROFILES[renderingVersion].metadataFirst && existing !== undefined;
   const merged = planChangelogMerge(existing, generated, options, renderingVersion, checking);
+  assertNoChangelogOmissions(options, merged.warnings);
   const markdown = bom + (currentFile && !merged.changed ? existing : merged.markdown);
   const changed = source ? destination === undefined || !sameChangelogText(destination, markdown) || Boolean(merged.referenceDrift) : merged.changed;
   const action = source

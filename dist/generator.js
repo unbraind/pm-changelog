@@ -15,6 +15,7 @@ import { inspectCompleteListResult, resolveCompletionTimestamp } from "@unbraine
 import { certifyCompleteListResult } from "@unbrained/pm-cli/sdk/runtime";
 import { isNonChangeClosure, needsNeutralClosure, countNonChangeClosures, isDoneStatus, normalizeChangelogStatus, defaultDoneStatuses } from "./closure-policy.js";
 import { builtinItemFolder, resolveItemFolder } from "./item-links.js";
+import { assertNoChangelogOmissions, assertOmissionCheckApplicable } from "./omission-check.js";
 /** Rendering contract revision. Bump on every output-affecting change and retain
  * the preceding rules in this shared pipeline for exact check diagnostics. */
 export const RENDERING_VERSION = "2026.12.13-2";
@@ -390,15 +391,17 @@ export function generateChangelog(options) {
  * count it was built from so a caller can report on the selection without
  * re-parsing its own output. */
 export function createChangelog(options, onClaim, renderingVersion = RENDERING_VERSION) {
+    assertOmissionCheckApplicable(options, !onClaim && renderingVersion === RENDERING_VERSION);
     const generated = renderTrackerChangelog(options, onClaim, renderingVersion);
     // Audited claims describe tracker lines. Opaque tag prose has no such provenance.
     if (onClaim)
         return generated;
     const overrides = sectionOverrides(options, renderingVersion);
-    if (!overrides.size)
+    if (!options.failOnOmitted && !overrides.size)
         return generated;
-    const published = exportPublishedSections(options, generated, overrides);
-    return options.releaseWindows || published.publishedSectionOverrides ? published : generated;
+    const published = exportPublishedSections(options, generated, overrides, options.failOnOmitted);
+    assertNoChangelogOmissions(options, published.warnings);
+    return options.failOnOmitted || options.releaseWindows || published.publishedSectionOverrides ? published : generated;
 }
 /** Render fresh entries before the publication planner substitutes any released blocks. */
 function renderTrackerChangelog(options, onClaim, renderingVersion = RENDERING_VERSION, selection = selectChangelogSections(options, renderingVersion)) {
@@ -1684,8 +1687,8 @@ export function createChangelogExport(options) {
     return exportPublishedSections(options, renderTrackerChangelog(options));
 }
 /** Merge a fresh projection with its selected tagged sections for standalone output. */
-function exportPublishedSections(options, generated, overrides) {
-    const planned = planChangelogMerge(undefined, generated, options, RENDERING_VERSION, false, overrides);
+function exportPublishedSections(options, generated, overrides, checking = false) {
+    const planned = planChangelogMerge(undefined, generated, options, RENDERING_VERSION, checking, overrides);
     return { ...generated, markdown: planned.markdown,
         ...(planned.warnings && { warnings: planned.warnings }),
         ...(planned.publishedSectionOverrides && { publishedSectionOverrides: planned.publishedSectionOverrides }) };
@@ -1754,6 +1757,7 @@ export function regenerationClearsCheck(existing, expected, options) {
  * File checks verify selected tagged sections against fresh renders. Prepend
  * checks also compare selected note bodies without tag evidence. */
 export function writeChangelog(options, renderingVersion = RENDERING_VERSION) {
+    assertOmissionCheckApplicable(options, renderingVersion === RENDERING_VERSION);
     const output = resolve(options.output ?? "CHANGELOG.md");
     const generated = renderTrackerChangelog(options, undefined, renderingVersion);
     const destination = localChangelog(output);
@@ -1763,6 +1767,7 @@ export function writeChangelog(options, renderingVersion = RENDERING_VERSION) {
     const checking = Boolean(options.check || options.checkPending);
     const currentFile = RENDERING_PROFILES[renderingVersion].metadataFirst && existing !== undefined;
     const merged = planChangelogMerge(existing, generated, options, renderingVersion, checking);
+    assertNoChangelogOmissions(options, merged.warnings);
     const markdown = bom + (currentFile && !merged.changed ? existing : merged.markdown);
     const changed = source ? destination === undefined || !sameChangelogText(destination, markdown) || Boolean(merged.referenceDrift) : merged.changed;
     const action = source

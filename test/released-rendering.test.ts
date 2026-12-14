@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import test, { type TestContext } from "node:test";
 import { listAllComplete, PmCliError, runCreate, runInit, runUpdate, schemaAddField } from "@unbrained/pm-cli/sdk";
 import { runRegisteredCommandForTest } from "@unbrained/pm-cli/sdk/testing";
-import { buildChangelogDocument, createChangelog, resolveReleaseTagWindows, writeChangelog } from "../src/index.ts";
+import { buildChangelogDocument, ChangelogOmissionError, createChangelog, generateChangelog, resolveReleaseTagWindows, writeChangelog } from "../src/index.ts";
 import { describeCheckDrift } from "../src/check-diagnostics.ts";
 import { conflictingRestoredReference } from "../src/check-drift.ts";
 import { createChangelogExport, PREVIOUS_RENDERING_VERSION, regenerationClearsCheck } from "../src/generator.ts";
@@ -93,6 +93,129 @@ const TITLE = "# Changelog\n\n";
 const PRIOR_RELEASE = "2026.11.18";
 const PRIOR_HEADING = `## ${PRIOR_RELEASE} - 2026-11-18`;
 
+/** Publish a changelog, then record a close pinned to its already-tagged release. */
+async function fixtureWithOmittedClose(t: TestContext) {
+  const f = await fixture(t);
+  const published = TITLE + HEADING + "\n\n- Ship the published fix (released-published-fix)\n";
+  await close(f.pmRoot, "released-published-fix", "Ship the published fix", "2026-11-19T09:00:00Z", { release: RELEASE });
+  writeFileSync(f.output, published);
+  f.commit(CUT, true);
+  f.git("tag", "--no-sign", `v${RELEASE}`);
+  await close(f.pmRoot, "released-late-pin", "Ship the late fix", "2026-11-20T08:00:00Z", { release: `v${RELEASE}` });
+  return { f, published };
+}
+
+test("#517 omission checks keep the default bytes and report the same refusal on every surface", async t => {
+  const { f, published } = await fixtureWithOmittedClose(t);
+  const cli = resolve("dist/cli.js");
+  const host = resolve("node_modules/@unbrained/pm-cli/dist/cli.js");
+  const shared = ["--all-release-tags", "--no-verify-remote-release-tags",
+    "--no-dependency-updates", "--mode=replace", "--output=CHANGELOG.md", "--status=closed"];
+  const trackerArgs = ["--pm-root=.agents/pm", "--respect-item-release", "--pm-bin", resolve("node_modules/.bin/pm")];
+  /** Invoke the compiled standalone binary under the same flags as the host. */
+  const standalone = (...flags: string[]) => runNodeFixture([cli, ...shared, ...trackerArgs, ...flags], f.cwd, fixtureEnvironment());
+  /** Invoke the installed host using its native success and failure encoding. */
+  const hosted = (format: string, ...flags: string[]) => runNodeFixture([host, "--path", f.pmRoot,
+    "--output-format", format, "changelog", "generate", ...shared, ...flags], f.cwd, fixtureEnvironment());
+
+  await t.test("default standalone JSON golden", () => {
+    const warning = 'closed_item_omitted: "released-late-pin" appears in no section because release "2026.11.19" keeps its published section. Check its release assignment.';
+    const result = standalone("--check", "--json");
+    const expected = { output: f.output, mode: "replace", action: "unchanged", changed: false,
+      itemCount: 2, warnings: [warning], excluded_non_change_count: 0, bytes: 91, check: true,
+      rendering_version: "2026.12.13-2", previous_rendering_version: "2026.12.13-1" };
+    assert.deepEqual([result.status, result.stdout, result.stderr],
+      [0, JSON.stringify(expected) + "\n", `Warning: ${warning}\n`]);
+  });
+
+  await close(f.pmRoot, "released-next-pin", "Ship another late fix", "2026-11-20T09:00:00Z", { release: RELEASE });
+  const options = { ...await afterCutOptions(f), respectItemRelease: true };
+  const advisory = writeChangelog({ ...options, check: true });
+  assert.equal(advisory.changed, false);
+  const warnings = advisory.warnings!;
+  assert.deepEqual(warnings.map(warning => warning.split('"')[1]).sort(), ["released-late-pin", "released-next-pin"]);
+  assert.ok(warnings.every(warning => warning.includes('release "2026.11.19"')));
+  const expected = { code: "closed_item_omitted", exit_code: 1, message: warnings.join("\n"), warnings };
+  installBuiltExtension(f.pmRoot);
+
+  for (const [name, generate] of [
+    ["SDK writeChangelog", writeChangelog],
+    ["SDK createChangelog", createChangelog],
+    ["SDK generateChangelog", generateChangelog],
+  ] as const) {
+    await t.test(name, () => {
+      assert.throws(() => generate({ ...options, check: true, failOnOmitted: true }), (error: unknown) => {
+        assert.ok(error instanceof ChangelogOmissionError);
+        assert.equal(error.code, expected.code);
+        assert.deepEqual(error.receipt, expected);
+        return true;
+      });
+    });
+  }
+  for (const [name, invoke, json, channel] of [
+    ["standalone default encoding", (flag: string) => standalone(flag, "--fail-on-omitted"), true, "stderr"],
+    ["standalone JSON", (flag: string) => standalone(flag, "--fail-on-omitted", "--json"), true, "stderr"],
+    ["hosted JSON", (flag: string) => hosted("json", flag, "--fail-on-omitted"), true, "stdout"],
+    ["hosted TOON", (flag: string) => hosted("toon", flag, "--fail-on-omitted"), false, "stdout"],
+  ] as const) {
+    await t.test(name, () => {
+      for (const flag of ["--check", "--check-pending", "--check-preview"]) {
+        const result = invoke(flag);
+        assert.equal(result.status, 1, result.stdout || result.stderr);
+        assert.deepEqual(decodeReport(result[channel], json), expected);
+      }
+    });
+  }
+  await t.test("repository changelog wrapper", () => {
+    const result = runNodeFixture([resolve("scripts/project-changelog.ts"), ...shared, ...trackerArgs,
+      "--release-version=" + RELEASE, "--title=Changelog", "--check", "--fail-on-omitted", "--json"], f.cwd, fixtureEnvironment());
+    assert.equal(result.status, 1, result.stdout || result.stderr);
+    assert.deepEqual(decodeReport(result.stderr, true), expected);
+  });
+  assert.equal(readFileSync(f.output, "utf8"), published);
+});
+
+test("#517 omission policy rejects unsupported modes before writes and passes with nothing omitted", async t => {
+  const { cwd, root } = await trackerFixture(t, "pm-omission-check-", "omissions");
+  const output = join(cwd, "CHANGELOG.md");
+  await close(root, "visible-closed", "Ship a visible fix", "2026-11-19T09:00:00Z");
+  const { items } = await listAllComplete({ includeBody: true }, { pmRoot: root });
+  const options = { items, output, gitCwd: cwd, failOnOmitted: true };
+  const invalid = { code: "fail_on_omitted_requires_check" };
+  assert.throws(() => writeChangelog(options), invalid);
+  assert.throws(() => createChangelog(options), invalid);
+  assert.throws(() => createChangelog({ ...options, check: true }, () => {}), invalid);
+  assert.throws(() => writeChangelog({ ...options, check: true }, PREVIOUS_RENDERING_VERSION), invalid);
+
+  installBuiltExtension(root);
+  const cli = [resolve("dist/cli.js"), "--pm-root=.agents/pm", "--pm-bin", resolve("node_modules/.bin/pm")];
+  const host = [resolve("node_modules/@unbrained/pm-cli/dist/cli.js"), "--path", root, "--output-format", "json", "changelog", "generate"];
+  const unsupportedModes = [[], ["--check", "--summary"], ["--check", "--stdout"]];
+  for (const [entry, channel, modes] of [
+    [cli, "stderr", unsupportedModes],
+    [host, "stdout", unsupportedModes],
+    [[cli[0]!, "audit", ...cli.slice(1)], "stderr", [["--check"]]],
+    [[...host.slice(0, -1), "audit"], "stdout", [["--check"]]],
+  ] as const) {
+    for (const flags of modes) {
+      const result = runNodeFixture([...entry, "--fail-on-omitted", ...flags], cwd, fixtureEnvironment());
+      const receipt = JSON.parse(result[channel]);
+      assert.equal(receipt.code, invalid.code);
+      assert.equal(result.status, receipt.exit_code);
+      assert.notEqual(result.status, 0);
+    }
+  }
+  assert.equal(existsSync(output), false);
+  const existing = writeChangelog({ items, output, gitCwd: cwd });
+  const checked = writeChangelog({ ...options, checkPending: true });
+  assert.equal(checked.changed, false);
+  assert.equal(checked.warnings, undefined);
+  assert.equal(createChangelog({ ...options, check: true }).markdown, existing.markdown);
+  const pass = runNodeFixture([...cli, "--check", "--fail-on-omitted"], cwd, fixtureEnvironment());
+  assert.equal(pass.status, 0, pass.stderr);
+  assert.equal(readFileSync(output, "utf8"), existing.markdown);
+});
+
 test("#471 warns when pinning a late close removes it from every changelog section", async (t) => {
   const { pmRoot, output, git, commit, run } = await fixture(t);
   const published = TITLE + HEADING + "\n\n- Ship the published fix (released-published-fix)\n";
@@ -138,13 +261,7 @@ test("#471 warns when pinning a late close removes it from every changelog secti
 });
 
 test("#471 reports omissions in installed pm JSON and TOON file receipts and exports", async (t) => {
-  const f = await fixture(t);
-  const published = TITLE + HEADING + "\n\n- Ship the published fix (released-published-fix)\n";
-  await close(f.pmRoot, "released-published-fix", "Ship the published fix", "2026-11-19T09:00:00Z", { release: RELEASE });
-  writeFileSync(f.output, published);
-  f.commit(CUT, true);
-  f.git("tag", "--no-sign", `v${RELEASE}`);
-  await close(f.pmRoot, "released-late-pin", "Ship the late fix", "2026-11-20T08:00:00Z", { release: `v${RELEASE}` });
+  const { f, published } = await fixtureWithOmittedClose(t);
   installBuiltExtension(f.pmRoot);
 
   const expected = /closed_item_omitted: .*released-late-pin.*2026\.11\.19.*published/u;
@@ -1268,6 +1385,12 @@ test("#476 review keeps selected overrides when JSON drift diagnostics compact",
   assert.equal(compact.details.warnings, undefined);
   assert.deepEqual(compact.details.published_section_overrides, error.details.published_section_overrides);
   await assertSource(39, false);
+  const strict = runNodeFixture([...argv, "--fail-on-omitted"], f.cwd, fixtureEnvironment());
+  assert.equal(strict.status, 1, strict.stdout || strict.stderr);
+  const refusal = JSON.parse(strict.stdout);
+  assert.equal(refusal.code, "closed_item_omitted");
+  assert.equal(refusal.warnings.length, 39);
+  assert.match(refusal.warnings.join("\n"), /released-overflow-35.*2026\.11\.17/u);
   assert.equal(readFileSync(f.output, "utf8"), SHORTENED);
 });
 

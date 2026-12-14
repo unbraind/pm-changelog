@@ -1,5 +1,6 @@
 export { RENDERING_VERSION, PREVIOUS_RENDERING_VERSION, assertRequestedRelease, MissingRequestedReleaseError, buildChangelogDocument, buildPmListArgs, createChangelog, createChangelogSummary, explainChangelogSelection, formatSummaryLine, generateChangelog, IncompleteListAllError, lintChangelogEntries, parseChangelogEntryFrom, mergeChangelog, parseDependencyCommit, parseListAllItemsJson, parsePmItemsJson, readPmItems, resolveGithubOwnerRepo, suggestSemver, writeChangelog, } from "./generator.js";
 export { PublishedSectionRelocationError } from "./published-relocations.js";
+export { ChangelogOmissionError } from "./omission-check.js";
 export { describeChangelogDrift, formatChangelogDrift } from "./check-diagnostics.js";
 export { assertReleaseTagHistory, MISSING_TAG_HISTORY_ERROR_CODE, MissingTagHistoryError, RELEASE_TAGS_STALE, StaleReleaseTagsError, resolveGenerationReleaseWindows, resolveReleaseContext, resolveReleaseTagWindowResolution, resolveReleaseTagWindows, } from "./release-context.js";
 export { resolveGitReleaseHistory, resolveGitReleaseMembership } from "./release-membership.js";

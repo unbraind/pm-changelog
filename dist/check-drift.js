@@ -573,7 +573,7 @@ function protectedPosixWord(arg) {
 function regenerationArguments(options) {
     const args = [];
     for (const [name, value] of Object.entries(options)) {
-        if (name === "check" || name === "check-pending" || name === "github-output" || name === "github-step-summary" || value === undefined || value === false)
+        if (name === "check" || name === "check-pending" || name === "fail-on-omitted" || name === "github-output" || name === "github-step-summary" || value === undefined || value === false)
             continue;
         if (value === true)
             args.push(`--${name}`);

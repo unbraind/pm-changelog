@@ -590,7 +590,7 @@ function protectedPosixWord(arg: string): string {
 function regenerationArguments(options: RegenerationOptions): string[] {
   const args: string[] = [];
   for (const [name, value] of Object.entries(options)) {
-    if (name === "check" || name === "check-pending" || name === "github-output" || name === "github-step-summary" || value === undefined || value === false) continue;
+    if (name === "check" || name === "check-pending" || name === "fail-on-omitted" || name === "github-output" || name === "github-step-summary" || value === undefined || value === false) continue;
     if (value === true) args.push(`--${name}`);
     else for (const entry of Array.isArray(value) ? value : [value]) args.push(`--${name}=${entry}`);
   }

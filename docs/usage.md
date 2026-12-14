@@ -734,7 +734,29 @@ Standalone `--json`, hosted JSON and TOON receipts, and the SDK writer
 also expose it in the optional `warnings` array. A failed hosted check
 includes the warnings in its structured error details when they fit and
 reports `closed_item_omitted_count` if the details need to be compacted.
-The warning leaves the changelog and the check's exit status unchanged.
+By default the warning leaves the changelog and the check's exit status unchanged.
+Add `--fail-on-omitted` to make that advisory fail a check.
+
+```sh
+pm-changelog --all-release-tags --check --fail-on-omitted
+pm changelog generate --all-release-tags --check --fail-on-omitted
+```
+
+The flag works with `--check`, `--check-pending`, and `--check-preview`.
+A failure reports `code: closed_item_omitted`, `exit_code: 1`, and the
+original `warnings` with each omitted item and its reason. The standalone
+CLI writes the failure receipt to stderr. The installed `pm` command
+renders it in the selected output format, including JSON and TOON. Checks
+leave the changelog file untouched.
+
+Use `{ check: true, failOnOmitted: true }` or
+`{ checkPending: true, failOnOmitted: true }` with SDK `writeChangelog`
+or `createChangelog`. Both throw `ChangelogOmissionError` with the same
+receipt. `createChangelog` and its Markdown wrapper `generateChangelog`
+check the projected publication without a file comparison. Using the option
+without a check, on an ordinary stdout projection, or on a report such as
+`--summary` fails with
+`fail_on_omitted_requires_check`.
 
 `completed_at` is the **authoritative** completion time (recorded by pm-cli ≥ 2026.7.29 separately
 from tracker close time); `closed_at`, `updated_at`, and `created_at` are **inferred fallbacks** used

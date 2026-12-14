@@ -69,6 +69,7 @@ interface CliOptions {
     check: boolean;
     checkPending: boolean;
     checkPreview: boolean;
+    failOnOmitted: boolean;
     checkDiff: boolean;
     explain: boolean;
     githubOutput: boolean;
@@ -220,6 +221,7 @@ export declare const cliTestSurface: {
     errorMessage: typeof errorMessage;
     loadItems: typeof loadItems;
     main: typeof main;
+    runWithOmissionDiagnostics: typeof runWithOmissionDiagnostics;
     normalizeArgs: typeof normalizeArgs;
     optionToken: typeof optionToken;
     parseArgs: typeof parseArgs;
@@ -249,6 +251,8 @@ export declare const cliTestSurface: {
  * @returns Whether this module was the direct entrypoint.
  */
 export declare function runCliEntry(argv?: readonly string[]): Promise<boolean>;
+/** Give each standalone launcher the same named refusal and exit status. */
+declare function runWithOmissionDiagnostics(args: string[]): Promise<void>;
 /** Convert an unknown CLI failure into a stable human-readable message. */
 declare function errorMessage(error: unknown): string;
 export {};

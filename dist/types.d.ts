@@ -409,15 +409,22 @@ export interface ReadPmItemsOptions {
      */
     includeBody?: boolean;
 }
-/** Generation options plus the destination and write mode. Setting `check`
- * turns the write into a comparison that reports drift without touching disk,
- * which is how CI gates a stale committed changelog. */
-export interface WriteChangelogOptions extends GenerateChangelogOptions {
-    output?: string;
-    mode?: ChangelogOutputMode;
+/** Read-only publication checks shared by the CLI and the SDK. */
+export interface ChangelogCheckOptions {
     check?: boolean;
     /** Strict read-only check including Unreleased and prepared release notes. */
     checkPending?: boolean;
+    /** Refuse a check that reports selected closed items missing from the publication. */
+    failOnOmitted?: boolean;
+}
+/** Generation options for a changelog projection with optional omission checking. */
+export type CreateChangelogOptions = GenerateChangelogOptions & ChangelogCheckOptions;
+/** Generation options plus the destination and write mode. Setting `check`
+ * turns the write into a comparison that reports drift without touching disk,
+ * which is how CI gates a stale committed changelog. */
+export interface WriteChangelogOptions extends CreateChangelogOptions {
+    output?: string;
+    mode?: ChangelogOutputMode;
     /** Validate the final Markdown before writing it or returning the plan. */
     validateMarkdown?: (markdown: string) => void;
 }
