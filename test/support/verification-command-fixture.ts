@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { appendFileSync, writeFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { childEnvironment } from "./child-environment.ts";
 
 switch (process.env.VERIFY_COMMAND_MODE) {
   case "output":
@@ -26,7 +27,7 @@ switch (process.env.VERIFY_COMMAND_MODE) {
   case "writer-root":
     // Exit and close the pipes while a member of the same process group can still write.
     spawn(process.execPath, [fileURLToPath(import.meta.url)], {
-      env: { ...process.env, VERIFY_COMMAND_MODE: "writer-descendant" }, stdio: "ignore",
+      env: childEnvironment({ ...process.env, VERIFY_COMMAND_MODE: "writer-descendant" }), stdio: "ignore",
     }).unref();
     await delay(350);
     break;

@@ -4,6 +4,7 @@ import fs, { appendFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { childEnvironment } from "./child-environment.ts";
 
 const parent = process.env.VERIFY_FAULT_PARENT!;
 const fault = process.env.VERIFY_FAULT_CASE!;
@@ -49,7 +50,10 @@ childProcess.spawn = ((command: string, args: string[], options: SpawnOptions) =
   /** Launch a fixed fixture program with the selected behavior and data in its environment. */
   function launch(mode: "output" | "exit-seven" | "bunx-refusal" | "writer" | "writer-root") {
     return spawn(process.execPath, [commandFixture], {
-      ...options, env: { ...(options.env ?? process.env), VERIFY_COMMAND_MODE: mode, VERIFY_COMMAND_EVENTS: events, VERIFY_COMMAND_OUTPUT: output },
+      ...options,
+      env: childEnvironment({
+        ...(options.env ?? process.env), VERIFY_COMMAND_MODE: mode, VERIFY_COMMAND_EVENTS: events, VERIFY_COMMAND_OUTPUT: output,
+      }),
     });
   }
   if (bunWatchdog && label === "npm") {

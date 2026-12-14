@@ -7,13 +7,13 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#498","github_author:unbraind"
 created_at: "2026-12-13T22:51:28Z"
-updated_at: "2026-12-14T03:04:51.712Z"
+updated_at: "2026-12-14T03:26:02.932Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #498. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #498. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #498. Required fields can be filled after triage.
-comments[9]{created_at,author,text}:
+comments[11]{created_at,author,text}:
   "2026-12-13T22:56:44.580Z",codex-agent,"Confirmed with an isolated child process: simulated EPERM from process-group termination replaced the elapsed-time and budget diagnostic. The real termination call removed the fixture child after restoring the native binding."
   "2026-12-14T01:57:07.576Z",codex-agent,"Reproduced on main using a bounded child and EPERM on the POSIX group SIGKILL. The rejection contained only the termination error, and the process was still alive at rejection. The deadline, overflow and signal paths need one settlement path that accounts for writer lifetime before releasing consumer scratch."
   "2026-12-14T02:03:55.962Z",codex-agent,"The shared watchdog now keeps the first failure, records each termination error, and waits for pipe closure plus process-group or Windows tree evidence. The npm/Bun consumers use shared teardown and retain scratch when writer exit cannot be confirmed. The outer packed runner and its consumer retain signal exit codes. A bounded EPERM fault also reproduced live transport and hidden stderr at the published remote-tag preflight. It is tracked separately in #502 and pmc-github-7ddbccc1c082-502."
@@ -23,6 +23,8 @@ comments[9]{created_at,author,text}:
   "2026-12-14T02:54:33.752Z",codex-agent,"Review round for PR #503. Both expected-refusal checks inspect a rejected command as if it were a completed refusal, which can replace watchdog cancellation and discard the writer-exit result. The two CodeQL alerts identify source construction in the controlled subprocess fixture. The review work is confined to the acceptance scripts and fixtures."
   "2026-12-14T02:58:28.979Z",codex-agent,"Review revert proof: both cancellation regressions failed before the fix because the fixture removed scratch with a live writer. Restoring only the original refusal matcher in a disposable copy failed the SIGTERM, SIGINT, and typed-refusal controls (3/3); restoring the guarded matcher passed 3/3. The linked targeted command passed 44/44 with zero skips. The two CodeQL findings map to alerts 18 and 19; the fixed subprocess program receives fixture parameters through its environment."
   "2026-12-14T03:04:48.748Z",codex-agent,"Review-round targeted gate passed 327/327 across 12 files with no skips. Build, source and test typechecks, lint, docstrings, duplication, and identity checks passed. Package allowlist and privacy scan each accepted 139 files with zero findings. Greptile PRRT_kwDOSfkApc7DmVtN is covered by the expected-refusal cancellation and typed failure controls. CodeQL PRRT_kwDOSfkApc7DmTZN and PRRT_kwDOSfkApc7DmTZR are covered by the fixed subprocess program. Exact-head CI and code scanning will run on the review commit."
+  "2026-12-14T03:25:02.371Z",codex-agent,"Pushed review head d2f0ac1bb6e56f82d46dc478b705e151f7cc3cf8 once. CodeQL analysis 2389657036 reported zero findings and PR instances 18 and 19 are fixed. Replied with the commit and resolved all three named threads. CI run https://github.com/unbraind/pm-changelog/actions/runs/49203003331 passed Windows but both Linux jobs failed only the subprocess telemetry structural test, 1732/1733 each. Reproduced the omission in the new fixture locally. A local correction applies the shared childEnvironment helper to both explicit subprocess environments. The one-push limit leaves that correction off the PR."
+  "2026-12-14T03:25:58.675Z",codex-agent,"Local telemetry correction passed the formerly failing structural check and the watchdog and teardown tests on Node 22 and 26, 47/47 each with zero skips. Source and test typechecks and lint passed. The review PR head stays d2f0ac1bb6e56f82d46dc478b705e151f7cc3cf8; no second push or workflow rerun was performed."
 files[9]:
   - path: scripts/accept-release-corrections.ts
     scope: project
@@ -43,8 +45,9 @@ files[9]:
     scope: project
   - path: test/verification-teardown.test.ts
     scope: project
-tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+tests[2]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   node --test --test-concurrency=2 test/acceptance-process.test.ts test/verification-teardown.test.ts,project,codex-agent,"2026-12-14T02:03:52.764Z",local_mutation,fix/watchdog-diagnostics-1214
+  node --test --test-concurrency=2 test/child-process.test.ts,project,codex-agent,"2026-12-14T03:24:57.482Z",local_mutation,fix/watchdog-diagnostics-1214
 docs[1]{path,scope,note}:
   docs/ci-tiers.md,project,Acceptance watchdog lifetime and diagnostics
 github_close_reason: ""
