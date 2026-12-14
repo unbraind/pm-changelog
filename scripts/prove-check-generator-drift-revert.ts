@@ -1,4 +1,4 @@
-import { withTeardown } from "../src/teardown.ts";
+import { withTeardown, withTeardownSync } from "../src/teardown.ts";
 import { stageDriftProofTracker } from "./proof-workspace.ts";
 import { installBuiltExtension } from "../test/support/installed-extension.ts";
 /** Prove issue 339 regressions reject behavioral reverts in an owned disposable package. */
@@ -186,7 +186,7 @@ async function runCases(scratch: string, only?: RegExp, controlPattern?: string)
   const original = readProofBaseline(scratch);
   console.log(JSON.stringify({ baseline: original.kind }));
   mutationCase("revert-main-diagnostics", "^real non-git tracker:", 2, (check) => {
-    try {
+    withTeardownSync(() => {
       let previousMain = proofFunctionText(original.source, "main");
       const start = previousMain.indexOf("    let driftMessage:");
       if (start !== -1) {
@@ -196,7 +196,7 @@ async function runCases(scratch: string, only?: RegExp, controlPattern?: string)
       }
       writeFileSync(cli, replaceProofTarget(fixedCli, { from: proofFunctionText(fixedCli, "main"), to: previousMain }, "revert-main-diagnostics"));
       check();
-    } finally { writeFileSync(cli, fixedCli); }
+    }, () => writeFileSync(cli, fixedCli));
   });
   const generator = join(scratch, "src/generator.ts"), fixedGenerator = readFileSync(generator, "utf8");
   const facets = (await listAllComplete({}, { pmRoot })).items.find((item) => item.id === "pmc-total-item-order")!.change_facets;
@@ -208,37 +208,37 @@ async function runCases(scratch: string, only?: RegExp, controlPattern?: string)
     assert.equal(result.status, 0, result.stdout + result.stderr);
   };
   mutationCase("remove-2026-11-7-upgrade-action", "^package tracker catalog", 1, (check) => {
-    try {
+    withTeardownSync(() => {
       setFacets([]);
       check();
-    } finally { setFacets(facets); }
+    }, () => setFacets(facets));
   });
   const catalog = (await listAllComplete({}, { pmRoot })).items;
   for (const id of ["pmc-contract-changes", "pmc-stable-itemless-check", "pmc-no-empty-unreleased-337"]) {
     const originalFacets = catalog.find((item) => item.id === id)!.change_facets;
     mutationCase(`remove-catalog-action-${id}`, "^every rendering-change item", 1, (check) => {
-      try {
+      withTeardownSync(() => {
         setFacets([], id);
         check();
-      } finally { setFacets(originalFacets, id); }
+      }, () => setFacets(originalFacets, id));
     });
   }
   for (const mutation of generatorDriftMutations) {
     mutationCase(mutation.name, mutation.pattern, mutation.failures ?? 1, (check) => {
       const path = join(scratch, mutation.path), fixed = readFileSync(path, "utf8");
-      try {
+      withTeardownSync(() => {
         writeFileSync(path, applyProofTarget(fixed, mutation, mutation.name));
         check();
-      } finally { writeFileSync(path, fixed); }
+      }, () => writeFileSync(path, fixed));
     }, mutation.test);
   }
   for (const mutation of generatorDriftDerivedMutations) {
     mutationCase(mutation.name, mutation.pattern, 1, (check) => {
       const path = join(scratch, mutation.path), fixed = readFileSync(path, "utf8");
-      try {
+      withTeardownSync(() => {
         writeFileSync(path, applyDriftSeam(fixed, mutation));
         check();
-      } finally { writeFileSync(path, fixed); }
+      }, () => writeFileSync(path, fixed));
     }, mutation.test);
   }
   mutationCase("remove-published-prepend-delivery", "^package published prepend cleanup", 1, (check) => {
@@ -251,17 +251,17 @@ async function runCases(scratch: string, only?: RegExp, controlPattern?: string)
       });
       assert.equal(result.status, 0, result.stdout + result.stderr);
     }
-    try {
+    withTeardownSync(() => {
       setRelease(undefined);
       check();
-    } finally { setRelease(release); }
+    }, () => setRelease(release));
   });
   for (const mutation of legacyContractMutations) {
     mutationCase(`restore-current-contract-${mutation.name}`, "^published legacy contract", 1, (check) => {
-      try {
+      withTeardownSync(() => {
         writeFileSync(generator, restoreCurrentContract(fixedGenerator, mutation));
         check();
-      } finally { writeFileSync(generator, fixedGenerator); }
+      }, () => writeFileSync(generator, fixedGenerator));
     });
   }
   proof.run("restored-controls", () => {

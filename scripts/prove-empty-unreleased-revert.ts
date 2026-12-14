@@ -1,6 +1,7 @@
 import { runEmptySectionProof, stageProofWorkspace, withProofDirectory } from "./proof-workspace.ts";
 /** Prove issue 337 regressions reject behavioral reverts in an owned disposable copy. */
 import assert from "node:assert/strict";
+import { withTeardownSync } from "../src/teardown.ts";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ProofRun } from "./proof-run.ts";
@@ -35,13 +36,13 @@ function main(): void {
     for (const name of mutationNames) {
       proof.run(name, () => {
         const mutation = emptyUnreleasedMutation(fixed, name);
-        try {
+        withTeardownSync(() => {
           const revertedStdout = assertEmptySectionRevert(file, fixed, mutation, run);
           assert.match(revertedStdout, /ERR_ASSERTION|AssertionError/);
           const failed = [...revertedStdout.matchAll(/^not ok \d+ - (.+)$/gm)].map((match) => match[1]);
           assert.equal(failed.length, mutation.failures);
           console.log(JSON.stringify({ mutation: mutation.name, fixed_pass: 9, reverted_fail: mutation.failures, failed_tests: failed }));
-        } finally { writeFileSync(file, fixed); }
+        }, () => writeFileSync(file, fixed));
       });
     }
     proof.run("restored-controls", () => {

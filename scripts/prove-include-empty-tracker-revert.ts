@@ -1,6 +1,7 @@
 import { runEmptySectionProof, stageProofWorkspace, withProofDirectory } from "./proof-workspace.ts";
 /** Prove native tracker publication tests reject the pre-337 empty-section rule. */
 import assert from "node:assert/strict";
+import { withTeardownSync } from "../src/teardown.ts";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { assertEmptySectionRevert, emptyUnreleasedMutation } from "./empty-unreleased-proof.ts";
@@ -27,14 +28,14 @@ function main(): void {
     assert.equal(baseline.status, 0, baseline.stdout + baseline.stderr);
     assert.match(baseline.stdout, /# pass 10\b/);
     const mutation = emptyUnreleasedMutation(fixed, "restore-empty-Unreleased-visibility");
-    try {
+    withTeardownSync(() => {
       const revertedStdout = assertEmptySectionRevert(file, fixed, mutation, run, 3);
       const failed = [...revertedStdout.matchAll(/^not ok \d+ - (.+)$/gm)].map((match) => match[1]);
       assert.equal(failed.length, 3);
       for (const name of failed) assert.match(name, /native tracker: (empty|dependency-only|item-bearing), include-empty=true/);
       assert.match(revertedStdout, /Drift classification: pending_only\. Only Unreleased differs\./);
       console.log(JSON.stringify({ mutation: mutation.name, fixed_pass: 10, reverted_pass: 7, reverted_fail: 3, failed_tests: failed }));
-    } finally { writeFileSync(file, fixed); }
+    }, () => writeFileSync(file, fixed));
     const restored = run();
     assert.equal(restored.status, 0, restored.stdout + restored.stderr);
     assert.match(restored.stdout, /# pass 10\b/);

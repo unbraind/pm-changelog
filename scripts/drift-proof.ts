@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { withTeardownSync } from "../src/teardown.ts";
 import type { SpawnSyncReturns } from "node:child_process";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -35,7 +36,7 @@ export function proveDriftMutation(
 
   const fixed = control("fixed");
   let detected = false;
-  try {
+  withTeardownSync(() => {
     withMutation(() => {
       const result = run();
       assert.equal(result.status, 1, result.stdout + result.stderr);
@@ -44,8 +45,8 @@ export function proveDriftMutation(
       detected = true;
     });
     assert.ok(detected, "Mutation was never tested");
-  } finally {
+  }, () => {
     assert.equal(control("restored"), fixed, "Restoration changed the selected pass count");
-  }
+  });
   return { fixed_pass: fixed, reverted_fail: expectedFailures, restored_pass: fixed };
 }

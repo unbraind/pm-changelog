@@ -1,5 +1,6 @@
 /** Reject stale packed code and redirected fixture commands using disposable copies. */
 import assert from "node:assert/strict";
+import { withTeardownSync } from "../src/teardown.ts";
 import { spawnSync } from "node:child_process";
 import { cpSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -40,13 +41,13 @@ function main(): void {
       };
       const fixed = run();
       assert.equal(fixed.status, 0, fixed.error?.message ?? fixed.stdout + fixed.stderr);
-      let restored_sha256: string;
-      try {
+      let restored_sha256!: string;
+      withTeardownSync(() => {
         writeFileSync(file, applyProofTarget(source, mutation, mutation.name));
         const reverted = run();
         assert.equal(reverted.status, 1, reverted.error?.message ?? reverted.stdout + reverted.stderr);
         assert.match(reverted.stdout + reverted.stderr, mutation.failure);
-      } finally { restored_sha256 = restoreProofSource(file, original); }
+      }, () => { restored_sha256 = restoreProofSource(file, original); });
       const restored = run();
       assert.equal(restored.status, 0, restored.error?.message ?? restored.stdout + restored.stderr);
       console.log(JSON.stringify({ mutation: mutation.name, fixed_pass: true, reverted_fail: true, restored_pass: true, restored_sha256 }));

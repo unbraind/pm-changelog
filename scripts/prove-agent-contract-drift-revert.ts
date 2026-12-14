@@ -1,5 +1,6 @@
 /** Prove the regression detects a behavioral revert in a disposable copy only. */
 import assert from "node:assert/strict";
+import { withTeardownSync } from "../src/teardown.ts";
 import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -120,11 +121,11 @@ function main(): void {
       const fixedRun = run();
       assert.equal(fixedRun.status, 0, fixedRunFailureSummary(fixedRun.stdout + fixedRun.stderr));
       assert.match(fixedRun.stdout, /# pass 1\b/);
-      let restored_sha256: string;
-      try {
+      let restored_sha256!: string;
+      withTeardownSync(() => {
         writeFileSync(path, source.replace(replayPattern, 'export function buildAgentContractDrift(options: AgentContractDriftOptions): AgentContractDriftReport {\n  return { schema_version: 1, from: options.from, to: options.to, complete: true, definitions: [], baseline: [], changes: [], unchanged: [], omissions: [] };\n}\n\n/** Certified'));
         const reverted = run(); assert.notEqual(reverted.status, 0); assert.match(reverted.stdout + reverted.stderr, /AssertionError|ERR_ASSERTION/);
-      } finally { restored_sha256 = restoreProofSource(path, original); }
+      }, () => { restored_sha256 = restoreProofSource(path, original); });
       const restoredRun = run();
       assert.equal(restoredRun.status, 0, fixedRunFailureSummary(restoredRun.stdout + restoredRun.stderr));
       assert.match(restoredRun.stdout, /# pass 1\b/);
@@ -141,13 +142,13 @@ function main(): void {
       const fixedResult = spawnSync(process.execPath, args, options);
       assert.equal(fixedResult.status, 0, fixedRunFailureSummary(fixedResult.stdout + fixedResult.stderr));
       assert.match(fixedResult.stdout, /tests [1-9]/);
-      let restored_sha256: string;
-      try {
+      let restored_sha256!: string;
+      withTeardownSync(() => {
         writeFileSync(path, revertedSource);
         const reverted = spawnSync(process.execPath, args, options);
         assert.notEqual(reverted.status, 0, `${mutant.name} must fail on behavioral revert`);
         assert.match(reverted.stdout + reverted.stderr, /AssertionError|ERR_ASSERTION/);
-      } finally { restored_sha256 = restoreProofSource(path, original); }
+      }, () => { restored_sha256 = restoreProofSource(path, original); });
       const restoredResult = spawnSync(process.execPath, args, options);
       assert.equal(restoredResult.status, 0, fixedRunFailureSummary(restoredResult.stdout + restoredResult.stderr));
       assert.match(restoredResult.stdout, /tests [1-9]/);

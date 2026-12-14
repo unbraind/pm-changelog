@@ -271,5 +271,9 @@ recorded second, and delivery under both the live and captured status registries
 Frozen checks load the release commit's tracker settings and schema documents;
 later role edits or status renames cannot reinterpret that snapshot. Unreadable
 captured settings or schema refuse attribution as `release_snapshot_unavailable`
-before any write when eligible items exist. Later, backdated-new, changed, or unproved
-items are logged and left unattributed for a subsequent release or Unreleased.
+before any write when eligible items exist. The reader attempts to remove its
+scratch directory after the materialization and reads finish. The snapshot
+refusal takes precedence if removal also fails. A removal failure after a
+successful read fails the release step before attribution writes. Later,
+backdated-new, changed, or unproved items are logged and left unattributed for
+a subsequent release or Unreleased.

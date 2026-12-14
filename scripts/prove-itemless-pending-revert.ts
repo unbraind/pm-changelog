@@ -1,5 +1,6 @@
 /** Prove stable itemless defaults and the extraction guard reject behavioral reverts in a disposable copy. */
 import assert from "node:assert/strict";
+import { withTeardownSync } from "../src/teardown.ts";
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -51,14 +52,15 @@ function main(): void {
       assert.match(fixed.stdout, new RegExp(`tests ${mutation.tests}\\b`));
       assert.match(fixed.stdout, new RegExp(`pass ${mutation.tests}\\b`));
       assert.match(fixed.stdout, /skipped 0\b/);
-      writeFileSync(file, applyProofTarget(source, mutation, mutation.name));
-      const reverted = run(mutation.pattern, testFile);
-      assert.equal(reverted.status, 1, reverted.stdout + reverted.stderr);
-      assert.match(reverted.stdout + reverted.stderr, mutation.path === "src/extension.ts" ? /MISSING_REQUESTED_RELEASE/ : /AssertionError|ERR_ASSERTION/);
-      assert.match(reverted.stdout, new RegExp(`fail ${mutation.failures}\\b`));
-      assert.match(reverted.stdout, new RegExp(`pass ${mutation.tests - mutation.failures}\\b`));
-      assert.match(reverted.stdout, /skipped 0\b/);
-      writeFileSync(file, original);
+      withTeardownSync(() => {
+        writeFileSync(file, applyProofTarget(source, mutation, mutation.name));
+        const reverted = run(mutation.pattern, testFile);
+        assert.equal(reverted.status, 1, reverted.stdout + reverted.stderr);
+        assert.match(reverted.stdout + reverted.stderr, mutation.path === "src/extension.ts" ? /MISSING_REQUESTED_RELEASE/ : /AssertionError|ERR_ASSERTION/);
+        assert.match(reverted.stdout, new RegExp(`fail ${mutation.failures}\\b`));
+        assert.match(reverted.stdout, new RegExp(`pass ${mutation.tests - mutation.failures}\\b`));
+        assert.match(reverted.stdout, /skipped 0\b/);
+      }, () => writeFileSync(file, original));
       const restored = run(mutation.pattern, testFile);
       assert.equal(restored.status, 0, restored.stdout + restored.stderr);
       assert.match(restored.stdout, new RegExp(`pass ${mutation.tests}\\b`));

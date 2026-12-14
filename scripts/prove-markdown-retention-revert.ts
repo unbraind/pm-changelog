@@ -1,5 +1,6 @@
 /** Prove each Markdown retention fix rejects its behavioral revert in an owned copy. */
 import assert from "node:assert/strict";
+import { withTeardownSync } from "../src/teardown.ts";
 import { spawnSync } from "node:child_process";
 import { cpSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -78,7 +79,7 @@ function main(): void {
     for (const mutation of markdownRetentionMutations) proof.run(mutation.name, () => {
       const file = join(scratch, mutation.path);
       const { source: fixed, original } = readProofSource(file);
-      try {
+      withTeardownSync(() => {
         writeFileSync(file, applyProofTarget(fixed, mutation, mutation.name));
         const reverted = run(mutation.performance);
         assert.equal(reverted.status, 1, reverted.stdout + reverted.stderr);
@@ -86,7 +87,7 @@ function main(): void {
         const failures = [...reverted.stdout.matchAll(/^not ok \d+ - (.+)$/gm)].map((match) => match[1]);
         assert.ok(failures.length > 0);
         console.log(JSON.stringify({ mutation: mutation.name, fixed_pass: mutation.performance ? 5 : 35, reverted_fail: failures.length, failed_tests: failures }));
-      } finally { writeFileSync(file, original); }
+      }, () => writeFileSync(file, original));
     });
     proof.finish();
     const restored = run();

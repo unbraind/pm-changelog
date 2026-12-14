@@ -2,8 +2,9 @@ import { releaseTrackerFixture, writeReleaseManifest } from "./support/release-t
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { childEnvironment } from "./support/child-environment.ts";
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
+import fs, { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+import { basename, join } from "node:path";
 import test from "node:test";
 import type { TestContext } from "node:test";
 import { listAllComplete, runCreate } from "@unbrained/pm-cli/sdk";
@@ -117,3 +118,56 @@ test("published snapshot with no main ref is unproved rather than inferred from 
   assert.equal(await resolveRenderingReleaseBoundary(f.cwd, f.pmRoot, "2.0.0", f.recovery, { state: "published", gitHead: f.published }, (reason) => { reasons.push(reason); }), undefined);
   assert.deepEqual(reasons, ["published_commit_not_reachable_from_main"]);
 });
+
+for (const [operationFails, cleanupFails] of [[true, true], [true, false], [false, true], [false, false]] as const) {
+  test(`release snapshot teardown with materialization failure ${operationFails} and removal failure ${cleanupFails}`, async (t) => {
+    const f = await publicationFixture(t);
+    const sibling = join(f.cwd, "sibling");
+    writeFileSync(sibling, "retain sibling bytes");
+    const cleanupError = Object.assign(new Error("snapshot removal denied"), { code: "EACCES" });
+    const events: string[] = [];
+    let owned: string | undefined;
+    const allocate = mkdtempSync, write = writeFileSync, remove = rmSync;
+    t.mock.method(fs, "mkdtempSync", (prefix: string) => {
+      if (basename(prefix) !== "pm-release-snapshot-") return allocate(prefix);
+      owned = allocate(join(f.cwd, "pm-release-snapshot-"));
+      return owned;
+    });
+    t.mock.method(fs, "writeFileSync", (...args: Parameters<typeof writeFileSync>) => {
+      if (owned && typeof args[0] === "string" && args[0].startsWith(owned)) {
+        const name = basename(args[0]);
+        events.push(name);
+        if (operationFails && name === "settings.json") throw new Error("snapshot materialization denied");
+      }
+      write(...args);
+    });
+    t.mock.method(fs, "rmSync", (...args: Parameters<typeof rmSync>) => {
+      assert.equal(args[0], owned);
+      events.push("remove");
+      if (cleanupFails) throw cleanupError;
+      remove(...args);
+    });
+    syncBuiltinESMExports();
+    const reasons: string[] = [];
+    try {
+      const result = resolveRenderingReleaseBoundary(f.cwd, f.pmRoot, "2.0.0", f.recovery, { state: "published", gitHead: f.published }, (reason) => { reasons.push(reason); });
+      if (operationFails) {
+        assert.equal(await result, undefined);
+        assert.deepEqual(reasons, ["release_snapshot_unavailable"]);
+        assert.deepEqual(events, ["settings.json", "remove"]);
+      } else {
+        if (cleanupFails) await assert.rejects(result, (error) => error === cleanupError);
+        else assert.ok((await result)?.items.has("release-between"));
+        assert.deepEqual(reasons, []);
+        assert.equal(events.at(0), "settings.json");
+        assert.deepEqual(events.slice(-2), ["snapshot.toon", "remove"]);
+      }
+      assert.equal(readFileSync(sibling, "utf8"), "retain sibling bytes");
+      assert.ok(owned);
+      assert.equal(fs.existsSync(owned), cleanupFails);
+    } finally {
+      t.mock.restoreAll();
+      syncBuiltinESMExports();
+    }
+  });
+}

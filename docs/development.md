@@ -138,7 +138,10 @@ Package verification, packed consumer acceptance and proof workspaces release on
 directories created by that invocation. A failed operation keeps its original
 diagnostic if removal also fails. A permanent removal failure after a
 successful operation fails the check. The Bun smoke attempts to remove both
-of its directories even when one removal fails.
+of its directories even when one removal fails. Mutation proofs wait for their
+child controls before restoring source, generated code, or tracker values.
+They attempt restoration after a failed control and keep the original diagnostic.
+A restoration failure after a successful control fails the proof.
 
 ## pm Project Management
 
