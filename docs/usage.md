@@ -215,7 +215,11 @@ titles, including `@`, when the diagnostic passes through PM. Structured
 hosted receipts carry the array in `details.regeneration_argv` when the host
 preserves each word. If the host would rewrite a word, the receipt carries
 `details.regeneration_argv_json`. Parse that string as JSON to recover the
-original array.
+original array. Both the verification fact and the structured string can
+include JSON whitespace and escapes for scoped Windows paths. JSON decoding
+preserves the original argv in either case. Credential screening checks the
+original spelling of each argument and each decoded quoted value before the
+receipt includes a replay. Duplicate JSON members are screened individually.
 On POSIX, copy the command into a POSIX shell. For stdin, rerun the
 original input pipe without `--check` or `--check-pending`, supplying the
 same input to the emitted argv. The default stderr diff displays the changed
