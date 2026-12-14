@@ -26,6 +26,10 @@
 - Run the release gates through the pinned pm-ops release-gate action ([pmc-github-db3225403a4b-465](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-db3225403a4b-465.toon))
 - An item whose release field names an already-released version is dropped from the changelog without a warning ([pmc-github-7ddbccc1c082-471](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-471.toon))
 
+### Dependencies
+
+- Bump the pm-toolchain group across 1 directory with 2 updates
+
 ## 2026.12.13 - 2026-12-13
 
 ### Fixed
