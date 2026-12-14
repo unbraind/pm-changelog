@@ -463,6 +463,53 @@ published block matches the selected bytes, the command prints a removal
 notice and reports `redundant: true`. Remove that entry in a reviewed change
 and verify that regeneration leaves the file unchanged.
 
+#### Relocate entries displaced by a restoration
+
+Use the object form of a published section override to reconcile the entries
+removed by restoring that section. The `relocateDisplacedEntries` map pairs
+each displaced top-level Markdown list item with the exact Git tag of the
+release that actually shipped it. Copy the full list item, including its
+marker, continued lines and links. Review the release tags to identify the
+destination. One tracker ID can appear in more than one historical completion.
+
+```json
+{
+  "pmChangelog": {
+    "publishedSectionOverrides": {
+      "2026.11.29": {
+        "tag": "v2026.11.29",
+        "relocateDisplacedEntries": {
+          "- Closed: Resolve the import error ([#42](https://github.com/example/project/issues/42))": "v2026.12.03"
+        }
+      }
+    }
+  }
+}
+```
+
+Generation compares the restored block with the newest eligible published
+copy. It appends each displaced entry, preserving its Markdown and reference
+definitions, under **Published corrections** in the reviewed destination. An
+identical entry already in that section is kept once. The destination must be
+a later first-parent release with its own usable published section. A missing
+mapping, missing tag, draft or merged side-branch target fails with
+`PUBLISHED_SECTION_RELOCATION_NO_TARGET`. Ambiguous or stale entry text, or
+conflicting Markdown definitions, fail with
+`PUBLISHED_SECTION_RELOCATION_CONFLICT`. These errors leave the file unchanged.
+
+For a read-only report, run the usual full-history generator with
+`--check-preview --json`. In the hosted command, use `pm --json changelog generate
+--all-release-tags --check-preview` with the project's usual options. The SDK
+returns the same plan from `writeChangelog({ ...options, check: true })` or
+`createChangelog({ ...options })` with Git release windows. The
+`published_section_overrides` wire field (`publishedSectionOverrides` in the
+SDK) adds `restoredHeading` and `displacedEntries` to each object-form override.
+Each entry records its original Markdown, target version, tag, heading and
+whether it was relocated or already present. A scoped export can show either
+side of the correction, with the destination still validated. Use the full
+history for the file update and its subsequent check. Once a later release
+publishes the fully corrected changelog, a redundant override can be removed.
+
 On the next regeneration, callers' committed changelogs drop any legacy empty
 `Unreleased` / `No changes.` block. Prepend mode also removes a pending heading
 whose body is blank or exactly `No changes.`, even if its release already exists

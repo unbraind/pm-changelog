@@ -301,11 +301,24 @@ export interface SemverSuggestion {
         other: number;
     };
 }
+/** Receipt for one original entry credited to its reviewed published release. */
+export type PublishedSectionRelocation = {
+    markdown: string;
+    targetVersion: string;
+    targetTag: string;
+    targetHeading: string;
+    action: "relocated" | "already_present";
+};
 /** A reviewed source for a released section. Redundant entries can be removed. */
 export type PublishedSectionOverride = {
     version: string;
     tag: string;
     redundant: boolean;
+    restoredHeading?: {
+        previous: string;
+        restored: string;
+    };
+    displacedEntries?: PublishedSectionRelocation[];
 };
 /** Present only when this render selected explicitly configured tag copies. */
 interface PublishedSectionSelection {

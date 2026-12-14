@@ -1,0 +1,44 @@
+id: pmc-github-7ddbccc1c082-513
+title: "Restore published release headings that later releases re-dated, and relocate the entries the widened windows absorbed"
+description: "GH issue #513: https://github.com/unbraind/pm-changelog/issues/513 · author @unbraind · created 2026-12-14T11:39:16Z · updated 2026-12-14T11:39:36Z"
+type: Issue
+pm_format_version: 4
+status: open
+priority: 2
+tags[2]: "gh:unbraind/pm-changelog#513","github_author:unbraind"
+created_at: "2026-12-14T11:39:16Z"
+updated_at: "2026-12-14T12:59:08.406Z"
+author: pm-github
+deferred_fields[3]{field,reason}:
+  acceptance_criteria,Imported from GitHub issue #513. Required fields can be filled after triage.
+  deadline,Imported from GitHub issue #513. Required fields can be filled after triage.
+  estimated_minutes,Imported from GitHub issue #513. Required fields can be filled after triage.
+comments[4]{created_at,author,text}:
+  "2026-12-14T11:59:16.837Z",codex-agent,"Reproduced on a read-only copy of pm-web main f93cc97. A plain 2026.11.29 -> v2026.11.29 override restores the heading and drops the #369 close bullet while warning about its current 2026.12.12 tracker assignment. The original November 30 closure was open in v2026.11.29 and first published in v2026.12.03. The December 11 re-closure is a different occurrence. Design: object-form overrides opt into an explicit exact Markdown-entry to tag map. Compare the selected and newest published copies, keep existing identical target entries, and refuse with PUBLISHED_SECTION_RELOCATION_* when a displacement has no eligible published target. Share the planner for export, preview, check and write."
+  "2026-12-14T12:11:59.017Z",codex-agent,"The copied pm-web main f93cc97 restored 2026-11-29 and moved the original #369 bullet verbatim to v2026.12.03. Packed npm/Node and Bun consumers produced byte-identical read-only receipts. The npm write matched the preview and Bun strict check reported unchanged. Fleet rollout for the verified pm-web, pm-beads and pm-changelog headings is tracked separately in #514."
+  "2026-12-14T12:19:14.446Z",codex-agent,"Behavioral revert proofs in a disposable copy: disabling heading restoration, entry append, the dry-run receipt, already-present detection, the missing-map guard, the published-target guard, first-parent eligibility, or final Markdown link validation each failed its focused assertion (8 reverts, 8 failures). The restored pinned pm linked command passed 24/24 regressions, zero skips."
+  "2026-12-14T12:59:04.939Z",codex-agent,"Local gates passed: typecheck, test build, lint, docstring gate (499 declarations), duplication (0 lines), package content scan (147 files, zero findings), and 69 targeted files (1573/1573 tests passed, zero failures, 0 skips). The full npm/Bun release gates and coverage remain with CI at unchanged thresholds. Follow-up pmc-github-7ddbccc1c082-514 tracks the published fleet corrections."
+files[7]{path,scope}:
+  src/cli.ts,project
+  src/extension.ts,project
+  src/generator.ts,project
+  src/index.ts,project
+  src/published-relocations.ts,project
+  src/types.ts,project
+  test/released-rendering.test.ts,project
+tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-concurrency=2 --test-name-pattern=#513 test/released-rendering.test.ts,project,codex-agent,"2026-12-14T12:11:56.485Z",local_mutation,feat/relocate-displaced-entries-1214
+docs[2]{path,scope}:
+  docs/usage.md,project
+  README.md,project
+github_close_reason: ""
+github_closed_at: ""
+github_created_at: "2026-12-14T11:39:16Z"
+github_link_only: false
+github_number: 513
+github_release: ""
+github_state: open
+github_state_reason: unspecified
+github_updated_at: "2026-12-14T11:39:36Z"
+github_url: "https://github.com/unbraind/pm-changelog/issues/513"
+body: "## Fleet scan (2026-12-14)\n\n**Main against the newest tag.** Every fleet repository's `main` CHANGELOG.md was compared, section by section, with its newest release tag. It drops nothing: the only differences are three pending restorations, which add links (#476). Every repository PR or issue link ever published in a tag is either in the newest tag or back on `main`.\n\n**Published headings with a later date.** For the last 40 release tags of each repository, the heading of each release's own section was compared with `main`. About **50 published release headings in 25 repositories** now carry a later date than their own tag shipped with. All fall in the window from 2026-11-14 to 2026-12-04:\n\npm-ado 2026.11.29 (→ 12-02), pm-beads 2026.11.29, pm-brief 2026.9.11 and 2026.11.29, pm-case 2026.12.3, pm-changelog 2026.11.24, pm-context 2026.11.16 and 2026.11.30, pm-csv 2026.11.16 and 2026.12.1, pm-evidence ×4, pm-gantt-chart ×2, pm-github ×2, pm-graph ×2, pm-http ×4, pm-jev ×4, pm-jira ×2, pm-linear ×2, pm-memory 2026.11.14 (→ 11-18), pm-ops ×2, pm-rl ×3, pm-slack, pm-slack-standup ×2, pm-starter, pm-swarm ×2, pm-todos ×3, pm-ts-starter ×2, pm-web 2026.11.15 (→ 11-20) and 2026.11.29.\n\nThese are published state, not pending drift. Later tags republished the shifted copies, so today's generator correctly keeps them as the newest published sections. unbraind/pm-web#386 is one instance: the shifted 2026.11.29 section also credits the closure of pm-web#369, which shipped after v2026.11.29. unbraind/pm-beads#258 (closed) was another.\n\n## Why a plain override is not enough\n\n`publishedSectionOverrides` (2026.12.14) can return each section to its own tag, which restores the heading and the original entries. But closures credited into the widened window would then appear in no section: the following releases also keep their published sections, so `closed_item_omitted` fires and the entries leave the changelog. That is arguably worse than a wrong date.\n\n## Proposal\n\nSupport relocating an entry as part of a declared correction. When an override restores a section, its displaced entries are credited to the release that actually shipped them, as a correction to that later published section. This is the same model #472/#473 use for corrections that later releases publish. Alternatively, an explicit per-entry map. Either needs:\n- a dry-run report per repository listing restored headings, displaced entries and target sections, so the fleet can be fixed in one reviewed batch;\n- refusal when a displaced entry has no eligible target release;\n- the existing first-parent tag eligibility rules.\n\nUntil this exists, the 50 shifted headings stay as published; none loses an entry."
