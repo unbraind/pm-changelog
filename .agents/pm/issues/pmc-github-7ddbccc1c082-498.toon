@@ -3,16 +3,21 @@ title: Preserve watchdog diagnostics when acceptance subprocess termination fail
 description: "GH issue #498: https://github.com/unbraind/pm-changelog/issues/498 · author @unbraind · created 2026-12-13T22:51:28Z · updated 2026-12-13T22:51:43Z"
 type: Issue
 pm_format_version: 4
-status: open
+status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#498","github_author:unbraind"
 created_at: "2026-12-13T22:51:28Z"
-updated_at: "2026-12-14T03:26:02.932Z"
+updated_at: "2026-12-14T03:49:46.775Z"
+closed_at: "2026-12-14T03:49:46.754Z"
+completed_at: "2026-12-14T03:49:46.754Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #498. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #498. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #498. Required fields can be filled after triage.
+resolution: Implemented and merged in #503 (58c7696).
+expected_result: The change described by this item is on main.
+actual_result: "Merged in #503 as 58c7696; checks successful at head 6836e4b: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
 comments[11]{created_at,author,text}:
   "2026-12-13T22:56:44.580Z",codex-agent,"Confirmed with an isolated child process: simulated EPERM from process-group termination replaced the elapsed-time and budget diagnostic. The real termination call removed the fixture child after restoring the native binding."
   "2026-12-14T01:57:07.576Z",codex-agent,"Reproduced on main using a bounded child and EPERM on the POSIX group SIGKILL. The rejection contained only the termination error, and the process was still alive at rejection. The deadline, overflow and signal paths need one settlement path that accounts for writer lifetime before releasing consumer scratch."
@@ -50,6 +55,7 @@ tests[2]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   node --test --test-concurrency=2 test/child-process.test.ts,project,codex-agent,"2026-12-14T03:24:57.482Z",local_mutation,fix/watchdog-diagnostics-1214
 docs[1]{path,scope,note}:
   docs/ci-tiers.md,project,Acceptance watchdog lifetime and diagnostics
+close_reason: "Delivered by #503 \"Preserve acceptance watchdog diagnostics through termination\" (merged as 58c7696). Checks successful at the PR head 6836e4b: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
 github_close_reason: ""
 github_closed_at: ""
 github_created_at: "2026-12-13T22:51:28Z"
