@@ -1,18 +1,23 @@
 id: pmc-github-7ddbccc1c082-513
-title: "Restore published release headings that later releases re-dated, and relocate the entries the widened windows absorbed"
+title: Relocate entries displaced by a published section restoration through a reviewed override map
 description: "GH issue #513: https://github.com/unbraind/pm-changelog/issues/513 · author @unbraind · created 2026-12-14T11:39:16Z · updated 2026-12-14T11:39:36Z"
 type: Issue
 pm_format_version: 4
-status: open
+status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#513","github_author:unbraind"
 created_at: "2026-12-14T11:39:16Z"
-updated_at: "2026-12-14T16:06:19.941Z"
+updated_at: "2026-12-14T16:34:28.859Z"
+closed_at: "2026-12-14T16:34:28.836Z"
+completed_at: "2026-12-14T16:34:28.836Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #513. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #513. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #513. Required fields can be filled after triage.
+resolution: Implemented and merged in #515 (87f5bdf).
+expected_result: The change described by this item is on main.
+actual_result: "Merged in #515 as 87f5bdf; checks successful at head 75c3ea5: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
 comments[16]{created_at,author,text}:
   "2026-12-14T11:59:16.837Z",codex-agent,"Reproduced on a read-only copy of pm-web main f93cc97. A plain 2026.11.29 -> v2026.11.29 override restores the heading and drops the #369 close bullet while warning about its current 2026.12.12 tracker assignment. The original November 30 closure was open in v2026.11.29 and first published in v2026.12.03. The December 11 re-closure is a different occurrence. Design: object-form overrides opt into an explicit exact Markdown-entry to tag map. Compare the selected and newest published copies, keep existing identical target entries, and refuse with PUBLISHED_SECTION_RELOCATION_* when a displacement has no eligible published target. Share the planner for export, preview, check and write."
   "2026-12-14T12:11:59.017Z",codex-agent,"The copied pm-web main f93cc97 restored 2026-11-29 and moved the original #369 bullet verbatim to v2026.12.03. Packed npm/Node and Bun consumers produced byte-identical read-only receipts. The npm write matched the preview and Bun strict check reported unchanged. Fleet rollout for the verified pm-web, pm-beads and pm-changelog headings is tracked separately in #514."
@@ -46,6 +51,7 @@ tests[3]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
 docs[2]{path,scope}:
   docs/usage.md,project
   README.md,project
+close_reason: "Delivered by #515 \"Relocate entries displaced by published section overrides\" (merged as 87f5bdf). Checks successful at the PR head 75c3ea5: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
 github_close_reason: ""
 github_closed_at: ""
 github_created_at: "2026-12-14T11:39:16Z"
