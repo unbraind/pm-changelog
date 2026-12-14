@@ -357,9 +357,12 @@ refs against the configured `--remote` (default `origin`). A release tag adverti
 but missing locally, or a same-named tag that points at a different commit, causes
 a `release_tags_stale` refusal. Local-only tags are accepted. Recover with `git fetch --tags --force origin`, or replace
 `origin` with the selected remote. Verification never fetches. If the remote is
-missing or cannot be read within five seconds, the command warns once and uses
-local tags. An unreadable local listing also warns instead of claiming a
-mismatch. A reachable remote with no release tags is valid.
+missing, exceeds the five-second verification deadline, or returns more than
+1 MiB of tag data, the command warns once on stderr and uses local tags. The
+warning includes the deadline or output limit and any transport shutdown
+failure or unconfirmed exit. Git stderr and remote configuration stay private.
+An unreadable local listing also warns instead of claiming a mismatch. A
+reachable remote with no release tags is valid.
 
 Use `--no-verify-remote-release-tags` for an intentional local-only run, such as
 an isolated packaging checkout with complete local tag history. The flag skips
