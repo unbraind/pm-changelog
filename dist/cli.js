@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { PublishedSectionRelocationError } from "./published-relocations.js";
 import { stringifyUnicodeOutput, UnicodeOutputError } from "./output-unicode.js";
 import { appendFileSync, existsSync, readFileSync, realpathSync } from "node:fs";
 import { basename, resolve } from "node:path";
@@ -1294,7 +1295,7 @@ function errorMessage(error) {
                 code: error.code, message: error.message, remedy: error.remedy, version: error.version,
                 selection_report: { filters: error.report.filters, stage_counts: error.report.stage_counts, excluded_counts: error.report.excluded_counts },
             } });
-    if (error instanceof InvalidSectionOverrideError || error instanceof MissingChangelogHistoryError || error instanceof StaleReleaseTagsError || error instanceof UnicodeOutputError || error instanceof AgentContractDriftError || error instanceof ReleaseCorrectionError || error instanceof ReleaseMilestoneError || error instanceof AudienceContractError || error instanceof ConsumerUpgradeError)
+    if (error instanceof InvalidSectionOverrideError || error instanceof PublishedSectionRelocationError || error instanceof MissingChangelogHistoryError || error instanceof StaleReleaseTagsError || error instanceof UnicodeOutputError || error instanceof AgentContractDriftError || error instanceof ReleaseCorrectionError || error instanceof ReleaseMilestoneError || error instanceof AudienceContractError || error instanceof ConsumerUpgradeError)
         return stringifyUnicodeOutput({ error: { code: error.code, message: error.message, remedy: error.remedy } });
     return error instanceof Error ? error.message : String(error);
 }

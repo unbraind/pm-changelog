@@ -165,6 +165,9 @@ note bodies when no tag is available.
 If a later release published a shortened section, the repository can
 [restore a specific published copy](docs/usage.md#restore-a-correction-lost-in-a-later-publication)
 with `pmChangelog.publishedSectionOverrides` in its root `package.json`.
+An [object-form override](docs/usage.md#relocate-entries-displaced-by-a-restoration)
+can also move displaced entries to the published releases that shipped them
+and report the changes before writing.
 Checks report when the newest published copy makes an override redundant.
 An override that conflicts with another emitted release's Markdown reference
 destination fails before output.

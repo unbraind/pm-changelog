@@ -1,3 +1,4 @@
+import { PublishedSectionRelocationError } from "./published-relocations.ts";
 import { stringifyUnicodeOutput } from "./output-unicode.ts";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -901,7 +902,7 @@ function withTagHistoryDiagnostics<T>(resolve: () => T): T {
     if (error instanceof StaleReleaseTagsError) {
       throw new PmCliError(`${error.message} Run ${error.remedy} and retry.`, EXIT_CODE.GENERIC_FAILURE, { code: error.code, required: error.remedy });
     }
-    if (error instanceof InvalidSectionOverrideError || error instanceof MissingChangelogHistoryError) {
+    if (error instanceof InvalidSectionOverrideError || error instanceof PublishedSectionRelocationError || error instanceof MissingChangelogHistoryError) {
       throw new PmCliError(error.message, EXIT_CODE.GENERIC_FAILURE, { code: error.code, required: error.remedy });
     }
     if (error instanceof MissingTagHistoryError) {

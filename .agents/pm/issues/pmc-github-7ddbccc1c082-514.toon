@@ -1,0 +1,27 @@
+id: pmc-github-7ddbccc1c082-514
+title: Apply reviewed published heading and entry corrections across affected changelogs
+description: "GH issue #514: https://github.com/unbraind/pm-changelog/issues/514 · author @unbraind · created 2026-12-14T12:07:30Z · updated 2026-12-14T12:07:30Z"
+type: Issue
+pm_format_version: 4
+status: open
+priority: 2
+tags[2]: "gh:unbraind/pm-changelog#514","github_author:unbraind"
+created_at: "2026-12-14T12:07:30Z"
+updated_at: "2026-12-14T12:08:05.559Z"
+author: pm-github
+deferred_fields[4]{field,reason}:
+  acceptance_criteria,Imported from GitHub issue #514. Required fields can be filled after triage.
+  assignee,Imported from GitHub issue #514. Required fields can be filled after triage.
+  deadline,Imported from GitHub issue #514. Required fields can be filled after triage.
+  estimated_minutes,Imported from GitHub issue #514. Required fields can be filled after triage.
+github_close_reason: ""
+github_closed_at: ""
+github_created_at: "2026-12-14T12:07:30Z"
+github_link_only: false
+github_number: 514
+github_release: ""
+github_state: open
+github_state_reason: unspecified
+github_updated_at: "2026-12-14T12:07:30Z"
+github_url: "https://github.com/unbraind/pm-changelog/issues/514"
+body: "After the generator correction in #513 ships, review the affected published headings in consumer repositories and apply explicit relocation maps where the original release evidence supports a correction.\n\nVerified from the tagged changelogs:\n\n| Repository | Original heading | Shifted heading |\n| --- | --- | --- |\n| unbraind/pm-web | 2026.11.29 on 2026-11-29 | 2026.11.29 on 2026-11-30 |\n| unbraind/pm-beads | 2026.11.29 on 2026-11-29 | 2026.11.29 on 2026-11-30 |\n| unbraind/pm-changelog | 2026.11.24 on 2026-11-24 | 2026.11.24 on 2026-11-25 |\n\nunbraind/pm-web#386 tracks one downstream instance. For its old #369 close bullet, the original closure was open in v2026.11.29 and first published in v2026.12.03. A later closure has its own v2026.12.12 tracker assignment. The copy-only test for #513 exercised the original published bullet.\n\nUse the generator's read-only report to review each declared restoration and destination. Compare generated sections and reference occurrences against the original tag and current main, run the downstream changelog check, and verify that repeat regeneration is stable. Review the other repositories reported in #513 against current tags before proposing edits."

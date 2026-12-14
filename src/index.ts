@@ -22,6 +22,7 @@ export {
   suggestSemver,
   writeChangelog,
 } from "./generator.ts";
+export { PublishedSectionRelocationError } from "./published-relocations.ts";
 export { describeChangelogDrift, formatChangelogDrift } from "./check-diagnostics.ts";
 export {
   assertReleaseTagHistory,
@@ -69,6 +70,8 @@ export type {
   MergeChangelogResult,
   PmItem,
   PmItemStatus,
+  PublishedSectionOverride,
+  PublishedSectionRelocation,
   ReadPmItemsOptions,
   SemverBump,
   SemverSuggestion,
