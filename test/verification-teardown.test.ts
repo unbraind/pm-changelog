@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -88,4 +88,48 @@ test("validate-release-corrections preserves copy failure when scratch removal f
   const result = verifyFault(t, "validate-release-corrections", "proof", [root]);
   assert.match(result.stderr, /proof staging denied/);
   assert.deepEqual(result.events, ["stage inputs", "remove pm-correction-public-"]);
+});
+
+for (const [command, fault, status, prefixes] of [
+  ["bun-packed-smoke", "watchdog-exits", 1, ["pm-bunx-smoke-", "pm-bun-smoke-"]],
+  ["accept-release-corrections", "watchdog-exits", 1, ["pm-correction-pack-"]],
+  ["bun-packed-smoke", "watchdog-live", 1, ["pm-bunx-smoke-", "pm-bun-smoke-"]],
+  ["bun-packed-smoke", "watchdog-SIGTERM", 143, ["pm-bunx-smoke-", "pm-bun-smoke-"]],
+  ["bun-packed-smoke", "watchdog-SIGINT", 130, ["pm-bunx-smoke-", "pm-bun-smoke-"]],
+] as const) test(`${command} waits for writers on ${fault} before releasing owned scratch`, {
+  skip: process.platform === "win32", timeout: 10_000,
+}, t => {
+  const parent = mkdtempSync(join(tmpdir(), "pm-watchdog-teardown-test-"));
+  const journal = join(parent, "events");
+  const pidFile = join(parent, "writer-pid");
+  t.after(() => {
+    if (existsSync(pidFile)) {
+      const pid = Number(readFileSync(pidFile, "utf8"));
+      if (Number.isSafeInteger(pid) && pid > 0) {
+        try { process.kill(-pid, "SIGKILL"); }
+        catch (error) { if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error; }
+      }
+    }
+    rmSync(parent, { recursive: true, force: true });
+  });
+  const signal = fault.startsWith("watchdog-SIG") ? fault.slice("watchdog-".length) : undefined;
+  const result = spawnSync(process.execPath, ["--import", "./test/support/verification-teardown-faults.ts", `scripts/${command}.ts`], {
+    cwd: repository, encoding: "utf8", timeout: 5_000,
+    env: childEnvironment({ ...process.env, VERIFY_FAULT_PARENT: parent, VERIFY_FAULT_CASE: fault, PM_TEST_TIME_SCALE: signal ? "1" : "0.0007" }),
+  });
+  assert.ifError(result.error);
+  assert.match(result.stderr, signal ? new RegExp(`cancelled by ${signal}`) : /timed out after \d+ ms \(budget \d+ ms\)/);
+  assert.match(result.stderr, /Termination failed.*controlled EPERM/);
+  assert.equal(result.status, status, result.stderr);
+  assert.equal(result.stdout, "");
+  const events = readFileSync(journal, "utf8").trim().split("\n");
+  const commands = command === "bun-packed-smoke" ? ["run npm", "run add"] : ["run npm"];
+  if (fault === "watchdog-live") {
+    assert.match(result.stderr, /Writer exit could not be confirmed/);
+    assert.deepEqual(events, commands);
+    for (const prefix of prefixes) assert.ok(readdirSync(parent).some(entry => entry.startsWith(prefix)), prefix);
+  } else {
+    assert.deepEqual(events, [...commands, "writer finished", ...prefixes.map(prefix => `remove ${prefix}`)]);
+    for (const prefix of prefixes) assert.ok(!readdirSync(parent).some(entry => entry.startsWith(prefix)), prefix);
+  }
 });

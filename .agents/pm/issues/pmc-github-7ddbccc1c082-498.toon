@@ -7,18 +7,32 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#498","github_author:unbraind"
 created_at: "2026-12-13T22:51:28Z"
-updated_at: "2026-12-13T22:56:44.604Z"
+updated_at: "2026-12-14T02:27:55.994Z"
 author: pm-github
-deferred_fields[4]{field,reason}:
+deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #498. Required fields can be filled after triage.
-  assignee,Imported from GitHub issue #498. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #498. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #498. Required fields can be filled after triage.
-comments[1]{created_at,author,text}:
+comments[6]{created_at,author,text}:
   "2026-12-13T22:56:44.580Z",codex-agent,"Confirmed with an isolated child process: simulated EPERM from process-group termination replaced the elapsed-time and budget diagnostic. The real termination call removed the fixture child after restoring the native binding."
-files[2]{path,scope}:
+  "2026-12-14T01:57:07.576Z",codex-agent,"Reproduced on main using a bounded child and EPERM on the POSIX group SIGKILL. The rejection contained only the termination error, and the process was still alive at rejection. The deadline, overflow and signal paths need one settlement path that accounts for writer lifetime before releasing consumer scratch."
+  "2026-12-14T02:03:55.962Z",codex-agent,"The shared watchdog now keeps the first failure, records each termination error, and waits for pipe closure plus process-group or Windows tree evidence. The npm/Bun consumers use shared teardown and retain scratch when writer exit cannot be confirmed. The outer packed runner and its consumer retain signal exit codes. A bounded EPERM fault also reproduced live transport and hidden stderr at the published remote-tag preflight. It is tracked separately in #502 and pmc-github-7ddbccc1c082-502."
+  "2026-12-14T02:04:41.076Z",codex-agent,"Revert proof in a disposable copy with tests and consumer wiring retained: restoring only the original runCommand failed all 9 selected regressions. Skipping the writer-exit wait failed both releasable-scratch assertions. Treating closed pipes as POSIX group exit or always removing scratch each failed the live-grandchild assertion independently. Restoring the fixed runner and teardown passed all 9 with no skips."
+  "2026-12-14T02:13:54.426Z",codex-agent,"Final focused and pinned PM linked checks passed 41/41, zero skips. The nested supervisor now forwards writer-exit evidence and termination details over IPC so the outer watchdog preserves its own diagnostic and reports the inner termination failure. The Bun failpoints now reach Bun after a successful pack. Final disposable revert with consumer wiring retained: original runCommand failed all 10 selected assertions, skipping the writer wait failed 2, and assuming pipe closure proved tree exit, removing scratch on unknown exit, discarding the nested diagnostic, and skipping nested output-limit grace each failed 1. Restored code passed all 10."
+  "2026-12-14T02:27:52.521Z",codex-agent,"Local gates passed on the final implementation: Node 26 targeted test run 337/337 across 14 files and Node 22 watchdog and teardown tests 41/41, both with zero skips. Build, source and test typechecks, lint, docstrings (458 declarations), duplication (0 clone pairs), and isolated CI-baseline tracker health passed. The packed Bun project install and bunx passed with direct Bun CLI and SDK checks 2/2. Package allowlist and content scan checked 139 files each with no findings. Changelog regeneration and checking passed after fetching tags, and the unchanged restoration proof accounted for all 310 references across 143 releases. The configured coverage and release gates are CI evidence."
+files[8]{path,scope}:
+  scripts/accept-release-corrections.ts,project
   scripts/acceptance-process.ts,project
+  scripts/bun-packed-smoke.ts,project
+  scripts/run-packed-acceptance.ts,project
   test/acceptance-process.test.ts,project
+  test/fixtures/sleeping-process-tree.ts,project
+  test/support/verification-teardown-faults.ts,project
+  test/verification-teardown.test.ts,project
+tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-concurrency=2 test/acceptance-process.test.ts test/verification-teardown.test.ts,project,codex-agent,"2026-12-14T02:03:52.764Z",local_mutation,fix/watchdog-diagnostics-1214
+docs[1]{path,scope,note}:
+  docs/ci-tiers.md,project,Acceptance watchdog lifetime and diagnostics
 github_close_reason: ""
 github_closed_at: ""
 github_created_at: "2026-12-13T22:51:28Z"

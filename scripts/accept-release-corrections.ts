@@ -1,7 +1,6 @@
-import { withTeardown } from "../src/teardown.ts";
 import { createLegacyClaimFixture, initTrackerFixture, createFacetFixture, declareFixtureStatuses } from "../test/support/tracker-fixture.ts";
 import { packProofArgs, proofPackFiles } from "./packed-proof-fixture.ts";
-import { runCommand, scaledBudget } from "./acceptance-process.ts";
+import { reportAcceptanceCancellation, runCommand, withAcceptanceTeardown, scaledBudget } from "./acceptance-process.ts";
 /** Exercise the packed correction feature through real npm/Bun installation and launcher modes. */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -14,7 +13,7 @@ import { readConsumerUpgrades, readAgentContractDrift, readAudienceContracts, no
 import type { ChangelogDocument, ChangelogSummaryEntry, ChangelogSelectionReport, SemverSuggestion, ReleaseMilestone } from "../src/index.ts";
 
 const scratch = mkdtempSync(join(tmpdir(), "pm-correction-pack-"));
-await withTeardown(async () => {
+await withAcceptanceTeardown(async () => {
   const repository = resolve(import.meta.dirname, "..");
   const pinned = (JSON.parse(readFileSync(join(repository, "package.json"), "utf8")) as { devDependencies: Record<string, string> }).devDependencies["@unbrained/pm-cli"];
   const childEnv = { PATH: process.env.PATH, HOME: process.env.HOME, NPM_CONFIG_PREFER_OFFLINE: "true", NPM_CONFIG_AUDIT: "false", NPM_CONFIG_FUND: "false", NPM_CONFIG_USERCONFIG: devNull, npm_config_userconfig: devNull, DO_NOT_TRACK: "1", GIT_CEILING_DIRECTORIES: dirname(scratch), BUN_INSTALL: join(scratch, "bun-global"), BUN_INSTALL_CACHE_DIR: join(scratch, "bun-cache") };
@@ -362,4 +361,4 @@ await withTeardown(async () => {
   assert.equal((await readReleaseCorrectionView(root, "legacy-v2", "old-claim")).chain.length, 1);
   assert.equal((await readReleaseCorrectionView(lifecycleRoot, "v2", "later-repair")).chain.length, 8);
   console.log(JSON.stringify({ installation_modes: 6, drift_checks: 32, release_scope_checks: 16, heading_forms: 3, heading_sdk_checks: 8, unicode_sdk_checks: 6, unicode_launcher_checks: 56, orphan_sdk_checks: 4, orphan_launcher_checks: 40, calendar_launcher_checks: 40, aggregate_evidence_ids: 100032, launcher_paths: paths, checks, archive_sha512: archiveSha512, lifecycle_checks: 88, later_corrections: (await readReleaseCorrectionView(lifecycleRoot, "v2", "later-repair")).chain.length, wrong_release_checks: 96, corrections: (await readReleaseCorrectionView(root, "v1", "accept-claim")).chain.length, legacy_corrections: (await readReleaseCorrectionView(root, "legacy-v2", "old-claim")).chain.length, registry_drift: true, closure_role_checks: 56, non_git: true }));
-}, () => rmSync(scratch, { recursive: true, force: true }));
+}, () => rmSync(scratch, { recursive: true, force: true })).catch(reportAcceptanceCancellation);
