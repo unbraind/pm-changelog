@@ -90,27 +90,55 @@ jobs:
           # Keep receipt review as a local pre-push step; pm-cli#921 and pm-cli#922 track
           # the missing durable proof.
           #
-          # pm-cli 2026.8.11 correctly detects 32 immutable role="1" events written
-          # before its Claude role resolver was repaired, but it has no disposition
-          # path yet and classifies that known legacy aggregate as blocking. Keep an
-          # exact fail-closed baseline here: a changed count, a different provenance
-          # finding, or any other non-advisory warning still fails this gate.
+          # The pinned CLI reports the provenance sample in full JSON and omits
+          # aggregate provenance warnings when it reaches the byte or event cap.
+          # Require the exact legacy warning on complete scans. On truncated
+          # scans, allow its omission while still rejecting any blocking finding
+          # or any warning outside the same advisory list. Check the sampled
+          # invalid values even when the CLI omits their aggregate warnings.
           health_status=0
-          health_json="$(./node_modules/.bin/pm health --strict-exit --json --require-merge-drivers)" || health_status=$?
+          health_json="$(npx --no-install pm health --strict-exit --json --require-merge-drivers --full)" || health_status=$?
           test "$health_status" -le 1
-          printf '%s\n' "$health_json"
-          printf '%s\n' "$health_json" | jq -e '
+          printf '%s\n' "$health_json" | jq -ce '
+            def legacy_warning: "provenance_value_domain_invalid:claude-code:role:single_digit:32";
             def advisory:
               startswith("telemetry_") or
               startswith("history_stream_over_compact_threshold:") or
               startswith("stale_in_progress_items:") or
               test("^in_progress_(unowned|idle):[1-9][0-9]*$") or
               startswith("provenance_resolver_zero_success:") or
-              . == "provenance_value_domain_invalid:claude-code:role:single_digit:32";
-            ([.warnings[] | select(advisory | not)] | length) == 0 and
-            ([.warnings[] | select(startswith("provenance_value_domain_invalid:"))] ==
-              ["provenance_value_domain_invalid:claude-code:role:single_digit:32"])
+              . == legacy_warning;
+            def counter: type == "number" and . >= 0 and floor == .;
+            def valid_sample:
+              type == "object" and .scope == "history_prefix" and
+              (.byte_limit | counter and . > 0) and (.event_limit | counter and . > 0) and
+              (.bytes_read | counter) and .bytes_read <= .byte_limit and
+              (.events_read | counter) and .events_read <= .event_limit and
+              .unreadable_sources == 0 and .malformed_events == 0 and
+              ((.complete == true and .truncated == false) or
+                (.complete == false and .truncated == true and
+                  (.bytes_read == .byte_limit or .events_read == .event_limit)));
+            def valid_sampled_provenance:
+              (if has("provenance_invalid_values") then .provenance_invalid_values else [] end) |
+              type == "array" and length <= 1 and
+              all(.[]; type == "object" and .harness == "claude-code" and
+                .dimension == "role" and .kind == "single_digit" and
+                (.count | counter and . > 0 and . <= 32));
+            [.checks[]? | objects | select(.name == "storage") | .details | objects] as $storage |
+            ($storage | if length == 1 then .[0] else {} end) as $details |
+            $details.provenance_sample as $sample |
+            ({ok, warnings, failed_because, provenance_sample:
+              ($sample | if type == "object" then {bytes_read, events_read, complete} else null end)}),
+            (($sample | valid_sample) and
+              ($sample.complete == true or ($details | valid_sampled_provenance)) and
+              .ok == true and .failed_because == [] and
+              (.findings | type == "array" and all(.[]; type == "object" and .severity == "advisory")) and
+              .warnings_truncated == false and
+              (.warnings | type == "array" and all(.[]; type == "string" and advisory)) and
+              ([.warnings[] | select(startswith("provenance_value_domain_invalid:"))] |
+                . == [legacy_warning] or ($sample.complete == false and . == [])))
           '
+          test "$health_status" -eq 0
 
       - name: Check documentation and tracker changes
         if: steps.changes.outputs.code != 'true'

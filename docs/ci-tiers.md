@@ -9,7 +9,7 @@ in its separate workflow; its table row lists triggers, not a matrix step.
 | Check / contract | PR Node 22 | PR Node 26 | Docs/tracker-only PR (both) | Deep |
 | --- | --- | --- | --- | --- |
 | npm ci / merge driver preparation | yes | yes | yes | npm ci all jobs; prepare on matrix |
-| Strict tracker health with exact legacy provenance baseline | — | yes | yes | both Node versions |
+| Strict tracker health with logged provenance scan receipt | — | yes | yes | both Node versions |
 | Build + complete test suite | quick | quick via coverage | — | full, npm + Bun, Node 22/26 |
 | Typecheck + test typecheck | via tests | yes | — | full release gates |
 | Docstrings (no separate lint script exists) | — | yes | — | full release gates + lifecycle |
@@ -36,10 +36,16 @@ Node 22 keeps existing packaging fixtures inside its complete test suite, with
 no separate coverage, changelog or pack command. The cheap path retains npm ci, tracker health, changelog consistency, commit identity auditing, shipped Markdown contracts, package allowlist and privacy scans, release date and publish attestation checks. Checks
 remain present; the required workflow itself has no path filters.
 
-Health invokes `pm health --strict-exit --require-merge-drivers`. This repository
-already has 32 immutable legacy role records. The existing exact fail-closed
-provenance baseline is retained; new warnings outside its advisory list fail.
-This is checkout health, not a lossless merge attestation or a repair of history.
+Both health gates invoke `pm health --strict-exit --json --require-merge-drivers --full`
+and log `bytes_read`, `events_read`, and `complete` from the storage check's
+provenance sample. A complete scan must report the exact warning for the 32
+immutable legacy role records. If the pinned CLI reaches its byte or event
+limit, the gate permits that warning to be absent with a valid truncation
+receipt and a healthy CLI verdict. Sampled invalid values must belong to the
+legacy group and its sampled count must be at most 32. The gate rejects
+blocking findings, warnings outside its advisory list, and receipts with unreadable sources,
+malformed events, or inconsistent counters. A truncated receipt covers the
+scanned prefix of history.
 
 Deep runs on main pushes, daily at 01:53 UTC, and dispatch. This avoids the daily
 release at 03:17, hourly reconciliation at :41, and weekly CodeQL at 02:37.

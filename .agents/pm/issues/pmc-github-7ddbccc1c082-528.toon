@@ -1,0 +1,40 @@
+id: pmc-github-7ddbccc1c082-528
+title: Handle truncated provenance scans in the CI tracker health gate
+description: "GH issue #528: https://github.com/unbraind/pm-changelog/issues/528 · author @unbraind · created 2026-12-15T13:10:01Z · updated 2026-12-15T13:10:01Z"
+type: Issue
+pm_format_version: 4
+status: open
+priority: 2
+tags[2]: "gh:unbraind/pm-changelog#528","github_author:unbraind"
+created_at: "2026-12-15T13:10:01Z"
+updated_at: "2026-12-15T13:58:05.420Z"
+author: pm-github
+deferred_fields[3]{field,reason}:
+  acceptance_criteria,Imported from GitHub issue #528. Required fields can be filled after triage.
+  deadline,Imported from GitHub issue #528. Required fields can be filled after triage.
+  estimated_minutes,Imported from GitHub issue #528. Required fields can be filled after triage.
+comments[5]{created_at,author,text}:
+  "2026-12-15T13:24:42.283Z",codex-agent,"Started with isolated snapshots of main and the original #527 head. They contain 8,374,226 and 8,411,849 history bytes respectively. The pinned CLI emits the legacy warning only on the smaller snapshot. Its health help, SDK declarations, and scanner implementation show no supported byte-limit override. Checking the full JSON receipt and implementing identical workflow gates."
+  "2026-12-15T13:25:22.007Z",codex-agent,"Clean snapshot replay with PM CLI 2026.12.12: the full strict health command exited 0 for both snapshots. Main read 8,374,226 bytes and 5,314 events, complete=true, old jq exit 0. The original #527 head read 8,388,608 of 8,411,849 bytes and 5,316 events, complete=false, old jq exit 1. Upstream candidate (PM CLI UX): in two isolated checkouts of a95168f and cb825e9, install the pinned dependencies and run npx --no-install pm health --strict-exit --json --require-merge-drivers --full. Compare warnings with the storage check details.provenance_sample and details.provenance_invalid_values. Both reports contain the sampled legacy count 32, but the incomplete scan silently drops its warning and exits 0. In dist/sdk/governance/provenance-health.js the 8 MiB literal limits the scan and warning emission is conditional on complete. The supported SDK scanner only accepts an event limit; the health CLI has no byte-cap flag or setting. Tracked here for the orchestrator."
+  "2026-12-15T13:28:38.942Z",codex-agent,"Both extracted Bash steps are byte-identical. Real pinned-CLI replay passed the complete main snapshot and the append-only above-cap #527 snapshot, with the corresponding receipt logged. Behavioral revert in disposable copies: replacing the two workflow scripts with main made both truncated-scan regressions fail. Removing full mode or changing one workflow made the invocation/parity test fail. Removing receipt logging, relaxing the complete warning baseline, allowing unknown warnings, allowing gate-failing findings, and skipping receipt validation each made both tier-specific regressions fail. The restored filter passed all seven tests."
+  "2026-12-15T13:29:20.714Z",codex-agent,"Scope audit found the health jq only in CI and CI Deep. Updated their shared behavior and docs/ci-tiers.md. The Deep npm and Bun legs share the same step. The product CLI, SDK, JSON/TOON outputs and package consumers have no matching repository filter. The pinned linked test command passed 27/27 with zero skips, including all six CI workflow test files and shipped Markdown. Typecheck, test typecheck, lint, and package privacy scan passed (151 files, zero failures). Full release and coverage gates are delegated to CI at their existing thresholds."
+  "2026-12-15T13:57:48.071Z",codex-agent,"Initial exact-head CI and CodeQL passed at aed2341, with 1,822 tests and zero skips in each Linux leg. Greptile discussion 4930208286 identified a sampled invalid-value bypass with suppressed warnings. Verified against the CLI receipt and reproduced in both workflows with warnings empty and a sampled legacy count of 33. The guard now permits only zero or one sampled group matching the exact legacy classification with count at most 32. Both new regressions failed with the earlier workflows and passed with the guard restored."
+files[3]{path,scope}:
+  .github/workflows/ci-deep.yml,project
+  .github/workflows/ci.yml,project
+  test/ci-health-filter.test.ts,project
+tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-concurrency=2 test/ci-health-filter.test.ts test/ci-deep.test.ts test/ci-docs.test.ts test/ci-node-toolchain.test.ts test/ci-release-gate.test.ts test/ci-routing.test.ts test/shipped-docs.test.ts,project,codex-agent,"2026-12-15T13:28:36.556Z",local_mutation,fix/health-filter-truncated-scan-1215
+docs[1]{path,scope}:
+  docs/ci-tiers.md,project
+github_close_reason: ""
+github_closed_at: ""
+github_created_at: "2026-12-15T13:10:01Z"
+github_link_only: false
+github_number: 528
+github_release: ""
+github_state: open
+github_state_reason: unspecified
+github_updated_at: "2026-12-15T13:10:01Z"
+github_url: "https://github.com/unbraind/pm-changelog/issues/528"
+body: "The tracker-only [batch 2 PR #527](https://github.com/unbraind/pm-changelog/pull/527) crosses pm-changelog's pinned PM CLI 2026.12.12 provenance scan limit. [Both PR CI jobs fail at Verify tracked pm project health](https://github.com/unbraind/pm-changelog/actions/runs/49546757475). The CLI health command exits 0 and reports no blocking findings. The workflow's jq filter exits 1 because it requires the exact legacy warning `provenance_value_domain_invalid:claude-code:role:single_digit:32`, and the CLI suppresses provenance warnings when the scan is incomplete.\n\n| Clean checkout | History bytes | Bytes scanned | Events read | Complete | Workflow jq exit |\n| --- | ---: | ---: | ---: | --- | ---: |\n| Main `a95168f33246118077c7716b247fe91a899ac5c7` | 8,374,226 | 8,374,226 | 5,314 | true | 0 |\n| PR head `cb825e999bbc21aad4ec847ac7bc2d8cc9c8afbe` | 8,411,849 | 8,388,608 | 5,316 | false | 1 |\n\nThe two new history streams account for the difference. Existing streams have no diff. Both samples have zero malformed records and zero unreadable streams.\n\nTo reproduce, install the pinned dependencies in clean checkouts of both commits and run `npx --no-install pm health --strict-exit --json --require-merge-drivers --full`. Compare the provenance scan receipts and evaluate each report with the jq program in `.github/workflows/ci.yml`. CI Deep uses the same filter. `test/ci-health-filter.test.ts` currently requires the exact legacy warning and checks equality between the two filters.\n\nProvide a complete provenance assessment for both workflow tiers even after the tracker exceeds the default summary scan budget. Preserve the existing restrictions on unexpected warnings and changed legacy counts, distinguish an incomplete scan from a complete result, and exercise both sides of the limit with append-only tracker history."
