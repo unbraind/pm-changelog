@@ -3,16 +3,21 @@ title: Handle truncated provenance scans in the CI tracker health gate
 description: "GH issue #528: https://github.com/unbraind/pm-changelog/issues/528 · author @unbraind · created 2026-12-15T13:10:01Z · updated 2026-12-15T13:10:01Z"
 type: Issue
 pm_format_version: 4
-status: open
+status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#528","github_author:unbraind"
 created_at: "2026-12-15T13:10:01Z"
-updated_at: "2026-12-15T13:58:05.420Z"
+updated_at: "2026-12-15T14:21:51.189Z"
+closed_at: "2026-12-15T14:21:51.171Z"
+completed_at: "2026-12-15T14:21:51.171Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #528. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #528. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #528. Required fields can be filled after triage.
+resolution: Implemented and merged in #529 (64d167e).
+expected_result: The change described by this item is on main.
+actual_result: "Merged in #529 as 64d167e; checks successful at head 8f171cc: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
 comments[5]{created_at,author,text}:
   "2026-12-15T13:24:42.283Z",codex-agent,"Started with isolated snapshots of main and the original #527 head. They contain 8,374,226 and 8,411,849 history bytes respectively. The pinned CLI emits the legacy warning only on the smaller snapshot. Its health help, SDK declarations, and scanner implementation show no supported byte-limit override. Checking the full JSON receipt and implementing identical workflow gates."
   "2026-12-15T13:25:22.007Z",codex-agent,"Clean snapshot replay with PM CLI 2026.12.12: the full strict health command exited 0 for both snapshots. Main read 8,374,226 bytes and 5,314 events, complete=true, old jq exit 0. The original #527 head read 8,388,608 of 8,411,849 bytes and 5,316 events, complete=false, old jq exit 1. Upstream candidate (PM CLI UX): in two isolated checkouts of a95168f and cb825e9, install the pinned dependencies and run npx --no-install pm health --strict-exit --json --require-merge-drivers --full. Compare warnings with the storage check details.provenance_sample and details.provenance_invalid_values. Both reports contain the sampled legacy count 32, but the incomplete scan silently drops its warning and exits 0. In dist/sdk/governance/provenance-health.js the 8 MiB literal limits the scan and warning emission is conditional on complete. The supported SDK scanner only accepts an event limit; the health CLI has no byte-cap flag or setting. Tracked here for the orchestrator."
@@ -27,6 +32,7 @@ tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   node --test --test-concurrency=2 test/ci-health-filter.test.ts test/ci-deep.test.ts test/ci-docs.test.ts test/ci-node-toolchain.test.ts test/ci-release-gate.test.ts test/ci-routing.test.ts test/shipped-docs.test.ts,project,codex-agent,"2026-12-15T13:28:36.556Z",local_mutation,fix/health-filter-truncated-scan-1215
 docs[1]{path,scope}:
   docs/ci-tiers.md,project
+close_reason: "Delivered by #529 \"Handle truncated provenance scans in CI tracker health\" (merged as 64d167e). Checks successful at the PR head 8f171cc: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
 github_close_reason: ""
 github_closed_at: ""
 github_created_at: "2026-12-15T13:10:01Z"
