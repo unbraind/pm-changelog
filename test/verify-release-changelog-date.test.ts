@@ -7,11 +7,13 @@
  * that defeated the previous line-oriented implementation.
  */
 import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { tmpdir } from "node:os";
+import { devNull, tmpdir } from "node:os";
+import { fixtureEnvironment, gitFixtureDirectory, initGitFixture } from "./git-fixture.ts";
 import {
   DATE_FLAG,
   VERSION_INPUTS,
@@ -201,6 +203,47 @@ test("a flagged run that fails, or that derives the wrong date, both fail", () =
     ({ ok: true, text: flagged ? "## 2026.1.2 - 2020-01-02" : "## 2026.1.2 - 2026-08-27" }));
   assert.equal(wrong.failures.length, 1);
   assert.match(wrong.failures[0], /expected '## 2026\.1\.2 - 2026-01-02'/);
+});
+
+test("the built generator and verifier render release dates with an initialized zero-item tracker", (t) => {
+  const root = gitFixtureDirectory(t, "verify-empty-changelog-");
+  const checkout = resolve(import.meta.dirname, "..");
+  const pmRoot = join(root, ".agents/pm");
+  const env = {
+    ...fixtureEnvironment(), PM_PATH: pmRoot, PM_GLOBAL_PATH: join(root, "global"),
+    GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: "1", NPM_CONFIG_USERCONFIG: devNull,
+  };
+  const options = { cwd: root, env, encoding: "utf8" } as const;
+  initGitFixture(root, ["--quiet"]);
+  mkdirSync(join(root, "scripts"));
+  const verifier = join("scripts", "verify-release-changelog-date.ts");
+  copyFileSync(join(checkout, verifier), join(root, verifier));
+  symlinkSync(join(checkout, "dist"), join(root, "dist"), "junction");
+  symlinkSync(join(checkout, "node_modules"), join(root, "node_modules"), "junction");
+  // The verifier's hook audit must still accept a versioned hook without --include-empty.
+  writeFileSync(join(root, "package.json"), JSON.stringify({ type: "module", scripts: { release: FLAGGED } }));
+  execFileSync("git", ["add", "--", "package.json"], options);
+
+  const isWindows = process.platform === "win32";
+  /** Run the fixture's pinned PM CLI through the platform's npm launcher. */
+  const pm = (...args: string[]) => execFileSync(isWindows ? "npx.cmd" : "npx",
+    ["--no-install", "pm", ...args], { ...options, shell: isWindows });
+  pm("init", "--defaults", "--agent-guidance", "skip", "--prefix", "fixture", "--json");
+  assert.deepEqual(JSON.parse(pm("list", "--all", "--json")).items, []);
+
+  const version = "2026.1.2";
+  const pin = "2026-01-03";
+  const common = ["dist/cli.js", "--pm-root", ".agents/pm", "--stdout", "--pm-bin", "./node_modules/.bin/pm",
+    "--include-empty", "--release-version", version];
+  for (const [policy, day] of [[[DATE_FLAG], "2026-01-02"], [["--date-fallback", pin], pin]] as const) {
+    const output = execFileSync(process.execPath, [...common, ...policy], options);
+    assert.ok(output.includes(`\n## ${version} - ${day}\n\nNo changes.\n`), output);
+  }
+
+  const result = spawnSync(process.execPath, [verifier], options);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /^ok - with the flag the heading is version-derived: ## 2026\.1\.2 - 2026-01-02$/m);
+  assert.match(result.stdout, /^ok - the flag changes the heading: '## 2026\.1\.2 - 2026-01-02' with it, '## 2026\.1\.2' without/m);
 });
 
 test("verify runs both halves against this checkout and reports through the process streams", () => {
