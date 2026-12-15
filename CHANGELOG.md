@@ -18,6 +18,7 @@
 
 ### Fixed
 
+- Handle truncated provenance scans in the CI tracker health gate ([pmc-github-7ddbccc1c082-528](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-528.toon))
 - Apply reviewed published heading and entry corrections across affected changelogs ([pmc-github-7ddbccc1c082-514](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-514.toon))
 
 ## 2026.12.15 - 2026-12-15
