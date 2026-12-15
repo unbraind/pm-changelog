@@ -41,8 +41,9 @@ and log `bytes_read`, `events_read`, and `complete` from the storage check's
 provenance sample. A complete scan must report the exact warning for the 32
 immutable legacy role records. If the pinned CLI reaches its byte or event
 limit, the gate permits that warning to be absent with a valid truncation
-receipt and a healthy CLI verdict. The gate rejects blocking findings,
-warnings outside its advisory list, and receipts with unreadable sources,
+receipt and a healthy CLI verdict. Sampled invalid values must belong to the
+legacy group and its sampled count must be at most 32. The gate rejects
+blocking findings, warnings outside its advisory list, and receipts with unreadable sources,
 malformed events, or inconsistent counters. A truncated receipt covers the
 scanned prefix of history.
 

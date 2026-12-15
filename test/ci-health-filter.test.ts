@@ -16,6 +16,7 @@ const COMPLETE_SAMPLE = {
   truncated: false,
   complete: true,
 };
+const LEGACY_VALUES = [{ harness: 'claude-code', dimension: 'role', kind: 'single_digit', count: 32 }];
 const TRUNCATED_SAMPLE = {
   ...COMPLETE_SAMPLE,
   bytes_read: COMPLETE_SAMPLE.byte_limit,
@@ -52,14 +53,14 @@ function jqAvailable(t: TestContext): boolean {
 }
 
 /** Build the fields used from a full health report, with the receipt under its owning check. */
-function healthReport(warnings: readonly string[], sample: unknown = COMPLETE_SAMPLE) {
+function healthReport(warnings: readonly string[], sample: unknown = COMPLETE_SAMPLE, invalidValues?: unknown) {
   return {
     ok: true,
     warnings,
     warnings_truncated: false,
     findings: warnings.map(warning => ({ warning, severity: 'advisory' })),
     failed_because: [],
-    checks: [{ name: 'settings', details: {} }, { name: 'storage', details: { provenance_sample: sample } }],
+    checks: [{ name: 'settings', details: {} }, { name: 'storage', details: { provenance_sample: sample, provenance_invalid_values: invalidValues } }],
   };
 }
 
@@ -115,6 +116,23 @@ for (const workflow of ['ci.yml', 'ci-deep.yml']) {
         provenance_sample: { bytes_read: sample.bytes_read, events_read: sample.events_read, complete: sample.complete },
       });
     }
+  });
+
+  test(`${workflow} checks sampled invalid provenance when aggregate warnings are suppressed`, t => {
+    const filter = healthFilter(workflow);
+    if (!jqAvailable(t)) return;
+
+    const [legacy] = LEGACY_VALUES;
+    for (const sampled of [[], LEGACY_VALUES, [{ ...legacy, count: 31 }]]) {
+      assert.equal(runFilter(filter, healthReport([], TRUNCATED_SAMPLE, sampled)).accepted, true, JSON.stringify(sampled));
+    }
+    for (const sampled of [
+      [{ ...legacy, count: 33 }],
+      [{ ...legacy, harness: 'codex' }],
+      [legacy, legacy],
+      [{ ...legacy, count: '32' }],
+      null,
+    ]) assert.equal(runFilter(filter, healthReport([], TRUNCATED_SAMPLE, sampled)).accepted, false, JSON.stringify(sampled));
   });
 
   test(`${workflow} rejects warnings, blocking findings, and invalid receipts on truncated scans`, t => {
