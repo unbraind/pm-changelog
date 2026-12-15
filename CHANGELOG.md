@@ -18,6 +18,7 @@
 
 ### Fixed
 
+- Render date verifier probes on initialized empty trackers ([pmc-a28s](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-a28s.toon))
 - Handle truncated provenance scans in the CI tracker health gate ([pmc-github-7ddbccc1c082-528](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-528.toon))
 - Apply reviewed published heading and entry corrections across affected changelogs ([pmc-github-7ddbccc1c082-514](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-514.toon))
 
