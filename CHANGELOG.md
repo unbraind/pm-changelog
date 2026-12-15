@@ -14,6 +14,12 @@
 
 > Release note (issue 476): if a later release published a shortened section, set `pmChangelog.publishedSectionOverrides` in the root `package.json` to select an earlier published copy. Regenerate and check the file. Remove each override once the newest release publishes identical bytes.
 
+## Unreleased
+
+### Fixed
+
+- Apply reviewed published heading and entry corrections across affected changelogs ([pmc-github-7ddbccc1c082-514](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-514.toon))
+
 ## 2026.12.15 - 2026-12-15
 
 ### Fixed

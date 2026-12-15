@@ -3,16 +3,21 @@ title: Apply reviewed published heading and entry corrections across affected ch
 description: "GH issue #514: https://github.com/unbraind/pm-changelog/issues/514 · author @unbraind · created 2026-12-14T12:07:30Z · updated 2026-12-14T12:07:30Z"
 type: Issue
 pm_format_version: 4
-status: open
+status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#514","github_author:unbraind"
 created_at: "2026-12-14T12:07:30Z"
-updated_at: "2026-12-15T10:28:50.337Z"
+updated_at: "2026-12-15T10:50:34.466Z"
+closed_at: "2026-12-15T10:50:34.442Z"
+completed_at: "2026-12-15T10:50:34.442Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #514. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #514. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #514. Required fields can be filled after triage.
+resolution: Implemented and merged in #523 (3f5b418).
+expected_result: The change described by this item is on main.
+actual_result: "Merged in #523 as 3f5b418; checks successful at head 03e6414: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
 comments[8]{created_at,author,text}:
   "2026-12-15T09:56:28.414Z",codex-agent,"Reproduced from Git: main carries 2026.11.24 dated 2026-11-25 and adds issue #320. The own v2026.11.24 tag shows 2026-11-24 and No changes. The exact #320 bullet is already in the own v2026.12.12 section and in main there; the first-party preview will validate that destination. Pilot is confined to this section; remaining consumers receive read-only reports."
   "2026-12-15T09:57:07.014Z",codex-agent,"Published pm-changelog 2026.12.15 read-only full-history JSON preview selected the existing v2026.12.11 override for 2026.11.24 and reported it redundant. Its preview still rendered 2026-11-25 and the extra #320 bullet. The original source and the later destination were verified from their own tag changelogs. Next preview will declare that exact Markdown bullet, with v2026.12.12 as its reviewed destination."
@@ -31,6 +36,7 @@ tests[2]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,
 docs[2]{path,scope,note}:
   CHANGELOG.md,project,Restored 2026.11.24 section
   docs/usage.md,project,Published section relocation and read-only report contract
+close_reason: "Delivered by #523 \"Restore the published pm-changelog 2026.11.24 section\" (merged as 3f5b418). Checks successful at the PR head 03e6414: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
 github_close_reason: ""
 github_closed_at: ""
 github_created_at: "2026-12-14T12:07:30Z"
