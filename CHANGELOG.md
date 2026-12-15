@@ -164,11 +164,9 @@ No changes.
 
 No changes.
 
-## 2026.11.24 - 2026-11-25
+## 2026.11.24 - 2026-11-24
 
-### Closed
-
-- Closed: Release timeout reports stale workflow approval after successful automatic approvals ([pmc-github-7ddbccc1c082-320](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-320.toon))
+No changes.
 
 ## 2026.11.20 - 2026-11-20
 

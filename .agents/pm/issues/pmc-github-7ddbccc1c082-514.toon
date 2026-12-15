@@ -7,13 +7,30 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#514","github_author:unbraind"
 created_at: "2026-12-14T12:07:30Z"
-updated_at: "2026-12-14T12:08:05.559Z"
+updated_at: "2026-12-15T10:28:50.337Z"
 author: pm-github
-deferred_fields[4]{field,reason}:
+deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #514. Required fields can be filled after triage.
-  assignee,Imported from GitHub issue #514. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #514. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #514. Required fields can be filled after triage.
+comments[8]{created_at,author,text}:
+  "2026-12-15T09:56:28.414Z",codex-agent,"Reproduced from Git: main carries 2026.11.24 dated 2026-11-25 and adds issue #320. The own v2026.11.24 tag shows 2026-11-24 and No changes. The exact #320 bullet is already in the own v2026.12.12 section and in main there; the first-party preview will validate that destination. Pilot is confined to this section; remaining consumers receive read-only reports."
+  "2026-12-15T09:57:07.014Z",codex-agent,"Published pm-changelog 2026.12.15 read-only full-history JSON preview selected the existing v2026.12.11 override for 2026.11.24 and reported it redundant. Its preview still rendered 2026-11-25 and the extra #320 bullet. The original source and the later destination were verified from their own tag changelogs. Next preview will declare that exact Markdown bullet, with v2026.12.12 as its reviewed destination."
+  "2026-12-15T09:57:53.592Z",codex-agent,"Reviewed preview with published pm-changelog 2026.12.15 reports previous 2026.11.24 - 2026-11-25 and restored 2026.11.24 - 2026-11-24, source v2026.11.24. The exact #320 bullet targets v2026.12.12 with action already_present. Preview left CHANGELOG.md untouched and reported the same four pre-existing omitted-item advisories as baseline. No new omission or destination change is needed."
+  "2026-12-15T10:07:51.337Z",codex-agent,"Revert proof in an isolated checkout: with the pilot changelog reverted, both project tests failed (tag bytes and single #320 occurrence). With the fixed changelog restored and only the manifest override reverted, changelog:check exited 1 and showed 2026-11-25 and the duplicate #320 bullet reintroduced. Fixed npm linked checks passed 2/2. Tag diffs for 2026.11.24 and 2026.12.12 were empty. All 143 other versioned sections matched origin/main byte for byte. Of 333 distinct repository references, none was lost; only the second occurrence of #320 was removed. The four omission warnings are identical to the pre-pilot warning list. Downstream rollout is tracked in #522."
+  "2026-12-15T10:08:55.619Z",codex-agent,"Repeat full regeneration preserved the complete file byte for byte. With only the relocation map reverted, regeneration changed the fixed file back and the section-scoped comparison rejected it. npm package allowlist and content privacy each passed for 151 files. Bun read-only preview reported the same 2026.11.24 source and already_present destination as the published npm CLI, with no file change."
+  "2026-12-15T10:16:25.938Z",codex-agent,The last-40 tag scan of pm-changelog main found 2026.11.24 as the sole later-dated heading in scope. The pinned PM CLI JSON and decoded TOON read-only reports in a scratch checkout matched the published standalone plan; both preserved the file. The PR workflow runs the quick npm release gate and Bun smoke; full npm/Bun gates live in CI Deep on main.
+  "2026-12-15T10:22:17.409Z",codex-agent,"Rechecked all 24 downstream main refs and posted the complete read-only audit at https://github.com/unbraind/pm-changelog/issues/514#issuecomment-7731536143. It records 50 heading differences, 37 previewed restorations and 13 destination refusals. pm-beads 2026.11.29 needs no relocation. pm-web #369 preview relocates the old close to its first carrying tag, v2026.12.03, preserving its separately assigned v2026.12.12 close. The remaining rollout is #522. The reviewed preview assertion passes with the pilot map and fails with the original manifest."
+  "2026-12-15T10:28:47.328Z",codex-agent,"Final targeted gate passed 495 tests in 21 files with zero failures, cancellations or skips. Command: PM_TEST_DEPTH=quick PM_TEST_REQUIRE_BUN=1 node --test --test-concurrency=2 test/check-line-endings.test.ts test/check-pending.test.ts test/ci-release-gate.test.ts test/cli-coverage.test.ts test/contract-projections.test.ts test/extension.test.ts test/generator.test.ts test/identity-audit.test.ts test/independent-proof-portability.test.ts test/package-metadata.test.ts test/prepublish-changelog.test.ts test/project-published-restoration.test.ts test/proof-baseline.test.ts test/release-backlog.test.ts test/release-prepare.test.ts test/release-workflow.test.ts test/released-rendering.test.ts test/revert-proof-targets.test.ts test/shipped-docs.test.ts test/verify-package.test.ts test/verify-release-publish-attestation.test.ts. Typecheck, lint, build and test build passed. npm allowlist and content scan passed 151 files each. The two linked PM commands passed, and the final tag-based test still fails 2/2 on the reverted changelog. Git checkout line endings are handled by tag blob filters; the raw release block comparisons used git show. Exact-head PR checks use the repository's existing thresholds."
+files[2]{path,scope,note}:
+  package.json,project,Reviewed published relocation map
+  test/project-published-restoration.test.ts,project,Tag bytes and exactly-once placement regression tests
+tests[2]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-concurrency=2 test/project-published-restoration.test.ts,project,90,codex-agent,"2026-12-15T10:01:28.646Z",local_mutation,fix/relocation-pilot-1215
+  "npm run changelog:check",project,180,codex-agent,"2026-12-15T10:01:32.906Z",local_mutation,fix/relocation-pilot-1215
+docs[2]{path,scope,note}:
+  CHANGELOG.md,project,Restored 2026.11.24 section
+  docs/usage.md,project,Published section relocation and read-only report contract
 github_close_reason: ""
 github_closed_at: ""
 github_created_at: "2026-12-14T12:07:30Z"
