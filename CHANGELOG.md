@@ -14,7 +14,7 @@
 
 > Release note (issue 476): if a later release published a shortened section, set `pmChangelog.publishedSectionOverrides` in the root `package.json` to select an earlier published copy. Regenerate and check the file. Remove each override once the newest release publishes identical bytes.
 
-## Unreleased
+## 2026.12.15 - 2026-12-15
 
 ### Fixed
 
@@ -24,6 +24,7 @@
 
 ### Dependencies
 
+- Bump the dependencies group with 2 updates ([#520](https://github.com/unbraind/pm-changelog/pull/520))
 - Bump the pm-toolchain group across 1 directory with 2 updates ([#430](https://github.com/unbraind/pm-changelog/pull/430))
 
 ## 2026.12.14 - 2026-12-14
