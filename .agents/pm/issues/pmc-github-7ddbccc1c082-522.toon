@@ -1,0 +1,27 @@
+id: pmc-github-7ddbccc1c082-522
+title: Roll out tag-proven changelog corrections to downstream repositories
+description: "GH issue #522: https://github.com/unbraind/pm-changelog/issues/522 · author @unbraind · created 2026-12-15T10:06:42Z · updated 2026-12-15T10:07:07Z"
+type: Issue
+pm_format_version: 4
+status: open
+priority: 2
+tags[2]: "gh:unbraind/pm-changelog#522","github_author:unbraind"
+created_at: "2026-12-15T10:06:42Z"
+updated_at: "2026-12-15T10:07:29.899Z"
+author: pm-github
+deferred_fields[4]{field,reason}:
+  acceptance_criteria,Imported from GitHub issue #522. Required fields can be filled after triage.
+  assignee,Imported from GitHub issue #522. Required fields can be filled after triage.
+  deadline,Imported from GitHub issue #522. Required fields can be filled after triage.
+  estimated_minutes,Imported from GitHub issue #522. Required fields can be filled after triage.
+github_close_reason: ""
+github_closed_at: ""
+github_created_at: "2026-12-15T10:06:42Z"
+github_link_only: false
+github_number: 522
+github_release: ""
+github_state: open
+github_state_reason: unspecified
+github_updated_at: "2026-12-15T10:07:07Z"
+github_url: "https://github.com/unbraind/pm-changelog/issues/522"
+body: "The pm-changelog pilot in #514 covers its own 2026.11.24 section. This issue tracks the downstream rollout after that pilot, including the unresolved destination reviews. The generator and the published package are already available in pm-changelog 2026.12.15.\n\nThe read-only pm-beads preview restores the 2026.11.29 heading with zero displaced entries. The pm-web preview restores 2026.11.15 and 2026.11.29. The old #369 close bullet first appears in the changelog carried by v2026.12.03, under the shifted heading. The preview places that exact bullet in the v2026.12.03 section. The later close has a separate v2026.12.12 tracker assignment. See unbraind/pm-web#386 for that repository's existing investigation.\n\nUse the per-repository audit on #514 to select candidates. Recheck each repository at its current main and first-parent release tags before applying anything. A reviewed source section must match its original tag bytes. A reviewed destination needs the exact published entry and proof of which release carried it. Keep entries with unresolved attribution in their existing published sections. For each applied correction, show the original-tag diff, account for every reference occurrence, run the downstream changelog check, verify repeat generation, and compare the other published sections against main."
