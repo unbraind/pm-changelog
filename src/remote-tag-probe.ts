@@ -72,7 +72,7 @@ export function probeRemoteTags(args: string[]): Promise<{ status: number; outpu
           }
         }])) failures.push(`Termination failed (SIGKILL): ${safeErrno(error)}.`);
         // A Windows root-only fallback cannot establish whether its descendants stopped.
-        exited = await waitForWriters(() => closed && (windows ? treeStopped : posixWritersExited(pid)));
+        exited = await waitForWriters(remaining => closed && (windows ? treeStopped : posixWritersExited(pid, remaining)));
       }
       for (const error of collectTeardownFailures([() => git.stdout.destroy()])) {
         failures.push(`Termination failed (stdout): ${safeErrno(error)}.`);

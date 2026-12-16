@@ -56,7 +56,7 @@ export function signalProcessGroup(pid, signal) {
     }
 }
 /** A POSIX group with only zombies left has no process which can still write. */
-export function posixWritersExited(pid) {
+export function posixWritersExited(pid, timeout = 100) {
     try {
         process.kill(-pid, 0);
     }
@@ -65,7 +65,7 @@ export function posixWritersExited(pid) {
             return true;
     }
     const { status, stdout } = spawnSync("ps", ["-ax", "-o", "pgid=", "-o", "stat="], {
-        encoding: "utf8", timeout: 100, killSignal: "SIGKILL",
+        encoding: "utf8", timeout, killSignal: "SIGKILL",
     });
     return status === 0 && !stdout.split("\n").some(row => {
         const [group, state] = row.trim().split(/\s+/);
@@ -89,14 +89,16 @@ export function taskkillError(result) {
         return undefined;
     return new Error(`taskkill failed with status ${String(result.status)}: ${stderr}`);
 }
-/** Poll for writer exit under the same bounded grace period used by both watchdogs. */
+/** Poll for writer exit and pass each observation the remaining shutdown grace in milliseconds. */
 export async function waitForWriters(exited) {
-    const limit = performance.now() + 750;
+    let remaining = 750;
+    const limit = performance.now() + remaining;
     do {
-        if (exited())
+        if (exited(remaining))
             return true;
-        await delay(25);
-    } while (performance.now() < limit);
+        await delay(Math.max(0, Math.min(25, limit - performance.now())));
+        remaining = Math.floor(limit - performance.now());
+    } while (remaining > 0);
     return false;
 }
 //# sourceMappingURL=teardown.js.map

@@ -7,13 +7,32 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#545","github_author:unbraind"
 created_at: "2026-12-16T18:31:50Z"
-updated_at: "2026-12-16T18:32:19.406Z"
+updated_at: "2026-12-16T21:53:43.814Z"
 author: pm-github
-deferred_fields[4]{field,reason}:
+deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #545. Required fields can be filled after triage.
-  assignee,Imported from GitHub issue #545. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #545. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #545. Required fields can be filled after triage.
+comments[8]{created_at,author,text}:
+  "2026-12-16T21:20:44.248Z",codex-agent,"Reproduced the group-descendant exit-confirmation failure on unchanged main 159349c with Node 24.19.0. Running the 30-trial baseline under four low-priority CPU burners, then isolating writer scheduling from process-group observation."
+  "2026-12-16T21:22:36.573Z",codex-agent,"Under the baseline CPU load, eight direct process-group ps scans hit the 100 ms timeout. A measured follow-up sample completed full scans in 160–318 ms. The transport fixture spawns its pipe-free child before it writes over budget. Investigating the failed polls against the writer markers before changing the product observation budget within the existing 750 ms grace."
+  "2026-12-16T21:25:02.355Z",codex-agent,"Unchanged main under four nice -n 19 burners on Node 24.19.0 passed 26 of 30 and failed 4 of 30, all at the unconfirmed-exit assertion. The separate instrumented failure observed the process group after leader close, then the writer recorded completion before the probe returned. All five ps snapshots timed out, including the final scan after the finished marker. The fixture spawned the writer before producing over-budget output. The production probe will use the shared deadline remainder for each observation, preserving the total 750 ms grace."
+  "2026-12-16T21:29:29.072Z",codex-agent,"Using the existing deadline remainder repaired the independent slow-scan regression but the original fixture still failed 5 of 30 under load. It consumed the grace with writer startup and an arbitrary 300 ms delay. The fixture will wait until the writer is ready before crossing the output budget, then hold the writer until the first group observation after leader close. This preserves a live pipe-free descendant through leader reaping without scheduling the writer startup inside shutdown grace. Follow-up #551 tracks the independently reproduced fixed-cutoff behavior in the acceptance-script watchdog."
+  "2026-12-16T21:30:47.496Z",codex-agent,"A traced budget-only failure put the first live group scan before the writer runtime started. Two completed snapshots saw a live descendant. The last scan used its remaining budget and timed out after the writer finished. The revised fixture synchronizes readiness before the overrun and waits for observation after root close, keeping the finite limit and the same exact watchdog warning."
+  "2026-12-16T21:33:47.857Z",codex-agent,"Final Node 24.19.0 load proof: unchanged main 26 passed and 4 failed; the budget-only revision 25 passed and 5 failed; the final deadline-budget and synchronized-fixture revision 30 passed and 0 failed. Each batch used the issue reproduction with test concurrency 2 and four bounded nice -n 19 burners."
+  "2026-12-16T21:34:55.096Z",codex-agent,"Behavioral revert proofs used separate disposable copies. Reverting only the production probe and helper with the final tests and fixture in place failed group-slow-observation with the unconfirmed-exit warning (0 passed, 1 failed). Reverting only the transport fixture with fixed production code failed group-descendant at the readiness assertion (0 passed, 1 failed). The restored tests passed together (2 passed, 0 failed)."
+  "2026-12-16T21:53:37.825Z",codex-agent,"Local gates passed. The 20-file targeted run passed 678 of 678 with test concurrency 2 and zero skips. Typecheck, build, test typecheck, lint, docstrings (518 declarations), duplication (0%), identity, package allowlist and privacy (151 files), and two linked tests in a scratch tracker passed. The same packed build passed the slow-observation regression after npm and Bun installs, plus the group-descendant CLI test under native Bun. A tracing detail: the writer finished while the last baseline ps snapshot was running, before it returned ETIMEDOUT. The repository PR CI will certify coverage at the configured thresholds."
+files[5]{path,scope}:
+  src/remote-tag-probe.ts,project
+  src/teardown.ts,project
+  test/remote-release-tags.test.ts,project
+  test/support/remote-tag-probe-fault.ts,project
+  test/support/remote-tag-probe-transport.ts,project
+tests[2]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=2 --test-name-pattern='watchdog outcome through group-slow-observation' test/remote-release-tags.test.ts,project,codex-agent,"2026-12-16T21:25:40.414Z",local_mutation,fix/watchdog-exit-confirmation-1216
+  PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=2 --test-name-pattern='watchdog outcome through group-descendant' test/remote-release-tags.test.ts,project,codex-agent,"2026-12-16T21:30:44.755Z",local_mutation,fix/watchdog-exit-confirmation-1216
+docs[1]{path,scope,note}:
+  docs/usage.md,project,Remote release tag verification and sanitized warning contract
 github_close_reason: ""
 github_closed_at: ""
 github_created_at: "2026-12-16T18:31:50Z"

@@ -1,6 +1,6 @@
 /** Interpose on the probe's termination calls while running a disposable transport. */
-import childProcess, { type SpawnOptions } from "node:child_process";
-import { appendFileSync, writeFileSync } from "node:fs";
+import childProcess, { type SpawnOptions, type SpawnSyncOptions } from "node:child_process";
+import { appendFileSync, existsSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { fileURLToPath } from "node:url";
 
@@ -11,6 +11,8 @@ if (mode && probe) {
   const { spawn, spawnSync } = childProcess;
   const kill = process.kill.bind(process);
   const windows = mode.startsWith("taskkill");
+  const slowObservation = mode === "group-slow-observation";
+  const groupDescendant = slowObservation || mode === "group-descendant";
   if (windows) {
     Object.defineProperty(process, "platform", { value: "win32" });
     childProcess.spawnSync = ((command: string, args: string[], options: SpawnOptions) => {
@@ -23,8 +25,25 @@ if (mode && probe) {
       return { status: 5, stderr: "private.remote.invalid taskkill detail" };
     }) as typeof spawnSync;
   } else {
+    if (slowObservation) {
+      childProcess.spawnSync = ((command: string, args: string[], options: SpawnSyncOptions) => {
+        if (command === "ps") {
+          appendFileSync(`${trace}.observation`, `${options.timeout}\n`);
+          // Model a scan that needs more time than the former 100 ms cutoff.
+          if ((options.timeout ?? 0) < 150) return { status: null, stdout: "" };
+        }
+        return spawnSync(command, args, options);
+      }) as typeof spawnSync;
+    }
     process.kill = (pid, signal) => {
+      if (groupDescendant && pid < 0 && signal === 0) {
+        // The slow-observation case must exercise ps even after a real reap.
+        const observable = slowObservation || kill(pid, signal);
+        writeFileSync(`${trace}.observed`, "group");
+        return observable;
+      }
       if (pid < 0 && signal === "SIGKILL") {
+        if (groupDescendant) writeFileSync(`${trace}.ready-at-stop`, String(existsSync(`${trace}.ready`)));
         appendFileSync(`${trace}.stop`, "group\n");
         if (mode === "group-gone") {
           kill(pid, signal);
@@ -38,7 +57,7 @@ if (mode && probe) {
   childProcess.spawn = ((command: string, args: string[], options: SpawnOptions) => {
     if (command !== "git" || !args.includes("ls-remote")) return spawn(command, args, options);
     const fixture = fileURLToPath(new URL("./remote-tag-probe-transport.ts", import.meta.url));
-    const transport = spawn(process.execPath, [fixture, trace, mode], options);
+    const transport = spawn(process.execPath, [fixture, trace, slowObservation ? "group-descendant" : mode], options);
     writeFileSync(trace, String(transport.pid));
     if (mode === "taskkill" || mode === "taskkill-false") {
       transport.kill = () => {
