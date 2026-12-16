@@ -7,18 +7,20 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#538","github_author:unbraind"
 created_at: "2026-12-16T06:23:28Z"
-updated_at: "2026-12-16T08:35:39.833Z"
+updated_at: "2026-12-16T09:32:02.477Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #538. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #538. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #538. Required fields can be filled after triage.
-comments[5]{created_at,author,text}:
+comments[7]{created_at,author,text}:
   "2026-12-16T08:04:24.642Z",codex-agent,"Compared the v2026.12.12 source, current Presets main, and the 2026.12.16 npm changelog. The five sections lack eight exact source bullets. Copying their complete source blocks would remove eleven current bullets and date the undated 2026.5.28 heading. The new opt-in will use the normal published baseline and insert only missing source bullets."
   "2026-12-16T08:13:11.302Z",codex-agent,"Reproduced with the installed Presets generator: eight missing source bullets, eleven currently published bullets lost with whole-section replacement, and the 2026.5.28 heading changed. The additive preview kept all 186 npm bullets and all 94 npm headings. In a disposable copy, disabling only restorePublishedEntries and rebuilding failed four focused checks; removing only additive and replacement mutual exclusion failed the validation check. The legacy override subset passed 12 tests on the original engine, and the new byte fixture checks no-override, string-override, and additive output independently."
   "2026-12-16T08:19:32.148Z",codex-agent,"Presets main a0614a5: packed npm and Bun produced identical output and each passed its changelog check and repeated full regeneration. All eight bullets were restored across the five requested releases. Preserved all 186 npm bullets in place, all 193 main bullets, and all 94 published headings. The other 89 published sections matched main byte for byte. Follow-up pmc-github-7ddbccc1c082-539 tracks validation from the published generator alongside the existing Presets consumer issue."
   "2026-12-16T08:23:51.789Z",codex-agent,"Additional byte preservation proofs: switching the additive path back to a whole-source replacement failed the current heading and entry fixture. Letting an existing string override enter additive mode failed the exact legacy output assertion. The fixture passed after restoring the checked-in implementation. The targeted sweep uses the existing PR CI quick profile, and the five new test cases also passed through pinned pm test with telemetry disabled in a disposable workspace."
   "2026-12-16T08:35:28.939Z",codex-agent,The placement fixture now also covers repeated source subsection headings. Matching heading occurrences separately keeps items under the correct subsection. Forcing all heading occurrences to match the first one failed that fixture in a disposable copy. The final implementation passed all five focused tests.
+  "2026-12-16T09:31:25.399Z",codex-agent,"Initial PR CI passed CodeQL, Windows portability and Node 22. Node 26 completed the tests with zero failures and reached 100% line and branch coverage, but one generator function missed the unchanged coverage threshold. The restoration fixture now queues insertions for two subsections encountered in reverse file-offset order. This exercises the insertion sort through the shared writer. The implementation and packed artifacts are unchanged."
+  "2026-12-16T09:31:53.013Z",codex-agent,"Node 26 ran 1,830 tests with no failures. The coverage gate reported 99.90% overall function coverage and 99.74% in generator.ts, with 100% lines and branches. Removing only insertion-offset sorting in a disposable copy failed the new two-subsection assertion and duplicated a current subsection. The repair strengthens the fixture without changing production code or coverage thresholds."
 files[4]{path,scope}:
   src/generator.ts,project
   src/published-relocations.ts,project

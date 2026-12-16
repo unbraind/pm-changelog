@@ -2174,18 +2174,21 @@ const ADDITIVE_SOURCE = { restoreMissingEntriesFrom: SOURCE_TAG };
 test("#538 restores missing bullets in source order while retaining every current entry and byte of the heading", async t => {
   const heading = `## ${OLDEST_RELEASE}  ###\r\n\r\n`;
   const later = "### Fixed ###\r\n\r\n- Shared bullet\r\n- Added later  \r\n  Continued.\r\n";
-  const f = await additiveHistory(t, "### Fixed\n\n- First dropped\n- Shared bullet\n- Second dropped\n", heading + later);
+  const current = heading + later + "\r\n### Other\r\n\r\n- Retained in Other\r\n";
+  const source = "### Other\n\n- Other dropped\n\n### Fixed\n\n- First dropped\n- Shared bullet\n- Second dropped\n";
+  const f = await additiveHistory(t, source, current);
   assert.equal(writeChangelog(f.options).markdown, f.current);
   declareSources(f.cwd, { [OLDEST_RELEASE]: SOURCE_TAG });
-  const legacy = f.current.replace(heading + later, OLDEST_HEADING + "\n\n### Fixed\n\n- First dropped\n- Shared bullet\n- Second dropped\n");
+  const legacy = f.current.replace(current, OLDEST_HEADING + "\n\n" + source);
   assert.equal(writeChangelog(f.options).markdown, legacy);
   declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
-  const expected = f.current + "\r\n- First dropped\r\n\r\n- Second dropped\r\n\r\n";
+  const expected = f.current.replace("### Other\r\n", "- First dropped\r\n\r\n- Second dropped\r\n\r\n### Other\r\n")
+    + "\r\n- Other dropped\r\n\r\n";
   const planned = writeChangelog({ ...f.options, check: true });
   assert.equal(planned.changed, true);
   assert.equal(planned.markdown, expected);
   assert.equal(readFileSync(f.output, "utf8"), legacy);
-  assert.deepEqual(planned.publishedSectionOverrides, [{ version: OLDEST_RELEASE, tag: SOURCE_TAG, redundant: false, restoredEntryCount: 2 }]);
+  assert.deepEqual(planned.publishedSectionOverrides, [{ version: OLDEST_RELEASE, tag: SOURCE_TAG, redundant: false, restoredEntryCount: 3 }]);
   assert.equal(writeChangelog(f.options).markdown, expected);
   assert.equal(writeChangelog({ ...f.options, checkPending: true }).changed, false);
   assert.equal(writeChangelog(f.options).changed, false);
