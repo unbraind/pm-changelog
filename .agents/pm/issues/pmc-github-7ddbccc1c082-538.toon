@@ -3,16 +3,21 @@ title: Restore missing published bullets into a section without replacing entrie
 description: "GH issue #538: https://github.com/unbraind/pm-changelog/issues/538 · author @unbraind · created 2026-12-16T06:23:28Z · updated 2026-12-16T06:23:53Z"
 type: Issue
 pm_format_version: 4
-status: open
+status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#538","github_author:unbraind"
 created_at: "2026-12-16T06:23:28Z"
-updated_at: "2026-12-16T10:15:35.492Z"
+updated_at: "2026-12-16T11:27:38.959Z"
+closed_at: "2026-12-16T11:27:38.940Z"
+completed_at: "2026-12-16T11:27:38.940Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #538. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #538. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #538. Required fields can be filled after triage.
+resolution: Implemented and merged in #540 (cd6a495).
+expected_result: The change described by this item is on main.
+actual_result: "Merged in #540 as cd6a495; checks successful at head 92c71ef: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
 comments[10]{created_at,author,text}:
   "2026-12-16T08:04:24.642Z",codex-agent,"Compared the v2026.12.12 source, current Presets main, and the 2026.12.16 npm changelog. The five sections lack eight exact source bullets. Copying their complete source blocks would remove eleven current bullets and date the undated 2026.5.28 heading. The new opt-in will use the normal published baseline and insert only missing source bullets."
   "2026-12-16T08:13:11.302Z",codex-agent,"Reproduced with the installed Presets generator: eight missing source bullets, eleven currently published bullets lost with whole-section replacement, and the 2026.5.28 heading changed. The additive preview kept all 186 npm bullets and all 94 npm headings. In a disposable copy, disabling only restorePublishedEntries and rebuilding failed four focused checks; removing only additive and replacement mutual exclusion failed the validation check. The legacy override subset passed 12 tests on the original engine, and the new byte fixture checks no-override, string-override, and additive output independently."
@@ -34,6 +39,7 @@ tests[1]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,
 docs[2]{path,scope}:
   docs/usage.md,project
   README.md,project
+close_reason: "Delivered by #540 \"Restore missing published changelog bullets additively\" (merged as cd6a495). Checks successful at the PR head 92c71ef: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
 github_close_reason: ""
 github_closed_at: ""
 github_created_at: "2026-12-16T06:23:28Z"
