@@ -481,9 +481,12 @@ newest published section's current heading and entries.
 The same tag eligibility rules apply. This form preserves the current
 published block and adds missing top-level Markdown list items in source order
 within their subsections. A missing subsection is created from its source
-heading. Matching uses the full bullet Markdown and its reference definitions,
-with line endings normalized. A reworded bullet has different Markdown, so
-review the preview for entries that describe the same change.
+heading. Matching uses the heading chain, the full bullet Markdown and its
+reference definitions, with line endings normalized. A bullet that moved to
+another subsection keeps its current placement and regains its source
+placement. Generation refuses a result that loses an occurrence under its
+original heading chain. A reworded bullet has different Markdown, so review
+the preview for entries that describe the same change.
 
 Run full-history generation and `changelog:check` with the usual project
 options. Markdown previews, checks and exports use the same insertion plan.

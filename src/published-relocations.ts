@@ -91,17 +91,19 @@ export function relocationFingerprint(entry: RelocationEntry): string {
 }
 
 /** Return occurrences in source order after accounting for exact matches, including duplicates. */
-export function missingPublishedEntries(source: RelocationEntry[], current: RelocationEntry[]): RelocationEntry[] {
+export function missingPublishedEntries<T extends RelocationEntry>(
+  source: T[], current: T[], fingerprint: (entry: T) => string = relocationFingerprint,
+): T[] {
   const retained = new Map<string, number>();
   for (const entry of current) {
-    const key = relocationFingerprint(entry);
+    const key = fingerprint(entry);
     retained.set(key, (retained.get(key) ?? 0) + 1);
   }
   return source.filter(entry => {
-    const fingerprint = relocationFingerprint(entry);
-    const count = retained.get(fingerprint) ?? 0;
+    const key = fingerprint(entry);
+    const count = retained.get(key) ?? 0;
     if (count > 0) {
-      retained.set(fingerprint, count - 1);
+      retained.set(key, count - 1);
       return false;
     }
     return true;

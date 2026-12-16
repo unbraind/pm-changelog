@@ -1638,7 +1638,7 @@ function newestTaggedBlocks(gitCwd: string, tags: readonly ChangelogReleaseWindo
       const restored = copy(tag, windowTag);
       if (!restored) throw new InvalidSectionOverrideError(`Tag ${tag} does not publish a usable section for ${key}.`);
       if (source.additive) {
-        const { markdown, missing } = restorePublishedEntries(block!.markdown, restored.markdown);
+        const { markdown, missing } = restorePublishedEntries(key, block!.markdown, restored.markdown);
         receipts.push({ version: key, tag, redundant: missing.length === 0, restoredEntryCount: missing.length });
         selected.set(key, missing.length ? withPublishedMarkdown(block!, markdown) : block!);
         if (missing.length) restoredEntries.set(key, missing);
@@ -1743,57 +1743,108 @@ function publishedSubsections(markdown: string): PublishedSubsection[] {
   return groups;
 }
 
+type SubsectionEntry = RelocationEntry & { path: readonly string[] };
+
+/** Read top-level entries together with their occurrence-specific heading chain. */
+function subsectionEntries(markdown: string, groups = publishedSubsections(markdown)): SubsectionEntry[] {
+  let index = 0;
+  return readRelocationEntries(markdown).map(entry => {
+    while (entry.offset >= groups[index]!.end) index++;
+    return { ...entry, path: groups[index]!.path };
+  });
+}
+
+/** Compare both the original bullet identity and its published placement. */
+function subsectionFingerprint(entry: SubsectionEntry): string {
+  return JSON.stringify([entry.path, relocationFingerprint(entry)]);
+}
+
+/** Require both documents' bullet counts at their original heading paths after the splice. */
+function assertPublishedSubsections(version: string, markdown: string,
+  current: SubsectionEntry[], source: SubsectionEntry[]): void {
+  const actual = subsectionEntries(markdown);
+  for (const expected of [current, source]) {
+    const [missing] = missingPublishedEntries(expected, actual, subsectionFingerprint);
+    if (!missing) continue;
+    const headings = missing.path.map(part => part.replace(/^\d+:\d+:/u, ""));
+    throw relocationConflict(version, missing.markdown, `the additive restoration would lose a published occurrence at subsection path ${JSON.stringify(headings)}`);
+  }
+}
+
+/** Find a terminal fence that would swallow a following heading and insert before it. */
+function publishedInsertionEnd(markdown: string): number {
+  const probe = markdown + separatorBeforeRelease(markdown, "\n") + "## 0.0.0\n";
+  const { blocks, shift } = parseMarkdownBlocks(probe);
+  const last = blocks.at(-1)!;
+  if (last.type !== "code") return markdown.length;
+  const start = last.position!.start;
+  return start.offset! + shift - start.column + 1;
+}
+
 /** Add source occurrences in subsection order while keeping every byte of the current block. */
-function restorePublishedEntries(current: string, source: string): { markdown: string; missing: RelocationEntry[] } {
-  const missing = missingPublishedEntries(readRelocationEntries(source), readRelocationEntries(current));
-  if (!missing.length) return { markdown: current, missing };
-  const existing = new Map(publishedSubsections(current).map(group => [JSON.stringify(group.path), group]));
+function restorePublishedEntries(version: string, current: string, source: string): { markdown: string; missing: RelocationEntry[] } {
+  const currentGroups = publishedSubsections(current);
   const sourceGroups = publishedSubsections(source);
+  const currentEntries = subsectionEntries(current, currentGroups);
+  const sourceEntries = subsectionEntries(source, sourceGroups);
+  const missing = missingPublishedEntries(sourceEntries, currentEntries, subsectionFingerprint);
+  if (!missing.length) return { markdown: current, missing };
+  const existing = new Map(currentGroups.map(group => [JSON.stringify(group.path), group]));
   const sourceByPath = new Map(sourceGroups.map(group => [JSON.stringify(group.path), group.heading]));
-  const positions = new Map<string, number>();
-  const insertions = new Map<number, string[]>();
-  /** Reuse one insertion per boundary and keep its parts in encounter order. */
-  const partsAt = (offset: number): string[] => {
-    let parts = insertions.get(offset);
-    if (!parts) {
-      parts = [];
-      insertions.set(offset, parts);
-    }
+  const created = new Map<string, string[]>();
+  const terminal = publishedInsertionEnd(current);
+  const insertions = new Map<number, Map<number, string[]>>();
+  /** Group insertions at a boundary by the depth of their existing parent. */
+  const partsAt = (offset: number, priority: number): string[] => {
+    const boundary = Math.min(offset, terminal);
+    const groups = insertions.get(boundary) ?? new Map<number, string[]>();
+    insertions.set(boundary, groups);
+    const parts = groups.get(priority) ?? [];
+    groups.set(priority, parts);
     return parts;
   };
   /** Queue a missing subsection under its source parent and reuse it for later entries. */
-  const insertionPoint = (path: readonly string[]): number => {
+  const newSubsection = (path: readonly string[]): string[] => {
     const key = JSON.stringify(path);
-    const known = positions.get(key);
-    if (known !== undefined) return known;
+    const known = created.get(key);
+    if (known) return known;
     const parent = path.slice(0, -1);
-    const offset = existing.get(JSON.stringify(parent))?.subtreeEnd ?? insertionPoint(parent);
-    partsAt(offset).push(sourceByPath.get(key)!);
-    positions.set(key, offset);
-    return offset;
+    const existingParent = existing.get(JSON.stringify(parent));
+    const parts = existingParent ? partsAt(existingParent.subtreeEnd, parent.length) : newSubsection(parent);
+    parts.push(sourceByPath.get(key)!);
+    created.set(key, parts);
+    return parts;
   };
-  let groupIndex = 0;
   for (const entry of missing) {
-    while (entry.offset >= sourceGroups[groupIndex]!.end) groupIndex++;
-    const path = sourceGroups[groupIndex]!.path;
-    partsAt(existing.get(JSON.stringify(path))?.end ?? insertionPoint(path)).push(entry.markdown);
+    const destination = existing.get(JSON.stringify(entry.path));
+    // At a shared boundary, finish the existing subsection before opening any new heading.
+    const parts = destination ? partsAt(destination.end, Infinity) : newSubsection(entry.path);
+    if (entry.markdown.startsWith(" ")) parts.push("<!-- -->");
+    parts.push(entry.markdown);
   }
+  // An occurrence moved to a different subsection can still supply its reference
+  // definitions. Its old placement must also be restored.
+  const movedCandidates = missingPublishedEntries(currentEntries, sourceEntries, subsectionFingerprint);
+  const needsDefinitions = missingPublishedEntries(missing, movedCandidates);
   const definitions = new Set(markdownDefinitionBlocks(current).map(normalizeLineEndings));
-  for (const definition of missing.flatMap(entry => entry.definitions)) {
+  for (const definition of needsDefinitions.flatMap(entry => entry.definitions)) {
     const key = normalizeLineEndings(definition);
     if (definitions.has(key)) continue;
     definitions.add(key);
-    partsAt(current.length).push(definition);
+    partsAt(current.length, -1).push(definition);
   }
   const ending = current.match(/\r\n|[\r\n]/u)?.[0] ?? "\n";
   let markdown = "";
   let cursor = 0;
-  for (const [offset, parts] of [...insertions].sort(([a], [b]) => a - b)) {
+  for (const [offset, groups] of [...insertions].sort(([a], [b]) => a - b)) {
     const before = current.slice(cursor, offset);
+    const parts = [...groups].sort(([a], [b]) => b - a).flatMap(([, entries]) => entries);
     markdown += before + separatorBeforeRelease(before, ending) + parts.join(ending.repeat(2)) + ending.repeat(2);
     cursor = offset;
   }
-  return { markdown: markdown + current.slice(cursor), missing };
+  markdown += current.slice(cursor);
+  assertPublishedSubsections(version, markdown, currentEntries, sourceEntries);
+  return { markdown, missing };
 }
 
 /** Identify the source entry that would be lost if the selected override were written. */

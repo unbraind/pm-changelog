@@ -78,17 +78,17 @@ export function relocationFingerprint(entry) {
     return JSON.stringify([entry.markdown, ...entry.definitions].map(normalizeLineEndings));
 }
 /** Return occurrences in source order after accounting for exact matches, including duplicates. */
-export function missingPublishedEntries(source, current) {
+export function missingPublishedEntries(source, current, fingerprint = relocationFingerprint) {
     const retained = new Map();
     for (const entry of current) {
-        const key = relocationFingerprint(entry);
+        const key = fingerprint(entry);
         retained.set(key, (retained.get(key) ?? 0) + 1);
     }
     return source.filter(entry => {
-        const fingerprint = relocationFingerprint(entry);
-        const count = retained.get(fingerprint) ?? 0;
+        const key = fingerprint(entry);
+        const count = retained.get(key) ?? 0;
         if (count > 0) {
-            retained.set(fingerprint, count - 1);
+            retained.set(key, count - 1);
             return false;
         }
         return true;

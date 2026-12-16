@@ -2227,8 +2227,8 @@ test("#538 matches exact bullet occurrences across subsections, counts repeats a
     heading + "### Changed\n\n- Published\n- Shared\n");
   declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
   const written = writeChangelog(f.options);
-  assert.equal(written.markdown, f.current + "\n### Original\n\n- Published\n\n");
-  assert.equal(written.publishedSectionOverrides?.[0]?.restoredEntryCount, 1);
+  assert.equal(written.markdown, f.current + "\n### Original\n\n- Published\n\n- Published\n\n### Fixed\n\n- Shared\n\n");
+  assert.equal(written.publishedSectionOverrides?.[0]?.restoredEntryCount, 3);
   f.commit("2026-11-20T12:00:00Z", true);
   const version = "2026.11.20";
   const published = written.markdown.replace(TITLE, TITLE + `## ${version}\n\n- Newly shipped\n\n`);
@@ -2283,4 +2283,50 @@ test("#538 validates restored references and respects the explicit dependency no
     code: "PUBLISHED_SECTION_RELOCATION_CONFLICT",
   });
   assert.equal(readFileSync(f.output, "utf8"), conflicting);
+});
+
+test("#538 matches duplicate bullets under the same subsection first", async t => {
+  const f = await additiveHistory(t, "### Added\n\n- Same\n\n### Fixed\n\n- Same\n",
+    OLDEST_HEADING + "\n\n### Fixed\n\n- Same\n");
+  declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
+  const result = writeChangelog(f.options);
+  assert.equal(result.markdown, f.current + "\n### Added\n\n- Same\n\n");
+  assert.equal(result.publishedSectionOverrides?.[0]?.restoredEntryCount, 1);
+});
+
+test("#538 completes an existing subsection before opening a sibling at the same boundary", async t => {
+  const f = await additiveHistory(t, "### Notes\n\n#### New\n\n- Under New\n\n#### Existing\n\n- First existing\n- Second existing\n",
+    OLDEST_HEADING + "\n\n### Notes\n\n#### Existing\n\n- Kept\n");
+  declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
+  const result = writeChangelog(f.options);
+  assert.equal(result.markdown, f.current + "\n- First existing\n\n- Second existing\n\n#### New\n\n- Under New\n\n");
+});
+
+test("#538 retains an indented source bullet as a top-level entry", async t => {
+  const f = await additiveHistory(t, "### Fixed\n\n  - Missing\n    Continued.\n",
+    OLDEST_HEADING + "\n\n### Fixed\n\n- Kept\n");
+  declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
+  const result = writeChangelog(f.options);
+  assert.equal(result.markdown, f.current + "\n<!-- -->\n\n  - Missing\n    Continued.\n\n");
+});
+
+test("#538 inserts before a terminal unclosed fence without editing its bytes", async t => {
+  const fence = " ```md\n  - Code sample  \n";
+  const f = await additiveHistory(t, "### Fixed\n\n- Missing\n",
+    OLDEST_HEADING + "\n\n### Fixed\n\n- Kept\n\n" + fence);
+  declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
+  const result = writeChangelog(f.options);
+  assert.equal(result.markdown, f.current.replace(fence, "- Missing\n\n" + fence));
+  assert.equal(writeChangelog({ ...f.options, check: true }).changed, false);
+});
+
+test("#538 refuses a restore that changes a retained bullet under its original subsection", async t => {
+  const f = await additiveHistory(t, "### Added\n\n- Restore [shared]\n\n[shared]: /new\n",
+    OLDEST_HEADING + "\n\n### Kept\n\n- Keep [shared]\n");
+  declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
+  assert.throws(() => writeChangelog(f.options), {
+    code: "PUBLISHED_SECTION_RELOCATION_CONFLICT",
+    message: /lose a published occurrence at subsection path \["Kept"\]/u,
+  });
+  assert.equal(readFileSync(f.output, "utf8"), f.current);
 });
