@@ -7,13 +7,13 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#543","github_author:unbraind"
 created_at: "2026-12-16T11:45:56Z"
-updated_at: "2026-12-16T19:56:51.095Z"
+updated_at: "2026-12-16T20:46:22.911Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #543. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #543. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #543. Required fields can be filled after triage.
-comments[7]{created_at,author,text}:
+comments[11]{created_at,author,text}:
   "2026-12-16T19:22:28.686Z",codex-agent,"Imported GitHub #543 with provenance. The standalone command and host extension share release-window verification. Reproducing against a real bare remote that advances after the consumer checkout, then covering strict descendants, orphaned and moved tags, shallow history, and output compatibility."
   "2026-12-16T19:23:18.917Z",codex-agent,"Baseline reproduction: the two descendant-race fixtures failed 0/2 with release_tags_stale for v2026.12.11, both with and without its commit object locally. The planned exception is only for missing tags proven strictly after HEAD. A moved tag still refuses because its existing local target can contribute a published section. Fetches request only missing target IDs, preserve ancestry, and avoid ref and FETCH_HEAD writes."
   "2026-12-16T19:28:06.849Z",codex-agent,"Confirmed the downstream failure messages in the Presets and Brand CI jobs. Those components consume published engine pins, and their rollout is tracked separately in GitHub #548. The engine change applies to the shared standalone and host release-window verifier, including generation, checks, previews and audit output."
@@ -21,11 +21,16 @@ comments[7]{created_at,author,text}:
   "2026-12-16T19:35:41.019Z",codex-agent,"The no-HEAD fixture also failed on the behavioral revert and passed with the fixed guard. Packed npm exec and Bun bunx each fetched a missing descendant object, kept refs and changelog bytes intact, and still refused a missing tag at HEAD."
   "2026-12-16T19:40:20.973Z",codex-agent,"The pinned PM linked test passed 39 of 39 with zero skips on a disposable tracker. The first run hit the existing taskkill-no-status timing assertion under host load. That fixture passed in isolation and in the full linked-test rerun. Typecheck, test typecheck, lint, docstrings, zero duplication, and the 151-file package allowlist and privacy scan passed. A sterile HOME passed strict PM health with four advisories; the normal host has global pm-github host-version skew against the package pin."
   "2026-12-16T19:56:47.796Z",codex-agent,"Final targeted suite passed 673 of 673 with zero skips under isolated Git identity. Command: node --test --test-concurrency=2 test/check-generator-drift.test.ts test/check-pending.test.ts test/extension.test.ts test/generator.test.ts test/nested-proof-teardown.test.ts test/proof-baseline.test.ts test/release-boundary-round9.test.ts test/release-context.test.ts test/release-membership.test.ts test/released-rendering.test.ts test/remote-release-tags.test.ts test/shipped-docs.test.ts test/staged-history.test.ts test/unicode-contract-output.test.ts test/verify-package.test.ts test/identity-audit.test.ts test/revert-proof-targets.test.ts test/release-workflow.test.ts. Exact-head PR CI is the coverage and release gate."
+  "2026-12-16T20:26:06.125Z",codex-agent,Resumed PR #549 at 327aa12 for review threads PRRT_kwDOSfkApc7FNboL and PRRT_kwDOSfkApc7FNboW. Reproducing the mixed-tag JSON refusal and unknown-target refresh-command regressions with the existing Git fixtures.
+  "2026-12-16T20:27:06.804Z",codex-agent,"On 327aa12 the mixed orphan and descendant fixture failed JSON.parse at the separate warning, and the unknown-target fixture got prose appended to remedy. Both updated fixtures passed with the bounded advisory in the structured error message and the exact refresh command restored. This keeps the standalone and host error envelope unchanged."
+  "2026-12-16T20:27:51.439Z",codex-agent,Independent behavioral reverts in a disposable copy failed 1 of 1 each. Restoring only the verifier made the mixed orphan and descendant refusal break JSON.parse. Restoring only the error constructor made remedy differ from git fetch --tags --force origin in the unknown-target fixture. The existing diagnostic format is preserved for refusals without an advisory.
+  "2026-12-16T20:46:18.399Z",codex-agent,"Review gates passed 487 of 487 targeted tests and both focused PM-linked tests with zero skips. Targeted command: node --test --test-concurrency=2 test/check-generator-drift.test.ts test/check-pending.test.ts test/extension.test.ts test/generator.test.ts test/nested-proof-teardown.test.ts test/release-context.test.ts test/release-membership.test.ts test/remote-release-tags.test.ts test/shipped-docs.test.ts test/unicode-contract-output.test.ts test/verify-package.test.ts test/identity-audit.test.ts. Typecheck, test typecheck, lint, docstrings, zero duplication, and all 151 packed-file allowlist and privacy checks passed."
 files[2]{path,scope}:
   src/release-context.ts,project
   test/remote-release-tags.test.ts,project
-tests[1]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
+tests[2]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
   node --test --test-concurrency=2 test/remote-release-tags.test.ts,project,360,codex-agent,"2026-12-16T19:28:01.244Z",local_mutation,fix/stale-tag-descendant-race-1216
+  node --test --test-concurrency=1 --test-name-pattern='a missing orphan tag keeps|a refused target-object fetch' test/remote-release-tags.test.ts,project,120,codex-agent,"2026-12-16T20:27:48.330Z",local_mutation,fix/stale-tag-descendant-race-1216
 docs[2]{path,scope}:
   docs/release.md,project
   docs/usage.md,project

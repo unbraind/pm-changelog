@@ -168,18 +168,29 @@ for (const present of [false, true]) {
   });
 }
 
-test("a missing orphan tag remains stale after fetching its target without adding the tag", async (t) => {
-  const { generate, git, cwd, upstream, output } = releaseFixture(t);
+/** Run the standalone JSON command and require the stale-tag refusal exit status. */
+function runTagRefusal(args: string[], cwd: string, env: NodeJS.ProcessEnv) {
+  const result = spawnSync(process.execPath, [resolve("src/cli.ts"), ...args, "--json"], {
+    cwd, env: childEnvironment(env), encoding: "utf8", timeout: 15_000,
+  });
+  assert.equal(result.status, 1, result.stderr);
+  return result;
+}
+
+test("a missing orphan tag keeps its refusal and descendant advisory in one JSON error", (t) => {
+  const { args, env, git, cwd, upstream, output } = releaseFixture(t);
   const orphan = "v2026.12.11";
   const target = publishLaterTag(cwd, upstream, orphan, "HEAD^");
   const descendant = "v2026.12.12";
   publishLaterTag(cwd, upstream, descendant);
-  const errors: string[] = [];
-  captureConsoleErrors(t, errors);
   assert.throws(() => git("cat-file", "-t", target));
   const refs = git("show-ref");
-  await assert.rejects(() => generate(), isStale(orphan));
-  assert.equal(probeWarning(errors.join("\n")), `Warning: Ignored remote release tags published after this checkout: ${descendant}.`);
+  const result = runTagRefusal(args, cwd, env);
+  const { error } = JSON.parse(result.stderr);
+  assert.equal(error.code, "release_tags_stale");
+  assert.equal(error.remedy, "git fetch --tags --force origin");
+  assert.equal(error.message, `Local release tags are stale against the configured remote: ${orphan} (missing). ` +
+    `Ignored remote release tags published after this checkout: ${descendant}.`);
   assert.equal(git("cat-file", "-t", target), "commit");
   assert.equal(git("show-ref"), refs);
   assert.throws(() => git("merge-base", "--is-ancestor", "HEAD", target));
@@ -226,16 +237,14 @@ test("a refused target-object fetch names the publication race and hides transpo
     'exec git upload-pack "$@"',
   ].join("\n"));
   git("config", "remote.origin.uploadpack", "sh ./upload-pack.sh");
-  const result = spawnSync(process.execPath, [resolve("src/cli.ts"), ...args, "--json"], {
-    cwd, env: childEnvironment(env), encoding: "utf8", timeout: 15_000,
-  });
-  assert.equal(result.status, 1, result.stderr);
+  const result = runTagRefusal(args, cwd, env);
   assert.ok(existsSync(marker), "the remote must advertise the tag before refusing the fetch");
   assert.doesNotMatch(result.stdout + result.stderr, /private\.remote\.invalid|synthetic-secret/u);
   const { error } = JSON.parse(result.stderr);
   assert.equal(error.code, "release_tags_stale");
   assert.match(error.message, /v2026\.12\.11 \(missing; target ancestry could not be verified\)/u);
-  assert.match(error.remedy, /git fetch --tags --force origin.*release was published after checkout/u);
+  assert.equal(error.remedy, "git fetch --tags --force origin");
+  assert.match(error.message, /release was published after checkout.*full checkout/u);
   assert.throws(() => git("cat-file", "-t", target));
   assert.equal(existsSync(output), false);
 });

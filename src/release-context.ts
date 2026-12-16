@@ -646,15 +646,14 @@ export class StaleReleaseTagsError extends Error {
   /** Explicit refresh the caller can run without changing verification policy. */
   readonly remedy: string;
 
-  /** Format a bounded sample and tag refresh guidance. */
-  constructor(remote: string, differences: readonly string[], unclassified?: boolean) {
-    super(`Local release tags are stale against the configured remote: ${sampleReleaseTagNames(differences)}.`);
+  /** Format the refusal and any advisory alongside an executable refresh command. */
+  constructor(remote: string, differences: readonly string[], unclassified?: boolean, advisory?: string) {
+    const mismatch = `Local release tags are stale against the configured remote: ${sampleReleaseTagNames(differences)}.`;
+    const race = unclassified ? " If a release was published after checkout, retry from a full checkout with the refreshed history." : "";
+    super(`${mismatch}${race}${advisory ? ` ${advisory}` : ""}`);
     this.name = "StaleReleaseTagsError";
     const remoteArg = /^[a-zA-Z0-9_][a-zA-Z0-9_./-]*$/.test(remote) ? remote : `-- '${remote.replaceAll("'", "'\\''")}'`;
-    const refresh = `git fetch --tags --force ${remoteArg}`;
-    this.remedy = unclassified
-      ? `${refresh}. If a release was published after checkout, retry from a full checkout with the refreshed history`
-      : refresh;
+    this.remedy = `git fetch --tags --force ${remoteArg}`;
   }
 }
 
@@ -763,10 +762,11 @@ function verifyRemoteReleaseTags(cwd: string, remote: string, pattern: string | 
       differences.push(`${label} (${unknown ? "missing; target ancestry could not be verified" : "missing"})`);
     }
   }
-  if (descendants.length > 0) {
-    console.error(`Warning: Ignored remote release tags published after this checkout: ${sampleReleaseTagNames(descendants)}.`);
-  }
-  if (differences.length > 0) throw new StaleReleaseTagsError(remote, differences, unclassified);
+  const advisory = descendants.length > 0
+    ? `Ignored remote release tags published after this checkout: ${sampleReleaseTagNames(descendants)}.`
+    : "";
+  if (differences.length > 0) throw new StaleReleaseTagsError(remote, differences, unclassified, advisory);
+  if (advisory) console.error(`Warning: ${advisory}`);
 }
 
 /**

@@ -361,7 +361,9 @@ audits verify local release refs against the configured `--remote` (default
 `origin`). A release tag advertised by the remote
 but missing locally is advisory only when its target is a strict descendant of
 the checked-out HEAD. This covers CI that checked out before a later release.
-The warning goes to stderr, leaving Markdown, JSON, and TOON output intact.
+When no mismatch blocks the check, the warning goes to stderr, leaving Markdown,
+JSON, and TOON output intact. A refusal includes the advisory in its error
+message so the entire stderr payload remains valid JSON.
 A moved same-name tag still refuses because its local target can affect the
 output. Missing tags at HEAD, in its history, or on diverged history also
 refuse with `release_tags_stale`. Local-only tags are accepted.
@@ -369,10 +371,10 @@ refuse with `release_tags_stale`. Local-only tags are accepted.
 If a missing tag's target object is unavailable locally, verification requests
 the missing object ID with its ancestry from the selected remote. One fetch
 has a five-second transport deadline and leaves refs and `FETCH_HEAD` intact.
-A failed fetch or unclassifiable target refuses with a remedy that names the
-possible CI race. Run `git fetch --tags --force origin` (or use the selected
-remote) and retry with full history. Shallow checkouts still refuse and must
-fetch full history and tags.
+A failed fetch or unclassifiable target refuses with an error message that
+names the possible CI race. The remedy is the executable refresh command,
+`git fetch --tags --force origin` (or use the selected remote). Shallow
+checkouts still refuse and must fetch full history and tags before retrying.
 
 If the remote is missing, exceeds the five-second listing deadline, or returns
 more than 1 MiB of tag data, the command warns once on stderr and uses local

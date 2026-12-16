@@ -491,15 +491,14 @@ export class StaleReleaseTagsError extends Error {
     code = RELEASE_TAGS_STALE;
     /** Explicit refresh the caller can run without changing verification policy. */
     remedy;
-    /** Format a bounded sample and tag refresh guidance. */
-    constructor(remote, differences, unclassified) {
-        super(`Local release tags are stale against the configured remote: ${sampleReleaseTagNames(differences)}.`);
+    /** Format the refusal and any advisory alongside an executable refresh command. */
+    constructor(remote, differences, unclassified, advisory) {
+        const mismatch = `Local release tags are stale against the configured remote: ${sampleReleaseTagNames(differences)}.`;
+        const race = unclassified ? " If a release was published after checkout, retry from a full checkout with the refreshed history." : "";
+        super(`${mismatch}${race}${advisory ? ` ${advisory}` : ""}`);
         this.name = "StaleReleaseTagsError";
         const remoteArg = /^[a-zA-Z0-9_][a-zA-Z0-9_./-]*$/.test(remote) ? remote : `-- '${remote.replaceAll("'", "'\\''")}'`;
-        const refresh = `git fetch --tags --force ${remoteArg}`;
-        this.remedy = unclassified
-            ? `${refresh}. If a release was published after checkout, retry from a full checkout with the refreshed history`
-            : refresh;
+        this.remedy = `git fetch --tags --force ${remoteArg}`;
     }
 }
 /** Decode Git's direct and peeled tag refs, preferring the target over the annotation. */
@@ -608,11 +607,13 @@ function verifyRemoteReleaseTags(cwd, remote, pattern) {
             differences.push(`${label} (${unknown ? "missing; target ancestry could not be verified" : "missing"})`);
         }
     }
-    if (descendants.length > 0) {
-        console.error(`Warning: Ignored remote release tags published after this checkout: ${sampleReleaseTagNames(descendants)}.`);
-    }
+    const advisory = descendants.length > 0
+        ? `Ignored remote release tags published after this checkout: ${sampleReleaseTagNames(descendants)}.`
+        : "";
     if (differences.length > 0)
-        throw new StaleReleaseTagsError(remote, differences, unclassified);
+        throw new StaleReleaseTagsError(remote, differences, unclassified, advisory);
+    if (advisory)
+        console.error(`Warning: ${advisory}`);
 }
 /**
  * Total deterministic comparator for ReleaseTag pairs. Contract:
