@@ -8,7 +8,7 @@ import { runRegisteredCommandForTest } from "@unbrained/pm-cli/sdk/testing";
 import { buildChangelogDocument, ChangelogOmissionError, createChangelog, generateChangelog, resolveReleaseTagWindows, writeChangelog } from "../src/index.ts";
 import { describeCheckDrift } from "../src/check-diagnostics.ts";
 import { conflictingRestoredReference } from "../src/check-drift.ts";
-import { createChangelogExport, PREVIOUS_RENDERING_VERSION, regenerationClearsCheck } from "../src/generator.ts";
+import { createChangelogExport, PREVIOUS_RENDERING_VERSION, publishedSectionReceipt, regenerationClearsCheck } from "../src/generator.ts";
 import { commitDatedFixture, fixtureEnvironment, fixtureGitIdentity, gitFixtureDirectory, initGitFixture, textGitFixture } from "./git-fixture.ts";
 import { captureConsoleErrors, decodeReport, runNodeFixture } from "./support/cli-fixture.ts";
 import { installBuiltExtension } from "./support/installed-extension.ts";
@@ -2155,4 +2155,178 @@ test("#513 review a scoped write can retain a destination with the original entr
   assert.equal(destination.markdown.split(INLINE_DISPLACED).length - 1, 1);
   const full = writeChangelog({ ...f.options, mode: "prepend" });
   assert.equal(full.markdown, destination.markdown);
+});
+
+/** Publish an older copy with missing entries and a newer copy with a later addition. */
+async function additiveHistory(t: TestContext, body: string, latest: string) {
+  const f = await threeReleases(t);
+  writeFileSync(f.output, TITLE + SECOND + "\n" + OLDEST_HEADING + "\n\n" + body);
+  f.commit("2026-11-18T12:00:00Z", true);
+  f.git("tag", "--no-sign", SOURCE_TAG);
+  const current = TITLE + THIRD + "\n" + SECOND + "\n" + latest;
+  cutNewest(f, current);
+  const options = await afterCutOptions(f);
+  return { ...f, options, current };
+}
+
+const ADDITIVE_SOURCE = { restoreMissingEntriesFrom: SOURCE_TAG };
+
+test("#538 restores missing bullets in source order while retaining every current entry and byte of the heading", async t => {
+  const heading = `## ${OLDEST_RELEASE}  ###\r\n\r\n`;
+  const later = "### Fixed ###\r\n\r\n- Shared bullet\r\n- Added later  \r\n  Continued.\r\n";
+  const current = heading + later + "\r\n### Other\r\n\r\n- Retained in Other\r\n";
+  const source = "### Other\n\n- Other dropped\n\n### Fixed\n\n- First dropped\n- Shared bullet\n- Second dropped\n";
+  const f = await additiveHistory(t, source, current);
+  assert.equal(writeChangelog(f.options).markdown, f.current);
+  declareSources(f.cwd, { [OLDEST_RELEASE]: SOURCE_TAG });
+  const legacy = f.current.replace(current, OLDEST_HEADING + "\n\n" + source);
+  assert.equal(writeChangelog(f.options).markdown, legacy);
+  declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
+  const expected = f.current.replace("### Other\r\n", "- First dropped\r\n\r\n- Second dropped\r\n\r\n### Other\r\n")
+    + "\r\n- Other dropped\r\n\r\n";
+  const planned = writeChangelog({ ...f.options, check: true });
+  assert.equal(planned.changed, true);
+  assert.equal(planned.markdown, expected);
+  assert.equal(readFileSync(f.output, "utf8"), legacy);
+  assert.deepEqual(planned.publishedSectionOverrides, [{ version: OLDEST_RELEASE, tag: SOURCE_TAG, redundant: false, restoredEntryCount: 3 }]);
+  assert.equal(writeChangelog(f.options).markdown, expected);
+  assert.equal(writeChangelog({ ...f.options, checkPending: true }).changed, false);
+  assert.equal(writeChangelog(f.options).changed, false);
+  assert.equal(readFileSync(f.output, "utf8"), expected);
+});
+
+test("#538 recreates missing subsections, including repeated headings, and resolves source definitions", async t => {
+  const heading = `## ${OLDEST_RELEASE}\n\n`;
+  const current = heading + "### Changed\n\n- Later addition [shared]\n\n[shared]: /shared\n";
+  const f = await additiveHistory(t, "### Notes\n\n#### Documented\n\n- First [shared] and [new]\n- Second [new]\n\n### Notes\n\n- Third under the repeated heading\n\n[shared]: /shared\n[new]: /new\n", current);
+  declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
+  const expected = f.current + "\n### Notes\n\n#### Documented\n\n- First [shared] and [new]\n\n- Second [new]\n\n### Notes\n\n- Third under the repeated heading\n\n[new]: /new\n\n";
+  const output = writeChangelog(f.options);
+  assert.equal(output.markdown, expected);
+  assert.equal(writeChangelog({ ...f.options, check: true }).changed, false);
+  assert.equal(createChangelogExport(f.options).markdown, expected);
+  assert.deepEqual(buildChangelogDocument(f.options).published_section_overrides,
+    [{ ...output.publishedSectionOverrides![0], markdown: expected.slice(expected.indexOf(heading)) }]);
+  installBuiltExtension(f.pmRoot, true);
+  for (const json of [true, false]) {
+    const report = runOverrideHost({ ...f, receipt: [] }, json, "--output=CHANGELOG.md", "--check-preview", "--no-verify-remote-release-tags");
+    assert.equal(report.status, 0, report.stderr);
+    assert.deepEqual((decodeReport(report.stdout, json) as { published_section_overrides: unknown }).published_section_overrides,
+      output.publishedSectionOverrides);
+  }
+  const cli = runNodeFixture([resolve("dist/cli.js"), "--all-release-tags", "--no-verify-remote-release-tags",
+    "--mode=replace", "--output=CHANGELOG.md", "--check", "--json", "--pm-root=.agents/pm",
+    "--pm-bin", resolve("node_modules/.bin/pm")], f.cwd, fixtureEnvironment());
+  assert.equal(cli.status, 0, cli.stderr);
+  assert.deepEqual(JSON.parse(cli.stdout).published_section_overrides, output.publishedSectionOverrides);
+});
+
+test("#538 matches exact bullet occurrences across subsections, counts repeats and reports an additive override as redundant", async t => {
+  const heading = `## ${OLDEST_RELEASE}\n\n`;
+  const f = await additiveHistory(t, "### Original\n\n- Published\n- Published\n\n### Fixed\n\n- Shared\n",
+    heading + "### Changed\n\n- Published\n- Shared\n");
+  declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
+  const written = writeChangelog(f.options);
+  assert.equal(written.markdown, f.current + "\n### Original\n\n- Published\n\n- Published\n\n### Fixed\n\n- Shared\n\n");
+  assert.equal(written.publishedSectionOverrides?.[0]?.restoredEntryCount, 3);
+  f.commit("2026-11-20T12:00:00Z", true);
+  const version = "2026.11.20";
+  const published = written.markdown.replace(TITLE, TITLE + `## ${version}\n\n- Newly shipped\n\n`);
+  writeFileSync(f.output, published);
+  f.commit("2026-11-20T13:00:00Z", true);
+  f.git("tag", "--no-sign", `v${version}`);
+  const options = { ...f.options, items: [], includeEmpty: true, releaseWindows: resolveReleaseTagWindows({ cwd: f.cwd }) };
+  const result = writeChangelog({ ...options, check: true });
+  assert.equal(result.changed, false);
+  assert.deepEqual(result.publishedSectionOverrides, [{ version: OLDEST_RELEASE, tag: SOURCE_TAG, redundant: true, restoredEntryCount: 0 }]);
+  const diagnostics: string[] = [];
+  captureConsoleErrors(t, diagnostics);
+  assert.deepEqual(publishedSectionReceipt(result.publishedSectionOverrides), {
+    published_section_overrides: result.publishedSectionOverrides,
+  });
+  assert.match(diagnostics.join("\n"), /already contains the entries/u);
+});
+
+test("#538 rejects ambiguous forms and invalid source tags before writing", async t => {
+  const f = await additiveHistory(t, "- Dropped\n", FIRST);
+  for (const value of [
+    { ...ADDITIVE_SOURCE, tag: SOURCE_TAG },
+    { ...ADDITIVE_SOURCE, relocateDisplacedEntries: {} },
+    { restoreMissingEntriesFrom: "missing-release-tag" },
+    { restoreMissingEntriesFrom: [] },
+  ]) {
+    declareSources(f.cwd, { [OLDEST_RELEASE]: value });
+    assert.throws(() => writeChangelog(f.options), { code: "INVALID_PUBLISHED_SECTION_OVERRIDE" });
+    assert.equal(readFileSync(f.output, "utf8"), f.current);
+  }
+  const { cwd } = await trackerFixture(t, "pm-additive-no-git-", "restore");
+  declareSources(cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
+  const options = { items: [], output: join(cwd, "CHANGELOG.md"), gitCwd: cwd };
+  assert.doesNotThrow(() => writeChangelog(options));
+  assert.throws(() => writeChangelog({
+    ...options, releaseWindows: [{ heading: OLDEST_RELEASE, releaseTag: `v${OLDEST_RELEASE}` }],
+  }), /needs a git repository/u);
+});
+
+test("#538 validates restored references and respects the explicit dependency notes filter", async t => {
+  const f = await additiveHistory(t, "### Dependencies\n\n- Bump [dependency]\n\n[dependency]: /new\n", OLDEST_HEADING);
+  declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
+  const result = writeChangelog(f.options);
+  assert.doesNotMatch(result.markdown, /### Dependencies|Bump \[dependency\]/u);
+  assert.equal(result.publishedSectionOverrides?.[0]?.restoredEntryCount, 1);
+  assert.equal(writeChangelog({ ...f.options, check: true }).changed, false);
+  const withDependencies = writeChangelog({ ...f.options, dependencyUpdates: true });
+  assert.match(withDependencies.markdown, /### Dependencies\n\n- Bump \[dependency\]/u);
+  const conflicting = withDependencies.markdown.replace(TITLE, TITLE + "[dependency]: /different\n\n");
+  writeFileSync(f.output, conflicting);
+  assert.throws(() => writeChangelog({ ...f.options, mode: "prepend", dependencyUpdates: true }), {
+    code: "PUBLISHED_SECTION_RELOCATION_CONFLICT",
+  });
+  assert.equal(readFileSync(f.output, "utf8"), conflicting);
+});
+
+test("#538 matches duplicate bullets under the same subsection first", async t => {
+  const f = await additiveHistory(t, "### Added\n\n- Same\n\n### Fixed\n\n- Same\n",
+    OLDEST_HEADING + "\n\n### Fixed\n\n- Same\n");
+  declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
+  const result = writeChangelog(f.options);
+  assert.equal(result.markdown, f.current + "\n### Added\n\n- Same\n\n");
+  assert.equal(result.publishedSectionOverrides?.[0]?.restoredEntryCount, 1);
+});
+
+test("#538 completes an existing subsection before opening a sibling at the same boundary", async t => {
+  const f = await additiveHistory(t, "### Notes\n\n#### New\n\n- Under New\n\n#### Existing\n\n- First existing\n- Second existing\n",
+    OLDEST_HEADING + "\n\n### Notes\n\n#### Existing\n\n- Kept\n");
+  declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
+  const result = writeChangelog(f.options);
+  assert.equal(result.markdown, f.current + "\n- First existing\n\n- Second existing\n\n#### New\n\n- Under New\n\n");
+});
+
+test("#538 retains an indented source bullet as a top-level entry", async t => {
+  const f = await additiveHistory(t, "### Fixed\n\n  - Missing\n    Continued.\n",
+    OLDEST_HEADING + "\n\n### Fixed\n\n- Kept\n");
+  declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
+  const result = writeChangelog(f.options);
+  assert.equal(result.markdown, f.current + "\n<!-- -->\n\n  - Missing\n    Continued.\n\n");
+});
+
+test("#538 inserts before a terminal unclosed fence without editing its bytes", async t => {
+  const fence = " ```md\n  - Code sample  \n";
+  const f = await additiveHistory(t, "### Fixed\n\n- Missing\n",
+    OLDEST_HEADING + "\n\n### Fixed\n\n- Kept\n\n" + fence);
+  declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
+  const result = writeChangelog(f.options);
+  assert.equal(result.markdown, f.current.replace(fence, "- Missing\n\n" + fence));
+  assert.equal(writeChangelog({ ...f.options, check: true }).changed, false);
+});
+
+test("#538 refuses a restore that changes a retained bullet under its original subsection", async t => {
+  const f = await additiveHistory(t, "### Added\n\n- Restore [shared]\n\n[shared]: /new\n",
+    OLDEST_HEADING + "\n\n### Kept\n\n- Keep [shared]\n");
+  declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
+  assert.throws(() => writeChangelog(f.options), {
+    code: "PUBLISHED_SECTION_RELOCATION_CONFLICT",
+    message: /lose a published occurrence at subsection path \["Kept"\]/u,
+  });
+  assert.equal(readFileSync(f.output, "utf8"), f.current);
 });

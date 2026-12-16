@@ -463,6 +463,40 @@ published block matches the selected bytes, the command prints a removal
 notice and reports `redundant: true`. Remove that entry in a reviewed change
 and verify that regeneration leaves the file unchanged.
 
+#### Restore missing bullets alongside later additions
+
+Use `restoreMissingEntriesFrom` when you need the earlier bullets and the
+newest published section's current heading and entries.
+
+```json
+{
+  "pmChangelog": {
+    "publishedSectionOverrides": {
+      "2026.11.26": { "restoreMissingEntriesFrom": "v2026.12.12" }
+    }
+  }
+}
+```
+
+The same tag eligibility rules apply. This form preserves the current
+published block and adds missing top-level Markdown list items in source order
+within their subsections. A missing subsection is created from its source
+heading. Matching uses the heading chain, the full bullet Markdown and its
+reference definitions, with line endings normalized. A bullet that moved to
+another subsection keeps its current placement and regains its source
+placement. Generation refuses a result that loses an occurrence under its
+original heading chain. A reworded bullet has different Markdown, so review
+the preview for entries that describe the same change.
+
+Run full-history generation and `changelog:check` with the usual project
+options. Markdown previews, checks and exports use the same insertion plan.
+The override receipt includes `restoredEntryCount`, and the structured
+changelog document includes the resulting block's `markdown`. When the
+newest published copy already contains every source bullet, the receipt
+reports zero and marks the override redundant. Configure this form by itself
+for a version. The `tag` and `relocateDisplacedEntries` fields belong to the
+replacement form.
+
 #### Relocate entries displaced by a restoration
 
 Use the object form of a published section override to reconcile the entries

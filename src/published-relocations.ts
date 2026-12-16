@@ -90,21 +90,30 @@ export function relocationFingerprint(entry: RelocationEntry): string {
   return JSON.stringify([entry.markdown, ...entry.definitions].map(normalizeLineEndings));
 }
 
-/** Find entries removed by the restoration, counting repeated published bullets. */
-export function displacedEntries(previous: RelocationEntry[], restored: RelocationEntry[]): Map<string, RelocationEntry> {
+/** Return occurrences in source order after accounting for exact matches, including duplicates. */
+export function missingPublishedEntries<T extends RelocationEntry>(
+  source: T[], current: T[], fingerprint: (entry: T) => string = relocationFingerprint,
+): T[] {
   const retained = new Map<string, number>();
-  for (const entry of restored) {
-    const key = relocationFingerprint(entry);
+  for (const entry of current) {
+    const key = fingerprint(entry);
     retained.set(key, (retained.get(key) ?? 0) + 1);
   }
-  const displaced = new Map<string, RelocationEntry>();
-  for (const entry of previous) {
-    const fingerprint = relocationFingerprint(entry);
-    const count = retained.get(fingerprint) ?? 0;
+  return source.filter(entry => {
+    const key = fingerprint(entry);
+    const count = retained.get(key) ?? 0;
     if (count > 0) {
-      retained.set(fingerprint, count - 1);
-      continue;
+      retained.set(key, count - 1);
+      return false;
     }
+    return true;
+  });
+}
+
+/** Find entries removed by the restoration, counting repeated published bullets. */
+export function displacedEntries(previous: RelocationEntry[], restored: RelocationEntry[]): Map<string, RelocationEntry> {
+  const displaced = new Map<string, RelocationEntry>();
+  for (const entry of missingPublishedEntries(previous, restored)) {
     const key = normalizeLineEndings(entry.markdown);
     if (displaced.has(key)) {
       throw new PublishedSectionRelocationError("PUBLISHED_SECTION_RELOCATION_CONFLICT",

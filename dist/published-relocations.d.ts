@@ -17,6 +17,8 @@ export declare class PublishedSectionRelocationError extends Error {
 export declare function readRelocationEntries(markdown: string, shadowing?: Set<string>): RelocationEntry[];
 /** Compare entry text and effective definitions without making line endings an identity. */
 export declare function relocationFingerprint(entry: RelocationEntry): string;
+/** Return occurrences in source order after accounting for exact matches, including duplicates. */
+export declare function missingPublishedEntries<T extends RelocationEntry>(source: T[], current: T[], fingerprint?: (entry: T) => string): T[];
 /** Find entries removed by the restoration, counting repeated published bullets. */
 export declare function displacedEntries(previous: RelocationEntry[], restored: RelocationEntry[]): Map<string, RelocationEntry>;
 //# sourceMappingURL=published-relocations.d.ts.map

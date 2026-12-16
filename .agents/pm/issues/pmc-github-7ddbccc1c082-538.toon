@@ -1,0 +1,47 @@
+id: pmc-github-7ddbccc1c082-538
+title: Restore missing published bullets into a section without replacing entries later releases added
+description: "GH issue #538: https://github.com/unbraind/pm-changelog/issues/538 · author @unbraind · created 2026-12-16T06:23:28Z · updated 2026-12-16T06:23:53Z"
+type: Issue
+pm_format_version: 4
+status: open
+priority: 2
+tags[2]: "gh:unbraind/pm-changelog#538","github_author:unbraind"
+created_at: "2026-12-16T06:23:28Z"
+updated_at: "2026-12-16T10:15:35.492Z"
+author: pm-github
+deferred_fields[3]{field,reason}:
+  acceptance_criteria,Imported from GitHub issue #538. Required fields can be filled after triage.
+  deadline,Imported from GitHub issue #538. Required fields can be filled after triage.
+  estimated_minutes,Imported from GitHub issue #538. Required fields can be filled after triage.
+comments[10]{created_at,author,text}:
+  "2026-12-16T08:04:24.642Z",codex-agent,"Compared the v2026.12.12 source, current Presets main, and the 2026.12.16 npm changelog. The five sections lack eight exact source bullets. Copying their complete source blocks would remove eleven current bullets and date the undated 2026.5.28 heading. The new opt-in will use the normal published baseline and insert only missing source bullets."
+  "2026-12-16T08:13:11.302Z",codex-agent,"Reproduced with the installed Presets generator: eight missing source bullets, eleven currently published bullets lost with whole-section replacement, and the 2026.5.28 heading changed. The additive preview kept all 186 npm bullets and all 94 npm headings. In a disposable copy, disabling only restorePublishedEntries and rebuilding failed four focused checks; removing only additive and replacement mutual exclusion failed the validation check. The legacy override subset passed 12 tests on the original engine, and the new byte fixture checks no-override, string-override, and additive output independently."
+  "2026-12-16T08:19:32.148Z",codex-agent,"Presets main a0614a5: packed npm and Bun produced identical output and each passed its changelog check and repeated full regeneration. All eight bullets were restored across the five requested releases. Preserved all 186 npm bullets in place, all 193 main bullets, and all 94 published headings. The other 89 published sections matched main byte for byte. Follow-up pmc-github-7ddbccc1c082-539 tracks validation from the published generator alongside the existing Presets consumer issue."
+  "2026-12-16T08:23:51.789Z",codex-agent,"Additional byte preservation proofs: switching the additive path back to a whole-source replacement failed the current heading and entry fixture. Letting an existing string override enter additive mode failed the exact legacy output assertion. The fixture passed after restoring the checked-in implementation. The targeted sweep uses the existing PR CI quick profile, and the five new test cases also passed through pinned pm test with telemetry disabled in a disposable workspace."
+  "2026-12-16T08:35:28.939Z",codex-agent,The placement fixture now also covers repeated source subsection headings. Matching heading occurrences separately keeps items under the correct subsection. Forcing all heading occurrences to match the first one failed that fixture in a disposable copy. The final implementation passed all five focused tests.
+  "2026-12-16T09:31:25.399Z",codex-agent,"Initial PR CI passed CodeQL, Windows portability and Node 22. Node 26 completed the tests with zero failures and reached 100% line and branch coverage, but one generator function missed the unchanged coverage threshold. The restoration fixture now queues insertions for two subsections encountered in reverse file-offset order. This exercises the insertion sort through the shared writer. The implementation and packed artifacts are unchanged."
+  "2026-12-16T09:31:53.013Z",codex-agent,"Node 26 ran 1,830 tests with no failures. The coverage gate reported 99.90% overall function coverage and 99.74% in generator.ts, with 100% lines and branches. Removing only insertion-offset sorting in a disposable copy failed the new two-subsection assertion and duplicated a current subsection. The repair strengthens the fixture without changing production code or coverage thresholds."
+  "2026-12-16T10:02:28.429Z",codex-agent,"Resumed PR 540 at dd397c6 to address four Greptile placement findings. The published Presets materials have eight missing occurrences even when compared by subsection, so strict path preservation is compatible with the original acceptance corpus."
+  "2026-12-16T10:08:17.851Z",codex-agent,"All ten focused tests passed. Five independent disposable reverts each failed their corresponding fixture: section-wide matching lost the Added occurrence, reversed boundary priority lost the Existing occurrence, omitting list separation changed the Kept occurrence, appending at the terminal fence hid Missing, and disabling structural verification allowed a new definition to change a current bullet. The source and current occurrence counts are checked by heading chain. Cross-subsection matches can reuse the retained occurrence’s reference definitions without suppressing the source placement."
+  "2026-12-16T10:15:17.042Z",codex-agent,"Packed npm and Bun passed Presets changelog checks and repeated generation byte for byte. The result remains SHA-256 6394485795eb4b4143ff4fb08a8559abcc07900e3d6741a186581a5be116d862. It restores eight bullets, keeps all 186 registry bullets in their sections, keeps all 94 headings, and leaves 89 published sections byte-identical. The pinned linked test returned 10 passes and no skips. Typecheck, test typecheck, lint, docstring and package scans passed."
+files[4]{path,scope}:
+  src/generator.ts,project
+  src/published-relocations.ts,project
+  src/types.ts,project
+  test/released-rendering.test.ts,project
+tests[1]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
+  PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=2 --test-name-pattern=#538 test/released-rendering.test.ts,project,300,codex-agent,"2026-12-16T08:08:55.604Z",local_mutation,feat/additive-published-section-restore-1216
+docs[2]{path,scope}:
+  docs/usage.md,project
+  README.md,project
+github_close_reason: ""
+github_closed_at: ""
+github_created_at: "2026-12-16T06:23:28Z"
+github_link_only: false
+github_number: 538
+github_release: ""
+github_state: open
+github_state_reason: unspecified
+github_updated_at: "2026-12-16T06:23:53Z"
+github_url: "https://github.com/unbraind/pm-changelog/issues/538"
+body: "`publishedSectionOverrides` replaces a whole release section with its text from a source tag. That cannot repair a section where a published bullet was dropped *and* later releases legitimately added or reworded other entries.\n\n**Case:** unbraind/pm-presets#303. The `pm-presets@2026.12.12` artifact publishes 14 item bullets in older sections that the 2026.12.12 regeneration dropped (pmc#472). unbraind/pm-presets#304 restored 6 with whole-section overrides. The other 8, in `2026.8.31`, `2026.7.23`, `2026.6.3` (4), `2026.6.1` and `2026.5.28`, cannot be restored that way. Replacing those sections from `v2026.12.12` would remove 6 lines that `2026.12.15` publishes and 5 preset descriptions. For `2026.5.28` it would also change the heading (see #536).\n\n**Expected:** an override form that restores named bullets, or every bullet from a source tag that the section lacks, into a published section while keeping the section's current entries and heading, in a deterministic order (the source tag's order for restored bullets). `changelog:check` must accept the result, and a second regeneration must be byte-identical. Add a fixture with one dropped bullet and one later-added bullet in the same section."
