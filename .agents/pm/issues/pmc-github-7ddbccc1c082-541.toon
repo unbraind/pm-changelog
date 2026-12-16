@@ -1,0 +1,42 @@
+id: pmc-github-7ddbccc1c082-541
+title: "Harden the additive published-section restore: terminal unclosed fence, inherited reference shadowing, repeated prose-only headings"
+description: "GH issue #541: https://github.com/unbraind/pm-changelog/issues/541 · author @unbraind · created 2026-12-16T11:17:53Z · updated 2026-12-16T11:17:53Z"
+type: Issue
+pm_format_version: 4
+status: open
+priority: 2
+tags[2]: "gh:unbraind/pm-changelog#541","github_author:unbraind"
+created_at: "2026-12-16T11:17:53Z"
+updated_at: "2026-12-16T12:15:54.814Z"
+author: pm-github
+deferred_fields[3]{field,reason}:
+  acceptance_criteria,Imported from GitHub issue #541. Required fields can be filled after triage.
+  deadline,Imported from GitHub issue #541. Required fields can be filled after triage.
+  estimated_minutes,Imported from GitHub issue #541. Required fields can be filled after triage.
+comments[7]{created_at,author,text}:
+  "2026-12-16T11:31:30.858Z",codex-agent,Working from the merged additive restore on main. Reproducing each reported failure against real tagged histories before editing the planner.
+  "2026-12-16T11:32:55.061Z",codex-agent,"Baseline at cd6a495: three real tagged-history fixtures failed. The write accepted a new heading that reparented an unclosed fence, rejected an already-shadowed reference, and collapsed a prose-only earlier heading occurrence. The fix belongs in the shared publication planner used by file and structured outputs."
+  "2026-12-16T11:38:39.262Z",codex-agent,Isolated behavioral reverts rebuilt the shipped JavaScript. Removing the fence guard yielded a write instead of refusal. Removing the assembled baseline restored the inherited-shadow refusal. Omitting predecessor headings lost the occurrence path. Dropping the new-shadow check accepted an extra shadowed definition. Each corresponding test failed independently.
+  "2026-12-16T11:41:33.411Z",codex-agent,"The pinned linked test passed all seven fixtures. Re-enabling the legacy cross-release reference guard for additive blocks also reproduced a refusal on inherited cross-release shadowing. Shared planner coverage includes file generation, checks, Markdown export and structured override previews. The inspected command and output surfaces share this planner, with no separate implementation of the defect found."
+  "2026-12-16T11:42:39.478Z",codex-agent,"Verified the same packed generator with npm and direct Bun in scratch copies of Presets main a0614a5. Restored counts by version are 1, 1, 4, 1, 1. All 193 main bullets and 186 registry bullets stayed in their sections. All 94 headings and the other 89 published sections matched main byte for byte. Both checks passed and repeat generation matched SHA-256 6394485795eb4b4143ff4fb08a8559abcc07900e3d6741a186581a5be116d862."
+  "2026-12-16T12:05:33.884Z",codex-agent,"Presets acceptance failed at the first missing bullet when given the unchanged no-opt-in output. The npm and Bun installations both matched the two candidate runtime modules byte for byte. The later fast-forward from main changed only the package changelog among the packed files. Repository regeneration was byte-identical and changelog:check passed. Isolated tracker health passed with inherited advisory findings. The shared-home health probe found global pm-github host-version skew against the pinned CLI."
+  "2026-12-16T12:15:50.602Z",codex-agent,"The CI quick-depth targeted run passed 1079 of 1079 tests across 31 files, with zero skipped, failed or canceled. Typecheck, test typecheck, lint, docstrings (512 declarations), duplication (0 lines), and package content scan (151 files) passed. The tracker item is ready for exact-head PR CI."
+files[3]{path,scope}:
+  src/generator.ts,project
+  src/published-relocations.ts,project
+  test/released-rendering.test.ts,project
+tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=2 --test-name-pattern=#541 test/released-rendering.test.ts,project,codex-agent,"2026-12-16T11:36:50.182Z",local_mutation,fix/additive-restore-edge-cases-1216
+docs[1]{path,scope}:
+  docs/usage.md,project
+github_close_reason: ""
+github_closed_at: ""
+github_created_at: "2026-12-16T11:17:53Z"
+github_link_only: false
+github_number: 541
+github_release: ""
+github_state: open
+github_state_reason: unspecified
+github_updated_at: "2026-12-16T11:17:53Z"
+github_url: "https://github.com/unbraind/pm-changelog/issues/541"
+body: "Follow-up to #538 / #540 (`restoreMissingEntriesFrom`). Greptile's second review of #540 (head 92c71ef) found three edge cases. None occurs in the only consumer, pm-presets, whose five restored sections were verified end to end with the packed build: 8 bullets restored, nothing lost, every npm pm-presets@2026.12.16 bullet kept, no heading changed.\n\n1. **Terminal unclosed fence plus a new sibling heading (silent):** when the oldest published block ends with `### Fixed` and an unclosed code sample, restoring a bullet under a new `### Added` puts the heading before the sample, so the sample is reparented under Added. The bullet-only verification accepts this. Expected: keep insertions into the fence's own subsection before the fence, but refuse (or close the fence at EOF before) new sibling headings so non-list content never changes parent. A refusal is acceptable.\n2. **Reference shadowing already in the baseline (false refusal):** a moved bullet `- See [id]` whose block already defines `[id]: /effective` and then `[id]: /unused` makes `verifyPublishedCorrections` reject the restore for shadowing that was already present. Expected: for additive restores, reject only shadowing that the restore introduces.\n3. **Repeated headings with a prose-only earlier occurrence (false refusal):** source `### Notes` (prose) then `### Notes` / `- Missing`, with no `### Notes` in the current block: only one heading is created, so the restored bullet lands at occurrence 1 while the source expects occurrence 2, and `assertPublishedSubsections` throws. Expected: recreate the occurrence structure needed for the path, or match empty occurrences explicitly.\n\nEach fix needs a fixture that fails without it, and output for workspaces that do not use `restoreMissingEntriesFrom` must stay byte-identical."

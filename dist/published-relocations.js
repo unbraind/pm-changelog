@@ -48,7 +48,7 @@ function entryDefinitions(entry, definitions) {
     }
     return [...used];
 }
-/** Read top-level entries and optionally record first definitions that shadow different text. */
+/** Read top-level entries and optionally record the different definitions shadowed by each first definition. */
 export function readRelocationEntries(markdown, shadowing) {
     const shift = Number(markdown.startsWith("\uFEFF"));
     const blocks = fromMarkdown(markdown.slice(shift), { extensions: [gfmFootnote()], mdastExtensions: [gfmFootnoteFromMarkdown()] }).children;
@@ -63,8 +63,12 @@ export function readRelocationEntries(markdown, shadowing) {
         }
         else if (shadowing) {
             const winning = normalizeLineEndings(markdownSlice(markdown, first, shift));
-            if (winning !== normalizeLineEndings(markdownSlice(markdown, node, shift)))
-                shadowing.add(winning);
+            const hidden = normalizeLineEndings(markdownSlice(markdown, node, shift));
+            if (winning !== hidden) {
+                const conflicts = shadowing.get(winning) ?? [];
+                conflicts.push(hidden);
+                shadowing.set(winning, conflicts);
+            }
         }
     }
     return blocks.flatMap(block => block.type === "list" ? block.children.map(item => ({

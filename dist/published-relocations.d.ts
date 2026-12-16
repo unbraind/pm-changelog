@@ -13,8 +13,8 @@ export declare class PublishedSectionRelocationError extends Error {
     /** Give both refusal paths the same configuration guidance. */
     constructor(code: PublishedSectionRelocationError["code"], message: string);
 }
-/** Read top-level entries and optionally record first definitions that shadow different text. */
-export declare function readRelocationEntries(markdown: string, shadowing?: Set<string>): RelocationEntry[];
+/** Read top-level entries and optionally record the different definitions shadowed by each first definition. */
+export declare function readRelocationEntries(markdown: string, shadowing?: Map<string, string[]>): RelocationEntry[];
 /** Compare entry text and effective definitions without making line endings an identity. */
 export declare function relocationFingerprint(entry: RelocationEntry): string;
 /** Return occurrences in source order after accounting for exact matches, including duplicates. */

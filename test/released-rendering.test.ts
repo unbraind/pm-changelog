@@ -2330,3 +2330,89 @@ test("#538 refuses a restore that changes a retained bullet under its original s
   });
   assert.equal(readFileSync(f.output, "utf8"), f.current);
 });
+
+test("#541 refuses to reparent a terminal unclosed fence under a new subsection", async t => {
+  const fence = " ```md\n  - Code sample  \n";
+  const f = await additiveHistory(t, "### Added\n\n- Missing\n",
+    OLDEST_HEADING + "\n\n### Fixed\n\n- Kept\n\n" + fence);
+  assert.equal(writeChangelog(f.options).markdown, f.current);
+  declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
+  assert.throws(() => writeChangelog(f.options), {
+    code: "PUBLISHED_SECTION_RELOCATION_CONFLICT",
+    message: /unclosed code fence/u,
+  });
+  assert.equal(readFileSync(f.output, "utf8"), f.current);
+});
+
+test("#541 preserves inherited shadowing when restoring a moved reference link", async t => {
+  const f = await additiveHistory(t, "### Added\n\n- See [id]\n\n[id]: /effective\n",
+    OLDEST_HEADING + "\n\n### Changed\n\n- See [id]\n\n[id]: /effective\n[id]: /unused\n");
+  assert.equal(writeChangelog(f.options).markdown, f.current);
+  declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
+  const result = writeChangelog(f.options);
+  assert.equal(result.markdown, f.current + "\n### Added\n\n- See [id]\n\n");
+  assert.equal(result.publishedSectionOverrides?.[0]?.restoredEntryCount, 1);
+  assert.equal(writeChangelog({ ...f.options, check: true }).changed, false);
+});
+
+test("#541 recreates earlier prose-only heading occurrences needed by restored bullets", async t => {
+  const f = await additiveHistory(t, "### Notes ###\n\nSource prose.\n\n### Notes\n\n- Missing\n",
+    OLDEST_HEADING + "\n\n### Changed\n\n- Kept\n");
+  declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
+  const expected = f.current + "\n### Notes ###\n\n### Notes\n\n- Missing\n\n";
+  const document = buildChangelogDocument(f.options);
+  assert.deepEqual(document.published_section_overrides, [{
+    version: OLDEST_RELEASE, tag: SOURCE_TAG, redundant: false, restoredEntryCount: 1,
+    markdown: expected.slice(expected.indexOf(OLDEST_HEADING)),
+  }]);
+  assert.equal(writeChangelog(f.options).markdown, expected);
+  assert.equal(readFileSync(f.output, "utf8"), expected);
+});
+
+test("#541 refuses newly shadowed definitions even when the baseline already has shadowing", async t => {
+  const f = await additiveHistory(t, "### Added\n\n- Missing\n\n  [id]: /unused\n",
+    OLDEST_HEADING + "\n\n### Changed\n\n- See [id]\n\n[id]: /effective\n[id]: /unused\n");
+  declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
+  assert.throws(() => writeChangelog(f.options), {
+    code: "PUBLISHED_SECTION_RELOCATION_CONFLICT",
+    message: /introduce shadowing/u,
+  });
+  assert.equal(readFileSync(f.output, "utf8"), f.current);
+});
+
+test("#541 fills a missing nested occurrence after an existing prose-only heading", async t => {
+  const f = await additiveHistory(t, "### Notes\n\n#### Details\n\nEarlier.\n\n#### Details #\n\nSource prose.\n\n#### Details\n\n- Missing\n",
+    OLDEST_HEADING + "\n\n### Notes\n\n#### Details\n\nCurrent prose.\n");
+  declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
+  const result = writeChangelog(f.options);
+  assert.equal(result.markdown, f.current + "\n#### Details #\n\n#### Details\n\n- Missing\n\n");
+  assert.equal(createChangelogExport(f.options).markdown, result.markdown);
+});
+
+test("#541 keeps a relocated entry in the baseline for an additive target", async t => {
+  const f = await overrideEdgeHistory(t, FIRST, SECOND + "\n- Restore this bullet\n");
+  const displaced = SHIFTED_FIRST + "\n" + DISPLACED_ENTRY + "\n\n" + MOVED_DEFINITION + "\n";
+  const options = publishWidenedHistory(f, TITLE + THIRD + "\n" + SECOND + "\n" + displaced);
+  declareSources(f.cwd, {
+    [OLDEST_RELEASE]: { tag: `v${OLDEST_RELEASE}`, relocateDisplacedEntries: { [DISPLACED_ENTRY]: SOURCE_TAG } },
+    [PRIOR_RELEASE]: ADDITIVE_SOURCE,
+  });
+  const result = writeChangelog(options);
+  assert.match(result.markdown, /## 2026\.11\.18[^]*Restore this bullet[^]*Keep the original[^]*## 2026\.11\.17/u);
+  assert.equal(writeChangelog({ ...options, check: true }).changed, false);
+});
+
+test("#541 preserves an already shadowed definition in a later release block", async t => {
+  const definition = "[id]: /effective\n";
+  const f = await overrideEdgeHistory(t, FIRST, SECOND + "\n### Added\n\n- See [id]\n\n" + definition);
+  const target = SECOND + "\n### Changed\n\n- See [id]\n\n" + definition;
+  const older = FIRST + "\n[id]: /unused\n";
+  const current = TITLE + THIRD + "\n" + target + "\n" + older;
+  const options = publishWidenedHistory(f, current);
+  declareSources(f.cwd, { [PRIOR_RELEASE]: ADDITIVE_SOURCE });
+  const result = createChangelogExport(options);
+  assert.equal(result.markdown, current.replace(target, target + "\n### Added\n\n- See [id]\n"));
+  assert.deepEqual(result.publishedSectionOverrides, [
+    { version: PRIOR_RELEASE, tag: SOURCE_TAG, redundant: false, restoredEntryCount: 1 },
+  ]);
+});

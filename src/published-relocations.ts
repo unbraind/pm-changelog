@@ -62,8 +62,8 @@ function entryDefinitions(entry: RootContent, definitions: ReadonlyMap<string, D
   return [...used];
 }
 
-/** Read top-level entries and optionally record first definitions that shadow different text. */
-export function readRelocationEntries(markdown: string, shadowing?: Set<string>): RelocationEntry[] {
+/** Read top-level entries and optionally record the different definitions shadowed by each first definition. */
+export function readRelocationEntries(markdown: string, shadowing?: Map<string, string[]>): RelocationEntry[] {
   const shift = Number(markdown.startsWith("\uFEFF"));
   const blocks = fromMarkdown(markdown.slice(shift), { extensions: [gfmFootnote()], mdastExtensions: [gfmFootnoteFromMarkdown()] }).children;
   const definitions = new Map<string, Definition>();
@@ -75,7 +75,12 @@ export function readRelocationEntries(markdown: string, shadowing?: Set<string>)
       definitions.set(key, node);
     } else if (shadowing) {
       const winning = normalizeLineEndings(markdownSlice(markdown, first, shift));
-      if (winning !== normalizeLineEndings(markdownSlice(markdown, node, shift))) shadowing.add(winning);
+      const hidden = normalizeLineEndings(markdownSlice(markdown, node, shift));
+      if (winning !== hidden) {
+        const conflicts = shadowing.get(winning) ?? [];
+        conflicts.push(hidden);
+        shadowing.set(winning, conflicts);
+      }
     }
   }
   return blocks.flatMap(block => block.type === "list" ? block.children.map(item => ({
