@@ -1653,6 +1653,8 @@ function assertAdditiveRestoreEligible(restores, publication) {
                 for (const { type } of publishedMarkdownNodes([item])) {
                     if (type === "html")
                         throw new InvalidSectionOverrideError(`${prefix} a restored entry contains raw HTML.`);
+                    if (type === "code")
+                        throw new InvalidSectionOverrideError(`${prefix} a restored entry would add a code block to the target section.`);
                     if (type === "linkReference" || type === "imageReference") {
                         throw new InvalidSectionOverrideError(`${prefix} a restored entry contains a reference-style link or image.`);
                     }

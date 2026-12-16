@@ -2344,6 +2344,8 @@ const RESTORE_REFUSALS = [
     OLDEST_HEADING + "\n\n### Fixed\n\n- Kept\n\n```md\nsample\n", /target section contains a code block/u],
   ["indented code in the target", "- Missing\n",
     FIRST + "\n>     sample\n", /target section contains a code block/u],
+  ["fenced code that would enter the target inside a restored entry", "- Missing\n\n  ```md\n  sample\n  ```\n",
+    FIRST, /restored entry would add a code block to the target section/u],
   ["definitions that re-point a later block's link", "- Missing [id]\n\n[id]: /new\n",
     FIRST + "\n# Appendix\n\nRead [id].\n\n[id]: /old\n", /link reference/u],
   ["footnote reference in a restored entry", "- Missing[^note]\n\n[^note]: Footnote.\n",
@@ -2433,7 +2435,7 @@ test("#541 refuses definitions in freshly generated and inherited changelog inpu
 test("#541 allows escaped text, inline Markdown, and raw HTML in a retained entry", async t => {
   const markdown = "- Press [Enter] or type <name\\>. See [the guide](/guide) and `[id]: /example`.\n";
   const retained = FIRST + "- Retained <kbd>Tab</kbd>\n";
-  const f = await additiveHistory(t, markdown + "- Retained <kbd>Tab</kbd>\n", retained);
+  const f = await additiveHistory(t, markdown + "- Retained <kbd>Tab</kbd>\n\n```md\n[example]: /ignored\n```\n", retained);
   assert.equal(writeChangelog(f.options).markdown, f.current);
   declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
   const result = writeChangelog(f.options);

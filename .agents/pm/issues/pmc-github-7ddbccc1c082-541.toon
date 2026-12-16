@@ -7,13 +7,13 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#541","github_author:unbraind"
 created_at: "2026-12-16T11:17:53Z"
-updated_at: "2026-12-16T18:32:27.089Z"
+updated_at: "2026-12-16T18:45:00.647Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #541. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #541. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #541. Required fields can be filled after triage.
-comments[8]{created_at,author,text}:
+comments[10]{created_at,author,text}:
   "2026-12-16T17:24:12.215Z",codex-agent,Start from origin/main with #540. Reproduce the unsafe published Markdown cases before adding one parser-based eligibility check. Keep the existing insertion and verification checks.
   "2026-12-16T17:25:04.949Z",codex-agent,"Unmodified main with the nine eligibility fixtures returned output for six cases, including the terminal fence, footnote, reference image and raw HTML. Three reached a later relocation conflict instead of a typed eligibility refusal. The repeated prose-only heading fixture reproduced the existing refusal and remains a documented limit."
   "2026-12-16T17:33:05.188Z",codex-agent,"Gate-only revert proof in a disposable copy: bypassed the single pre-insertion call and rebuilt dist. All 15 eligibility regressions failed, including the terminal fence, definition shadowing, footnotes, restored raw HTML, the SDK and CLI refusals, preview/apply parity and an inherited fallback. The must-allow corpus and the existing repeated prose-only refusal still passed. Main retained its legacy placement and reconciliation checks."
@@ -22,6 +22,8 @@ comments[8]{created_at,author,text}:
   "2026-12-16T17:51:36.660Z",codex-agent,"The package's full regeneration reproduced the committed changelog bytes and changelog:check passed. Clean-home strict PM health passed with advisories; the ambient global pm-github host is newer than the pinned project CLI. Coverage and release gates are reserved for exact-head CI at their existing thresholds."
   "2026-12-16T18:29:42.727Z",codex-agent,The broad targeted run caught a literal mutation target displaced by the optional footnote parser refactor. Restored the original CommonMark return for non-footnote parsing so the existing retention proof targets stay exact.
   "2026-12-16T18:32:22.098Z",codex-agent,"The broad targeted run reported 1,435 passes out of 1,438, plus 30 of 30 in the supplemental referencing files. Restoring the original parser mutation target fixed its failing proof subtest and parent; the retention and proof rerun passed all 47 tests. The remote watchdog case failed with the same diagnostic on unmodified main under Node 24.19.0 and passed isolated reruns on Node 22.23.4 and 26.13.0. Follow-up: https://github.com/unbraind/pm-changelog/issues/545."
+  "2026-12-16T18:43:52.177Z",codex-agent,"Review thread 4951223580 was reproduced independently. A missing bullet could introduce a nested fence, which would then make the published target ineligible on the next release. The single gate now checks the candidate entry for code blocks under the target-section rule. The new fixture failed against the pushed head with a missing expected exception. A source-only example outside the restored entries remains eligible."
+  "2026-12-16T18:44:52.066Z",codex-agent,All 18 #541 tests passed with the nested-code refusal and the independent source-example allow case in place. The added refusal test failed before the single guard line was added.
 files[2]{path,scope}:
   src/generator.ts,project
   test/released-rendering.test.ts,project

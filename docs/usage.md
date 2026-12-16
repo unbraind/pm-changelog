@@ -496,6 +496,8 @@ may contain inline links and escaped text such as `<name\>`. Raw HTML,
 reference-style links and images, and footnote references in a restored entry
 cause a refusal. Fenced and indented code blocks anywhere in the target
 published section cause a refusal, including an unclosed fence at the end.
+A restored entry that would introduce a code block in the target section
+also causes a refusal, so a later publication can still pass this check.
 The eligibility error identifies the release and the reason.
 
 The subsection check still requires every bullet at its original heading
