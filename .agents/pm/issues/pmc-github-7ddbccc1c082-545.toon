@@ -1,0 +1,27 @@
+id: pmc-github-7ddbccc1c082-545
+title: Remote probe group-descendant fixture can fail exit confirmation under load
+description: "GH issue #545: https://github.com/unbraind/pm-changelog/issues/545 · author @unbraind · created 2026-12-16T18:31:50Z · updated 2026-12-16T18:31:50Z"
+type: Issue
+pm_format_version: 4
+status: open
+priority: 2
+tags[2]: "gh:unbraind/pm-changelog#545","github_author:unbraind"
+created_at: "2026-12-16T18:31:50Z"
+updated_at: "2026-12-16T18:32:19.406Z"
+author: pm-github
+deferred_fields[4]{field,reason}:
+  acceptance_criteria,Imported from GitHub issue #545. Required fields can be filled after triage.
+  assignee,Imported from GitHub issue #545. Required fields can be filled after triage.
+  deadline,Imported from GitHub issue #545. Required fields can be filled after triage.
+  estimated_minutes,Imported from GitHub issue #545. Required fields can be filled after triage.
+github_close_reason: ""
+github_closed_at: ""
+github_created_at: "2026-12-16T18:31:50Z"
+github_link_only: false
+github_number: 545
+github_release: ""
+github_state: open
+github_state_reason: unspecified
+github_updated_at: "2026-12-16T18:31:50Z"
+github_url: "https://github.com/unbraind/pm-changelog/issues/545"
+body: "The existing `group-descendant` case in `test/remote-release-tags.test.ts` can report `Transport exit could not be confirmed.` on Linux under load even after the finite fixture records that its pipe-free writer finished. The assertion at the process-group exit check then fails. The output-budget and sanitized EPERM diagnostics are still present.\n\nThis reproduced on unchanged main at `fa2558e1713c6efad44dba84080a2046ae07ac09` with Node 24.19.0, as well as in the #541 checkout. An isolated Node 26.13.0 retry passed. #502 is the earlier watchdog contract.\n\n```sh\nPM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=2 --test-name-pattern='watchdog outcome through group-descendant' test/remote-release-tags.test.ts\n```\n\nInvestigate the confirmation deadline and process-group observation in `src/teardown.ts` and the finite transport under `test/support/`. Keep the bounded shutdown and sanitized diagnostic contracts. The additive Markdown eligibility work in #541 leaves this path alone."

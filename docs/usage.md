@@ -481,12 +481,29 @@ newest published section's current heading and entries.
 The same tag eligibility rules apply. This form preserves the current
 published block and adds missing top-level Markdown list items in source order
 within their subsections. A missing subsection is created from its source
-heading. Matching uses the heading chain, the full bullet Markdown and its
-reference definitions, with line endings normalized. A bullet that moved to
-another subsection keeps its current placement and regains its source
-placement. Generation refuses a result that loses an occurrence under its
-original heading chain. A reworded bullet has different Markdown, so review
-the preview for entries that describe the same change.
+heading. Matching uses the heading chain and the full bullet Markdown, with
+line endings normalized. A bullet that moved to another subsection keeps its
+current placement and regains its source placement. A reworded bullet has
+different Markdown, so review the preview for entries that describe the same
+change.
+
+The Markdown parser checks eligibility before planning an additive restore.
+The changelog inputs and the source tag's selected section must be free of
+link reference definitions and footnote definitions, including unused or
+already-shadowed definitions. A definition elsewhere in the changelog makes
+even a literal bracketed entry such as `[Enter]` ineligible. Restored entries
+may contain inline links and escaped text such as `<name\>`. Raw HTML,
+reference-style links and images, and footnote references in a restored entry
+cause a refusal. Fenced and indented code blocks anywhere in the target
+published section cause a refusal, including an unclosed fence at the end.
+A restored entry that would introduce a code block in the target section
+also causes a refusal, so a later publication can still pass this check.
+The eligibility error identifies the release and the reason.
+
+The subsection check still requires every bullet at its original heading
+chain. If repeated headings in the source have an earlier empty or prose-only
+occurrence missing from the target, restoring a bullet that depends on that
+occurrence is refused.
 
 Run full-history generation and `changelog:check` with the usual project
 options. Markdown previews, checks and exports use the same insertion plan.

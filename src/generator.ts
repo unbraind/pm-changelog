@@ -1,5 +1,7 @@
 import { fromMarkdown, type Options as MarkdownOptions } from "mdast-util-from-markdown";
 import type { RootContent } from "mdast";
+import { gfmFootnoteFromMarkdown } from "mdast-util-gfm-footnote";
+import { gfmFootnote } from "micromark-extension-gfm-footnote";
 import { linkedMirror, linkedIssueFields, projectLinkedDeliveries, type DeliveryEntry } from "./linked-deliveries.ts";
 import { comparePendingDrift, externallyDefinedReleaseBlocks,
   conflictingRestoredReference, preambleReferenceChanged, preparedReleaseHeading, releaseReferenceTargets,
@@ -794,7 +796,7 @@ export function buildChangelogDocument(options: GenerateChangelogOptions, projec
   let published: TaggedReleasePlan | undefined;
   if (overrides.size) {
     const generated = renderTrackerChangelog(options);
-    published = planTaggedReleases(generated.sections, options, RENDERING_VERSION, false, overrides);
+    published = planTaggedReleases(generated.sections, options, RENDERING_VERSION, false, overrides, generated.markdown);
     planChangelogMerge(undefined, generated, options, RENDERING_VERSION, false, overrides, published);
   }
 
@@ -1257,7 +1259,7 @@ function planChangelogMerge(
   renderingVersion: RenderingVersion, checking: boolean,
   overrides = sectionOverrides(options, renderingVersion),
   releases = preservesPublishedBlocks(options, renderingVersion)
-    ? planTaggedReleases(generated.sections, options, renderingVersion, checking, overrides) : undefined,
+    ? planTaggedReleases(generated.sections, options, renderingVersion, checking, overrides, generated.markdown, existing) : undefined,
 ): MergeChangelogResult & { warnings?: readonly string[] } {
   if (releases && overrides.size) {
     const unscoped = unscopedPublicationOptions(options);
@@ -1572,7 +1574,8 @@ function newestTaggedBlocks(gitCwd: string, tags: readonly ChangelogReleaseWindo
   read: (revision: string) => ReadonlyMap<string | undefined, PublishedChangelogBlock>,
   usable: (block: PublishedChangelogBlock) => boolean, overrides: ReadonlyMap<string, PublishedSectionSource>,
   receipts: PublishedSectionOverride[], relocations: Map<string, RelocationEntry[]>,
-  restoredEntries: Map<string, RelocationEntry[]>): Map<string, PublishedChangelogBlock> {
+  restoredEntries: Map<string, RelocationEntry[]>, publication: () => readonly string[],
+  base: ReadonlyMap<string | undefined, PublishedChangelogBlock>): Map<string, PublishedChangelogBlock> {
   const documents = new Map<string, ReturnType<typeof read>>();
   const document = (ref: string): ReturnType<typeof read> => {
     if (!documents.has(ref)) documents.set(ref, read(ref));
@@ -1605,6 +1608,7 @@ function newestTaggedBlocks(gitCwd: string, tags: readonly ChangelogReleaseWindo
   const selected = new Map<string, PublishedChangelogBlock>();
   const active = new Map<string, { before: PublishedChangelogBlock; restored: PublishedChangelogBlock;
     moves: ReadonlyMap<string, string>; receipt: PublishedSectionOverride }>();
+  const additive: AdditiveRestore[] = [];
   // An override can affect references in any release. Resolve the whole
   // publication before the caller projects the requested sections.
   for (const key of new Set(overrides.size ? windows.keys() : keys)) {
@@ -1638,10 +1642,10 @@ function newestTaggedBlocks(gitCwd: string, tags: readonly ChangelogReleaseWindo
       const restored = copy(tag, windowTag);
       if (!restored) throw new InvalidSectionOverrideError(`Tag ${tag} does not publish a usable section for ${key}.`);
       if (source.additive) {
-        const { markdown, missing } = restorePublishedEntries(key, block!.markdown, restored.markdown);
-        receipts.push({ version: key, tag, redundant: missing.length === 0, restoredEntryCount: missing.length });
-        selected.set(key, missing.length ? withPublishedMarkdown(block!, markdown) : block!);
-        if (missing.length) restoredEntries.set(key, missing);
+        const receipt = { version: key, tag, redundant: true, restoredEntryCount: 0 };
+        additive.push({ receipt, current: block!, source: restored.markdown });
+        receipts.push(receipt);
+        selected.set(key, block!);
         continue;
       }
       // When a former last section now precedes another heading, the writer
@@ -1657,6 +1661,25 @@ function newestTaggedBlocks(gitCwd: string, tags: readonly ChangelogReleaseWindo
       }
       selected.set(key, restored);
     } else if (block !== undefined) selected.set(key, block);
+  }
+  if (additive.length) {
+    assertAdditiveRestoreEligible(additive, [
+      ...publication(),
+      ...[...selected.values()].map(block => block.markdown),
+      ...[...base].filter(([key]) => key !== undefined && !selected.has(key)).map(([, block]) => block.markdown),
+      // A relocation can bring a definition across from its pre-override block.
+      ...[...active.values()].map(({ before }) => before.markdown),
+    ]);
+    for (const { receipt, current, source } of additive) {
+      const { version } = receipt;
+      const { markdown, missing } = restorePublishedEntries(version, current.markdown, source);
+      receipt.restoredEntryCount = missing.length;
+      receipt.redundant = missing.length === 0;
+      if (missing.length) {
+        selected.set(version, withPublishedMarkdown(current, markdown));
+        restoredEntries.set(version, missing);
+      }
+    }
   }
   const corrected = new Map<string, RelocationEntry[]>();
   for (const [sourceKey, source] of active) {
@@ -1781,13 +1804,81 @@ function publishedInsertionEnd(markdown: string): number {
   return start.offset! + shift - start.column + 1;
 }
 
-/** Add source occurrences in subsection order while keeping every byte of the current block. */
-function restorePublishedEntries(version: string, current: string, source: string): { markdown: string; missing: RelocationEntry[] } {
+type AdditiveRestore = {
+  receipt: PublishedSectionOverride & { restoredEntryCount: number };
+  current: PublishedChangelogBlock;
+  source: string;
+};
+
+/** Walk parsed Markdown nodes, including definitions inside list items and quotes. */
+function* publishedMarkdownNodes(blocks: readonly RootContent[]): Generator<RootContent> {
+  const stack = [...blocks].reverse();
+  for (let node = stack.pop(); node; node = stack.pop()) {
+    yield node;
+    if ("children" in node) {
+      for (let index = node.children.length - 1; index >= 0; index--) stack.push(node.children[index]!);
+    }
+  }
+}
+
+/** Name the first parser-recognized definition in a publication input. */
+function publishedDefinition(nodes: Iterable<RootContent>): string | undefined {
+  for (const { type } of nodes) {
+    if (type === "definition") return "a link reference definition";
+    if (type === "footnoteDefinition") return "a footnote definition";
+  }
+  return undefined;
+}
+
+/** Refuse Markdown that can change reference resolution or block structure before inserting any entry. */
+function assertAdditiveRestoreEligible(restores: readonly AdditiveRestore[], publication: readonly string[]): void {
+  for (const markdown of new Set(publication)) {
+    const definition = publishedDefinition(publishedMarkdownNodes(parseMarkdownBlocks(markdown, true).blocks));
+    if (definition) {
+      throw new InvalidSectionOverrideError(`Cannot restore missing entries for release ${restores[0]!.receipt.version}: the changelog contains ${definition}.`);
+    }
+  }
+  for (const { receipt: { version }, current, source } of restores) {
+    const prefix = `Cannot restore missing entries for release ${version}:`;
+    for (const node of publishedMarkdownNodes(parseMarkdownBlocks(current.markdown, true).blocks)) {
+      if (node.type === "code") throw new InvalidSectionOverrideError(`${prefix} the target section contains a code block.`);
+    }
+    const { blocks, shift } = parseMarkdownBlocks(source, true);
+    const missingOffsets = new Set(additiveRestoreEntries(current.markdown, source).missing.map(({ offset }) => offset));
+    for (const block of blocks) {
+      if (block.type !== "list") continue;
+      for (const item of block.children) {
+        if (!missingOffsets.has(item.position!.start.offset! + shift)) continue;
+        for (const { type } of publishedMarkdownNodes([item])) {
+          if (type === "html") throw new InvalidSectionOverrideError(`${prefix} a restored entry contains raw HTML.`);
+          if (type === "code") throw new InvalidSectionOverrideError(`${prefix} a restored entry would add a code block to the target section.`);
+          if (type === "linkReference" || type === "imageReference") {
+            throw new InvalidSectionOverrideError(`${prefix} a restored entry contains a reference-style link or image.`);
+          }
+          if (type === "footnoteReference") {
+            throw new InvalidSectionOverrideError(`${prefix} a restored entry contains a footnote reference.`);
+          }
+        }
+      }
+    }
+    const definition = publishedDefinition(publishedMarkdownNodes(blocks));
+    if (definition) throw new InvalidSectionOverrideError(`${prefix} the source section contains ${definition}.`);
+  }
+}
+
+/** Identify missing occurrences by their original subsection and normalized Markdown. */
+function additiveRestoreEntries(current: string, source: string) {
   const currentGroups = publishedSubsections(current);
   const sourceGroups = publishedSubsections(source);
   const currentEntries = subsectionEntries(current, currentGroups);
   const sourceEntries = subsectionEntries(source, sourceGroups);
   const missing = missingPublishedEntries(sourceEntries, currentEntries, subsectionFingerprint);
+  return { currentGroups, sourceGroups, currentEntries, sourceEntries, missing };
+}
+
+/** Add source occurrences in subsection order while keeping every byte of the current block. */
+export function restorePublishedEntries(version: string, current: string, source: string): { markdown: string; missing: RelocationEntry[] } {
+  const { currentGroups, sourceGroups, currentEntries, sourceEntries, missing } = additiveRestoreEntries(current, source);
   if (!missing.length) return { markdown: current, missing };
   const existing = new Map(currentGroups.map(group => [JSON.stringify(group.path), group]));
   const sourceByPath = new Map(sourceGroups.map(group => [JSON.stringify(group.path), group.heading]));
@@ -1921,7 +2012,7 @@ function composable(block: { markdown: string }): boolean {
 /** Select the same published bytes or fresh render for writing and checking. */
 function planTaggedReleases(sections: ChangelogSection[], options: WriteChangelogOptions,
   renderingVersion: RenderingVersion, checking: boolean,
-  overrides = sectionOverrides(options, renderingVersion)): TaggedReleasePlan {
+  overrides = sectionOverrides(options, renderingVersion), generated?: string, existing = ""): TaggedReleasePlan {
   let receipts: PublishedSectionOverride[] = [];
   const overrideMarkdown = new Map<string, string>();
   const relocations = new Map<string, RelocationEntry[]>();
@@ -1999,7 +2090,8 @@ function planTaggedReleases(sections: ChangelogSection[], options: WriteChangelo
     const newest = releasedSections === "newest-tag"
       ? newestTaggedBlocks(options.gitCwd, candidates, planned.map(({ heading }) => normalizeReleaseHeadingKey(heading)),
         revision => firstBlockByKey(committed(revision, true)),
-        block => (block.key === oldestKey && terminal.has(block)) || composable(block), overrides, receipts, relocations, restoredEntries)
+        block => (block.key === oldestKey && terminal.has(block)) || composable(block), overrides, receipts, relocations, restoredEntries,
+        () => [existing, generated ?? renderTrackerChangelog(options, undefined, renderingVersion).markdown], base)
       : undefined;
     if (overrides.size) {
       const requested = new Set(planned.map(({ heading }) => normalizeReleaseHeadingKey(heading)));
@@ -2793,7 +2885,7 @@ function markdownParserOptions(source: string): MarkdownOptions {
 }
 
 /** Parse CommonMark blocks, retaining UTF-16 offsets into the original source. */
-function parseMarkdownBlocks(markdown: string) {
+function parseMarkdownBlocks(markdown: string, footnotes = false) {
   // Micromark materializes events for each blank line even when no blocks
   // separate them. Bound pathological runs before allocating those events.
   for (const breaks of markdown.matchAll(/[\r\n]+/gu)) {
@@ -2804,6 +2896,12 @@ function parseMarkdownBlocks(markdown: string) {
   // Micromark discards a leading BOM before calculating positions.
   const shift = Number(markdown.startsWith("\uFEFF"));
   const source = markdown.slice(shift);
+  if (footnotes) {
+    const options = markdownParserOptions(source);
+    options.extensions!.push(gfmFootnote());
+    options.mdastExtensions = [gfmFootnoteFromMarkdown()];
+    return { blocks: fromMarkdown(source, options).children, shift };
+  }
   return { blocks: fromMarkdown(source, markdownParserOptions(source)).children, shift };
 }
 

@@ -1,0 +1,44 @@
+id: pmc-github-7ddbccc1c082-541
+title: "Harden the additive published-section restore: terminal unclosed fence, inherited reference shadowing, repeated prose-only headings"
+description: "GH issue #541: https://github.com/unbraind/pm-changelog/issues/541 · author @unbraind · created 2026-12-16T11:17:53Z · updated 2026-12-16T17:17:14Z"
+type: Issue
+pm_format_version: 4
+status: open
+priority: 2
+tags[2]: "gh:unbraind/pm-changelog#541","github_author:unbraind"
+created_at: "2026-12-16T11:17:53Z"
+updated_at: "2026-12-16T18:45:00.647Z"
+author: pm-github
+deferred_fields[3]{field,reason}:
+  acceptance_criteria,Imported from GitHub issue #541. Required fields can be filled after triage.
+  deadline,Imported from GitHub issue #541. Required fields can be filled after triage.
+  estimated_minutes,Imported from GitHub issue #541. Required fields can be filled after triage.
+comments[10]{created_at,author,text}:
+  "2026-12-16T17:24:12.215Z",codex-agent,Start from origin/main with #540. Reproduce the unsafe published Markdown cases before adding one parser-based eligibility check. Keep the existing insertion and verification checks.
+  "2026-12-16T17:25:04.949Z",codex-agent,"Unmodified main with the nine eligibility fixtures returned output for six cases, including the terminal fence, footnote, reference image and raw HTML. Three reached a later relocation conflict instead of a typed eligibility refusal. The repeated prose-only heading fixture reproduced the existing refusal and remains a documented limit."
+  "2026-12-16T17:33:05.188Z",codex-agent,"Gate-only revert proof in a disposable copy: bypassed the single pre-insertion call and rebuilt dist. All 15 eligibility regressions failed, including the terminal fence, definition shadowing, footnotes, restored raw HTML, the SDK and CLI refusals, preview/apply parity and an inherited fallback. The must-allow corpus and the existing repeated prose-only refusal still passed. Main retained its legacy placement and reconciliation checks."
+  "2026-12-16T17:33:52.551Z",codex-agent,"Independently bypassing the pre-existing subsection occurrence check failed the repeated prose-only heading regression. With that check intact, the case fails closed with the original relocation conflict and the usage guide explains the limit."
+  "2026-12-16T17:42:20.762Z",codex-agent,"Pinned pm test passed all 17 issue regressions with --timeout 360 after the default timeout. Typecheck, test typecheck, lint, docstrings, duplication and package content scan passed. Packed npm and Bun consumers of Presets main 63d8932 restored 8 entries across the five releases, losing 0 of 193 main or 186 registry-package bullets. All 94 release headings kept their bytes and order. The other 89 published sections matched main byte for byte. Both checks and repeat generations passed. A direct Bun runtime check passed too."
+  "2026-12-16T17:51:36.660Z",codex-agent,"The package's full regeneration reproduced the committed changelog bytes and changelog:check passed. Clean-home strict PM health passed with advisories; the ambient global pm-github host is newer than the pinned project CLI. Coverage and release gates are reserved for exact-head CI at their existing thresholds."
+  "2026-12-16T18:29:42.727Z",codex-agent,The broad targeted run caught a literal mutation target displaced by the optional footnote parser refactor. Restored the original CommonMark return for non-footnote parsing so the existing retention proof targets stay exact.
+  "2026-12-16T18:32:22.098Z",codex-agent,"The broad targeted run reported 1,435 passes out of 1,438, plus 30 of 30 in the supplemental referencing files. Restoring the original parser mutation target fixed its failing proof subtest and parent; the retention and proof rerun passed all 47 tests. The remote watchdog case failed with the same diagnostic on unmodified main under Node 24.19.0 and passed isolated reruns on Node 22.23.4 and 26.13.0. Follow-up: https://github.com/unbraind/pm-changelog/issues/545."
+  "2026-12-16T18:43:52.177Z",codex-agent,"Review thread 4951223580 was reproduced independently. A missing bullet could introduce a nested fence, which would then make the published target ineligible on the next release. The single gate now checks the candidate entry for code blocks under the target-section rule. The new fixture failed against the pushed head with a missing expected exception. A source-only example outside the restored entries remains eligible."
+  "2026-12-16T18:44:52.066Z",codex-agent,All 18 #541 tests passed with the nested-code refusal and the independent source-example allow case in place. The added refusal test failed before the single guard line was added.
+files[2]{path,scope}:
+  src/generator.ts,project
+  test/released-rendering.test.ts,project
+tests[1]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref},updated_by,updated_at}:
+  PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=2 --test-name-pattern=#541 test/released-rendering.test.ts,project,360,codex-agent,"2026-12-16T17:32:57.934Z",local_mutation,fix/restore-eligibility-1216,codex-agent,"2026-12-16T17:46:57.041Z"
+docs[1]{path,scope}:
+  docs/usage.md,project
+github_close_reason: ""
+github_closed_at: ""
+github_created_at: "2026-12-16T11:17:53Z"
+github_link_only: false
+github_number: 541
+github_release: ""
+github_state: open
+github_state_reason: unspecified
+github_updated_at: "2026-12-16T17:17:14Z"
+github_url: "https://github.com/unbraind/pm-changelog/issues/541"
+body: "Follow-up to #538 / #540 (`restoreMissingEntriesFrom`). Greptile's second review of #540 (head 92c71ef) found three edge cases. None occurs in the only consumer, pm-presets, whose five restored sections were verified end to end with the packed build: 8 bullets restored, nothing lost, every npm pm-presets@2026.12.16 bullet kept, no heading changed.\n\n1. **Terminal unclosed fence plus a new sibling heading (silent):** when the oldest published block ends with `### Fixed` and an unclosed code sample, restoring a bullet under a new `### Added` puts the heading before the sample, so the sample is reparented under Added. The bullet-only verification accepts this. Expected: keep insertions into the fence's own subsection before the fence, but refuse (or close the fence at EOF before) new sibling headings so non-list content never changes parent. A refusal is acceptable.\n2. **Reference shadowing already in the baseline (false refusal):** a moved bullet `- See [id]` whose block already defines `[id]: /effective` and then `[id]: /unused` makes `verifyPublishedCorrections` reject the restore for shadowing that was already present. Expected: for additive restores, reject only shadowing that the restore introduces.\n3. **Repeated headings with a prose-only earlier occurrence (false refusal):** source `### Notes` (prose) then `### Notes` / `- Missing`, with no `### Notes` in the current block: only one heading is created, so the restored bullet lands at occurrence 1 while the source expects occurrence 2, and `assertPublishedSubsections` throws. Expected: recreate the occurrence structure needed for the path, or match empty occurrences explicitly.\n\nEach fix needs a fixture that fails without it, and output for workspaces that do not use `restoreMissingEntriesFrom` must stay byte-identical."
