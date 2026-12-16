@@ -181,6 +181,7 @@ export function assertReleaseTagHistory(options: AssertReleaseTagHistoryOptions)
     throw new MissingTagHistoryError(
       `Missing git tag history [${MISSING_TAG_HISTORY_ERROR_CODE}]: ${subject} ${verb} complete git release tag refs, ` +
       `but ${cwd} is a shallow clone (git rev-parse --is-shallow-repository = true), so the tag history needed to derive the release window is unavailable. ` +
+      "Full history is also needed to tell whether a release tag was published after this checkout. " +
       `Restore it with \`${recovery}\` (or \`git fetch --tags\` when the clone is already full but lacks tag refs), then re-run the command.`,
       noTagsRemote
         ? [`git config --unset ${noTagsRemote}.tagOpt`, "git fetch --tags --unshallow"]
@@ -629,6 +630,12 @@ function admitsReleaseTagName(name: string, pattern: string | undefined): boolea
   return pattern !== undefined || /^v/i.test(name) || /^\d+\.\d+\.\d+(?:[-+].+)?$/.test(name);
 }
 
+/** Bound diagnostic samples independently of the size of the advertised tag set. */
+function sampleReleaseTagNames(names: readonly string[]): string {
+  const sample = names.slice(0, 10).join(", ");
+  return names.length > 10 ? `${sample}, and ${names.length - 10} more` : sample;
+}
+
 /** Stable discriminator for a confirmed difference from the configured remote. */
 export const RELEASE_TAGS_STALE = "release_tags_stale";
 
@@ -639,11 +646,11 @@ export class StaleReleaseTagsError extends Error {
   /** Explicit refresh the caller can run without changing verification policy. */
   readonly remedy: string;
 
-  /** Format a bounded sample and a shell-safe tag refresh command. */
-  constructor(remote: string, differences: readonly string[]) {
-    const sample = differences.slice(0, 10).join(", ");
-    const suffix = differences.length > 10 ? `, and ${differences.length - 10} more` : "";
-    super(`Local release tags are stale against the configured remote: ${sample}${suffix}.`);
+  /** Format the refusal and any advisory alongside an executable refresh command. */
+  constructor(remote: string, differences: readonly string[], unclassified?: boolean, advisory?: string) {
+    const mismatch = `Local release tags are stale against the configured remote: ${sampleReleaseTagNames(differences)}.`;
+    const race = unclassified ? " If a release was published after checkout, retry from a full checkout with the refreshed history." : "";
+    super(`${mismatch}${race}${advisory ? ` ${advisory}` : ""}`);
     this.name = "StaleReleaseTagsError";
     const remoteArg = /^[a-zA-Z0-9_][a-zA-Z0-9_./-]*$/.test(remote) ? remote : `-- '${remote.replaceAll("'", "'\\''")}'`;
     this.remedy = `git fetch --tags --force ${remoteArg}`;
@@ -666,6 +673,45 @@ function tagTargets(output: string): Map<string, string> {
   return direct;
 }
 
+/** Apply the same non-interactive transport deadline to listing and object fetching. */
+function runRemoteTagProbe(cwd: string, args: string[], env: NodeJS.ProcessEnv) {
+  return spawnSync(process.execPath, ["--input-type=module", "-e", REMOTE_TAG_PROBE, "--", "-c", "credential.interactive=false", ...args], {
+    cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], env, windowsHide: true,
+    timeout: 10_000, killSignal: "SIGKILL", maxBuffer: 1024 * 1024 + 4096,
+  });
+}
+
+type TagAncestry = "descendant" | "other" | "unknown";
+
+/** Test missing tag targets against HEAD, obtaining only unavailable objects from the remote. */
+function classifyMissingTagTargets(cwd: string, remote: string, targets: Set<string>, env: NodeJS.ProcessEnv): Map<string, TagAncestry> {
+  const head = runGit(cwd, ["rev-parse", "--verify", "HEAD"]) ?? "HEAD";
+  // Do not initiate implicit, unbounded promisor fetches during local inspection.
+  const localEnv = { ...env, GIT_NO_LAZY_FETCH: "1" };
+  const missing = new Set([...targets].filter((target) => !runGit(cwd, ["cat-file", "-t", target], localEnv)));
+  // A depth-one fetch would discard the parent links needed to prove descent.
+  // Empty refmap and explicit options override configured tracking, prune and maintenance behavior.
+  let fetched = false;
+  if (missing.size > 0) {
+    const fetch = runRemoteTagProbe(cwd, ["fetch", "--no-tags", "--no-write-fetch-head", "--refmap=",
+      "--no-prune", "--no-prune-tags", "--no-auto-maintenance", "--no-write-commit-graph",
+      "--no-recurse-submodules", "--no-update-shallow", "--", remote, ...missing], localEnv);
+    fetched = fetch.status === 0;
+  }
+  const ancestry = new Map<string, TagAncestry>();
+  for (const target of targets) {
+    if (target === head) ancestry.set(target, "other");
+    else if (missing.has(target) && !fetched) ancestry.set(target, "unknown");
+    else {
+      const { status } = spawnSync("git", ["merge-base", "--is-ancestor", head, target], {
+        cwd, env: localEnv, stdio: "ignore", windowsHide: true,
+      });
+      ancestry.set(target, status === 0 ? "descendant" : status === 1 ? "other" : "unknown");
+    }
+  }
+  return ancestry;
+}
+
 /** Compare raw ref names before reachability, alias folding or window limits hide them. */
 function verifyRemoteReleaseTags(cwd: string, remote: string, pattern: string | undefined): void {
   if (!runGit(cwd, ["remote", "get-url", "--", remote])) {
@@ -681,11 +727,7 @@ function verifyRemoteReleaseTags(cwd: string, remote: string, pattern: string | 
   if (sshCommand !== undefined || env.GIT_SSH === undefined) {
     env.GIT_SSH_COMMAND = `${sshCommand ?? "ssh"} -o BatchMode=yes`;
   }
-  const args = ["-c", "credential.interactive=false", "ls-remote", "--tags", "--", remote, ...patterns];
-  const listed = spawnSync(process.execPath, ["--input-type=module", "-e", REMOTE_TAG_PROBE, "--", ...args], {
-    cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], env, windowsHide: true,
-    timeout: 10_000, killSignal: "SIGKILL", maxBuffer: 1024 * 1024 + 4096,
-  });
+  const listed = runRemoteTagProbe(cwd, ["ls-remote", "--tags", "--", remote, ...patterns], env);
   if (listed.error || listed.status !== 0) {
     // Git's stderr can contain URLs or credential-helper diagnostics. Never relay it.
     const detail = !listed.error && listed.status === REMOTE_TAG_WATCHDOG_STATUS ? remoteTagProbeDiagnostic(listed.stdout) : "";
@@ -702,13 +744,29 @@ function verifyRemoteReleaseTags(cwd: string, remote: string, pattern: string | 
     return;
   }
   const local = tagTargets(localRefs.stdout);
+  const mismatches = [...tagTargets(listed.stdout)]
+    .filter(([name, target]) => admitsReleaseTagName(name, pattern) && local.get(name) !== target);
+  const missingTargets = new Set(mismatches.filter(([name]) => !local.has(name)).map(([, target]) => target));
+  const ancestry = missingTargets.size > 0 ? classifyMissingTagTargets(cwd, remote, missingTargets, env) : new Map<string, TagAncestry>();
   const differences: string[] = [];
-  for (const [name, target] of tagTargets(listed.stdout)) {
-    if (!admitsReleaseTagName(name, pattern) || local.get(name) === target) continue;
+  const descendants: string[] = [];
+  let unclassified = false;
+  for (const [name, target] of mismatches) {
     const label = name.length > 128 ? `${name.slice(0, 128)}…` : name;
-    differences.push(`${label} (${local.has(name) ? "different target" : "missing"})`);
+    // The existing local target of a moved tag can still affect this checkout.
+    if (local.has(name)) differences.push(`${label} (different target)`);
+    else if (ancestry.get(target) === "descendant") descendants.push(label);
+    else {
+      const unknown = ancestry.get(target) === "unknown";
+      if (unknown) unclassified = true;
+      differences.push(`${label} (${unknown ? "missing; target ancestry could not be verified" : "missing"})`);
+    }
   }
-  if (differences.length > 0) throw new StaleReleaseTagsError(remote, differences);
+  const advisory = descendants.length > 0
+    ? `Ignored remote release tags published after this checkout: ${sampleReleaseTagNames(descendants)}.`
+    : "";
+  if (differences.length > 0) throw new StaleReleaseTagsError(remote, differences, unclassified, advisory);
+  if (advisory) console.error(`Warning: ${advisory}`);
 }
 
 /**
@@ -813,10 +871,10 @@ function tryGitCommitTimestamp(cwd: string, ref: string): string | undefined {
 /** Run a git command and return trimmed stdout, or `undefined` on any failure
  * or empty output. Failing soft is deliberate: every caller has a defined
  * behaviour for "git could not answer", including not being a repository. */
-function runGit(cwd: string, args: string[]): string | undefined {
+function runGit(cwd: string, args: string[], env = process.env): string | undefined {
   try {
     const output = execFileSync("git", args, {
-      cwd,
+      cwd, env,
       encoding: "utf-8",
       stdio: ["ignore", "pipe", "ignore"],
     }).trim();

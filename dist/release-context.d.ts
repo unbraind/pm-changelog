@@ -238,8 +238,8 @@ export declare class StaleReleaseTagsError extends Error {
     readonly code = "release_tags_stale";
     /** Explicit refresh the caller can run without changing verification policy. */
     readonly remedy: string;
-    /** Format a bounded sample and a shell-safe tag refresh command. */
-    constructor(remote: string, differences: readonly string[]);
+    /** Format the refusal and any advisory alongside an executable refresh command. */
+    constructor(remote: string, differences: readonly string[], unclassified?: boolean, advisory?: string);
 }
 /**
  * Total deterministic comparator for ReleaseTag pairs. Contract:

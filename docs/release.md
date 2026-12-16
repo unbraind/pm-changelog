@@ -43,13 +43,14 @@ The changelog check derives its release window from git tags, so release
 validation requires a checkout with full tag history. Both repository
 workflows use `actions/checkout` with `fetch-depth: 0`.
 
-An `actions/checkout` that omits release tags now refuses full-history
-`--all-release-tags` generation and checks when the missing tags can be verified
-on the remote. Configure `fetch-depth: 0` to fetch the full history and tags.
-Setting `fetch-tags: true` alone does not make a shallow checkout complete. For
-an already full checkout with missing or moved tags, run
-`git fetch --tags --force origin`. For intentionally offline packaging, use
-`--no-verify-remote-release-tags` if the checkout already has local tag history.
+Setting `fetch-tags: true` alone does not make a shallow checkout complete.
+If a release is published after CI checks out, a missing tag proven to point
+strictly after HEAD only produces a warning. A bounded object-ID fetch supplies
+missing ancestry for that proof while preserving refs and `FETCH_HEAD`.
+Missing tags whose targets could affect HEAD, moved tags, and missing targets
+whose ancestry is unknown still refuse. For a full checkout, run
+`git fetch --tags --force origin` and retry. For intentionally offline packaging,
+use `--no-verify-remote-release-tags` with complete local tag history.
 If the remote is not configured or Git cannot complete the probe within five
 seconds and 1 MiB of tag output, the command emits one warning on stderr and
 proceeds with local history. When a deadline or output limit stops the probe,
@@ -58,8 +59,9 @@ the warning also records any transport termination failure or unconfirmed exit.
 Remote verification disables Git terminal prompts and applies a five-second
 timeout. It appends `-o BatchMode=yes` to `GIT_SSH_COMMAND`, `core.sshCommand`,
 or the default SSH command. When Git selects a `GIT_SSH` wrapper, the wrapper
-controls its SSH options. If the wrapper waits for input, verification times
-out and uses the same warning and local-history fallback.
+controls its SSH options. If the wrapper waits for input during listing,
+verification warns and uses local history. A timeout fetching a listed target leaves its ancestry unknown
+and blocks the check.
 
 When `--since-previous-tag`, `--until-release-tag`, or `--all-release-tags`
 run in a shallow clone — or in a full clone made with `git clone --no-tags`
