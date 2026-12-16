@@ -1,0 +1,27 @@
+id: pmc-github-7ddbccc1c082-539
+title: Verify the published additive changelog override in the Presets consumer
+description: "GH issue #539: https://github.com/unbraind/pm-changelog/issues/539 · author @unbraind · created 2026-12-16T08:15:11Z · updated 2026-12-16T08:15:35Z"
+type: Issue
+pm_format_version: 4
+status: open
+priority: 2
+tags[2]: "gh:unbraind/pm-changelog#539","github_author:unbraind"
+created_at: "2026-12-16T08:15:11Z"
+updated_at: "2026-12-16T08:15:51.938Z"
+author: pm-github
+deferred_fields[4]{field,reason}:
+  acceptance_criteria,Imported from GitHub issue #539. Required fields can be filled after triage.
+  assignee,Imported from GitHub issue #539. Required fields can be filled after triage.
+  deadline,Imported from GitHub issue #539. Required fields can be filled after triage.
+  estimated_minutes,Imported from GitHub issue #539. Required fields can be filled after triage.
+github_close_reason: ""
+github_closed_at: ""
+github_created_at: "2026-12-16T08:15:11Z"
+github_link_only: false
+github_number: 539
+github_release: ""
+github_state: open
+github_state_reason: unspecified
+github_updated_at: "2026-12-16T08:15:35Z"
+github_url: "https://github.com/unbraind/pm-changelog/issues/539"
+body: "Track downstream validation of pm-changelog's additive published-section override once a version containing #538 is available from the registry. The source change was verified in a disposable copy of Presets main with locally packed builds. The existing bullet repair is tracked in unbraind/pm-presets#303.\n\nFor the downstream verification, use a fresh install of the published generator, repeat the full-history generation and check, and compare the five restored sections against both the current Presets changelog and the registry artifact for `pm-presets@2026.12.16`. The source is `v2026.12.12` for `2026.8.31`, `2026.7.23`, `2026.6.3`, `2026.6.1`, and `2026.5.28`. Confirm that all eight entries are present alongside the existing entries, every published heading is preserved, and a second generation is byte-identical. Record the version and npm and Bun results with the existing consumer issue."

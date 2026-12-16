@@ -334,6 +334,8 @@ export type PublishedSectionOverride = {
   version: string;
   tag: string;
   redundant: boolean;
+  /** Number of missing bullets inserted by an additive override. */
+  restoredEntryCount?: number;
   restoredHeading?: { previous: string; restored: string };
   displacedEntries?: PublishedSectionRelocation[];
 };

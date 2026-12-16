@@ -77,21 +77,27 @@ export function readRelocationEntries(markdown, shadowing) {
 export function relocationFingerprint(entry) {
     return JSON.stringify([entry.markdown, ...entry.definitions].map(normalizeLineEndings));
 }
-/** Find entries removed by the restoration, counting repeated published bullets. */
-export function displacedEntries(previous, restored) {
+/** Return occurrences in source order after accounting for exact matches, including duplicates. */
+export function missingPublishedEntries(source, current) {
     const retained = new Map();
-    for (const entry of restored) {
+    for (const entry of current) {
         const key = relocationFingerprint(entry);
         retained.set(key, (retained.get(key) ?? 0) + 1);
     }
-    const displaced = new Map();
-    for (const entry of previous) {
+    return source.filter(entry => {
         const fingerprint = relocationFingerprint(entry);
         const count = retained.get(fingerprint) ?? 0;
         if (count > 0) {
             retained.set(fingerprint, count - 1);
-            continue;
+            return false;
         }
+        return true;
+    });
+}
+/** Find entries removed by the restoration, counting repeated published bullets. */
+export function displacedEntries(previous, restored) {
+    const displaced = new Map();
+    for (const entry of missingPublishedEntries(previous, restored)) {
         const key = normalizeLineEndings(entry.markdown);
         if (displaced.has(key)) {
             throw new PublishedSectionRelocationError("PUBLISHED_SECTION_RELOCATION_CONFLICT", `Indistinguishable published entries cannot be relocated individually: ${JSON.stringify(key)}.`);
