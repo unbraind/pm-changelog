@@ -3,16 +3,21 @@ title: "Harden the additive published-section restore: terminal unclosed fence, 
 description: "GH issue #541: https://github.com/unbraind/pm-changelog/issues/541 · author @unbraind · created 2026-12-16T11:17:53Z · updated 2026-12-16T17:17:14Z"
 type: Issue
 pm_format_version: 4
-status: open
+status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#541","github_author:unbraind"
 created_at: "2026-12-16T11:17:53Z"
-updated_at: "2026-12-16T18:45:00.647Z"
+updated_at: "2026-12-16T19:16:23.398Z"
+closed_at: "2026-12-16T19:16:23.371Z"
+completed_at: "2026-12-16T19:16:23.371Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #541. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #541. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #541. Required fields can be filled after triage.
+resolution: Implemented and merged in #546 (c1df1f4).
+expected_result: The change described by this item is on main.
+actual_result: "Merged in #546 as c1df1f4; checks successful at head 9627fa3: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
 comments[10]{created_at,author,text}:
   "2026-12-16T17:24:12.215Z",codex-agent,Start from origin/main with #540. Reproduce the unsafe published Markdown cases before adding one parser-based eligibility check. Keep the existing insertion and verification checks.
   "2026-12-16T17:25:04.949Z",codex-agent,"Unmodified main with the nine eligibility fixtures returned output for six cases, including the terminal fence, footnote, reference image and raw HTML. Three reached a later relocation conflict instead of a typed eligibility refusal. The repeated prose-only heading fixture reproduced the existing refusal and remains a documented limit."
@@ -31,6 +36,7 @@ tests[1]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,
   PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=2 --test-name-pattern=#541 test/released-rendering.test.ts,project,360,codex-agent,"2026-12-16T17:32:57.934Z",local_mutation,fix/restore-eligibility-1216,codex-agent,"2026-12-16T17:46:57.041Z"
 docs[1]{path,scope}:
   docs/usage.md,project
+close_reason: "Delivered by #546 \"Refuse ineligible additive changelog restores before planning\" (merged as c1df1f4). Checks successful at the PR head 9627fa3: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
 github_close_reason: ""
 github_closed_at: ""
 github_created_at: "2026-12-16T11:17:53Z"
