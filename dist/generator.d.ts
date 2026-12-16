@@ -1,3 +1,4 @@
+import { type RelocationEntry } from "./published-relocations.ts";
 import type { ChangelogClaimSource, ChangelogStatusContext, ChangelogDocument, ChangelogEntryFrom, ChangelogReleaseWindow, ChangelogSelectionReport, ChangelogSection, ChangelogSummaryEntry, CreateChangelogOptions, DependencyCommit, GeneratedChangelog, GenerateChangelogOptions, MergeChangelogOptions, MergeChangelogResult, PmItem, PublishedSectionOverride, ReadPmItemsOptions, SemverSuggestion, WriteChangelogOptions, WriteChangelogResult } from "./types.ts";
 /** Rendering contract revision. Bump on every output-affecting change and retain
  * the preceding rules in this shared pipeline for exact check diagnostics. */
@@ -304,6 +305,11 @@ export declare class InvalidSectionOverrideError extends Error {
 }
 /** Surface removable overrides without changing the check verdict or Markdown. */
 export declare function publishedSectionReceipt(selection: GeneratedChangelog["publishedSectionOverrides"]): Record<string, PublishedSectionOverride[]>;
+/** Add source occurrences in subsection order while keeping every byte of the current block. */
+export declare function restorePublishedEntries(version: string, current: string, source: string): {
+    markdown: string;
+    missing: RelocationEntry[];
+};
 /** Render a standalone export with the same published release bytes as a file write. */
 export declare function createChangelogExport(options: GenerateChangelogOptions): GeneratedChangelog;
 /** Test whether normal regeneration can produce the expected check output. */

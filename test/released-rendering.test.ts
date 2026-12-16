@@ -8,7 +8,7 @@ import { runRegisteredCommandForTest } from "@unbrained/pm-cli/sdk/testing";
 import { buildChangelogDocument, ChangelogOmissionError, createChangelog, generateChangelog, resolveReleaseTagWindows, writeChangelog } from "../src/index.ts";
 import { describeCheckDrift } from "../src/check-diagnostics.ts";
 import { conflictingRestoredReference } from "../src/check-drift.ts";
-import { createChangelogExport, PREVIOUS_RENDERING_VERSION, publishedSectionReceipt, regenerationClearsCheck } from "../src/generator.ts";
+import { assertRequestedRelease, createChangelogExport, PREVIOUS_RENDERING_VERSION, publishedSectionReceipt, regenerationClearsCheck, restorePublishedEntries } from "../src/generator.ts";
 import { commitDatedFixture, fixtureEnvironment, fixtureGitIdentity, gitFixtureDirectory, initGitFixture, textGitFixture } from "./git-fixture.ts";
 import { captureConsoleErrors, decodeReport, runNodeFixture } from "./support/cli-fixture.ts";
 import { installBuiltExtension } from "./support/installed-extension.ts";
@@ -2195,12 +2195,12 @@ test("#538 restores missing bullets in source order while retaining every curren
   assert.equal(readFileSync(f.output, "utf8"), expected);
 });
 
-test("#538 recreates missing subsections, including repeated headings, and resolves source definitions", async t => {
+test("#538 recreates missing subsections, including repeated headings, and preserves inline links", async t => {
   const heading = `## ${OLDEST_RELEASE}\n\n`;
-  const current = heading + "### Changed\n\n- Later addition [shared]\n\n[shared]: /shared\n";
-  const f = await additiveHistory(t, "### Notes\n\n#### Documented\n\n- First [shared] and [new]\n- Second [new]\n\n### Notes\n\n- Third under the repeated heading\n\n[shared]: /shared\n[new]: /new\n", current);
+  const current = heading + "### Changed\n\n- Later addition [shared](/shared)\n";
+  const f = await additiveHistory(t, "### Notes\n\n#### Documented\n\n- First [shared](/shared) and [new](/new)\n- Second [new](/new)\n\n### Notes\n\n- Third under the repeated heading\n", current);
   declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
-  const expected = f.current + "\n### Notes\n\n#### Documented\n\n- First [shared] and [new]\n\n- Second [new]\n\n### Notes\n\n- Third under the repeated heading\n\n[new]: /new\n\n";
+  const expected = f.current + "\n### Notes\n\n#### Documented\n\n- First [shared](/shared) and [new](/new)\n\n- Second [new](/new)\n\n### Notes\n\n- Third under the repeated heading\n\n";
   const output = writeChangelog(f.options);
   assert.equal(output.markdown, expected);
   assert.equal(writeChangelog({ ...f.options, check: true }).changed, false);
@@ -2268,21 +2268,33 @@ test("#538 rejects ambiguous forms and invalid source tags before writing", asyn
   }), /needs a git repository/u);
 });
 
-test("#538 validates restored references and respects the explicit dependency notes filter", async t => {
-  const f = await additiveHistory(t, "### Dependencies\n\n- Bump [dependency]\n\n[dependency]: /new\n", OLDEST_HEADING);
+test("#538 respects the explicit dependency notes filter after a restore", async t => {
+  const f = await additiveHistory(t, "### Dependencies\n\n- Bump [dependency](/new)\n", OLDEST_HEADING);
   declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
   const result = writeChangelog(f.options);
   assert.doesNotMatch(result.markdown, /### Dependencies|Bump \[dependency\]/u);
   assert.equal(result.publishedSectionOverrides?.[0]?.restoredEntryCount, 1);
   assert.equal(writeChangelog({ ...f.options, check: true }).changed, false);
   const withDependencies = writeChangelog({ ...f.options, dependencyUpdates: true });
-  assert.match(withDependencies.markdown, /### Dependencies\n\n- Bump \[dependency\]/u);
-  const conflicting = withDependencies.markdown.replace(TITLE, TITLE + "[dependency]: /different\n\n");
-  writeFileSync(f.output, conflicting);
-  assert.throws(() => writeChangelog({ ...f.options, mode: "prepend", dependencyUpdates: true }), {
-    code: "PUBLISHED_SECTION_RELOCATION_CONFLICT",
-  });
-  assert.equal(readFileSync(f.output, "utf8"), conflicting);
+  assert.match(withDependencies.markdown, /### Dependencies\n\n- Bump \[dependency\]\(\/new\)/u);
+});
+
+test("#538 insertion retains effective source definitions and copies each missing definition once", () => {
+  const current = OLDEST_HEADING + "\n\n### Changed\n\n- Later addition [shared]\n\n[shared]: /shared\n";
+  const source = OLDEST_HEADING + "\n\n### Notes\n\n#### Documented\n\n- First [shared] and [new]\n- Second [new]\n\n### Notes\n\n- Third under the repeated heading\n\n[shared]: /shared\n[new]: /new\n";
+  const expected = current + "\n### Notes\n\n#### Documented\n\n- First [shared] and [new]\n\n- Second [new]\n\n### Notes\n\n- Third under the repeated heading\n\n[new]: /new\n\n";
+  assert.equal(restorePublishedEntries(OLDEST_RELEASE, current, source).markdown, expected);
+});
+
+test("#541 refuses source definitions even when dependency notes are excluded", async t => {
+  const f = await additiveHistory(t, "### Dependencies\n\n- Bump [dependency]\n\n[dependency]: /new\n", OLDEST_HEADING);
+  declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
+  for (const dependencyUpdates of [true, false]) {
+    assert.throws(() => writeChangelog({ ...f.options, dependencyUpdates }), {
+      code: "INVALID_PUBLISHED_SECTION_OVERRIDE", message: /restored entry contains a reference-style link or image/u,
+    });
+    assert.equal(readFileSync(f.output, "utf8"), f.current);
+  }
 });
 
 test("#538 matches duplicate bullets under the same subsection first", async t => {
@@ -2310,23 +2322,173 @@ test("#538 retains an indented source bullet as a top-level entry", async t => {
   assert.equal(result.markdown, f.current + "\n<!-- -->\n\n  - Missing\n    Continued.\n\n");
 });
 
-test("#538 inserts before a terminal unclosed fence without editing its bytes", async t => {
+test("#538 insertion stays before a terminal unclosed fence without editing its bytes", () => {
   const fence = " ```md\n  - Code sample  \n";
-  const f = await additiveHistory(t, "### Fixed\n\n- Missing\n",
-    OLDEST_HEADING + "\n\n### Fixed\n\n- Kept\n\n" + fence);
-  declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
-  const result = writeChangelog(f.options);
-  assert.equal(result.markdown, f.current.replace(fence, "- Missing\n\n" + fence));
-  assert.equal(writeChangelog({ ...f.options, check: true }).changed, false);
+  const source = OLDEST_HEADING + "\n\n### Fixed\n\n- Missing\n";
+  const current = OLDEST_HEADING + "\n\n### Fixed\n\n- Kept\n\n" + fence;
+  assert.equal(restorePublishedEntries(OLDEST_RELEASE, current, source).markdown,
+    current.replace(fence, "- Missing\n\n" + fence));
 });
 
-test("#538 refuses a restore that changes a retained bullet under its original subsection", async t => {
-  const f = await additiveHistory(t, "### Added\n\n- Restore [shared]\n\n[shared]: /new\n",
-    OLDEST_HEADING + "\n\n### Kept\n\n- Keep [shared]\n");
-  declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
-  assert.throws(() => writeChangelog(f.options), {
+test("#538 insertion refuses to change a retained bullet under its original subsection", () => {
+  const source = OLDEST_HEADING + "\n\n### Added\n\n- Restore [shared]\n\n[shared]: /new\n";
+  const current = OLDEST_HEADING + "\n\n### Kept\n\n- Keep [shared]\n";
+  assert.throws(() => restorePublishedEntries(OLDEST_RELEASE, current, source), {
     code: "PUBLISHED_SECTION_RELOCATION_CONFLICT",
     message: /lose a published occurrence at subsection path \["Kept"\]/u,
   });
+});
+
+const RESTORE_REFUSALS = [
+  ["terminal unclosed fence", "### Added\n\n- Missing\n",
+    OLDEST_HEADING + "\n\n### Fixed\n\n- Kept\n\n```md\nsample\n", /target section contains a code block/u],
+  ["indented code in the target", "- Missing\n",
+    FIRST + "\n>     sample\n", /target section contains a code block/u],
+  ["definitions that re-point a later block's link", "- Missing [id]\n\n[id]: /new\n",
+    FIRST + "\n# Appendix\n\nRead [id].\n\n[id]: /old\n", /link reference/u],
+  ["footnote reference in a restored entry", "- Missing[^note]\n\n[^note]: Footnote.\n",
+    FIRST, /restored entry contains a footnote reference/u],
+  ["literal brackets activated by a definition elsewhere", "- Press [Enter]\n",
+    FIRST + "\n# Appendix\n\n> [Enter]: /keyboard\n", /changelog contains a link reference definition/u],
+  ["raw HTML in a restored entry", "- Missing <kbd>Enter</kbd>\n", FIRST, /restored entry contains raw HTML/u],
+  ["reference-style image in a restored entry", "- Missing ![image][picture]\n\n[picture]: /image.png\n",
+    FIRST, /restored entry contains a reference-style link or image/u],
+  ["unused footnote definition in the source section", "- Missing\n\n[^note]: Footnote.\n",
+    FIRST, /source section contains a footnote definition/u],
+  ["inherited reference shadowing", "### Added\n\n- See [id]\n\n[id]: /effective\n",
+    OLDEST_HEADING + "\n\n### Changed\n\n- See [id]\n\n[id]: /effective\n[id]: /unused\n", /changelog contains a link reference definition/u],
+] as const;
+
+for (const [label, source, latest, message] of RESTORE_REFUSALS) {
+  test(`#541 refuses ${label} before changing the file`, async t => {
+    const f = await additiveHistory(t, source, latest);
+    declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
+    assert.throws(() => writeChangelog(f.options), {
+      code: "INVALID_PUBLISHED_SECTION_OVERRIDE",
+      message: new RegExp(`Cannot restore missing entries for release ${OLDEST_RELEASE}:.*${message.source}`, "u"),
+    });
+    assert.equal(readFileSync(f.output, "utf8"), f.current);
+  });
+}
+
+test("#541 preserves the existing refusal for repeated headings with a missing prose-only occurrence", async t => {
+  const f = await additiveHistory(t, "### Notes\n\nProse only.\n\n### Notes\n\n- Missing\n", FIRST);
+  declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
+  assert.throws(() => writeChangelog(f.options), {
+    code: "PUBLISHED_SECTION_RELOCATION_CONFLICT",
+    message: /lose a published occurrence at subsection path \["Notes"\]/u,
+  });
   assert.equal(readFileSync(f.output, "utf8"), f.current);
+});
+
+test("#541 refuses before SDK plans and standalone or extension receipts", async t => {
+  const f = await additiveHistory(t, "- Restore <kbd>Enter</kbd>\n", FIRST);
+  declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
+  const refusal = {
+    code: "INVALID_PUBLISHED_SECTION_OVERRIDE",
+    message: /Cannot restore missing entries for release 2026\.11\.17: a restored entry contains raw HTML/u,
+  };
+  assert.throws(() => writeChangelog({ ...f.options, limit: 1, check: true }), refusal);
+  assert.throws(() => writeChangelog({ ...f.options, checkPending: true }), refusal);
+  assert.throws(() => createChangelogExport(f.options), refusal);
+  assert.throws(() => buildChangelogDocument(f.options), refusal);
+  assert.throws(() => assertRequestedRelease({ ...f.options, items: [], version: OLDEST_RELEASE }, true), refusal);
+
+  installBuiltExtension(f.pmRoot, true);
+  for (const json of [true, false]) {
+    const report = runOverrideHost({ ...f, receipt: [] }, json, "--output=CHANGELOG.md", "--check-preview", "--no-verify-remote-release-tags");
+    assert.notEqual(report.status, 0);
+    const diagnostic = report.stdout + report.stderr;
+    if (json) assert.match(diagnostic, /INVALID_PUBLISHED_SECTION_OVERRIDE/u);
+    assert.match(diagnostic, refusal.message);
+    assert.doesNotMatch(diagnostic, /published_section_overrides/u);
+  }
+  for (const mode of ["--check-preview", "--changelog-json", "--stdout"]) {
+    const cli = f.run("--no-verify-remote-release-tags", "--output=CHANGELOG.md", mode, "--json");
+    assert.notEqual(cli.status, 0);
+    assert.match(cli.stderr, /INVALID_PUBLISHED_SECTION_OVERRIDE/u);
+    assert.match(cli.stderr, refusal.message);
+    assert.equal(cli.stdout, "");
+  }
+  assert.equal(readFileSync(f.output, "utf8"), f.current);
+});
+
+test("#541 refuses definitions in freshly generated and inherited changelog inputs", async t => {
+  const f = await additiveHistory(t, "- Press [Enter]\n", FIRST);
+  declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
+  const refusal = {
+    code: "INVALID_PUBLISHED_SECTION_OVERRIDE",
+    message: /the changelog contains a footnote definition/u,
+  };
+  assert.throws(() => createChangelogExport({
+    ...f.options, title: "Changelog\n\n[^note]: Generated footnote.\n",
+  }), refusal);
+  const existing = f.current.replace(TITLE, TITLE + "[^note]: Inherited footnote.\n\n");
+  writeFileSync(f.output, existing);
+  assert.throws(() => writeChangelog({ ...f.options, mode: "prepend", check: true }), refusal);
+  assert.throws(() => writeChangelog({ ...f.options, mode: "prepend" }), refusal);
+  assert.equal(readFileSync(f.output, "utf8"), existing);
+});
+
+test("#541 allows escaped text, inline Markdown, and raw HTML in a retained entry", async t => {
+  const markdown = "- Press [Enter] or type <name\\>. See [the guide](/guide) and `[id]: /example`.\n";
+  const retained = FIRST + "- Retained <kbd>Tab</kbd>\n";
+  const f = await additiveHistory(t, markdown + "- Retained <kbd>Tab</kbd>\n", retained);
+  assert.equal(writeChangelog(f.options).markdown, f.current);
+  declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
+  const result = writeChangelog(f.options);
+  assert.equal(result.markdown, f.current + "\n" + markdown + "\n");
+  assert.equal(result.publishedSectionOverrides?.[0]?.restoredEntryCount, 1);
+  assert.equal(writeChangelog({ ...f.options, check: true }).changed, false);
+});
+
+test("#541 sees definitions carried into the publication by a relocation", async t => {
+  const f = await displacedHistory(t);
+  declareSources(f.cwd, {
+    [OLDEST_RELEASE]: { tag: `v${OLDEST_RELEASE}`, relocateDisplacedEntries: { [DISPLACED_ENTRY]: SOURCE_TAG } },
+    [PRIOR_RELEASE]: ADDITIVE_SOURCE,
+  });
+  assert.throws(() => createChangelogExport(f.options), {
+    code: "INVALID_PUBLISHED_SECTION_OVERRIDE",
+    message: /Cannot restore missing entries for release 2026\.11\.18: the changelog contains a link reference definition/u,
+  });
+});
+
+test("#541 previews and dry-run writes agree for generated labels and escaped definitions", async t => {
+  const f = await additiveHistory(t, "- Restore the missing note\n", FIRST);
+  declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
+  for (const isDefinition of [false, true, false, true]) {
+    const label = `guide-${randomInt(1_000_000)}`;
+    const line = isDefinition ? `[${label}]: /guide` : `\\[${label}]: /guide`;
+    const existing = f.current.replace(TITLE, TITLE + line + "\n\n");
+    writeFileSync(f.output, existing);
+    const options = { ...f.options, mode: "prepend" as const };
+    if (isDefinition) {
+      const refusal = { code: "INVALID_PUBLISHED_SECTION_OVERRIDE", message: /changelog contains a link reference definition/u };
+      assert.throws(() => writeChangelog({ ...options, check: true }), refusal);
+      assert.throws(() => writeChangelog(options), refusal);
+    } else {
+      const preview = writeChangelog({ ...options, check: true });
+      const stopBeforeWrite = new Error("Stop the dry-run apply after validation");
+      assert.throws(() => writeChangelog({ ...options, validateMarkdown(markdown) {
+        assert.equal(markdown, preview.markdown);
+        throw stopBeforeWrite;
+      } }), stopBeforeWrite);
+    }
+    assert.equal(readFileSync(f.output, "utf8"), existing);
+  }
+});
+
+test("#541 checks a committed fallback section during export", async t => {
+  const f = await additiveHistory(t, "- Missing\n", FIRST);
+  publishWidenedHistory({ ...f, receipt: [] }, f.current.replace(THIRD, ""));
+  writeFileSync(f.output, f.current.replace(THIRD, THIRD + "\n[guide]: /guide\n"));
+  f.commit("2026-11-22T12:00:00Z", true);
+  declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
+  assert.throws(() => createChangelogExport({
+    ...f.options, releaseWindows: resolveReleaseTagWindows({ cwd: f.cwd }),
+  }), {
+    code: "INVALID_PUBLISHED_SECTION_OVERRIDE",
+    message: /changelog contains a link reference definition/u,
+  });
 });
