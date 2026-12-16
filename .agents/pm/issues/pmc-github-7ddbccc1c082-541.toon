@@ -7,13 +7,13 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#541","github_author:unbraind"
 created_at: "2026-12-16T11:17:53Z"
-updated_at: "2026-12-16T13:41:53.428Z"
+updated_at: "2026-12-16T14:16:15.234Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #541. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #541. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #541. Required fields can be filled after triage.
-comments[12]{created_at,author,text}:
+comments[13]{created_at,author,text}:
   "2026-12-16T11:31:30.858Z",codex-agent,Working from the merged additive restore on main. Reproducing each reported failure against real tagged histories before editing the planner.
   "2026-12-16T11:32:55.061Z",codex-agent,"Baseline at cd6a495: three real tagged-history fixtures failed. The write accepted a new heading that reparented an unclosed fence, rejected an already-shadowed reference, and collapsed a prose-only earlier heading occurrence. The fix belongs in the shared publication planner used by file and structured outputs."
   "2026-12-16T11:38:39.262Z",codex-agent,Isolated behavioral reverts rebuilt the shipped JavaScript. Removing the fence guard yielded a write instead of refusal. Removing the assembled baseline restored the inherited-shadow refusal. Omitting predecessor headings lost the occurrence path. Dropping the new-shadow check accepted an extra shadowed definition. Each corresponding test failed independently.
@@ -26,6 +26,7 @@ comments[12]{created_at,author,text}:
   "2026-12-16T12:59:12.543Z",codex-agent,"Independent revert proofs rebuilt the candidate in a disposable copy. Skipping verification only for redundant restores failed the redundant-reference fixture with the missing refusal. Reinstating raw definition shadow comparison failed the equivalent-definition fixture with a false conflict. The fixtures also cover a title-only change, file checks, exports, and hosted JSON and TOON. The prior conflicting-duplicate fixture now links to the duplicate in its source so it proves a real destination change."
   "2026-12-16T13:21:58.041Z",codex-agent,"Verified the final packed npm and Bun builds against Presets main a0614a5 and npm pm-presets 2026.12.16. Both checks passed and matched the previous byte-identical digest. The five section counts are 1, 1, 4, 1 and 1, retaining all 193 main bullets, 186 registry bullets and 94 headings. Legacy reference index callers keep their previous result shape, and the affected compatibility assertion passed after this correction."
   "2026-12-16T13:41:47.945Z",codex-agent,"The 33-file quick-profile targeted run reported 1155 passes and one legacy reference-index shape failure, with zero skipped or canceled. The legacy shape was restored and the complete affected file reran with 68 of 68 passing. All 11 issue fixtures passed, and the linked commands passed with 11 and 2 tests. Production and test typecheck, lint, docstrings, duplication, package scan, changelog byte identity and both final packed Presets checks passed."
+  "2026-12-16T14:16:15.176Z",codex-agent,"At the 30-minute cutoff on 2026-12-16 at 14:15:54 UTC, PR 544 head feb99010527d574a0d6940a7848f4ed28c40495b still awaited CI. Windows portability was running and the Node 22 and 26 jobs were queued in https://github.com/unbraind/pm-changelog/actions/runs/49811294938. CodeQL remained queued in https://github.com/unbraind/pm-changelog/actions/runs/49811294898. Exact-head coverage and release gate results are pending. The two requested review threads were answered and resolved."
 files[4]{path,scope}:
   src/check-drift.ts,project
   src/generator.ts,project
