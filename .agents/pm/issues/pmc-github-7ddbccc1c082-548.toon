@@ -1,0 +1,27 @@
+id: pmc-github-7ddbccc1c082-548
+title: Adopt the release-tag race fix in downstream changelog checks
+description: "GH issue #548: https://github.com/unbraind/pm-changelog/issues/548 · author @unbraind · created 2026-12-16T19:26:56Z · updated 2026-12-16T19:27:20Z"
+type: Issue
+pm_format_version: 4
+status: open
+priority: 2
+tags[2]: "gh:unbraind/pm-changelog#548","github_author:unbraind"
+created_at: "2026-12-16T19:26:56Z"
+updated_at: "2026-12-16T19:27:43.452Z"
+author: pm-github
+deferred_fields[4]{field,reason}:
+  acceptance_criteria,Imported from GitHub issue #548. Required fields can be filled after triage.
+  assignee,Imported from GitHub issue #548. Required fields can be filled after triage.
+  deadline,Imported from GitHub issue #548. Required fields can be filled after triage.
+  estimated_minutes,Imported from GitHub issue #548. Required fields can be filled after triage.
+github_close_reason: ""
+github_closed_at: ""
+github_created_at: "2026-12-16T19:26:56Z"
+github_link_only: false
+github_number: 548
+github_release: ""
+github_state: open
+github_state_reason: unspecified
+github_updated_at: "2026-12-16T19:27:20Z"
+github_url: "https://github.com/unbraind/pm-changelog/issues/548"
+body: "pm-changelog #543 covers the engine's stale-tag guard. Two downstream CI runs reproduced the false refusal while a later release was being published.\n\n- pm-presets, whose main manifest pins pm-changelog 2026.12.14, runs the installed engine from its full-history generation and check scripts. [Failed CI job](https://github.com/unbraind/pm-presets/actions/runs/49660748675/job/152958363788)\n- pm-brand, whose main manifest pins pm-changelog 2026.12.12, uses the installed engine for full-history generation, checks, and release notes. [Failed CI job](https://github.com/unbraind/pm-brand/actions/runs/49637511459/job/152875110016)\n\nAfter an engine version with the ancestry-aware guard is available, adopt it through each consumer's normal dependency update and verify that an earlier checkout accepts a later descendant tag while refusing an output-affecting stale tag."

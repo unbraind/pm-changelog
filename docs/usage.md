@@ -356,17 +356,30 @@ npx pm-changelog --all-release-tags --mode replace --output CHANGELOG.md \
 
 `--all-release-tags` creates a newest-first `Unreleased` section for closed items after the latest tag, then one section per matching git tag. Release section dates come from the tag commit timestamp. Items with a `release` field whose value matches a known tag (`v2026.05.24-7`, `2026.05.24-7`, etc.) are bucketed into that tag's section regardless of timestamps; items without a matching `release` field use each item's authoritative `completed_at`, then fall back to the inferred `closed_at`, `updated_at`, and `created_at` for legacy records. Empty versioned release windows are omitted unless `--include-empty` is passed. Empty `Unreleased` sections are always omitted.
 
-Before building any windows, both generation and `--check` verify local release
-refs against the configured `--remote` (default `origin`). A release tag advertised by the remote
-but missing locally, or a same-named tag that points at a different commit, causes
-a `release_tags_stale` refusal. Local-only tags are accepted. Recover with `git fetch --tags --force origin`, or replace
-`origin` with the selected remote. Verification never fetches. If the remote is
-missing, exceeds the five-second verification deadline, or returns more than
-1 MiB of tag data, the command warns once on stderr and uses local tags. The
-warning includes the deadline or output limit and any transport shutdown
-failure or unconfirmed exit. Git stderr and remote configuration stay private.
-An unreadable local listing also warns instead of claiming a mismatch. A
-reachable remote with no release tags is valid.
+Before building any windows, full-history generation, checks, previews, and
+audits verify local release refs against the configured `--remote` (default
+`origin`). A release tag advertised by the remote
+but missing locally is advisory only when its target is a strict descendant of
+the checked-out HEAD. This covers CI that checked out before a later release.
+The warning goes to stderr, leaving Markdown, JSON, and TOON output intact.
+A moved same-name tag still refuses because its local target can affect the
+output. Missing tags at HEAD, in its history, or on diverged history also
+refuse with `release_tags_stale`. Local-only tags are accepted.
+
+If a missing tag's target object is unavailable locally, verification requests
+the missing object ID with its ancestry from the selected remote. One fetch
+has a five-second transport deadline and leaves refs and `FETCH_HEAD` intact.
+A failed fetch or unclassifiable target refuses with a remedy that names the
+possible CI race. Run `git fetch --tags --force origin` (or use the selected
+remote) and retry with full history. Shallow checkouts still refuse and must
+fetch full history and tags.
+
+If the remote is missing, exceeds the five-second listing deadline, or returns
+more than 1 MiB of tag data, the command warns once on stderr and uses local
+tags. The listing warning includes the deadline or output limit and any
+transport shutdown failure or unconfirmed exit. Git stderr and remote
+configuration stay private. An unreadable local listing also warns instead
+of claiming a mismatch. A reachable remote with no release tags is valid.
 
 Use `--no-verify-remote-release-tags` for an intentional local-only run, such as
 an isolated packaging checkout with complete local tag history. The flag skips

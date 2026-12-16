@@ -126,14 +126,172 @@ function probeWarning(stderr: string): string {
   return warnings[0];
 }
 
+/** Publish a new commit from a second checkout so the consumer can lack its object. */
+function publishLaterTag(cwd: string, upstream: string, tag: string, parent = "HEAD"): string {
+  const publisher = join(cwd, "..", `publisher-${tag}`);
+  cloneGitFixture(publisher, ["--quiet", upstream]);
+  const env = { ...fixtureEnvironment(), ...fixtureGitIdentity };
+  const git = textGitFixture(publisher, env);
+  git("checkout", "--detach", parent);
+  commitDatedFixture(publisher, env, "2026-12-11T12:00:00Z", "Newly published release", ["-c", "commit.gpgsign=false"]);
+  commitDatedFixture(publisher, env, "2026-12-11T13:00:00Z", "Tag publication", ["-c", "commit.gpgsign=false"]);
+  git("tag", "--no-sign", "-a", tag, "-m", "New release");
+  git("push", "origin", tag);
+  return git("rev-parse", "HEAD");
+}
+
+for (const present of [false, true]) {
+  test(`a missing descendant tag is advisory with its target ${present ? "present" : "absent"} locally`, async (t) => {
+    const { generate, git, cwd, upstream, output } = releaseFixture(t);
+    const later = "v2026.12.11";
+    await generate();
+    const target = publishLaterTag(cwd, upstream, later);
+    if (present) git("fetch", "--no-tags", "origin", target);
+    else assert.throws(() => git("cat-file", "-t", target));
+    git("config", "--add", "remote.origin.fetch", "+refs/tags/*:refs/tags/*");
+    git("config", "fetch.prune", "true");
+    git("config", "fetch.pruneTags", "true");
+    git("tag", "--no-sign", "local-marker");
+    const refs = git("show-ref");
+    const fetchHead = join(cwd, ".git", "FETCH_HEAD");
+    writeFileSync(fetchHead, "keep the preflight from replacing FETCH_HEAD\n");
+    const errors: string[] = [];
+    captureConsoleErrors(t, errors);
+    await generate("--check");
+    await generate();
+    assert.deepEqual(errors.filter((line) => line.startsWith("Warning:")),
+      Array(2).fill(`Warning: Ignored remote release tags published after this checkout: ${later}.`));
+    assert.equal(readFileSync(output, "utf8"), BASELINE);
+    assert.equal(git("cat-file", "-t", target), "commit");
+    assert.equal(git("show-ref"), refs);
+    assert.equal(readFileSync(fetchHead, "utf8"), "keep the preflight from replacing FETCH_HEAD\n");
+  });
+}
+
+test("a missing orphan tag remains stale after fetching its target without adding the tag", async (t) => {
+  const { generate, git, cwd, upstream, output } = releaseFixture(t);
+  const orphan = "v2026.12.11";
+  const target = publishLaterTag(cwd, upstream, orphan, "HEAD^");
+  const descendant = "v2026.12.12";
+  publishLaterTag(cwd, upstream, descendant);
+  const errors: string[] = [];
+  captureConsoleErrors(t, errors);
+  assert.throws(() => git("cat-file", "-t", target));
+  const refs = git("show-ref");
+  await assert.rejects(() => generate(), isStale(orphan));
+  assert.equal(probeWarning(errors.join("\n")), `Warning: Ignored remote release tags published after this checkout: ${descendant}.`);
+  assert.equal(git("cat-file", "-t", target), "commit");
+  assert.equal(git("show-ref"), refs);
+  assert.throws(() => git("merge-base", "--is-ancestor", "HEAD", target));
+  assert.throws(() => git("merge-base", "--is-ancestor", target, "HEAD"));
+  assert.equal(existsSync(output), false);
+});
+
+test("a tag moved on the remote to a descendant still refuses when its local target affects HEAD", async (t) => {
+  const { generate, git, cwd, upstream, output } = releaseFixture(t);
+  const later = "v2026.12.11";
+  const target = publishLaterTag(cwd, upstream, later);
+  git("fetch", "--no-tags", "origin", target);
+  git("tag", "--no-sign", later, "HEAD");
+  await assert.rejects(() => generate("--check"), isStale(later));
+  assert.equal(existsSync(output), false);
+});
+
+test("a shallow checkout refuses with full-history recovery for the publication race", async (t) => {
+  const { args, cwd, upstream } = releaseFixture(t);
+  const shallow = join(cwd, "..", "shallow");
+  cloneGitFixture(shallow, ["--quiet", "--depth=1", pathToFileURL(upstream).href]);
+  const later = "v2026.12.11";
+  const target = publishLaterTag(cwd, upstream, later);
+  const git = textGitFixture(shallow, fixtureEnvironment());
+  assert.equal(git("rev-parse", "--is-shallow-repository"), "true");
+  const output = join(shallow, "CHANGELOG.md");
+  await assert.rejects(() => cliTestSurface.main([...args, `--pm-cwd=${shallow}`, `--output=${output}`]),
+    /shallow clone.*published after this checkout.*git fetch --tags --unshallow/u);
+  assert.throws(() => git("cat-file", "-t", target));
+  assert.equal(existsSync(output), false);
+});
+
+test("a refused target-object fetch names the publication race and hides transport stderr", (t) => {
+  const { args, cwd, env, git, upstream, output } = releaseFixture(t);
+  const later = "v2026.12.11";
+  const target = publishLaterTag(cwd, upstream, later);
+  const marker = join(cwd, "upload-pack-called");
+  writeFileSync(join(cwd, "upload-pack.sh"), [
+    'if test -f upload-pack-called; then',
+    '  echo private.remote.invalid synthetic-secret >&2',
+    '  exit 1',
+    'fi',
+    'touch upload-pack-called',
+    'exec git upload-pack "$@"',
+  ].join("\n"));
+  git("config", "remote.origin.uploadpack", "sh ./upload-pack.sh");
+  const result = spawnSync(process.execPath, [resolve("src/cli.ts"), ...args, "--json"], {
+    cwd, env: childEnvironment(env), encoding: "utf8", timeout: 15_000,
+  });
+  assert.equal(result.status, 1, result.stderr);
+  assert.ok(existsSync(marker), "the remote must advertise the tag before refusing the fetch");
+  assert.doesNotMatch(result.stdout + result.stderr, /private\.remote\.invalid|synthetic-secret/u);
+  const { error } = JSON.parse(result.stderr);
+  assert.equal(error.code, "release_tags_stale");
+  assert.match(error.message, /v2026\.12\.11 \(missing; target ancestry could not be verified\)/u);
+  assert.match(error.remedy, /git fetch --tags --force origin.*release was published after checkout/u);
+  assert.throws(() => git("cat-file", "-t", target));
+  assert.equal(existsSync(output), false);
+});
+
+test("an available non-commit release target cannot prove descent", async (t) => {
+  const { generate, git, upstream } = releaseFixture(t);
+  const tag = "v2026.12.11";
+  const remoteGit = textGitFixture(upstream, fixtureEnvironment());
+  remoteGit("tag", "--no-sign", tag, git("rev-parse", "HEAD^{tree}"));
+  await assert.rejects(() => generate(), /v2026\.12\.11 \(missing; target ancestry could not be verified\)/u);
+});
+
+test("a repository without HEAD cannot classify an advertised release target", async (t) => {
+  const { args, cwd, upstream } = releaseFixture(t);
+  const empty = join(cwd, "..", "unborn");
+  mkdirSync(empty);
+  initGitFixture(empty);
+  const git = textGitFixture(empty, fixtureEnvironment());
+  git("remote", "add", "origin", upstream);
+  const output = join(empty, "CHANGELOG.md");
+  await assert.rejects(() => cliTestSurface.main([...args, `--pm-cwd=${empty}`, `--output=${output}`]),
+    /missing; target ancestry could not be verified/u);
+  assert.equal(existsSync(output), false);
+});
+
+test("descendant warnings stay on stderr for JSON checks and TOON audits", (t) => {
+  const { args, cwd, env, upstream } = releaseFixture(t);
+  const later = "v2026.12.11";
+  /** Run an installed CLI command without capturing tracker activity. */
+  const run = (...extra: string[]) => spawnSync(process.execPath, [resolve("dist/cli.js"), ...extra], {
+    cwd, env: childEnvironment(env), encoding: "utf8", timeout: 15_000,
+  });
+  assert.equal(run(...args).status, 0);
+  const commands = [[...args, "--check", "--json"], ["audit", ...args]];
+  const baseline = commands.map(command => run(...command));
+  publishLaterTag(cwd, upstream, later);
+  for (const [index, command] of commands.entries()) {
+    const result = run(...command);
+    assert.equal(baseline[index].status, 0, baseline[index].stderr);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout, baseline[index].stdout);
+    assert.match(probeWarning(result.stderr), /Ignored remote release tags.*v2026\.12\.11/u);
+  }
+});
+
 test("complete release refs preserve the rendered bytes despite annotation differences and unrelated tags", async (t) => {
   const { generate, git, output } = releaseFixture(t);
   git("tag", "--no-sign", "internal-marker");
   git("push", "origin", "internal-marker");
   git("tag", "-d", "internal-marker");
+  const errors: string[] = [];
+  captureConsoleErrors(t, errors);
   await generate();
   await generate("--check");
   assert.equal(readFileSync(output, "utf8"), BASELINE);
+  assert.ok(errors.every(line => !line.startsWith("Warning:")));
 });
 
 test("no configured remote gives one warning and keeps generation and checking usable", async (t) => {
@@ -392,27 +550,45 @@ test("the selected remote and explicit Git tag glob control verification", async
   await assert.rejects(() => generate("--remote=releases", pattern), isStale("train-2026.12.10", "releases"));
 });
 
-test("the host extension shares stale refusal, recovery, remote selection and the opt-out", async (t) => {
-  const { cwd, git, tag, output } = releaseFixture(t);
-  const pmRoot = join(cwd, ".agents/pm");
+/** Set up the registered host command with the same real remote and an isolated tracker. */
+async function hostReleaseFixture(t: TestContext) {
+  const fixture = releaseFixture(t);
+  const pmRoot = join(fixture.cwd, ".agents/pm");
   await runInit("tags", { path: pmRoot }, { defaults: true, agentGuidance: "skip" });
   const { commands } = await activateChangelogFixture(extension);
+  /** Generate or check using the actual host command handler. */
+  const run = (check: boolean, optOut = false, remote?: string) => runRegisteredCommandForTest(commands, {
+    command: "changelog generate", pmRoot,
+    options: { "all-release-tags": true, "no-verify-remote-release-tags": optOut, remote, check, output: fixture.output },
+  });
+  return { ...fixture, run };
+}
+
+test("the host extension shares stale refusal, recovery, remote selection and the opt-out", async (t) => {
+  const { git, tag, run } = await hostReleaseFixture(t);
   git("remote", "rename", "origin", "releases");
   git("tag", "-d", tag);
-  /** Execute the registered command against a real fixture tracker. */
-  const run = (check: boolean, optOut: boolean) => runRegisteredCommandForTest(commands, {
-    command: "changelog generate", pmRoot,
-    options: { "all-release-tags": true, "no-verify-remote-release-tags": optOut, remote: "releases", check, output },
-  });
   for (const check of [false, true]) {
-    await assert.rejects(() => run(check, false), (error: unknown) => {
+    await assert.rejects(() => run(check, false, "releases"), (error: unknown) => {
       assert.ok(error instanceof PmCliError);
       assert.equal(error.code, "release_tags_stale");
       assert.match(error.message, /v2026\.12\.10.*git fetch --tags --force releases/);
       return true;
     });
-    await run(check, true);
+    await run(check, true, "releases");
   }
+});
+
+test("the host extension shares descendant-tag handling and preserves its check result", async (t) => {
+  const { cwd, upstream, run } = await hostReleaseFixture(t);
+  await run(false);
+  const baseline = await run(true);
+  const later = "v2026.12.11";
+  publishLaterTag(cwd, upstream, later);
+  const errors: string[] = [];
+  captureConsoleErrors(t, errors);
+  assert.deepEqual(await run(true), baseline);
+  assert.match(probeWarning(errors.join("\n")), /Ignored remote release tags.*v2026\.12\.11/u);
 });
 
 test("mismatch diagnostics bound both the number and length of names", async (t) => {
