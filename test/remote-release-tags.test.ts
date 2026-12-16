@@ -470,7 +470,7 @@ test("usage describes the remote-advertised missing local tag refusal", async (t
   assert.match(readFileSync("docs/usage.md", "utf8"), /release tag advertised by the remote\s+but missing locally/u);
 });
 
-for (const mode of ["deadline", "output", "toon", "group-descendant", "group-gone", "stdout-close", "taskkill", "taskkill-ok",
+for (const mode of ["deadline", "output", "toon", "group-descendant", "group-slow-observation", "group-gone", "stdout-close", "taskkill", "taskkill-ok",
   "taskkill-fallback", "taskkill-false", "taskkill-error", "taskkill-emit", "taskkill-throw", "taskkill-no-status"]) test(`remote probe retains the watchdog outcome through ${mode}`, {
   skip: !mode.startsWith("taskkill") && process.platform === "win32",
 }, (t) => {
@@ -516,7 +516,17 @@ for (const mode of ["deadline", "output", "toon", "group-descendant", "group-gon
       if (mode !== "group-gone") assert.ok(existsSync(`${trace}.finished`), "wait for all transport writers to exit");
       assert.doesNotMatch(warning, /exit could not be confirmed/);
     }
-    if (mode === "group-descendant") assert.ok(descendant, "the group fixture must include a pipe-free writer");
+    if (mode === "group-descendant" || mode === "group-slow-observation") {
+      assert.ok(descendant, "the group fixture must include a pipe-free writer");
+      assert.equal(readFileSync(`${trace}.ready-at-stop`, "utf8"), "true", "the writer is ready before shutdown starts");
+      assert.equal(warning, "Warning: Release tag set was not verified because Git could not read tags from the selected remote. Git exceeded the 1 MiB output budget. Termination failed (SIGKILL): EPERM.");
+    }
+    if (mode === "group-slow-observation") {
+      const budgets = readFileSync(`${trace}.observation`, "utf8").trim().split("\n").map(Number);
+      assert.ok(budgets.some(budget => budget >= 150), "the slow observation receives enough time to complete");
+      assert.ok(budgets.every((budget, index) => budget > 0 && budget <= (budgets[index - 1] ?? 751) - 1),
+        "each observation uses only the remaining 750 ms grace");
+    }
     assert.doesNotMatch(result.stderr + result.stdout, /private\.remote\.invalid|synthetic-secret|[x]{80}/u);
     if (mode === "toon") {
       const local = spawnSync(process.execPath, [resolve("src/cli.ts"), ...command, "--no-verify-remote-release-tags"], {

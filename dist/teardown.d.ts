@@ -7,7 +7,7 @@ export declare function collectTeardownFailures(steps: readonly (() => void)[]):
 /** Signal a POSIX group, allowing the last writer to exit before the signal arrives. */
 export declare function signalProcessGroup(pid: number, signal: NodeJS.Signals): void;
 /** A POSIX group with only zombies left has no process which can still write. */
-export declare function posixWritersExited(pid: number): boolean;
+export declare function posixWritersExited(pid: number, timeout?: number): boolean;
 /** Attempt a bounded Windows process-tree kill and retain evidence of its result. */
 export declare function taskkill(pid: number, timeout: number): import("node:child_process").SpawnSyncReturns<string>;
 /** Classify Windows termination failures, including the benign missing-root race. */
@@ -16,6 +16,6 @@ export declare function taskkillError(result: {
     readonly status: number | null;
     readonly stderr: string | null;
 }): Error | undefined;
-/** Poll for writer exit under the same bounded grace period used by both watchdogs. */
-export declare function waitForWriters(exited: () => boolean): Promise<boolean>;
+/** Poll for writer exit and pass each observation the remaining shutdown grace in milliseconds. */
+export declare function waitForWriters(exited: (remaining: number) => boolean): Promise<boolean>;
 //# sourceMappingURL=teardown.d.ts.map

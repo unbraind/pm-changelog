@@ -1,0 +1,27 @@
+id: pmc-github-7ddbccc1c082-551
+title: Budget slow POSIX group observations in the acceptance watchdog
+description: "GH issue #551: https://github.com/unbraind/pm-changelog/issues/551 · author @unbraind · created 2026-12-16T21:27:30Z · updated 2026-12-16T21:27:51Z"
+type: Issue
+pm_format_version: 4
+status: open
+priority: 2
+tags[2]: "gh:unbraind/pm-changelog#551","github_author:unbraind"
+created_at: "2026-12-16T21:27:30Z"
+updated_at: "2026-12-16T21:29:08.031Z"
+author: pm-github
+deferred_fields[4]{field,reason}:
+  acceptance_criteria,Imported from GitHub issue #551. Required fields can be filled after triage.
+  assignee,Imported from GitHub issue #551. Required fields can be filled after triage.
+  deadline,Imported from GitHub issue #551. Required fields can be filled after triage.
+  estimated_minutes,Imported from GitHub issue #551. Required fields can be filled after triage.
+github_close_reason: ""
+github_closed_at: ""
+github_created_at: "2026-12-16T21:27:30Z"
+github_link_only: false
+github_number: 551
+github_release: ""
+github_state: open
+github_state_reason: unspecified
+github_updated_at: "2026-12-16T21:27:51Z"
+github_url: "https://github.com/unbraind/pm-changelog/issues/551"
+body: "The acceptance watchdog in `scripts/acceptance-process.ts` still uses a 100 ms timeout for each POSIX process-group snapshot, including the confirmation poll and the preliminary check when a root has already closed. Under CPU load on Linux, `ps -ax -o pgid= -o stat=` took 160–318 ms in successful samples. Repeated 100 ms timeouts can leave `writersExited: false` and retain consumer scratch after the writers have exited.\n\nA finite `runCommand` probe reproduced this with a 120 ms operation deadline, a child that exits naturally, an injected group SIGKILL refusal, and a process-group snapshot that needs 150 ms. Keeping the group observable as a zombie-only group resulted in repeated 100 ms requests and the existing “Writer exit could not be confirmed” receipt after the real group was gone.\n\nUse the remaining shutdown budget for the confirmation snapshots and review the preliminary check in the same component. Preserve the primary failure, nested termination receipts, cleanup ownership, and the total shutdown bound. Include a finite regression for both a slow successful snapshot and a group with surviving writers.\n\nRelated process in the shipped remote-tag watchdog is tracked in #545."
