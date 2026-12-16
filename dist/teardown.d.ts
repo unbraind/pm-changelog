@@ -6,7 +6,7 @@ export declare function withTeardownSync<T>(operation: () => T, teardown: () => 
 export declare function collectTeardownFailures(steps: readonly (() => void)[]): unknown[];
 /** Signal a POSIX group, allowing the last writer to exit before the signal arrives. */
 export declare function signalProcessGroup(pid: number, signal: NodeJS.Signals): void;
-/** A POSIX group with only zombies left has no process which can still write. */
+/** A missing or zombie-only POSIX group has no process which can still write. */
 export declare function posixWritersExited(pid: number, timeout?: number): boolean;
 /** Attempt a bounded Windows process-tree kill and retain evidence of its result. */
 export declare function taskkill(pid: number, timeout: number): import("node:child_process").SpawnSyncReturns<string>;

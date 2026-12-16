@@ -99,9 +99,11 @@ failures after the original timeout, output-limit or cancellation diagnostic.
 The nested supervisor forwards its writer exit result over IPC. Failures
 releasing a pipe, disconnecting IPC, or sending the receipt are reported after
 the watchdog outcome. The runner has a 750 ms grace to confirm writer exit.
-On POSIX, the pre-kill check for an already-closed child and all subsequent
-process-group snapshots use the remaining time from that same grace. The
-runner retains owned consumer scratch when exit cannot be confirmed. The packed
+On POSIX, the pre-kill check for an already-closed child uses at most half
+that grace, leaving time to confirm exit after a hard kill. Subsequent
+snapshots use the remaining time from the same deadline. If a snapshot fails,
+the runner rechecks whether the group disappeared during the scan. The runner
+retains owned consumer scratch when exit cannot be confirmed. The packed
 consumer's success receipts remain JSON, and its cancellation exits are 143
 for SIGTERM and 130 for SIGINT.
 

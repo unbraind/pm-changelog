@@ -4,11 +4,13 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { resolve, join } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
+import timers, { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
 import {
   commandOutput, expectCommandRefusal, reportAcceptanceCancellation, runCommand, selectCommand, taskkillError, scaledBudget, withAcceptanceTeardown, ACCEPTANCE_CHILD_BUDGET_MS, ACCEPTANCE_TOTAL_BUDGET_MS, ACCEPTANCE_CLEANUP_GRACE_MS,
 } from "../scripts/acceptance-process.ts";
+
+import { posixWritersExited } from "../src/teardown.ts";
 
 const cwd = resolve(import.meta.dirname, "..");
 
@@ -275,12 +277,18 @@ for (const nested of [false, true]) test(`watchdog deadline remains primary afte
   }
 });
 
-for (const scenario of ["confirmation", "preliminary", "surviving writers"] as const) {
+for (const [scenario, expectedBudgets] of [
+  ["confirmation", [725]],
+  ["preliminary", [375]],
+  ["surviving writers", [375, 575, 400, 225, 50]],
+  ["slow pre-kill probe followed by successful kill", [375, 350]],
+] as const) {
   test(`acceptance POSIX observation budget covers ${scenario}`, {
     skip: process.platform === "win32", timeout: 5_000,
   }, async t => {
     const nested = scenario !== "confirmation";
     const live = scenario === "surviving writers";
+    const killSucceeds = scenario === "slow pre-kill probe followed by successful kill";
     const nestedFailure = "Termination failed (SIGKILL): controlled nested refusal";
     const program = nested
       ? `process.send(${JSON.stringify({
@@ -290,13 +298,17 @@ for (const scenario of ["confirmation", "preliminary", "surviving writers"] as c
     const args = ["-e", program];
     const command = process.execPath;
     const signals: NodeJS.Signals[] = [];
-    const snapshots: { started: number; timeout: number }[] = [];
+    const snapshots: number[] = [];
+    let now = 0;
+    let killed = false;
     const realSpawn = childProcess.spawn;
     const realSpawnSync = childProcess.spawnSync;
     const realKill = process.kill.bind(process);
     let pid: number | undefined;
     let released = false;
 
+    t.mock.method(performance, "now", () => now);
+    t.mock.method(timers, "setTimeout", async (milliseconds = 1) => { now += milliseconds; });
     t.mock.method(childProcess, "spawn", (file: string, argv: string[], options: Parameters<typeof spawn>[2]) => {
       const child = realSpawn(file, argv, options);
       pid = child.pid;
@@ -309,15 +321,20 @@ for (const scenario of ["confirmation", "preliminary", "surviving writers"] as c
       // Make ps inspect an observable group even if the OS has already reaped it.
       if (signal === 0) return true;
       if (signal === "SIGTERM" || signal === "SIGKILL") signals.push(signal);
-      if (signal === "SIGKILL") throw Object.assign(new Error("controlled group refusal"), { code: "EPERM" });
+      if (signal === "SIGKILL") {
+        if (!killSucceeds) throw Object.assign(new Error("controlled group refusal"), { code: "EPERM" });
+        killed = true;
+      }
       return true;
     });
     t.mock.method(childProcess, "spawnSync", (file: string, argv: string[], options: Parameters<typeof spawnSync>[2]) => {
       if (file !== "ps") return realSpawnSync(file, argv, options);
       const timeout = options?.timeout ?? 0;
-      snapshots.push({ started: performance.now(), timeout });
-      // A real bounded wait models a snapshot that needs 150 ms to return its process table.
-      const { status } = realSpawnSync("sleep", ["0.15"], { ...options, timeout: timeout || 2_000 });
+      snapshots.push(timeout);
+      // Model the scan and its timeout on the same clock that drives the watchdog.
+      const duration = killSucceeds && !killed ? 900 : 150;
+      now += Math.min(duration, timeout);
+      const status = timeout >= duration ? 0 : null;
       return { status, stdout: `${pid} ${live ? "S" : "Z"}\n` };
     });
     syncBuiltinESMExports();
@@ -327,7 +344,7 @@ for (const scenario of ["confirmation", "preliminary", "surviving writers"] as c
         () => { released = true; },
       ), (error: Error) => {
         const diagnostics = [`${command} cancelled by SIGTERM`];
-        if (scenario !== "preliminary") diagnostics.push("Termination failed (SIGKILL): controlled group refusal");
+        if (scenario !== "preliminary" && !killSucceeds) diagnostics.push("Termination failed (SIGKILL): controlled group refusal");
         if (nested) diagnostics.push(nestedFailure);
         if (live) diagnostics.push("Writer exit could not be confirmed. Consumer scratch may still be in use.");
         assert.equal(error.message, diagnostics.join("\n"));
@@ -335,21 +352,40 @@ for (const scenario of ["confirmation", "preliminary", "surviving writers"] as c
         return true;
       });
       assert.equal(released, !live);
-      assert.deepEqual(signals, nested ? (live ? ["SIGTERM", "SIGKILL"] : ["SIGTERM"]) : ["SIGKILL"]);
-      assert.ok(snapshots[0].timeout >= 150 && snapshots[0].timeout <= 750);
-      if (nested) assert.equal(snapshots[0].timeout, 750);
-      if (live) assert.ok(snapshots.length >= 2, "surviving writers must be checked again");
-      else assert.equal(snapshots.length, 1, "a successful snapshot confirms exit");
-      for (let index = 1; index < snapshots.length; index++) {
-        const first = snapshots[0], current = snapshots[index];
-        assert.ok(Number.isInteger(current.timeout) && current.timeout > 0);
-        const remaining = first.timeout - (current.started - first.started);
-        assert.ok(Math.abs(current.timeout - remaining) < 10, "retries must use the same deadline");
-      }
+      const expectedSignals = nested ? ["SIGTERM"] : [];
+      if (scenario !== "preliminary") expectedSignals.push("SIGKILL");
+      assert.deepEqual(signals, expectedSignals);
+      assert.deepEqual(snapshots, expectedBudgets, "observations use the original deadline and positive timeouts");
     } finally {
       t.mock.restoreAll();
       syncBuiltinESMExports();
       if (pid !== undefined && running(pid)) cleanup(pid);
+    }
+  });
+}
+
+for (const [state, code, exited] of [["gone", "ESRCH", true], ["still present", "EPERM", false]] as const) {
+  test(`a timed-out POSIX snapshot rechecks a group that is ${state}`, t => {
+    let checks = 0;
+    let snapshots = 0;
+    t.mock.method(process, "kill", (target: number, signal: number) => {
+      assert.equal(target, -123);
+      assert.equal(signal, 0);
+      if (++checks > 1) throw Object.assign(new Error("group observation"), { code });
+      return true;
+    });
+    t.mock.method(childProcess, "spawnSync", () => {
+      snapshots++;
+      return { status: null, stdout: "", error: Object.assign(new Error("snapshot timed out"), { code: "ETIMEDOUT" }) };
+    });
+    syncBuiltinESMExports();
+    try {
+      assert.equal(posixWritersExited(123, 350), exited);
+      assert.equal(checks, 2);
+      assert.equal(snapshots, 1);
+    } finally {
+      t.mock.restoreAll();
+      syncBuiltinESMExports();
     }
   });
 }

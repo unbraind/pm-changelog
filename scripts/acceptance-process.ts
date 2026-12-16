@@ -264,8 +264,9 @@ export function runCommand(command: string, args: string[], options: CommandOpti
         let hardStopPending = !windows;
         childExited = await waitForWriters(remaining => {
           if (windows) return closed && treeStopped;
-          // Use one grace for the pre-kill observation and any confirmation retries.
-          const exited = closed && posixWritersExited(pid, remaining);
+          // Reserve half of the grace for confirmation if the first observation leads to a hard kill.
+          const timeout = hardStopPending ? Math.max(1, Math.floor(remaining / 2)) : remaining;
+          const exited = closed && posixWritersExited(pid, timeout);
           if (hardStopPending && !exited) signalGroup(pid, "SIGKILL", failures);
           hardStopPending = false;
           return exited;
