@@ -18,6 +18,7 @@
 
 ### Fixed
 
+- release_tags_stale fails CI runs whose checkout predates a newly published release tag ([pmc-github-7ddbccc1c082-543](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-543.toon))
 - Harden the additive published-section restore: terminal unclosed fence, inherited reference shadowing, repeated prose-only headings ([pmc-github-7ddbccc1c082-541](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-541.toon))
 - Restore missing published bullets into a section without replacing entries later releases added ([pmc-github-7ddbccc1c082-538](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-538.toon))
 
