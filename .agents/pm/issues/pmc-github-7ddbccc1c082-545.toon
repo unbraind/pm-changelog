@@ -3,16 +3,21 @@ title: Remote probe group-descendant fixture can fail exit confirmation under lo
 description: "GH issue #545: https://github.com/unbraind/pm-changelog/issues/545 · author @unbraind · created 2026-12-16T18:31:50Z · updated 2026-12-16T18:31:50Z"
 type: Issue
 pm_format_version: 4
-status: open
+status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#545","github_author:unbraind"
 created_at: "2026-12-16T18:31:50Z"
-updated_at: "2026-12-16T21:53:43.814Z"
+updated_at: "2026-12-16T22:16:35.921Z"
+closed_at: "2026-12-16T22:16:35.896Z"
+completed_at: "2026-12-16T22:16:35.896Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #545. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #545. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #545. Required fields can be filled after triage.
+resolution: Implemented and merged in #552 (266d03f).
+expected_result: The change described by this item is on main.
+actual_result: "Merged in #552 as 266d03f; checks successful at head 6e57a6d: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
 comments[8]{created_at,author,text}:
   "2026-12-16T21:20:44.248Z",codex-agent,"Reproduced the group-descendant exit-confirmation failure on unchanged main 159349c with Node 24.19.0. Running the 30-trial baseline under four low-priority CPU burners, then isolating writer scheduling from process-group observation."
   "2026-12-16T21:22:36.573Z",codex-agent,"Under the baseline CPU load, eight direct process-group ps scans hit the 100 ms timeout. A measured follow-up sample completed full scans in 160–318 ms. The transport fixture spawns its pipe-free child before it writes over budget. Investigating the failed polls against the writer markers before changing the product observation budget within the existing 750 ms grace."
@@ -33,6 +38,7 @@ tests[2]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=2 --test-name-pattern='watchdog outcome through group-descendant' test/remote-release-tags.test.ts,project,codex-agent,"2026-12-16T21:30:44.755Z",local_mutation,fix/watchdog-exit-confirmation-1216
 docs[1]{path,scope,note}:
   docs/usage.md,project,Remote release tag verification and sanitized warning contract
+close_reason: "Delivered by #552 \"Confirm remote probe writer exit within the shutdown grace\" (merged as 266d03f). Checks successful at the PR head 6e57a6d: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
 github_close_reason: ""
 github_closed_at: ""
 github_created_at: "2026-12-16T18:31:50Z"
