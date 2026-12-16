@@ -257,14 +257,19 @@ export function runCommand(command: string, args: string[], options: CommandOpti
             const error = taskkillError(result);
             if (error) throw error;
           } catch (error) { failures.push(terminationFailure("taskkill", error)); }
-        } else {
-          if (grace) {
-            signalGroup(pid, "SIGTERM", failures);
-            await delay(grace);
-          }
-          if (!closed || !posixWritersExited(pid)) signalGroup(pid, "SIGKILL", failures);
+        } else if (grace) {
+          signalGroup(pid, "SIGTERM", failures);
+          await delay(grace);
         }
-        childExited = await waitForWriters(() => closed && (windows ? treeStopped : posixWritersExited(pid)));
+        let hardStopPending = !windows;
+        childExited = await waitForWriters(remaining => {
+          if (windows) return closed && treeStopped;
+          // Use one grace for the pre-kill observation and any confirmation retries.
+          const exited = closed && posixWritersExited(pid, remaining);
+          if (hardStopPending && !exited) signalGroup(pid, "SIGKILL", failures);
+          hardStopPending = false;
+          return exited;
+        });
         // The supervisor's own group can be gone while its detached operation still writes.
         writersExited = childExited && (!grace || nestedReceipt?.writersExited === true);
         if (nestedReceipt) failures.push(...nestedReceipt.terminationFailures);

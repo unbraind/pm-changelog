@@ -7,13 +7,24 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#551","github_author:unbraind"
 created_at: "2026-12-16T21:27:30Z"
-updated_at: "2026-12-16T21:29:08.031Z"
+updated_at: "2026-12-16T22:40:50.364Z"
 author: pm-github
-deferred_fields[4]{field,reason}:
+deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #551. Required fields can be filled after triage.
-  assignee,Imported from GitHub issue #551. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #551. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #551. Required fields can be filled after triage.
+comments[4]{created_at,author,text}:
+  "2026-12-16T22:21:19.170Z",codex-agent,"Confirmed both acceptance watchdog observations omit the timeout and inherit the 100 ms fallback. Will reproduce on unchanged main, then exercise the shared confirmation grace and preserve the existing receipts and scratch ownership."
+  "2026-12-16T22:26:49.358Z",codex-agent,"Unchanged main at 266d03f reproduced the 120 ms deadline scenario and failed all 30 three-scenario trials under one bounded nice-19 burner per core (90/90 scenario failures). The acceptance runner now uses the #552 polling and group-observation helpers for a single 750 ms grace. The first snapshot can avoid a hard kill, and every retry spends only the remaining grace. The shared runner covers the npm and Bun acceptance entry points; the published tag probe already passes its budget via #552."
+  "2026-12-16T22:30:57.814Z",codex-agent,"Final Node 24.19.0 load proof used the same deterministic three-scenario fixture on both revisions with four timed nice-19 burners, one per core. Unchanged main passed 0/30 trials (0/90 scenarios); the fix passed 30/30 (90/90). In disposable copies, the 100 ms pre-kill revert failed 2/3 scenarios and the 100 ms confirmation revert failed 2/3. Resetting the grace to 750 ms on retries failed the surviving-writer test, and a zero retry timeout failed 2/3. The restored code passed 3/3. The tests compare exact timeout or cancellation receipt lines, confirm scratch release or retention, and check that retries keep the original deadline."
+  "2026-12-16T22:40:45.428Z",codex-agent,"Targeted verification covered 300 distinct tests across 12 files. The first run passed 290 and hit 10 timing failures under host load. All seven generator retries passed, and the final serial Node 26 watchdog and teardown run passed 51/51. The focused pinned PM run passed 3/3. The final regression matrix starts cancellation at a real child close event and checks the cancellation and nested receipt bytes. Typecheck, test typecheck, lint, docstrings, duplication, package allowlist and content scan passed. Both package scans checked 151 files with zero failures. Fresh-profile tracker health passed with zero storage findings. The host profile separately reported pre-existing pm-github host version skew. The published tag probe already uses the remaining budget. Exact-head PR CI is the coverage and release gate evidence."
+files[2]{path,scope}:
+  scripts/acceptance-process.ts,project
+  test/acceptance-process.test.ts,project
+tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-concurrency=2 --test-name-pattern=^acceptance.POSIX.observation.budget test/acceptance-process.test.ts,project,codex-agent,"2026-12-16T22:37:54.247Z",local_mutation,fix/acceptance-watchdog-budget-1216
+docs[1]{path,scope}:
+  docs/ci-tiers.md,project
 github_close_reason: ""
 github_closed_at: ""
 github_created_at: "2026-12-16T21:27:30Z"
