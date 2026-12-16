@@ -243,7 +243,7 @@ function reportOmissions(result: { warnings?: readonly string[] }) {
 
 export default defineExtension({
   name: "pm-changelog",
-  version: "2026.12.15",
+  version: "2026.12.16",
 
   activate(api) {
     api.registerItemFields([{ name: "change_facets", type: "array", optional: true }, { name: "contract_change", type: "object", optional: true }]);
