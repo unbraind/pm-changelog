@@ -1812,7 +1812,7 @@ test("#513 refuses a target correction whose link would be shadowed in the final
   writeFileSync(f.output, existing);
   assert.throws(() => writeChangelog({ ...f.options, mode: "prepend" }), {
     code: "PUBLISHED_SECTION_RELOCATION_CONFLICT",
-    message: /would hide the entry or change its links/u,
+    message: /2026\.11\.18.*Before.*\/issues\/513.*After.*\/unrelated/u,
   });
   assert.equal(readFileSync(f.output, "utf8"), existing);
 });
@@ -1899,11 +1899,12 @@ test("#513 restores a heading with an empty map when no entry was displaced", as
 test("#513 refuses a relocated definition that would shadow another entry's link", async t => {
   const f = await displacedHistory(t);
   declareRelocation(f.cwd, SOURCE_TAG);
-  const existing = readFileSync(f.output, "utf8") + "\n# Appendix\n\n[Other notes][moved]\n\n[moved]: /unrelated\n";
+  const existing = readFileSync(f.output, "utf8").replace(MOVED_DEFINITION + "\n", "")
+    + "\n# Appendix\n\n[Other notes][moved]\n\n[moved]: /unrelated\n";
   writeFileSync(f.output, existing);
   assert.throws(() => writeChangelog({ ...f.options, mode: "prepend" }), {
     code: "PUBLISHED_SECTION_RELOCATION_CONFLICT",
-    message: /shadow a different definition/u,
+    message: /Appendix.*Before.*\/unrelated.*After.*\/issues\/513/u,
   });
   assert.equal(readFileSync(f.output, "utf8"), existing);
   writeFileSync(f.output, existing.replace("[moved]: /unrelated", MOVED_DEFINITION));
@@ -1955,7 +1956,7 @@ for (const state of ["unused-identical-definition", "different-definition"] as c
     if (state === "different-definition") {
       assert.throws(() => createChangelogExport(options), {
         code: "PUBLISHED_SECTION_RELOCATION_CONFLICT",
-        message: /existing entry resolves to different Markdown definitions/u,
+        message: /2026\.11\.18.*Before.*\/issues\/513.*After.*\/issues\/512/u,
       });
     } else {
       const result = createChangelogExport(options);
@@ -2103,7 +2104,7 @@ test("#513 review a scoped file preview validates a hidden target against the re
   declareRelocation(f.cwd, SOURCE_TAG);
   const existing = TITLE + "[moved]: /unrelated\n\n" + FIRST;
   writeFileSync(f.output, existing);
-  const guard = { code: "PUBLISHED_SECTION_RELOCATION_CONFLICT", message: /would hide the entry or change its links/u };
+  const guard = { code: "PUBLISHED_SECTION_RELOCATION_CONFLICT", message: /2026\.11\.18.*Before.*\/issues\/513.*After.*\/unrelated/u };
   assert.throws(() => writeChangelog({ ...f.options, mode: "prepend", check: true }), guard);
   assert.throws(() => writeChangelog({ ...f.options, mode: "prepend", check: true, limit: 1 }), guard);
   assert.equal(readFileSync(f.output, "utf8"), existing);
@@ -2273,6 +2274,9 @@ test("#538 validates restored references and respects the explicit dependency no
   declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
   const result = writeChangelog(f.options);
   assert.doesNotMatch(result.markdown, /### Dependencies|Bump \[dependency\]/u);
+  const receipt = buildChangelogDocument(f.options).published_section_overrides?.[0];
+  assert.ok(receipt);
+  assert.doesNotMatch(receipt.markdown, /### Dependencies|Bump \[dependency\]/u);
   assert.equal(result.publishedSectionOverrides?.[0]?.restoredEntryCount, 1);
   assert.equal(writeChangelog({ ...f.options, check: true }).changed, false);
   const withDependencies = writeChangelog({ ...f.options, dependencyUpdates: true });
@@ -2326,7 +2330,7 @@ test("#538 refuses a restore that changes a retained bullet under its original s
   declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
   assert.throws(() => writeChangelog(f.options), {
     code: "PUBLISHED_SECTION_RELOCATION_CONFLICT",
-    message: /lose a published occurrence at subsection path \["Kept"\]/u,
+    message: /2026\.11\.17.*Keep \[shared\].*Before.*Keep \[shared\].*After.*\/new/u,
   });
   assert.equal(readFileSync(f.output, "utf8"), f.current);
 });
@@ -2375,7 +2379,7 @@ test("#541 refuses newly shadowed definitions when a restored link would resolve
   declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
   assert.throws(() => writeChangelog(f.options), {
     code: "PUBLISHED_SECTION_RELOCATION_CONFLICT",
-    message: /reference "id".*"\/unused".*"\/effective"/u,
+    message: /2026\.11\.17.*Missing \[id\].*Before.*\/unused.*After.*\/effective/u,
   });
   assert.equal(readFileSync(f.output, "utf8"), f.current);
 });
@@ -2431,7 +2435,7 @@ test("#541 protects references in a redundant additive override", async t => {
   const current = TITLE + THIRD + "\n" + SECOND + "\n[ID]: /new\n";
   const options = publishWidenedHistory(f, current);
   declareSources(f.cwd, { [OLDEST_RELEASE]: { restoreMissingEntriesFrom: `v${OLDEST_RELEASE}` } });
-  const expected = { message: /"id".*2026\.11\.17.*"\/old".*"\/new"/u };
+  const expected = { message: /2026\.11\.17.*Before.*\/old.*After.*\/new/u };
   assert.throws(() => createChangelogExport(options), expected);
   assert.throws(() => createChangelogExport({ ...options, limit: 1 }), expected);
   assert.throws(() => buildChangelogDocument(options), expected);
@@ -2450,14 +2454,14 @@ test("#541 protects references in a redundant additive override", async t => {
   f.git("tag", "--no-sign", "-f", `v${RELEASE}`);
   const titleOptions = { ...options, releaseWindows: resolveReleaseTagWindows({ cwd: f.cwd }) };
   assert.throws(() => createChangelogExport(titleOptions), {
-    message: /"id".*2026\.11\.17.*"\/old".*"Published title".*"\/old".*"Different title"/u,
+    message: /2026\.11\.17.*Before.*\/old.*Published title.*After.*\/old.*Different title/u,
   });
   writeFileSync(f.output, current.replace("[ID]: /new", "[note-link]: /wrong-note"));
   f.commit("2026-11-22T13:00:00Z", true);
   f.git("tag", "--no-sign", "-f", `v${RELEASE}`);
   const footnoteOptions = { ...options, releaseWindows: resolveReleaseTagWindows({ cwd: f.cwd }) };
   assert.throws(() => buildChangelogDocument(footnoteOptions), {
-    message: /"note-link".*2026\.11\.17.*"\/note".*"\/wrong-note"/u,
+    message: /2026\.11\.17.*Before.*\/note.*After.*\/wrong-note/u,
   });
 });
 
@@ -2481,9 +2485,13 @@ test("#541 refuses a reference-bearing bullet hidden by a terminal HTML block", 
   declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
   assert.throws(() => writeChangelog(f.options), {
     code: "PUBLISHED_SECTION_RELOCATION_CONFLICT",
-    message: /"id".*"\/source".*null/u,
+    message: /2026\.11\.17.*Read \[id\].*Before.*\/source.*After "\(missing\)"/u,
   });
   assert.equal(readFileSync(f.output, "utf8"), f.current);
+  const empty = await additiveHistory(t, "-\n", OLDEST_HEADING + "\n\n<!-- Terminal published comment.\n");
+  declareSources(empty.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
+  assert.throws(() => writeChangelog(empty.options), { message: /Before ""\. After "\(missing\)"/u });
+  assert.equal(readFileSync(empty.output, "utf8"), empty.current);
 });
 
 test("#541 preserves the resolution of references in a restored heading", async t => {
@@ -2496,8 +2504,56 @@ test("#541 preserves the resolution of references in a restored heading", async 
     } else {
       assert.throws(() => writeChangelog(f.options), {
         code: "PUBLISHED_SECTION_RELOCATION_CONFLICT",
-        message: /"guide".*2026\.11\.17.*"\/published".*"\/different"/u,
+        message: /2026\.11\.17.*Read the guide.*Before.*\/published.*After.*\/different/u,
       });
     }
   }
+});
+
+test("#541 preserves rendering in an untouched release after an earlier restore", async t => {
+  const prior = SECOND + "\n### Added\n\n- Restored [id]\n\n[id]: /source\n";
+  const f = await overrideEdgeHistory(t, FIRST, prior);
+  const old = FIRST + "\n- Read [guide][id].\n\n[id]: /older\n";
+  const current = TITLE + THIRD + "\n" + SECOND + "\n" + old;
+  const options = publishWidenedHistory(f, current);
+  declareSources(f.cwd, { [PRIOR_RELEASE]: ADDITIVE_SOURCE });
+  assert.throws(() => writeChangelog(options), {
+    message: /2026\.11\.17[^]*\/older[^]*\/source/u,
+  });
+  assert.equal(readFileSync(f.output, "utf8"), current);
+});
+
+test("#541 preserves the body of a restored footnote after assembly", async t => {
+  const f = await additiveHistory(t, "### Added\n\n- See the note.[^note]\n\n[^note]: Original explanation.\n", FIRST);
+  const current = f.current.replace(THIRD, THIRD + "\n[^note]: Different explanation.\n");
+  const options = publishWidenedHistory({ ...f, receipt: [] }, current);
+  declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
+  assert.throws(() => buildChangelogDocument(options), {
+    message: /2026\.11\.17[^]*Original explanation[^]*Different explanation/u,
+  });
+  assert.equal(readFileSync(f.output, "utf8"), current);
+});
+
+test("#541 preserves literal brackets in a restored entry", async t => {
+  const f = await additiveHistory(t, "### Added\n\n- Press [Enter].\n", FIRST);
+  const current = f.current.replace(THIRD, THIRD + "\n[Enter]: /guide\n");
+  const options = publishWidenedHistory({ ...f, receipt: [] }, current);
+  declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
+  assert.throws(() => createChangelogExport(options), {
+    message: /2026\.11\.17[^]*Press \[Enter\][^]*\/guide/u,
+  });
+  assert.equal(readFileSync(f.output, "utf8"), current);
+});
+
+test("#541 relocates a dotless-i reference without folding it into ASCII", async t => {
+  const f = await overrideEdgeHistory(t, FIRST, SECOND);
+  const entry = "- Read [guıde].";
+  const displaced = SHIFTED_FIRST + "\n" + entry + "\n\n[guide]: /local-ascii\n[guıde]: /docs\n";
+  const options = publishWidenedHistory(f, TITLE + THIRD + "\n[guide]: /other\n\n" + SECOND + "\n" + displaced);
+  declareSources(f.cwd, {
+    [OLDEST_RELEASE]: { tag: `v${OLDEST_RELEASE}`, relocateDisplacedEntries: { [entry]: SOURCE_TAG } },
+    [PRIOR_RELEASE]: ADDITIVE_SOURCE,
+  });
+  const result = createChangelogExport(options);
+  assert.match(result.markdown, /## 2026\.11\.18[^]*Read \[guıde\][^]*\[guıde\]: \/docs[^]*## 2026\.11\.17/u);
 });

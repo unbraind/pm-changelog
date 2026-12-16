@@ -39,7 +39,8 @@ function dotlessIMarker(markdown) {
     }
     return undefined;
 }
-const FOOTNOTE_MARKDOWN = { extensions: [gfmFootnote()], mdastExtensions: [gfmFootnoteFromMarkdown()] };
+/** The CommonMark parser configuration used for published footnotes. */
+export const FOOTNOTE_MARKDOWN = { extensions: [gfmFootnote()], mdastExtensions: [gfmFootnoteFromMarkdown()] };
 /** Walk Markdown in source order without treating code, HTML or escaped text as references. */
 function* referenceNodes(markdown, footnotes) {
     const nodes = fromMarkdown(markdown, footnotes ? FOOTNOTE_MARKDOWN : undefined).children.reverse();
@@ -67,7 +68,7 @@ export function markdownDefinitionBlocks(markdown) {
     return definitions;
 }
 /** Protect reference labels from CommonMark's case folding of dotless i. */
-function referenceSource(markdown) {
+export function referenceSource(markdown) {
     const marker = markdown.includes("ı") ? dotlessIMarker(markdown) : "";
     if (marker === undefined)
         return undefined;
@@ -75,14 +76,14 @@ function referenceSource(markdown) {
         restore: (value) => marker ? value.replaceAll(marker, "ı") : value };
 }
 /** Find the first definition of each retained link or image reference. */
-function referenceDefinitionsInUse(markdown, skipped, recordUse, footnotes = false) {
+function referenceDefinitionsInUse(markdown, skipped, recordUse) {
     const input = referenceSource(markdown);
     if (!input)
         return undefined;
     const firstDefinitions = new Map();
     const retainedLabels = new Set();
     let skipIndex = 0;
-    for (const node of referenceNodes(input.source, footnotes)) {
+    for (const node of referenceNodes(input.source, false)) {
         if (node.type === "definition" && !firstDefinitions.has(node.identifier))
             firstDefinitions.set(node.identifier, node);
         if (node.type === "linkReference" || node.type === "imageReference") {
@@ -130,12 +131,8 @@ export function externallyDefinedReleaseBlocks(markdown, sections) {
     }
     return external;
 }
-/** Read the renderer's link values independently of definition syntax. */
-export function referenceDestination(definition) {
-    return { url: definition.url, title: typeof definition.title === "string" ? normalizeLineEndings(definition.title) : null };
-}
 /** Index each section's references using the full document's first definitions. */
-export function releaseReferenceTargets(markdown, sections, footnotes = false) {
+export function releaseReferenceTargets(markdown, sections) {
     const targets = new Map();
     if (!markdown.includes("]:") || !sections.length)
         return targets;
@@ -154,17 +151,14 @@ export function releaseReferenceTargets(markdown, sections, footnotes = false) {
         const labels = uses.get(section.index) ?? new Set();
         labels.add(label);
         uses.set(section.index, labels);
-    }, footnotes);
+    });
     if (!parsed)
         return targets;
     for (const [section, labels] of uses) {
         targets.set(section, new Map([...labels].map(label => {
             const definition = parsed.firstDefinitions.get(label);
             const target = { url: parsed.restore(definition.url), preamble: definition.position.start.offset + shift < preambleEnd };
-            if (!footnotes)
-                return [parsed.restore(label), target];
-            const { title } = referenceDestination(definition);
-            return [parsed.restore(label), { ...target, title: restoreDefinitionTitle(title, parsed.restore) }];
+            return [parsed.restore(label), target];
         })));
     }
     return targets;

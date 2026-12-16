@@ -7,13 +7,13 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#541","github_author:unbraind"
 created_at: "2026-12-16T11:17:53Z"
-updated_at: "2026-12-16T14:16:15.234Z"
+updated_at: "2026-12-16T16:43:27.954Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #541. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #541. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #541. Required fields can be filled after triage.
-comments[13]{created_at,author,text}:
+comments[18]{created_at,author,text}:
   "2026-12-16T11:31:30.858Z",codex-agent,Working from the merged additive restore on main. Reproducing each reported failure against real tagged histories before editing the planner.
   "2026-12-16T11:32:55.061Z",codex-agent,"Baseline at cd6a495: three real tagged-history fixtures failed. The write accepted a new heading that reparented an unclosed fence, rejected an already-shadowed reference, and collapsed a prose-only earlier heading occurrence. The fix belongs in the shared publication planner used by file and structured outputs."
   "2026-12-16T11:38:39.262Z",codex-agent,Isolated behavioral reverts rebuilt the shipped JavaScript. Removing the fence guard yielded a write instead of refusal. Removing the assembled baseline restored the inherited-shadow refusal. Omitting predecessor headings lost the occurrence path. Dropping the new-shadow check accepted an extra shadowed definition. Each corresponding test failed independently.
@@ -27,14 +27,24 @@ comments[13]{created_at,author,text}:
   "2026-12-16T13:21:58.041Z",codex-agent,"Verified the final packed npm and Bun builds against Presets main a0614a5 and npm pm-presets 2026.12.16. Both checks passed and matched the previous byte-identical digest. The five section counts are 1, 1, 4, 1 and 1, retaining all 193 main bullets, 186 registry bullets and 94 headings. Legacy reference index callers keep their previous result shape, and the affected compatibility assertion passed after this correction."
   "2026-12-16T13:41:47.945Z",codex-agent,"The 33-file quick-profile targeted run reported 1155 passes and one legacy reference-index shape failure, with zero skipped or canceled. The legacy shape was restored and the complete affected file reran with 68 of 68 passing. All 11 issue fixtures passed, and the linked commands passed with 11 and 2 tests. Production and test typecheck, lint, docstrings, duplication, package scan, changelog byte identity and both final packed Presets checks passed."
   "2026-12-16T14:16:15.176Z",codex-agent,"At the 30-minute cutoff on 2026-12-16 at 14:15:54 UTC, PR 544 head feb99010527d574a0d6940a7848f4ed28c40495b still awaited CI. Windows portability was running and the Node 22 and 26 jobs were queued in https://github.com/unbraind/pm-changelog/actions/runs/49811294938. CodeQL remained queued in https://github.com/unbraind/pm-changelog/actions/runs/49811294898. Exact-head coverage and release gate results are pending. The two requested review threads were answered and resolved."
-files[4]{path,scope}:
+  "2026-12-16T15:32:57.177Z",codex-agent,"Continuing on PR 544 at feb9901 with four new review fixtures. The earlier cutoff receipt remains in local history, and GitHub now reports that prior CI run completed successfully."
+  "2026-12-16T15:41:15.604Z",codex-agent,"All four review fixtures failed on feb9901 before implementation. The untouched-release, shadowed-footnote and literal-bracket cases accepted a changed rendering. The dotless-i relocation refused a valid resolution. The new verifier uses the shared CommonMark and GFM footnote parse with rendered HTML fragments from their complete source documents."
+  "2026-12-16T15:55:22.902Z",codex-agent,"Four independent behavioral reverts failed their matching fixtures after rebuilding: skipping an untouched release, omitting footnote bodies, skipping the render proof on an edited release, and restoring default dotless-i folding in the relocation reader. All 15 issue fixtures and all three renderer tests passed through the pinned linked commands. Packed npm and Bun regenerated and checked Presets main with 8 restored bullets, all 193 main and 186 registry bullets retaining their rendered content, and all 94 headings unchanged. Both output digests match 6394485795eb4b4143ff4fb08a8559abcc07900e3d6741a186581a5be116d862."
+  "2026-12-16T16:13:56.633Z",codex-agent,"Verified the final npm tarball installed the rebuilt modules via npm and Bun. Both Presets changelog:full and changelog:check passed. The two outputs are byte-identical with 8 restored bullets, 0 lost, and equal rendering for all 193 main and 186 registry bullets in their original sections. All 94 headings match. Repository changelog:full reproduced the committed bytes and changelog:check passed. The explicit dependency-note receipt and all four review fixtures passed the five-test focused run. Typecheck, build, build:test, lint, docstrings, duplication and package scan passed."
+  "2026-12-16T16:43:24.016Z",codex-agent,"Local targeted validation passed 1018 tests in the 32 cross-referencing files and 145 tests in the release-rendering and renderer files. The final focused run passed 19 tests. The pinned linked runs passed 15, 2 and 3 tests. The packed build reproduced Presets main byte-for-byte with its original configuration. The usage guide now documents the shared render proof for both opt-ins."
+files[8]{path,scope}:
+  package-lock.json,project
+  package.json,project
   src/check-drift.ts,project
   src/generator.ts,project
   src/published-relocations.ts,project
+  src/published-render.ts,project
+  test/published-render.test.ts,project
   test/released-rendering.test.ts,project
-tests[2]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+tests[3]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=2 --test-name-pattern=#541 test/released-rendering.test.ts,project,codex-agent,"2026-12-16T11:36:50.182Z",local_mutation,fix/additive-restore-edge-cases-1216
   PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=2 --test-name-pattern='protects.references.in.a.redundant|accepts.equivalent.reference' test/released-rendering.test.ts,project,codex-agent,"2026-12-16T12:58:56.518Z",local_mutation,fix/additive-restore-edge-cases-1216
+  PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=2 test/published-render.test.ts,project,codex-agent,"2026-12-16T15:48:01.099Z",local_mutation,fix/additive-restore-edge-cases-1216
 docs[1]{path,scope}:
   docs/usage.md,project
 github_close_reason: ""

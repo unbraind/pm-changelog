@@ -1,8 +1,6 @@
 import { fromMarkdown } from "mdast-util-from-markdown";
-import { gfmFootnoteFromMarkdown } from "mdast-util-gfm-footnote";
-import { gfmFootnote } from "micromark-extension-gfm-footnote";
 import type { RootContent } from "mdast";
-import { referenceDestination, type ReferenceDestination } from "./check-drift.ts";
+import { FOOTNOTE_MARKDOWN, referenceSource } from "./check-drift.ts";
 import { normalizeLineEndings } from "./line-endings.ts";
 
 type Definition = Extract<RootContent, { type: "definition" | "footnoteDefinition" }>;
@@ -12,8 +10,6 @@ export interface RelocationEntry {
   markdown: string;
   offset: number;
   definitions: string[];
-  references: ReadonlyMap<string, ReferenceDestination>;
-  footnotes: string[];
 }
 
 /** A relocation must resolve to a published destination and keep the original entry intact. */
@@ -65,45 +61,28 @@ function entryDefinitions(entry: RootContent, definitions: ReadonlyMap<string, D
   return [...used];
 }
 
-/** Read top-level entries and optionally record first definitions that shadow different text for legacy relocation. */
-export function readRelocationEntries(markdown: string, shadowing?: Set<string>): RelocationEntry[] {
+/** Read top-level entries and retain their original definition bytes for copying. */
+export function readRelocationEntries(markdown: string): RelocationEntry[] {
   const shift = Number(markdown.startsWith("\uFEFF"));
-  const blocks = fromMarkdown(markdown.slice(shift), { extensions: [gfmFootnote()], mdastExtensions: [gfmFootnoteFromMarkdown()] }).children;
+  const input = referenceSource(markdown.slice(shift));
+  if (!input) throw new Error("Cannot verify published rendering: no unused Markdown reference marker.");
+  const blocks = fromMarkdown(input.source, FOOTNOTE_MARKDOWN).children;
   const definitions = new Map<string, Definition>();
   for (const node of descendants(blocks)) {
     if (node.type !== "definition" && node.type !== "footnoteDefinition") continue;
     const key = definitionKey(node);
-    const first = definitions.get(key);
-    if (!first) {
-      definitions.set(key, node);
-    } else if (shadowing) {
-      const winning = normalizeLineEndings(markdownSlice(markdown, first, shift));
-      if (winning !== normalizeLineEndings(markdownSlice(markdown, node, shift))) shadowing.add(winning);
-    }
+    if (!definitions.has(key)) definitions.set(key, node);
   }
-  return blocks.flatMap(block => block.type === "list" ? block.children.map(item => {
-    const used = entryDefinitions(item, definitions);
-    const references = new Map(used.filter(node => node.type === "definition")
-      .map(node => [node.identifier, referenceDestination(node)]));
-    return {
-      markdown: markdownSlice(markdown, item, shift),
-      offset: item.position!.start.offset! + shift,
-      definitions: used.map(node => markdownSlice(markdown, node, shift)),
-      references,
-      footnotes: used.filter(node => node.type === "footnoteDefinition")
-        .map(node => normalizeLineEndings(markdownSlice(markdown, node, shift))),
-    };
-  }) : []);
-}
-
-/** Compare entry text and effective definitions without making line endings an identity. */
-export function relocationFingerprint(entry: RelocationEntry): string {
-  return JSON.stringify([entry.markdown, ...entry.definitions].map(normalizeLineEndings));
+  return blocks.flatMap(block => block.type === "list" ? block.children.map(item => ({
+    markdown: markdownSlice(markdown, item, shift),
+    offset: item.position!.start.offset! + shift,
+    definitions: entryDefinitions(item, definitions).map(node => markdownSlice(markdown, node, shift)),
+  })) : []);
 }
 
 /** Return occurrences in source order after accounting for exact matches, including duplicates. */
 export function missingPublishedEntries<T extends RelocationEntry>(
-  source: T[], current: T[], fingerprint: (entry: T) => string = relocationFingerprint,
+  source: T[], current: T[], fingerprint: (entry: T) => string,
 ): T[] {
   const retained = new Map<string, number>();
   for (const entry of current) {
@@ -122,9 +101,10 @@ export function missingPublishedEntries<T extends RelocationEntry>(
 }
 
 /** Find entries removed by the restoration, counting repeated published bullets. */
-export function displacedEntries(previous: RelocationEntry[], restored: RelocationEntry[]): Map<string, RelocationEntry> {
-  const displaced = new Map<string, RelocationEntry>();
-  for (const entry of missingPublishedEntries(previous, restored)) {
+export function displacedEntries<T extends RelocationEntry>(previous: T[], restored: T[],
+  fingerprint: (entry: T) => string): Map<string, T> {
+  const displaced = new Map<string, T>();
+  for (const entry of missingPublishedEntries(previous, restored, fingerprint)) {
     const key = normalizeLineEndings(entry.markdown);
     if (displaced.has(key)) {
       throw new PublishedSectionRelocationError("PUBLISHED_SECTION_RELOCATION_CONFLICT",

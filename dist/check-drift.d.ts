@@ -1,4 +1,3 @@
-import type { Definition } from "mdast";
 import type { ChangelogOutputMode, ChangelogReleaseWindow } from "./types.ts";
 /** Failure categories describe observable output, never a successful check. */
 export type CheckDriftClassification = "reorder_only" | "rendering_changed" | "tracker_changed";
@@ -19,39 +18,33 @@ export interface PendingDriftProjection {
 export declare function comparePendingDrift(committed: string | undefined, generated: string, withoutPending: (markdown: string) => PendingDriftProjection): {
     preparedChanged: boolean;
 } | undefined;
+/** The CommonMark parser configuration used for published footnotes. */
+export declare const FOOTNOTE_MARKDOWN: {
+    extensions: import("micromark-util-types").Extension[];
+    mdastExtensions: import("mdast-util-from-markdown").Extension[];
+};
 /** Recover the original link, image and footnote definitions from a Markdown section. */
 export declare function markdownDefinitionBlocks(markdown: string): string[];
+/** Protect reference labels from CommonMark's case folding of dotless i. */
+export declare function referenceSource(markdown: string): {
+    source: string;
+    restore: (value: string) => string;
+} | undefined;
 /** Identify tagged sections whose effective link, image or footnote definitions lie outside the section. */
 export declare function externallyDefinedReleaseBlocks(markdown: string, sections: readonly {
     index: number;
     end: number;
 }[]): ReadonlySet<number>;
-/** Parsed destination and optional title of a Markdown reference. */
-export type ReferenceDestination = {
-    url: string;
-    title: string | null;
-};
-/** Read the renderer's link values independently of definition syntax. */
-export declare function referenceDestination(definition: Definition): ReferenceDestination;
 /** Legacy destination index used for preamble drift and released item references. */
 export type ReleaseReferenceTargets = ReadonlyMap<string, {
     url: string;
     preamble: boolean;
 }>;
-/** Parsed reference destinations, titles, and definition placement. */
-export type PublishedReferenceTargets = ReadonlyMap<string, ReferenceDestination & {
-    preamble: boolean;
-}>;
-/** Index reference destinations using the first definitions in the whole document. */
+/** Index each section's references using the full document's first definitions. */
 export declare function releaseReferenceTargets(markdown: string, sections: readonly {
     index: number;
     end: number;
 }[]): ReadonlyMap<number, ReleaseReferenceTargets>;
-/** Index full reference resolutions, including links inside GFM footnotes. */
-export declare function releaseReferenceTargets(markdown: string, sections: readonly {
-    index: number;
-    end: number;
-}[], footnotes: true): ReadonlyMap<number, PublishedReferenceTargets>;
 /** Only a winning preamble definition can cause preamble-induced drift. */
 export declare function preambleReferenceChanged(actual?: ReleaseReferenceTargets, expected?: ReleaseReferenceTargets): boolean;
 /** Find a Markdown label whose first definitions disagree across release blocks

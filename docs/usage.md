@@ -483,15 +483,11 @@ published block and adds missing top-level Markdown list items in source order
 within their subsections. Missing subsection headings are copied from the source,
 including earlier occurrences of a repeated heading when needed to preserve
 the restored bullet's position. Source prose stays out of the restored block.
-Matching uses the heading chain, the full bullet Markdown and its
-reference definitions, with line endings normalized. A bullet that moved to
-another subsection keeps its current placement and regains its source
-placement. Generation refuses a result that loses an occurrence under its
-original heading chain. Reference links in affected sections must keep their
-published destination and title in the assembled changelog, even when the
-override restores zero entries. Definition formatting and unused duplicates can
-differ when link resolution stays the same. Bullets can be inserted before a
-terminal unclosed code fence in its current subsection. A new heading that
+Matching uses the heading chain and the full bullet Markdown, with line endings
+normalized. A bullet that moved to another subsection keeps its current
+placement and regains its source placement. Generation refuses a result that
+loses an occurrence under its original heading chain. Bullets can be inserted
+before a terminal unclosed code fence in its current subsection. A new heading that
 would move the fence into another subsection causes generation to stop before
 writing. A reworded bullet has different Markdown, so review the preview for
 entries that describe the same change.
@@ -536,8 +532,15 @@ identical entry already in that section is kept once. The destination must be
 a later first-parent release with its own usable published section. A missing
 mapping, missing tag, draft or merged side-branch target fails with
 `PUBLISHED_SECTION_RELOCATION_NO_TARGET`. Ambiguous or stale entry text, or
-conflicting Markdown definitions, fail with
+changes to published rendering, fail with
 `PUBLISHED_SECTION_RELOCATION_CONFLICT`. These errors leave the file unchanged.
+
+Additive restores and relocations both verify the assembled CommonMark and GFM
+footnote rendering against the tagged releases, including untouched releases
+and zero-entry restores. Copied entries must keep the rendering they had in
+their source tag. The check compares link destinations and titles, literal text,
+and footnote bodies, while accounting for generated footnote numbering and IDs.
+A refusal identifies the release and shows the before and after rendering.
 
 For a read-only report, run the usual full-history generator with
 `--check-preview --json`. In the hosted command, use `pm --json changelog generate

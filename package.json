@@ -225,8 +225,10 @@
   },
   "dependencies": {
     "@toon-format/toon": "4.4.0",
+    "hast-util-to-html": "9.0.7",
     "mdast-util-from-markdown": "2.1.0",
     "mdast-util-gfm-footnote": "2.1.0",
+    "mdast-util-to-hast": "13.2.2",
     "micromark-extension-gfm-footnote": "2.1.0"
   }
 }
