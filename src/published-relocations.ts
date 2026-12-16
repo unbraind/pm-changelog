@@ -2,6 +2,7 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFootnoteFromMarkdown } from "mdast-util-gfm-footnote";
 import { gfmFootnote } from "micromark-extension-gfm-footnote";
 import type { RootContent } from "mdast";
+import { referenceDestination, type ReferenceDestination } from "./check-drift.ts";
 import { normalizeLineEndings } from "./line-endings.ts";
 
 type Definition = Extract<RootContent, { type: "definition" | "footnoteDefinition" }>;
@@ -11,6 +12,8 @@ export interface RelocationEntry {
   markdown: string;
   offset: number;
   definitions: string[];
+  references: ReadonlyMap<string, ReferenceDestination>;
+  footnotes: string[];
 }
 
 /** A relocation must resolve to a published destination and keep the original entry intact. */
@@ -62,8 +65,8 @@ function entryDefinitions(entry: RootContent, definitions: ReadonlyMap<string, D
   return [...used];
 }
 
-/** Read top-level entries and optionally record the different definitions shadowed by each first definition. */
-export function readRelocationEntries(markdown: string, shadowing?: Map<string, string[]>): RelocationEntry[] {
+/** Read top-level entries and optionally record first definitions that shadow different text for legacy relocation. */
+export function readRelocationEntries(markdown: string, shadowing?: Set<string>): RelocationEntry[] {
   const shift = Number(markdown.startsWith("\uFEFF"));
   const blocks = fromMarkdown(markdown.slice(shift), { extensions: [gfmFootnote()], mdastExtensions: [gfmFootnoteFromMarkdown()] }).children;
   const definitions = new Map<string, Definition>();
@@ -75,19 +78,22 @@ export function readRelocationEntries(markdown: string, shadowing?: Map<string, 
       definitions.set(key, node);
     } else if (shadowing) {
       const winning = normalizeLineEndings(markdownSlice(markdown, first, shift));
-      const hidden = normalizeLineEndings(markdownSlice(markdown, node, shift));
-      if (winning !== hidden) {
-        const conflicts = shadowing.get(winning) ?? [];
-        conflicts.push(hidden);
-        shadowing.set(winning, conflicts);
-      }
+      if (winning !== normalizeLineEndings(markdownSlice(markdown, node, shift))) shadowing.add(winning);
     }
   }
-  return blocks.flatMap(block => block.type === "list" ? block.children.map(item => ({
-    markdown: markdownSlice(markdown, item, shift),
-    offset: item.position!.start.offset! + shift,
-    definitions: entryDefinitions(item, definitions).map(node => markdownSlice(markdown, node, shift)),
-  })) : []);
+  return blocks.flatMap(block => block.type === "list" ? block.children.map(item => {
+    const used = entryDefinitions(item, definitions);
+    const references = new Map(used.filter(node => node.type === "definition")
+      .map(node => [node.identifier, referenceDestination(node)]));
+    return {
+      markdown: markdownSlice(markdown, item, shift),
+      offset: item.position!.start.offset! + shift,
+      definitions: used.map(node => markdownSlice(markdown, node, shift)),
+      references,
+      footnotes: used.filter(node => node.type === "footnoteDefinition")
+        .map(node => normalizeLineEndings(markdownSlice(markdown, node, shift))),
+    };
+  }) : []);
 }
 
 /** Compare entry text and effective definitions without making line endings an identity. */

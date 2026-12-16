@@ -89,14 +89,14 @@ function referenceSource(markdown: string) {
 
 /** Find the first definition of each retained link or image reference. */
 function referenceDefinitionsInUse(markdown: string, skipped: readonly (readonly [number, number])[],
-  recordUse?: (identifier: string, offset: number) => void,
+  recordUse?: (identifier: string, offset: number) => void, footnotes = false,
 ) {
   const input = referenceSource(markdown);
   if (!input) return undefined;
   const firstDefinitions = new Map<string, Definition>();
   const retainedLabels = new Set<string>();
   let skipIndex = 0;
-  for (const node of referenceNodes(input.source, false)) {
+  for (const node of referenceNodes(input.source, footnotes)) {
     if (node.type === "definition" && !firstDefinitions.has(node.identifier)) firstDefinitions.set(node.identifier, node);
     if (node.type === "linkReference" || node.type === "imageReference") {
       const offset = node.position!.start.offset!;
@@ -137,14 +137,32 @@ export function externallyDefinedReleaseBlocks(markdown: string, sections: reado
   return external;
 }
 
-/** Effective destinations and whether their winning definitions come before the first release. */
+/** Parsed destination and optional title of a Markdown reference. */
+export type ReferenceDestination = { url: string; title: string | null };
+
+/** Read the renderer's link values independently of definition syntax. */
+export function referenceDestination(definition: Definition): ReferenceDestination {
+  return { url: definition.url, title: typeof definition.title === "string" ? normalizeLineEndings(definition.title) : null };
+}
+
+/** Legacy destination index used for preamble drift and released item references. */
 export type ReleaseReferenceTargets = ReadonlyMap<string, { url: string; preamble: boolean }>;
 
-/** Index reference destinations by section offset using the full document's
- * first definitions, not an isolated parse of the section or a write preview. */
+/** Parsed reference destinations, titles, and definition placement. */
+export type PublishedReferenceTargets = ReadonlyMap<string, ReferenceDestination & { preamble: boolean }>;
+
+/** Index reference destinations using the first definitions in the whole document. */
 export function releaseReferenceTargets(markdown: string, sections: readonly { index: number; end: number }[]):
+  ReadonlyMap<number, ReleaseReferenceTargets>;
+
+/** Index full reference resolutions, including links inside GFM footnotes. */
+export function releaseReferenceTargets(markdown: string, sections: readonly { index: number; end: number }[], footnotes: true):
+  ReadonlyMap<number, PublishedReferenceTargets>;
+
+/** Index each section's references using the full document's first definitions. */
+export function releaseReferenceTargets(markdown: string, sections: readonly { index: number; end: number }[], footnotes = false):
   ReadonlyMap<number, ReleaseReferenceTargets> {
-  const targets = new Map<number, Map<string, { url: string; preamble: boolean }>>();
+  const targets = new Map<number, ReleaseReferenceTargets>();
   if (!markdown.includes("]:") || !sections.length) return targets;
   const uses = new Map<number, Set<string>>();
   const preambleEnd = sections[0]!.index;
@@ -159,13 +177,15 @@ export function releaseReferenceTargets(markdown: string, sections: readonly { i
     const labels = uses.get(section.index) ?? new Set<string>();
     labels.add(label);
     uses.set(section.index, labels);
-  });
+  }, footnotes);
   if (!parsed) return targets;
   for (const [section, labels] of uses) {
     targets.set(section, new Map([...labels].map(label => {
       const definition = parsed.firstDefinitions.get(label)!;
-      return [parsed.restore(label), { url: parsed.restore(definition.url),
-        preamble: definition.position!.start.offset! + shift < preambleEnd }];
+      const target = { url: parsed.restore(definition.url), preamble: definition.position!.start.offset! + shift < preambleEnd };
+      if (!footnotes) return [parsed.restore(label), target];
+      const { title } = referenceDestination(definition);
+      return [parsed.restore(label), { ...target, title: restoreDefinitionTitle(title, parsed.restore) }];
     })));
   }
   return targets;

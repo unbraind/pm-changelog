@@ -487,8 +487,10 @@ Matching uses the heading chain, the full bullet Markdown and its
 reference definitions, with line endings normalized. A bullet that moved to
 another subsection keeps its current placement and regains its source
 placement. Generation refuses a result that loses an occurrence under its
-original heading chain or introduces reference shadowing. Existing duplicate
-definitions keep their original resolution. Bullets can be inserted before a
+original heading chain. Reference links in affected sections must keep their
+published destination and title in the assembled changelog, even when the
+override restores zero entries. Definition formatting and unused duplicates can
+differ when link resolution stays the same. Bullets can be inserted before a
 terminal unclosed code fence in its current subsection. A new heading that
 would move the fence into another subsection causes generation to stop before
 writing. A reworded bullet has different Markdown, so review the preview for

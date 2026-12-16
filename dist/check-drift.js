@@ -75,14 +75,14 @@ function referenceSource(markdown) {
         restore: (value) => marker ? value.replaceAll(marker, "ı") : value };
 }
 /** Find the first definition of each retained link or image reference. */
-function referenceDefinitionsInUse(markdown, skipped, recordUse) {
+function referenceDefinitionsInUse(markdown, skipped, recordUse, footnotes = false) {
     const input = referenceSource(markdown);
     if (!input)
         return undefined;
     const firstDefinitions = new Map();
     const retainedLabels = new Set();
     let skipIndex = 0;
-    for (const node of referenceNodes(input.source, false)) {
+    for (const node of referenceNodes(input.source, footnotes)) {
         if (node.type === "definition" && !firstDefinitions.has(node.identifier))
             firstDefinitions.set(node.identifier, node);
         if (node.type === "linkReference" || node.type === "imageReference") {
@@ -130,9 +130,12 @@ export function externallyDefinedReleaseBlocks(markdown, sections) {
     }
     return external;
 }
-/** Index reference destinations by section offset using the full document's
- * first definitions, not an isolated parse of the section or a write preview. */
-export function releaseReferenceTargets(markdown, sections) {
+/** Read the renderer's link values independently of definition syntax. */
+export function referenceDestination(definition) {
+    return { url: definition.url, title: typeof definition.title === "string" ? normalizeLineEndings(definition.title) : null };
+}
+/** Index each section's references using the full document's first definitions. */
+export function releaseReferenceTargets(markdown, sections, footnotes = false) {
     const targets = new Map();
     if (!markdown.includes("]:") || !sections.length)
         return targets;
@@ -151,14 +154,17 @@ export function releaseReferenceTargets(markdown, sections) {
         const labels = uses.get(section.index) ?? new Set();
         labels.add(label);
         uses.set(section.index, labels);
-    });
+    }, footnotes);
     if (!parsed)
         return targets;
     for (const [section, labels] of uses) {
         targets.set(section, new Map([...labels].map(label => {
             const definition = parsed.firstDefinitions.get(label);
-            return [parsed.restore(label), { url: parsed.restore(definition.url),
-                    preamble: definition.position.start.offset + shift < preambleEnd }];
+            const target = { url: parsed.restore(definition.url), preamble: definition.position.start.offset + shift < preambleEnd };
+            if (!footnotes)
+                return [parsed.restore(label), target];
+            const { title } = referenceDestination(definition);
+            return [parsed.restore(label), { ...target, title: restoreDefinitionTitle(title, parsed.restore) }];
         })));
     }
     return targets;

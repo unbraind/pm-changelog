@@ -7,13 +7,13 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#541","github_author:unbraind"
 created_at: "2026-12-16T11:17:53Z"
-updated_at: "2026-12-16T12:15:54.814Z"
+updated_at: "2026-12-16T13:41:53.428Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #541. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #541. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #541. Required fields can be filled after triage.
-comments[7]{created_at,author,text}:
+comments[12]{created_at,author,text}:
   "2026-12-16T11:31:30.858Z",codex-agent,Working from the merged additive restore on main. Reproducing each reported failure against real tagged histories before editing the planner.
   "2026-12-16T11:32:55.061Z",codex-agent,"Baseline at cd6a495: three real tagged-history fixtures failed. The write accepted a new heading that reparented an unclosed fence, rejected an already-shadowed reference, and collapsed a prose-only earlier heading occurrence. The fix belongs in the shared publication planner used by file and structured outputs."
   "2026-12-16T11:38:39.262Z",codex-agent,Isolated behavioral reverts rebuilt the shipped JavaScript. Removing the fence guard yielded a write instead of refusal. Removing the assembled baseline restored the inherited-shadow refusal. Omitting predecessor headings lost the occurrence path. Dropping the new-shadow check accepted an extra shadowed definition. Each corresponding test failed independently.
@@ -21,12 +21,19 @@ comments[7]{created_at,author,text}:
   "2026-12-16T11:42:39.478Z",codex-agent,"Verified the same packed generator with npm and direct Bun in scratch copies of Presets main a0614a5. Restored counts by version are 1, 1, 4, 1, 1. All 193 main bullets and 186 registry bullets stayed in their sections. All 94 headings and the other 89 published sections matched main byte for byte. Both checks passed and repeat generation matched SHA-256 6394485795eb4b4143ff4fb08a8559abcc07900e3d6741a186581a5be116d862."
   "2026-12-16T12:05:33.884Z",codex-agent,"Presets acceptance failed at the first missing bullet when given the unchanged no-opt-in output. The npm and Bun installations both matched the two candidate runtime modules byte for byte. The later fast-forward from main changed only the package changelog among the packed files. Repository regeneration was byte-identical and changelog:check passed. Isolated tracker health passed with inherited advisory findings. The shared-home health probe found global pm-github host-version skew against the pinned CLI."
   "2026-12-16T12:15:50.602Z",codex-agent,"The CI quick-depth targeted run passed 1079 of 1079 tests across 31 files, with zero skipped, failed or canceled. Typecheck, test typecheck, lint, docstrings (512 declarations), duplication (0 lines), and package content scan (151 files) passed. The tracker item is ready for exact-head PR CI."
-files[3]{path,scope}:
+  "2026-12-16T12:49:28.302Z",codex-agent,Continuing on PR 544 at c9b8e67 to reproduce both unresolved review findings and validate parsed link destinations and titles in the shared publication planner.
+  "2026-12-16T12:53:02.926Z",codex-agent,"Both thread fixtures failed on c9b8e67. The redundant own-tag fixture reproduced the silent destination change when both newer tags omit the older section. The indented equivalent definition reproduced a false refusal. The follow-up compares parsed labels, URLs and titles in additive publications while keeping existing non-additive checks for workspaces using only the legacy overrides."
+  "2026-12-16T12:59:12.543Z",codex-agent,"Independent revert proofs rebuilt the candidate in a disposable copy. Skipping verification only for redundant restores failed the redundant-reference fixture with the missing refusal. Reinstating raw definition shadow comparison failed the equivalent-definition fixture with a false conflict. The fixtures also cover a title-only change, file checks, exports, and hosted JSON and TOON. The prior conflicting-duplicate fixture now links to the duplicate in its source so it proves a real destination change."
+  "2026-12-16T13:21:58.041Z",codex-agent,"Verified the final packed npm and Bun builds against Presets main a0614a5 and npm pm-presets 2026.12.16. Both checks passed and matched the previous byte-identical digest. The five section counts are 1, 1, 4, 1 and 1, retaining all 193 main bullets, 186 registry bullets and 94 headings. Legacy reference index callers keep their previous result shape, and the affected compatibility assertion passed after this correction."
+  "2026-12-16T13:41:47.945Z",codex-agent,"The 33-file quick-profile targeted run reported 1155 passes and one legacy reference-index shape failure, with zero skipped or canceled. The legacy shape was restored and the complete affected file reran with 68 of 68 passing. All 11 issue fixtures passed, and the linked commands passed with 11 and 2 tests. Production and test typecheck, lint, docstrings, duplication, package scan, changelog byte identity and both final packed Presets checks passed."
+files[4]{path,scope}:
+  src/check-drift.ts,project
   src/generator.ts,project
   src/published-relocations.ts,project
   test/released-rendering.test.ts,project
-tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+tests[2]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=2 --test-name-pattern=#541 test/released-rendering.test.ts,project,codex-agent,"2026-12-16T11:36:50.182Z",local_mutation,fix/additive-restore-edge-cases-1216
+  PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=2 --test-name-pattern='protects.references.in.a.redundant|accepts.equivalent.reference' test/released-rendering.test.ts,project,codex-agent,"2026-12-16T12:58:56.518Z",local_mutation,fix/additive-restore-edge-cases-1216
 docs[1]{path,scope}:
   docs/usage.md,project
 github_close_reason: ""
