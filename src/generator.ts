@@ -1419,8 +1419,11 @@ function emittedItemReferences(markdown: string, sections: readonly { index: num
 
 type ChangelogBlock = ReturnType<typeof changelogBlocks>[number];
 
+type PublicationEvidence = { markdown: string; tag: string | undefined };
+
 type PublishedChangelogBlock = ChangelogBlock & {
   fromTag: boolean;
+  publicationEvidence: readonly [PublicationEvidence, ...PublicationEvidence[]];
   referenceTargets?: ReleaseReferenceTargets;
 };
 
@@ -1435,7 +1438,7 @@ interface TaggedReleasePlan {
 }
 
 /** Run a read-only Git listing; a failed one, such as an unknown tag or no Git at all, lists nothing. */
-function gitLines(gitCwd: string, args: readonly string[]): string[] {
+export function gitLines(gitCwd: string, args: readonly string[]): string[] {
   const result = spawnSync("git", args, {
     cwd: gitCwd, encoding: "utf8", maxBuffer: DEFAULT_PM_JSON_MAX_BUFFER, stdio: ["ignore", "pipe", "ignore"],
   });
@@ -1680,7 +1683,7 @@ function newestTaggedBlocks(gitCwd: string, tags: readonly ChangelogReleaseWindo
       if (!body) throw new InvalidSectionOverrideError(`Tag ${tag} does not publish a usable section for ${key}.`);
       if (source.additive) {
         const receipt = { version: key, tag, redundant: true, restoredEntryCount: 0 };
-        additive.push({ receipt, current: block!, source: body.markdown });
+        additive.push({ receipt, current: block!, source: body });
         receipts.push(receipt);
         selected.set(key, block!);
         continue;
@@ -1716,16 +1719,16 @@ function newestTaggedBlocks(gitCwd: string, tags: readonly ChangelogReleaseWindo
     ]);
     for (const { receipt, current, source } of additive) {
       const { version } = receipt;
-      const { markdown, missing } = restorePublishedEntries(version, current.markdown, source);
+      const { markdown, missing } = restorePublishedEntries(version, current.markdown, source.markdown);
       receipt.restoredEntryCount = missing.length;
       receipt.redundant = missing.length === 0;
       if (missing.length) {
-        selected.set(version, withPublishedMarkdown(current, markdown));
+        selected.set(version, withPublishedMarkdown(current, markdown, missing.map(entry => publicationEntry(entry, source.publicationEvidence[0].tag))));
         restoredEntries.set(version, missing);
       }
     }
   }
-  const corrected = new Map<string, RelocationEntry[]>();
+  const corrected = new Map<string, { entries: RelocationEntry[]; evidence: PublicationEvidence[] }>();
   for (const [sourceKey, source] of active) {
     const ownName = shortTag(windows.get(sourceKey)!.releaseTag!);
     const restored = readRelocationEntries(source.restored.markdown);
@@ -1746,8 +1749,8 @@ function newestTaggedBlocks(gitCwd: string, tags: readonly ChangelogReleaseWindo
       if (!published || !usable(published)) {
         throw missingRelocationTarget(sourceKey, entry, targetTag);
       }
-      const pending = corrected.get(targetVersion) ?? [];
-      const identicalText = [...readRelocationEntries(target.markdown), ...pending]
+      const pending = corrected.get(targetVersion) ?? { entries: [], evidence: [] };
+      const identicalText = [...readRelocationEntries(target.markdown), ...pending.entries]
         .filter(candidate => normalizeLineEndings(candidate.markdown) === entry);
       const original = displaced.get(entry);
       const alreadyPresent = original ? identicalText.some(candidate => relocationFingerprint(candidate) === relocationFingerprint(original))
@@ -1757,7 +1760,8 @@ function newestTaggedBlocks(gitCwd: string, tags: readonly ChangelogReleaseWindo
       }
       if (!alreadyPresent) {
         if (identicalText.length) throw relocationConflict(targetVersion, entry, "the existing entry resolves to different Markdown definitions");
-        pending.push(original!);
+        pending.entries.push(original!);
+        pending.evidence.push(publicationEntry(original!, source.before.publicationEvidence[0].tag));
         corrected.set(targetVersion, pending);
       }
       const evidence = relocations.get(targetVersion) ?? [];
@@ -1769,17 +1773,23 @@ function newestTaggedBlocks(gitCwd: string, tags: readonly ChangelogReleaseWindo
     source.receipt.restoredHeading = { previous: source.before.heading, restored: source.restored.heading };
     source.receipt.displacedEntries = receipt;
   }
-  for (const [key, entries] of corrected) {
+  for (const [key, { entries, evidence }] of corrected) {
     const block = selected.get(key)!;
     const markdown = appendPublishedCorrections(block.markdown, entries);
-    selected.set(key, withPublishedMarkdown(block, markdown));
+    selected.set(key, withPublishedMarkdown(block, markdown, evidence));
   }
   return selected;
 }
 
-/** Reindex links after inserting published Markdown into a selected block. */
-function withPublishedMarkdown(block: PublishedChangelogBlock, markdown: string): PublishedChangelogBlock {
-  return { ...block, markdown, referenceTargets: releaseReferenceTargets(markdown, [{ index: 0, end: markdown.length }]).get(0) };
+/** Keep an inserted bullet and its definitions with the tag that published it. */
+function publicationEntry(entry: RelocationEntry, tag: string | undefined): PublicationEvidence {
+  return { markdown: [entry.markdown, ...entry.definitions].join("\n\n"), tag };
+}
+
+/** Reindex links after inserting published Markdown while retaining each source's publication evidence. */
+function withPublishedMarkdown(block: PublishedChangelogBlock, markdown: string, inserted: readonly PublicationEvidence[]): PublishedChangelogBlock {
+  return { ...block, markdown, publicationEvidence: [...block.publicationEvidence, ...inserted],
+    referenceTargets: releaseReferenceTargets(markdown, [{ index: 0, end: markdown.length }]).get(0) };
 }
 
 type PublishedSubsection = { path: readonly string[]; heading: string; end: number; subtreeEnd: number };
@@ -1851,7 +1861,7 @@ function publishedInsertionEnd(markdown: string): number {
 type AdditiveRestore = {
   receipt: PublishedSectionOverride & { restoredEntryCount: number };
   current: PublishedChangelogBlock;
-  source: string;
+  source: PublishedChangelogBlock;
 };
 
 /** Walk parsed Markdown nodes, including definitions inside list items and quotes. */
@@ -1887,8 +1897,8 @@ function assertAdditiveRestoreEligible(restores: readonly AdditiveRestore[], pub
     for (const node of publishedMarkdownNodes(parseMarkdownBlocks(current.markdown, true).blocks)) {
       if (node.type === "code") throw new InvalidSectionOverrideError(`${prefix} the target section contains a code block.`);
     }
-    const { blocks, shift } = parseMarkdownBlocks(source, true);
-    const missingOffsets = new Set(additiveRestoreEntries(current.markdown, source).missing.map(({ offset }) => offset));
+    const { blocks, shift } = parseMarkdownBlocks(source.markdown, true);
+    const missingOffsets = new Set(additiveRestoreEntries(current.markdown, source.markdown).missing.map(({ offset }) => offset));
     for (const block of blocks) {
       if (block.type !== "list") continue;
       for (const item of block.children) {
@@ -2119,8 +2129,10 @@ function planTaggedReleases(sections: ChangelogSection[], options: WriteChangelo
       const targets = indexReferences && verifyTagged ? releaseReferenceTargets(markdown, blocks) : undefined;
       const lastIndex = blocks.at(-1)?.index;
       return blocks.filter(block => !external?.has(block.index)).map(block => {
-        const published = {
-          ...block, fromTag, referenceTargets: indexReferences ? targets?.get(block.index) ?? new Map() : undefined,
+        const published: PublishedChangelogBlock = {
+          ...block, fromTag,
+          publicationEvidence: [{ markdown: block.markdown, tag: fromTag ? shortTag(revision) : undefined }],
+          referenceTargets: indexReferences ? targets?.get(block.index) ?? new Map() : undefined,
         };
         if (block.index === lastIndex) terminal.add(published);
         return published;
@@ -2737,7 +2749,7 @@ function normalizeSuppressedReleaseKey(suppressed: string | undefined): string {
  * `-N` disambiguators and semver prereleases still compare exactly:
  * `2026.06.02-1` -> `2026.6.2-1`, `1.0.0-rc.1` -> `1.0.0-rc.1`.
  */
-function normalizeReleaseKey(value: string): string {
+export function normalizeReleaseKey(value: string): string {
   const base = value.trim().replace(/^v/i, "").toLowerCase();
   if (!base) return "";
   return base
@@ -2746,10 +2758,10 @@ function normalizeReleaseKey(value: string): string {
     .join(".");
 }
 
-// Truncate an epoch-millisecond value to whole-second granularity. Release-tag
-// boundaries come from git committer dates at second precision, while pm item
-// timestamps carry milliseconds (see filterItemsByTime).
-const toSecond = (ms: number): number => Math.floor(ms / 1000);
+/** Convert epoch milliseconds to the whole-second granularity of release windows. */
+export function toSecond(ms: number): number {
+  return Math.floor(ms / 1000);
+}
 
 /** Whether a completion timestamp falls inside a window, at the
  * whole-second granularity release-tag boundaries use. Comparing the raw
@@ -3101,8 +3113,9 @@ export function publishedChangelogItems(options: GenerateChangelogOptions,
     ?? (options.pendingRelease && options.version ? options.version : undefined);
   const pendingKey = pending && normalizeReleaseHeadingKey(pending);
   const cutoffs = new Map(releases.map(window => [normalizeReleaseHeadingKey(window.heading), Date.parse(window.until ?? "")]));
+  const tagTimes = new Map(releases.map(window => [normalizeReleaseKey(shortTag(window.releaseTag!)), Date.parse(window.until ?? "")]));
   const keys = new Set(cutoffs.keys());
-  const documents = [...sources].map(markdown => ({
+  const documents: { markdown: string; sections: (ChangelogBlock & { publicationTag?: string })[] }[] = [...sources].map(markdown => ({
     markdown,
     sections: changelogBlocks(markdown, RENDERING_VERSION, configuredTitleEnd(markdown, options.title, RENDERING_VERSION), keys)
       .filter(block => block.key && block.key !== pendingKey
@@ -3115,7 +3128,9 @@ export function publishedChangelogItems(options: GenerateChangelogOptions,
     const plan = planTaggedReleases(releases.map(({ heading }) => ({ heading, items: [] })),
       history, RENDERING_VERSION, false, undefined, undefined, existing);
     for (const block of plan.published.values()) {
-      documents.push({ markdown: block.markdown, sections: [{ ...block, index: 0, end: block.markdown.length }] });
+      for (const { markdown, tag } of block.publicationEvidence) {
+        documents.push({ markdown, sections: [{ ...block, publicationTag: tag, index: 0, end: markdown.length }] });
+      }
     }
   }
   const dates: string[] = [];
@@ -3126,7 +3141,9 @@ export function publishedChangelogItems(options: GenerateChangelogOptions,
       const date = / - (\d{4}-\d{2}-\d{2})$/u.exec(block.heading)?.[1];
       const endOfDay = Date.parse(`${date ?? ""}T23:59:59.999Z`);
       if (Number.isFinite(endOfDay)) dates.push(date!);
-      const bound = cutoffs.get(block.key!);
+      const bound = block.publicationTag
+        ? tagTimes.get(normalizeReleaseKey(block.publicationTag))
+        : cutoffs.get(block.key!);
       // Without a release clock, a date denotes a whole day. An undated
       // published entry is still evidence, but cannot prove a later occurrence.
       const committedAt = bound !== undefined && Number.isFinite(bound) ? bound

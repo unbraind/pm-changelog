@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { getHistoryPath, parseItemDocument, readHistorySnapshot, readSettingsWithMetadata, SETTINGS_DEFAULTS } from "@unbrained/pm-cli/sdk";
 import { defaultDoneStatuses, isDoneStatus, normalizeChangelogStatus } from "./closure-policy.js";
-import { publishedChangelogItems, sourceReleaseSections } from "./generator.js";
+import { getStringField, gitLines, normalizeReleaseKey, publishedChangelogItems, sourceReleaseSections, toSecond } from "./generator.js";
 import { resolveReleaseTagWindows } from "./release-context.js";
 /** Read the transition that actually recorded each backdated completion. A
  * comment, repair note or later import that leaves status unchanged is not a
@@ -16,24 +16,31 @@ export async function resolveLateRecordedClosures(options, pmRoot) {
     const windows = options.releaseWindows ?? (options.dependencySinceRef && options.gitCwd && options.since
         ? resolveReleaseTagWindows({ cwd: options.gitCwd, includeUnreleased: false }) : []);
     const prior = options.dependencySinceRef && windows.find(window => window.releaseTag === options.dependencySinceRef);
-    const priorTag = Date.parse((prior && prior.until) || "");
+    const priorTag = toSecond(Date.parse((prior && prior.until) || ""));
     const { items: published, newestDate } = publishedChangelogItems(options, windows);
     const boundaries = windows.filter(window => !window.pending)
-        .map(window => ({ time: Date.parse(window.until ?? ""), window }))
+        .map(window => ({ time: toSecond(Date.parse(window.until ?? "")), window }))
         .filter(({ time }) => Number.isFinite(time) && (!Number.isFinite(priorTag) || time <= priorTag))
         .sort((left, right) => left.time - right.time);
-    const fallback = Date.parse(options.since ?? newestDate ?? "");
+    const fallback = toSecond(Date.parse(options.since ?? newestDate ?? ""));
+    const declaredBoundaries = new Map(boundaries.flatMap(boundary => {
+        const tag = boundary.window.releaseTag;
+        return tag ? [[normalizeReleaseKey(tag), boundary]] : [];
+    }));
+    let reachableTags;
     const recorded = new Map();
     const reopenedItems = new Set();
     const doneStatuses = new Set(defaultDoneStatuses(options));
     for (const item of options.items) {
         if (!item.id || !isDoneStatus(item, options))
             continue;
-        const completion = Date.parse(item.completed_at ?? item.closed_at ?? "");
-        const external = Date.parse(item.closed_at ?? "");
-        const boundary = boundaries.find(({ time }) => completion <= time);
+        const completion = toSecond(Date.parse(item.completed_at ?? item.closed_at ?? ""));
+        const external = toSecond(Date.parse(item.closed_at ?? ""));
+        const declared = declaredBoundaries.get(normalizeReleaseKey(getStringField(item, "release") ?? ""));
+        const boundary = declared ?? boundaries.find(({ time }) => completion <= time);
         const clockBoundary = boundaries.find(({ time }) => external <= time);
-        const cutoff = clockBoundary?.time ?? (boundaries.length === 0 && external <= fallback ? fallback : Infinity);
+        const clockCutoff = clockBoundary?.time ?? (boundaries.length === 0 && external <= fallback ? fallback : Infinity);
+        const cutoff = Math.max(clockCutoff, declared?.time ?? -Infinity);
         if (!boundary && !Number.isFinite(cutoff))
             continue;
         const membership = options.releaseMembership?.get(item.id);
@@ -63,14 +70,17 @@ export async function resolveLateRecordedClosures(options, pmRoot) {
         const publishedAt = published.get(item);
         if (publishedAt !== undefined && !reopened)
             continue;
-        const closeTime = Date.parse(transition.ts);
-        const tag = boundary?.window.releaseTag;
+        const closeTime = toSecond(Date.parse(transition.ts));
         // Keep the existing closure-clock rule for deliberately backfilled records
         // whose completed_at and closed_at fall in different release windows.
-        const timestamp = closeTime > cutoff ? transition.ts
-            : tag && !boundary.window.trackerMilestone && closeTime <= boundary.time
-                ? firstParentCloseTime(pmRoot, historyPath, tag, transition, boundary.time)
-                : undefined;
+        let timestamp = closeTime > cutoff ? transition.ts : undefined;
+        if (timestamp === undefined && boundary?.window.releaseTag && !boundary.window.trackerMilestone && closeTime <= boundary.time) {
+            const tags = reachableTags ??= listReachableTags(pmRoot);
+            const reachable = tags.has(boundary.window.releaseTag) ? boundary : boundaries.find(({ window, time }) => boundary.time <= time && tags.has(window.releaseTag ?? ""));
+            if (reachable) {
+                timestamp = firstParentCloseTime(pmRoot, historyPath, reachable.window.releaseTag, transition, reachable.time);
+            }
+        }
         if (timestamp === undefined || Date.parse(timestamp) <= (publishedAt ?? -Infinity))
             continue;
         recorded.set(item, timestamp);
@@ -86,6 +96,10 @@ export async function resolveLateRecordedClosures(options, pmRoot) {
         }
     }
     return recorded;
+}
+/** List the actual tag names whose commits are reachable from the checkout. */
+function listReachableTags(pmRoot) {
+    return new Set(gitLines(pmRoot, ["tag", "--list", "--no-column", "--merged", "HEAD", "--format=%(refname:lstrip=2)"]));
 }
 /** Find when the close event entered the release branch. The event's clock can
  * precede the tag when its branch was merged after the release. Search for the
@@ -104,7 +118,7 @@ function firstParentCloseTime(pmRoot, historyPath, tag, event, cutoff) {
     const [firstCommit] = landed.stdout.trim().split("\n", 1);
     if (!firstCommit)
         return undefined;
-    return new Date(Math.max(Number(firstCommit) * 1000, cutoff + 1000)).toISOString();
+    return new Date(Math.max(Number(firstCommit) * 1000, (cutoff + 1) * 1000)).toISOString();
 }
 /**
  * Verify timestamp-derived release placement against the tracked item state
@@ -128,7 +142,11 @@ export async function resolveGitReleaseMembership(options, pmRoot) {
  * publication evidence as the commands. */
 export async function resolveGitReleaseHistory(options, pmRoot) {
     const lateRecordedClosures = options.lateRecordedClosures ?? (options.changelogPath
-        ? await resolveLateRecordedClosures({ ...options, gitCwd: options.gitCwd ?? pmRoot }, pmRoot)
+        ? await resolveLateRecordedClosures({
+            ...options,
+            changelogPath: resolve(options.gitCwd ?? process.cwd(), options.changelogPath),
+            gitCwd: options.gitCwd ?? pmRoot,
+        }, pmRoot)
         : undefined);
     const evidence = await resolveGitReleaseEvidence({ ...options, lateRecordedClosures }, pmRoot, true);
     return lateRecordedClosures?.size ? { ...evidence, lateRecordedClosures } : evidence;

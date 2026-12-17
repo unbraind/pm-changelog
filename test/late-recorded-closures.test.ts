@@ -1,9 +1,9 @@
-import { gitFixtureDirectory, fixtureEnvironment, initGitFixture, removeGitFixture } from "./git-fixture.ts";
+import { gitFixtureDirectory, fixtureEnvironment, initGitFixture, removeGitFixture, textGitFixture } from "./git-fixture.ts";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
 import test from "node:test";
 import { commitImportedItem, getHistoryPath, readHistorySnapshot, PmClient, readSettings, runInit, runRestore, runUpdate } from "@unbrained/pm-cli/sdk";
 import { createReleaseMilestone, DirectoryReleaseMilestoneStore, readTrackerReleaseSnapshot, resolveGitReleaseHistory, resolveReleaseTagWindows } from "../src/index.ts";
@@ -244,7 +244,8 @@ test("a closure merged after the tag follows Unreleased into the prepared releas
   const tracker = await readTrackerReleaseSnapshot(pmRoot);
   const sdkOptions = { items: [...tracker.items], gitCwd: cwd, changelogPath: output, releaseWindows: resolveReleaseTagWindows({ cwd }) };
   for (const gitCwd of [cwd, undefined]) {
-    const gitHistory = await resolveGitReleaseHistory({ ...sdkOptions, gitCwd }, pmRoot);
+    const changelogPath = relative(gitCwd ?? process.cwd(), output);
+    const gitHistory = await resolveGitReleaseHistory({ ...sdkOptions, gitCwd, changelogPath }, pmRoot);
     assert.deepEqual([...gitHistory.lateRecordedClosures?.keys() ?? []].map(item => item.id), ["late-merge"]);
   }
   const next = preview.stdout.replace("## Unreleased", `## ${version} - 2021-12-06`);
@@ -307,6 +308,103 @@ test("preview and release cut select the same backlog across mixed completion ti
     ] });
     assert.deepEqual(cut[0]?.items, preview[0]?.items);
   }
+});
+
+for (const scenario of ["declared tag", "whole-second cutoff", "orphaned cutoff"] as const) {
+  test(`late attribution respects the ${scenario}`, async t => {
+    const cwd = gitFixtureDirectory(t, "pm-close-boundary-");
+    const pmRoot = join(cwd, ".agents/pm");
+    const git = textGitFixture(cwd, fixtureEnvironment());
+    const first = "v2021.12.2";
+    const second = "v2021.12.4";
+    const declared = scenario === "declared tag";
+    const orphaned = scenario === "orphaned cutoff";
+    const completion = scenario === "whole-second cutoff" ? "2021-12-05T10:00:00.500Z" : oldClose;
+    initGitFixture(cwd, ["-b", "main"]);
+    await runInit("boundary", { path: pmRoot }, { defaults: true, agentGuidance: "skip" });
+    t.mock.timers.enable({ apis: ["Date"], now: new Date("2021-11-30T10:00:00Z") });
+    await importItem(pmRoot, "late-boundary", "Boundary fix");
+    git("add", ".agents/pm");
+    commitAt(cwd, "2021-11-30T10:00:00Z");
+    if (orphaned) git("switch", "-c", "orphan");
+    const output = join(cwd, "CHANGELOG.md");
+    writeFileSync(output, "# Changelog\n\n" + releaseOne);
+    git("add", "CHANGELOG.md");
+    commitAt(cwd, firstTag);
+    git("-c", "tag.gpgsign=false", "tag", first);
+    if (orphaned) git("switch", "main");
+
+    const close = async (landing: string) => {
+      t.mock.timers.setTime(Date.parse(completion));
+      await new PmClient({ pmRoot, author: "fixture", noExtensions: true }).commitItemMutations({
+        transactionId: "boundary-close",
+        mutations: [{ op: "finalize", id: "late-boundary", set: {
+          status: "closed", closed_at: completion, completed_at: completion, ...(declared && { release: second }),
+        } }],
+      });
+      git("add", ".agents/pm");
+      commitAt(cwd, landing);
+    };
+    if (declared) await close("2021-12-03T10:00:00Z");
+    writeFileSync(output, "# Changelog\n\n" + releaseTwo + releaseOne);
+    git("add", "CHANGELOG.md");
+    commitAt(cwd, secondTag);
+    git("-c", "tag.gpgsign=false", "tag", second);
+    if (!declared) await close(recordedAt);
+    t.mock.timers.reset();
+
+    const { items } = await readTrackerReleaseSnapshot(pmRoot);
+    const releaseWindows = resolveReleaseTagWindows({ cwd, includeOrphaned: true });
+    if (orphaned) {
+      releaseWindows.push({ heading: "2021.12.3 - 2021-12-03", until: "2021-12-03T10:00:00Z" });
+    }
+    assert.ok(releaseWindows.some(window => window.releaseTag === first));
+    const options = { items: [...items], releaseWindows, gitCwd: cwd, changelogPath: output };
+    const lateRecordedClosures = await resolveLateRecordedClosures(options, pmRoot);
+    assert.deepEqual([...lateRecordedClosures.values()], declared ? [] : ["2021-12-06T10:00:00.000Z"]);
+    const selected = sourceReleaseSections({ ...options, lateRecordedClosures });
+    const section = selected.find(group => group.items.some(item => item.id === "late-boundary"));
+    assert.equal(section?.heading, declared ? "2021.12.4 - 2021-12-05" : "Unreleased");
+  });
+}
+
+test("corrected and additive sections use the tag that published each entry", (t) => {
+  const cwd = gitFixtureDirectory(t, "pm-published-cutoff-");
+  const git = textGitFixture(cwd, fixtureEnvironment());
+  const output = join(cwd, "CHANGELOG.md");
+  const prefix = "# Changelog\n\n";
+  const original = "## 2021.12.2 - 2021-12-02\n\n- Original (before)\n";
+  const corrected = original + "- Later published recurrence (later)\n";
+  const displaced = "- Published after the destination tag (moved)";
+  initGitFixture(cwd, ["-b", "main"]);
+  for (const [tag, date, content] of [
+    ["v2021.12.2", firstTag, original],
+    ["v2021.12.4", secondTag, releaseTwo + corrected],
+    ["v2021.12.6", recordedAt, "## 2021.12.6 - 2021-12-06\n\nNo changes.\n\n" + releaseTwo + original + displaced + "\n"],
+  ] as const) {
+    writeFileSync(output, prefix + content);
+    git("add", "CHANGELOG.md");
+    commitAt(cwd, date);
+    git("-c", "tag.gpgsign=false", "tag", tag);
+  }
+  const opts = { items: [{ id: "before", title: "Original" }, { id: "later", title: "Recurrence" }],
+    gitCwd: cwd, changelogPath: output, releaseWindows: resolveReleaseTagWindows({ cwd }) };
+  for (const [override, originalDate] of [
+    ["v2021.12.4", secondTag],
+    [{ restoreMissingEntriesFrom: "v2021.12.4" }, recordedAt],
+  ] as const) {
+    writeFileSync(join(cwd, "package.json"), JSON.stringify({ pmChangelog: {
+      publishedSectionOverrides: { "2021.12.2": override },
+    } }));
+    const publishedItems = publishedChangelogItems(opts, opts.releaseWindows, true).items;
+    assert.equal(publishedItems.get(opts.items[0]!), Date.parse(originalDate));
+    assert.equal(publishedItems.get(opts.items[1]!), Date.parse(secondTag));
+  }
+  writeFileSync(join(cwd, "package.json"), JSON.stringify({ pmChangelog: {
+    publishedSectionOverrides: { "2021.12.2": { tag: "v2021.12.4", relocateDisplacedEntries: { [displaced]: "v2021.12.4" } } },
+  } }));
+  const moved = { id: "moved", title: "Relocated" };
+  assert.equal(publishedChangelogItems({ ...opts, items: [moved] }, opts.releaseWindows, true).items.get(moved), Date.parse(recordedAt));
 });
 
 test("tracker-only marks a late close by history time and preserves milestone sections", async (t) => {

@@ -7,13 +7,13 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#559","github_author:unbraind"
 created_at: "2026-12-17T07:24:59Z"
-updated_at: "2026-12-17T09:07:44.451Z"
+updated_at: "2026-12-17T10:20:32.171Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #559. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #559. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #559. Required fields can be filled after triage.
-comments[10]{created_at,author,text}:
+comments[16]{created_at,author,text}:
   "2026-12-17T07:28:50.147Z",codex-agent,Started source tracing and isolated packed-baseline reproductions for Gantt and HTTP. The dated release cut and Unreleased preview must agree while preserving published blocks byte for byte.
   "2026-12-17T07:31:45.744Z",codex-agent,"Packed main build b54d2c2 reproduced both drops. Gantt main e81ddba generated an empty 2026.12.17 section, and HTTP pre-release f8cf86e generated the section without issue 99. Their source changelogs list the fixes under Unreleased. The v2026.12.16 tags contain open tracker records; the close event timestamps precede the tags even though the closeout merges 6920649 and 137cf88 brought those events into first-parent history later. The existing history-clock test then leaves the explicit release pin in the frozen 2026.12.16 section."
   "2026-12-17T07:37:25.099Z",codex-agent,"Verified both consumer cuts with packed code through npm and Bun. The recovered release sections contain the omitted tracker entries, and all prior release bytes match the baseline. The package and Presets control outputs also match byte for byte. Rollout and consumer recovery are tracked in issue #560."
@@ -24,11 +24,17 @@ comments[10]{created_at,author,text}:
   "2026-12-17T08:49:51.064Z",codex-agent,The pinned PM subprocess policy test now passes 3 of 3 with zero skips. Reverting the single call-site change restores the Node 22 structural failure at the new Git fixture; no generation behavior or thresholds changed.
   "2026-12-17T09:04:04.732Z",codex-agent,A tag-only published bullet using a Markdown reference link reproduced a duplicate in a disposable copy of c7683e4. The publication resolver now uses the same reference index as omission checks and recognizes tag-only references and definitions in the committed preamble. Targeted verification is in progress.
   "2026-12-17T09:07:21.494Z",codex-agent,"The reference-style proof failed on c7683e4 at two occurrences versus one. The corrected focused tests passed 3 of 3, including the prepared release, matching SDK and command projections, a preamble-defined tracker reference, and the subprocess policy. The repair preserves the publication context when indexing each release."
+  "2026-12-17T09:26:03.343Z",codex-agent,"Cutoff receipt for PR #561 at c7683e4. At 09:25:37 UTC, CI run https://github.com/unbraind/pm-changelog/actions/runs/50015150123 had Node 26 running the npm release gate, with Node 22 and Windows portability queued. CodeQL passed at https://github.com/unbraind/pm-changelog/actions/runs/50015150212. Local commit 7c78491 contains the reference-link repair. Its focused checks, packed controls, changelog check and identity audit passed. The wider referenced-file rerun was incomplete at cutoff, so the PR uses Refs #559."
+  "2026-12-17T09:37:15.679Z",codex-agent,"Reviewed the six Greptile threads on PR #561. The focused real-Git regressions pass for reference-style publication links, declared release priority, boundary-second rounding, relative SDK paths, orphaned tags, and source-tag clocks for replacement, additive restoration and relocation."
+  "2026-12-17T09:41:42.709Z",codex-agent,"All six review regressions failed on their corresponding isolated behavioral revert. Reference matching, declared tag precedence, boundary seconds, relative paths, orphan fallback and publication clocks each have an independent failing assertion. Replacement, additive and relocated bullets carry their source publication clock in the writer plan."
+  "2026-12-17T09:49:03.788Z",codex-agent,The final packed build ran in pm-gantt-chart e81ddba via npm and pm-http f8cf86e via Bun. Items 313 and 99 each occur once in the next release and both consumer changelog checks passed. All 102 Gantt and 13 HTTP older sections are unchanged. The pm-changelog and Presets control renders match their baseline bytes. The pinned PM review command passed five tests with zero skips.
+  "2026-12-17T09:54:10.811Z",codex-agent,"Isolated review reverts each exited 1. Reference links: two copies instead of one. Declared release: the resolver returned a late landing on December 3 instead of keeping the item in its declared release. Whole-second comparison and orphan fallback: each returned an empty map instead of the December 6 landing. Relative SDK path: the selected item IDs included the already published item. Publication clock: the target heading supplied the December 2 cutoff instead of the December 5 source tag."
+  "2026-12-17T10:20:27.966Z",codex-agent,"The 38-file targeted suite passed 1173 of 1173 tests with 0 skips. The seven focused tests passed after sharing the Git tag reader, and the isolated orphan revert still fails. Typecheck, test typecheck, lint, docstring, zero duplication, and the 151-file package scan passed. A fresh build matches all 136 packed distribution files. Project health passed with user-installed extensions disabled because the host pm-github uses a newer SDK than the pinned CLI."
 files[3]{path,scope}:
   src/generator.ts,project
   src/release-membership.ts,project
   test/late-recorded-closures.test.ts,project
-tests[2]:
+tests[3]:
   - command: node --test --test-concurrency=2 test/late-recorded-closures.test.ts
     scope: project
     timeout_seconds: 600
@@ -44,6 +50,14 @@ tests[2]:
     provenance:
       author: codex-agent
       created_at: "2026-12-17T08:47:56.928Z"
+      source_kind: local_mutation
+      source_ref: fix/late-recorded-entries-1217
+  - command: "node --test --test-concurrency=2 --test-name-pattern=\"a closure merged|late attribution respects the|corrected and additive\" test/late-recorded-closures.test.ts"
+    scope: project
+    timeout_seconds: 600
+    provenance:
+      author: codex-agent
+      created_at: "2026-12-17T09:41:46.613Z"
       source_kind: local_mutation
       source_ref: fix/late-recorded-entries-1217
 docs[2]{path,scope}:
