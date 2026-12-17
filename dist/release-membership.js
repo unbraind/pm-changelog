@@ -29,7 +29,7 @@ export async function resolveLateRecordedClosures(options, pmRoot, destination) 
     }));
     let reachableTags;
     const recorded = new Map();
-    const reopenedAt = new Map();
+    const reopenedItems = new Set();
     const doneStatuses = new Set(defaultDoneStatuses(options));
     for (const item of options.items) {
         if (!item.id || !isDoneStatus(item, options))
@@ -85,27 +85,20 @@ export async function resolveLateRecordedClosures(options, pmRoot, destination) 
                 ? boundaries.filter(({ window }) => tags.has(window.releaseTag ?? "")).at(-1)
                 : tags.has(boundary.window.releaseTag) ? boundary : boundaries.find(({ window, time }) => boundary.time <= time && tags.has(window.releaseTag ?? ""));
             if (reachable) {
-                timestamp = firstParentCloseTime(pmRoot, historyPath, reachable.window.releaseTag, transition, reachable.time);
+                timestamp = firstParentCloseTime(pmRoot, historyPath, reachable.window.releaseTag, transition, reachable.time, reopened);
             }
         }
         if (timestamp === undefined || Date.parse(timestamp) <= (publishedAt ?? -Infinity))
             continue;
         recorded.set(item, timestamp);
         if (reopened)
-            reopenedAt.set(item, Date.parse(transition.ts));
+            reopenedItems.add(item);
     }
     if (recorded.size && options.gitCwd && windows.some(window => window.releaseTag && !window.pending && !window.trackerMilestone)) {
-        const tags = reachableTags ??= listReachableTags(pmRoot);
-        const latestCut = boundaries.filter(({ window }) => tags.has(window.releaseTag ?? "")).at(-1)?.time ?? -Infinity;
-        const verified = publishedChangelogItems(options, windows, true, new Set(reopenedAt.keys()), {
-            destination, untaggedCutoff: latestCut * 1000,
-        }).items;
+        const verified = publishedChangelogItems(options, windows, true, reopenedItems, { destination }).items;
         for (const [item, timestamp] of recorded) {
             const cutoff = verified.get(item);
-            // A Git landing can date an unpublished close, but a rewrite of the
-            // item's history must not make an already published close new again.
-            const reclosed = Math.min(reopenedAt.get(item) ?? -Infinity, Date.parse(timestamp));
-            if (cutoff !== undefined && reclosed <= cutoff)
+            if (cutoff !== undefined && (!reopenedItems.has(item) || Date.parse(timestamp) <= cutoff))
                 recorded.delete(item);
         }
     }
@@ -117,14 +110,17 @@ function listReachableTags(pmRoot) {
 }
 /** Find when the close event entered the release branch. The event's clock can
  * precede the tag when its branch was merged after the release. Search for the
- * event's record hash or its legacy resulting state hash to identify that
- * transition among later metadata edits. */
-function firstParentCloseTime(pmRoot, historyPath, tag, event, cutoff) {
+ * event's hash for first closes. A reclose uses the count of status events
+ * at that timestamp so redaction of earlier history cannot redate it. */
+function firstParentCloseTime(pmRoot, historyPath, tag, event, cutoff, reopened) {
     const identity = event.record_hash !== undefined
         ? `"record_hash"[[:space:]]*:[[:space:]]*"${event.record_hash}"`
         : `"after_hash"[[:space:]]*:[[:space:]]*"${event.after_hash}"`;
+    const pickaxe = reopened
+        ? ["--pickaxe-regex", `-S"ts"[[:space:]]*:[[:space:]]*${JSON.stringify(event.ts).replaceAll(".", "[.]")}[^\n]*"/metadata/status"`]
+        : [`-G${identity}`];
     const landed = spawnSync("git", ["log", "--first-parent", "--ancestry-path", "--reverse", "--format=%ct",
-        "--no-ext-diff", "--no-textconv", `-G${identity}`, `${tag}..HEAD`, "--", relative(pmRoot, historyPath)], {
+        "--no-ext-diff", "--no-textconv", ...pickaxe, `${tag}..HEAD`, "--", relative(pmRoot, historyPath)], {
         cwd: pmRoot, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
     });
     if (landed.status !== 0)

@@ -2922,16 +2922,15 @@ function changelogBlocks(markdown, version, preamblePrefix = 0, knownKeys = new 
     });
 }
 /** Find the latest released occurrence of each item mentioned in release
- * bullets. Tag or milestone cutoffs take precedence over a display date.
- * During late-close verification, an untagged section uses the later of
- * its display date and the latest reachable release cut. */
-export function publishedChangelogItems(options, windows = options.releaseWindows ?? [], verifyTagged = false, reopenedItems = new Set(), { destination, untaggedCutoff = -Infinity } = {}) {
+ * bullets. Tag or milestone cutoffs take precedence over a display date. */
+export function publishedChangelogItems(options, windows = options.releaseWindows ?? [], verifyTagged = false, reopenedItems = new Set(), { destination } = {}) {
     const items = new Map();
     const path = options.changelogPath && resolve(options.gitCwd ?? process.cwd(), options.changelogPath);
     if (!path)
         return { items, newestDate: undefined };
     const existing = localChangelog(path);
-    const output = destination && resolve(options.gitCwd ?? process.cwd(), destination);
+    const output = destination && !stagedChangelogSource(options, destination)
+        ? resolve(options.gitCwd ?? process.cwd(), destination) : undefined;
     const releases = windows.filter(window => window.releaseTag && !window.pending);
     const tagHistory = releases.some(window => !window.trackerMilestone) || options.dependencySinceRef || options.dependencyUntilRef;
     const committed = options.gitCwd && tagHistory ? readCommittedChangelog(options.gitCwd, "HEAD", path) : undefined;
@@ -2979,7 +2978,7 @@ export function publishedChangelogItems(options, windows = options.releaseWindow
             // Without a release clock, a date denotes a whole day. An undated
             // published entry is still evidence, but cannot prove a later occurrence.
             const committedAt = bound !== undefined && Number.isFinite(bound) ? bound
-                : Number.isFinite(endOfDay) ? Math.max(endOfDay, untaggedCutoff) : Infinity;
+                : Number.isFinite(endOfDay) ? endOfDay : Infinity;
             const refs = emitted.get(block.index) ?? [];
             for (const reference of refs) {
                 if (occurrences && block.evidence?.tag && reopenedRefs.has(reference))

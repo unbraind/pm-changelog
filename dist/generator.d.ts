@@ -400,12 +400,9 @@ interface MarkdownHeadingMatch {
  * Historical profiles retain their original unindented ATX spelling. */
 export declare function findMarkdownHeadings(markdown: string, marker: "#" | "##" | "both", renderingVersion?: RenderingVersion): MarkdownHeadingMatch[];
 /** Find the latest released occurrence of each item mentioned in release
- * bullets. Tag or milestone cutoffs take precedence over a display date.
- * During late-close verification, an untagged section uses the later of
- * its display date and the latest reachable release cut. */
-export declare function publishedChangelogItems(options: GenerateChangelogOptions, windows?: readonly ChangelogReleaseWindow[], verifyTagged?: boolean, reopenedItems?: ReadonlySet<PmItem>, { destination, untaggedCutoff }?: {
+ * bullets. Tag or milestone cutoffs take precedence over a display date. */
+export declare function publishedChangelogItems(options: GenerateChangelogOptions, windows?: readonly ChangelogReleaseWindow[], verifyTagged?: boolean, reopenedItems?: ReadonlySet<PmItem>, { destination }?: {
     destination?: string;
-    untaggedCutoff?: number;
 }): {
     items: ReadonlyMap<PmItem, number>;
     newestDate: string | undefined;

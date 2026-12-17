@@ -400,7 +400,8 @@ export default defineExtension({
                     const history = resolveTrackerReleaseHistory(await readReleaseMilestones(new DirectoryReleaseMilestoneStore(ctx.pm_root)), items, generationOptions.statusRegistry);
                     Object.assign(generationOptions, history);
                 }
-                const lateRecordedClosures = await resolveLateRecordedClosures(generationOptions, ctx.pm_root, !stdout || checkPreview ? resolve(output) : undefined);
+                const publicationDestination = !projectedOutput && mode === "prepend" && (!stdout || checkPreview) ? resolve(output) : undefined;
+                const lateRecordedClosures = await resolveLateRecordedClosures(generationOptions, ctx.pm_root, publicationDestination);
                 Object.assign(generationOptions, { lateRecordedClosures });
                 if (allReleaseTags) {
                     try {
@@ -705,7 +706,7 @@ export default defineExtension({
             };
             const outputPath = stringOption(ctx.options, "output", "output");
             withChangelogHistory(generationOptions, ctx.options, outputPath);
-            const lateRecordedClosures = await resolveLateRecordedClosures(generationOptions, ctx.pm_root, outputPath ? resolve(outputPath) : undefined);
+            const lateRecordedClosures = await resolveLateRecordedClosures(generationOptions, ctx.pm_root);
             Object.assign(generationOptions, { lateRecordedClosures });
             withRequestedReleaseDiagnostics(() => assertRequestedRelease(generationOptions, true), "export");
             const generated = withTagHistoryDiagnostics(() => createChangelogExport(generationOptions));
