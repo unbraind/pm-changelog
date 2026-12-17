@@ -1,0 +1,19 @@
+id: pmc-cv0k
+title: Reuse release history during changelog drift profile replay
+description: "A packed full check on Presets at 6a9c9351 with a scratch 2026.6.3 additive override exceeded the 300-second reference timeout after the restore had been planned. A prepared write completed and matched the source-tag Added list. Git tracing of the longer full check showed hundreds of repeated release-history queries per diagnostic replay. The check reports drift by trying historical renderers and proving the regeneration command, and those passes each reconstruct release inputs."
+type: Issue
+status: open
+priority: 3
+tags[2]: changelog,performance
+created_at: "2026-12-17T22:38:42.781Z"
+updated_at: "2026-12-17T22:41:10.474Z"
+author: codex-agent
+acceptance_criteria: "Use a real tagged fixture to bound repeated Git history reads across diagnostic profiles while preserving the rendered changes, classification and regeneration receipt."
+repro_steps: "In a scratch checkout of pm-presets at 6a9c9351 set pmChangelog.publishedSectionOverrides[\"2026.6.3\"].restoreMissingEntriesFrom to v2026.12.12. Run the package full changelog command with --check and compare it with a write using the same tagged history."
+expected_result: A known released-section difference returns its classification and regeneration advice without replaying identical Git history queries for each rendering profile.
+comments[1]{created_at,author,text}:
+  "2026-12-17T22:41:10.473Z",codex-agent,"The profiled Presets full check completed in 787.58 seconds with expected tracker_changed drift, including 1,348 git log and 1,338 git merge-base calls. describeCheckDrift accounted for 24,694 of 35,322 Node profile samples, including 22,344 within historical renderer diagnosis. The only ls-remote was part of the ordinary tag read. The candidate prepared write finished and the Added block matched the tag bytes."
+files[2]{path,scope}:
+  src/check-diagnostics.ts,project
+  src/generator.ts,project
+body: ""
