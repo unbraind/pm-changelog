@@ -3,16 +3,21 @@ title: Additive restore duplicates entries that differ only in Markdown backslas
 description: "GH issue #562: https://github.com/unbraind/pm-changelog/issues/562 · author @unbraind · created 2026-12-17T09:02:48Z · updated 2026-12-17T09:03:19Z"
 type: Issue
 pm_format_version: 4
-status: open
+status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#562","github_author:unbraind"
 created_at: "2026-12-17T09:02:48Z"
-updated_at: "2026-12-17T13:15:11.469Z"
+updated_at: "2026-12-17T14:20:36.615Z"
+closed_at: "2026-12-17T14:20:36.596Z"
+completed_at: "2026-12-17T14:18:46.000Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #562. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #562. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #562. Required fields can be filled after triage.
+resolution: Implemented and merged in #565 (94c3661).
+expected_result: The change described by this item is on main.
+actual_result: "Merged in #565 as 94c3661; checks successful at head b3c00b2: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
 comments[14]{created_at,author,text}:
   "2026-12-17T11:02:13.937Z",codex-agent,Started with a packed main build and an isolated Presets checkout after #309. The regression and unchanged-output controls will run before the branch is pushed.
   "2026-12-17T11:04:43.372Z",codex-agent,"Reproduced with packed main 944dec2 against Presets main 8f46114 after #309. Adding v2026.12.12 restores pm-14it plus escaped-text duplicates pm-e2qb, pm-xa8m and pm-0r28 in 2026.6.3, and duplicates pm-xp9p in 2026.6.1. The shared additive plan will compare normalized fingerprints, retain Markdown bytes, and reject conflicting item identities before writing."
@@ -39,6 +44,7 @@ tests[1]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,
 docs[2]{path,scope}:
   docs/usage.md,project
   README.md,project
+close_reason: "Delivered by #565 \"Match Markdown escapes in additive changelog restores\" (merged as 94c3661). Checks successful at the PR head b3c00b2: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
 github_close_reason: ""
 github_closed_at: ""
 github_created_at: "2026-12-17T09:02:48Z"
