@@ -1,8 +1,10 @@
+import type { ListItem } from "mdast";
 /** One top-level item and the definitions its Markdown resolves against. */
 export interface RelocationEntry {
     markdown: string;
     offset: number;
     definitions: string[];
+    item: ListItem;
 }
 /** A relocation must resolve to a published destination and keep the original entry intact. */
 export declare class PublishedSectionRelocationError extends Error {
@@ -17,6 +19,10 @@ export declare class PublishedSectionRelocationError extends Error {
 export declare function readRelocationEntries(markdown: string, shadowing?: Set<string>): RelocationEntry[];
 /** Compare entry text and effective definitions without making line endings an identity. */
 export declare function relocationFingerprint(entry: RelocationEntry): string;
+/** Compare additive entries without treating equivalent CommonMark escapes as different bytes. */
+export declare function additiveEntryFingerprint(entry: RelocationEntry): string;
+/** Identify tracker-item links, falling back to linked GitHub issues or pull requests. */
+export declare function additiveEntryItemIds(entry: RelocationEntry): ReadonlySet<string>;
 /** Return occurrences in source order after accounting for exact matches, including duplicates. */
 export declare function missingPublishedEntries<T extends RelocationEntry>(source: T[], current: T[], fingerprint?: (entry: T) => string): T[];
 /** Find entries removed by the restoration, counting repeated published bullets. */

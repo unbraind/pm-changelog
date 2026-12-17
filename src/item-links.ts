@@ -2,6 +2,13 @@ import { existsSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import type { PmItem } from "./types.ts";
 
+import { normalizeUnicodeText } from "./output-unicode.ts";
+
+/** Encode a URL path segment, including parentheses that delimit Markdown links. */
+export function encodeItemPathSegment(segment: string): string {
+  return encodeURIComponent(normalizeUnicodeText(segment)).replace(/[()]/g, (parenthesis) => parenthesis === "(" ? "%28" : "%29");
+}
+
 // Historical built-in folders. Custom types must come from the tracker registry.
 const BUILTIN_FOLDERS = new Map(Object.entries({
   issue: "issues", task: "tasks", feature: "features", chore: "chores",

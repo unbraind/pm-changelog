@@ -1,4 +1,6 @@
 import type { PmItem } from "./types.ts";
+/** Encode a URL path segment, including parentheses that delimit Markdown links. */
+export declare function encodeItemPathSegment(segment: string): string;
 /** Retain built-in links for standalone JSON, including legacy untyped rows. */
 export declare function builtinItemFolder(type: string | undefined): string | undefined;
 /** Resolve custom folders only from registry metadata; never pluralize a type. */

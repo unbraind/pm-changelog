@@ -2,6 +2,7 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFootnoteFromMarkdown } from "mdast-util-gfm-footnote";
 import { gfmFootnote } from "micromark-extension-gfm-footnote";
 import { normalizeLineEndings } from "./line-endings.js";
+import { encodeItemPathSegment } from "./item-links.js";
 /** A relocation must resolve to a published destination and keep the original entry intact. */
 export class PublishedSectionRelocationError extends Error {
     /** Where callers can review and correct the relocation map. */
@@ -71,11 +72,36 @@ export function readRelocationEntries(markdown, shadowing) {
         markdown: markdownSlice(markdown, item, shift),
         offset: item.position.start.offset + shift,
         definitions: entryDefinitions(item, definitions).map(node => markdownSlice(markdown, node, shift)),
+        item,
     })) : []);
 }
 /** Compare entry text and effective definitions without making line endings an identity. */
 export function relocationFingerprint(entry) {
     return JSON.stringify([entry.markdown, ...entry.definitions].map(normalizeLineEndings));
+}
+/** Compare additive entries without treating equivalent CommonMark escapes as different bytes. */
+export function additiveEntryFingerprint(entry) {
+    const markdown = normalizeLineEndings(entry.markdown).replace(/\\([\x21-\x2f\x3a-\x40\x5b-\x60\x7b-\x7e])/gu, "$1");
+    // An escape can also change the parse, for example inside code or before emphasis.
+    const parsed = JSON.stringify(entry.item.children, (key, value) => key === "position" ? undefined : typeof value === "string" ? normalizeLineEndings(value) : value);
+    return JSON.stringify([markdown, parsed, ...entry.definitions.map(normalizeLineEndings)]);
+}
+/** Identify tracker-item links, falling back to linked GitHub issues or pull requests. */
+export function additiveEntryItemIds(entry) {
+    const tracker = new Set();
+    const github = new Set();
+    for (const node of descendants([entry.item])) {
+        if (node.type !== "link" || node.children.length !== 1 || node.children[0]?.type !== "text")
+            continue;
+        const label = node.children[0].value;
+        const filename = node.url.split(/[?#]/u, 1)[0].split("/").at(-1);
+        if (filename === label + ".toon" || filename === encodeItemPathSegment(label) + ".toon")
+            tracker.add(label);
+        const issue = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/(?:pull|issues)\/([1-9]\d*)\/?$/iu.exec(node.url);
+        if (issue && label === `#${issue[2]}`)
+            github.add(`${issue[1].toLowerCase()}#${issue[2]}`);
+    }
+    return tracker.size ? tracker : github;
 }
 /** Return occurrences in source order after accounting for exact matches, including duplicates. */
 export function missingPublishedEntries(source, current, fingerprint = relocationFingerprint) {
