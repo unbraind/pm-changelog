@@ -18,6 +18,7 @@
 
 ### Fixed
 
+- Late-recorded closes still dropped in two narrow cases after \#561 ([pmc-github-7ddbccc1c082-566](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-566.toon))
 - Additive restore duplicates entries that differ only in Markdown backslash escaping ([pmc-github-7ddbccc1c082-562](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-562.toon))
 - Release cut drops Unreleased entries whose completed_at precedes the previous release tag ([pmc-github-7ddbccc1c082-559](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-559.toon))
 

@@ -3,16 +3,20 @@ title: Late-recorded closes still dropped in two narrow cases after #561
 description: "GH issue #566: https://github.com/unbraind/pm-changelog/issues/566 · author @unbraind · created 2026-12-17T12:21:52Z · updated 2026-12-17T12:21:52Z"
 type: Issue
 pm_format_version: 4
-status: open
+status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#566","github_author:unbraind"
 created_at: "2026-12-17T12:21:52Z"
-updated_at: "2026-12-17T19:19:27.314Z"
+updated_at: "2026-12-17T19:58:51.798Z"
+deadline: "2026-12-17T00:00:00.000Z"
+closed_at: "2026-12-17T19:58:50.210Z"
+completed_at: "2026-12-17T19:56:56.000Z"
 author: pm-github
-deferred_fields[3]{field,reason}:
-  acceptance_criteria,Imported from GitHub issue #566. Required fields can be filled after triage.
-  deadline,Imported from GitHub issue #566. Required fields can be filled after triage.
-  estimated_minutes,Imported from GitHub issue #566. Required fields can be filled after triage.
+estimated_minutes: 480
+acceptance_criteria: Both late-recorded close cases from #566 appear exactly once in the release that ships them; an entry already published in any section (tagged or untagged) is never placed again; packed release preparation on fleet consumers adds no new cross-section repeat and no new refusal compared with the published build.
+resolution: "Fixed by #570 (61ce2a0): late-recorded closes are dated by their first-parent landing and checked against publication evidence the write keeps, so both #566 cases ship once and published entries are never placed again."
+expected_result: "A close recorded late (after its release cut, or reopened and closed again) appears exactly once, in the release that first ships it."
+actual_result: "Verified on 61ce2a0's head fe4995c: both #566 fixtures and the five round-3 review fixtures pass; packed preparation on 25 fleet consumers matches published 2026.12.17 except the intended recoveries of pm-ado item 184 and pm-http item 99."
 comments[21]{created_at,author,text}:
   "2026-12-17T14:25:25.036Z",codex-agent,"Read the issue and both review threads. Reproducing each with real tracker mutations and first-parent merges before editing the resolver. Will check released bytes, machine output and tag-backed consumer controls."
   "2026-12-17T14:26:29.134Z",codex-agent,"Main 94c3661 reproduced both failures with two real Git/PM fixtures (0 passed, 2 failed): a declared v2021.12.2 close with split clocks was absent from Unreleased; the later tag copied the original bullet and suppressed the second close. Both histories use a first-parent merge."
@@ -77,6 +81,7 @@ docs[3]{path,scope}:
   docs/release.md,project
   docs/usage.md,project
   "https://github.com/unbraind/pm-changelog/issues/571",project
+close_reason: "Delivered by #570 (merged as 61ce2a0 at 2026-12-17T19:56:56Z), three rounds. Round 1 (43b1a13, f4f3096) fixed both late-close cases from #566 with Git fixtures. Round 2 (9facfa2) stopped an already-published untagged entry (pm-web-qihk under 2026.7.13) from being placed again, using the destination changelog as publication evidence; 1c581be shared the fixture setup for the 0% duplication gate. Round 3 (fe4995c) fixed five Greptile-reported regressions of round 2, each with a fixture that fails on 1c581be (verified by the orchestrator: 5/5 fail there, 6/6 review tests pass on fe4995c), and scoped destination evidence to content the write keeps. Exact-head CI passed 1,911 tests on Node 22 and 26 with 100% line, branch and function coverage on Node 26. Packed comparison against published 2026.12.17 across 25 fleet consumers: pm-web identical, no new cross-section repeat, no new refusal, and the only differences are the intended recoveries of pm-ado item 184 and pm-http item 99. published_loss rc=0. Remaining pre-existing edge cases are tracked in #571."
 github_close_reason: ""
 github_closed_at: ""
 github_created_at: "2026-12-17T12:21:52Z"
