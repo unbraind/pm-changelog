@@ -7,25 +7,43 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#559","github_author:unbraind"
 created_at: "2026-12-17T07:24:59Z"
-updated_at: "2026-12-17T08:05:19.123Z"
+updated_at: "2026-12-17T08:49:56.507Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #559. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #559. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #559. Required fields can be filled after triage.
-comments[6]{created_at,author,text}:
+comments[8]{created_at,author,text}:
   "2026-12-17T07:28:50.147Z",codex-agent,Started source tracing and isolated packed-baseline reproductions for Gantt and HTTP. The dated release cut and Unreleased preview must agree while preserving published blocks byte for byte.
   "2026-12-17T07:31:45.744Z",codex-agent,"Packed main build b54d2c2 reproduced both drops. Gantt main e81ddba generated an empty 2026.12.17 section, and HTTP pre-release f8cf86e generated the section without issue 99. Their source changelogs list the fixes under Unreleased. The v2026.12.16 tags contain open tracker records; the close event timestamps precede the tags even though the closeout merges 6920649 and 137cf88 brought those events into first-parent history later. The existing history-clock test then leaves the explicit release pin in the frozen 2026.12.16 section."
   "2026-12-17T07:37:25.099Z",codex-agent,"Verified both consumer cuts with packed code through npm and Bun. The recovered release sections contain the omitted tracker entries, and all prior release bytes match the baseline. The package and Presets control outputs also match byte for byte. Rollout and consumer recovery are tracked in issue #560."
   "2026-12-17T07:48:40.905Z",codex-agent,"Behavioral revert proofs in disposable copies: reverting the release-membership resolver failed the Unreleased assertion for the merged-after-tag item. Removing only tag-selected publication evidence failed the duplicate assertion, with two occurrences instead of one. The corrected fixture verifies release preparation, strict check, and identical published bytes plus SDK, CLI JSON, and hosted JSON and TOON. Presets and this package are byte-identical on control renders."
   "2026-12-17T07:52:07.059Z",codex-agent,Reverting only the SDK resolver integration failed the API evidence assertion with zero eligible items instead of the merged-after-tag item. Both packed consumer file checks passed with the restored entry; 102 prior Gantt sections and 13 prior HTTP sections matched exactly. Control output SHA-256 values are 68ff3b659c0c98bf8b602bd4cce575b9426ee399dfbdb5f2ccfe8d747d67a556 for the package and 9b7ed06dcaa53d3b18000e26ce512b680a20c1b26280532db904e29749ac9155 for Presets.
   "2026-12-17T08:05:08.503Z",codex-agent,"Local typechecking, lint, docstrings, duplication, package privacy scan, linked regression and consumer changelog checks passed. The pinned PM linked run reported 8 passed and zero skipped. The focused run on the final fixture also covered legacy history, a close already in its tag, and a tag cutoff preceding the first-parent landing. Local coverage and full release gates are reserved for exact-head CI."
+  "2026-12-17T08:47:53.612Z",codex-agent,"Node 22 CI on 52e257e reported 1,886 passed and one failure in the test subprocess telemetry policy. The fixture environment already opts out, and the structural check requires the shared helper at the call site. The original fixture reproduced the same Node 22 failure locally at 2 passed and 1 failed. The correction calls the helper explicitly in the fixture."
+  "2026-12-17T08:49:51.064Z",codex-agent,The pinned PM subprocess policy test now passes 3 of 3 with zero skips. Reverting the single call-site change restores the Node 22 structural failure at the new Git fixture; no generation behavior or thresholds changed.
 files[3]{path,scope}:
   src/generator.ts,project
   src/release-membership.ts,project
   test/late-recorded-closures.test.ts,project
-tests[1]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref},updated_by,updated_at}:
-  node --test --test-concurrency=2 test/late-recorded-closures.test.ts,project,600,codex-agent,"2026-12-17T07:36:35.090Z",local_mutation,fix/late-recorded-entries-1217,codex-agent,"2026-12-17T07:46:48.569Z"
+tests[2]:
+  - command: node --test --test-concurrency=2 test/late-recorded-closures.test.ts
+    scope: project
+    timeout_seconds: 600
+    provenance:
+      author: codex-agent
+      created_at: "2026-12-17T07:36:35.090Z"
+      source_kind: local_mutation
+      source_ref: fix/late-recorded-entries-1217
+    updated_by: codex-agent
+    updated_at: "2026-12-17T07:46:48.569Z"
+  - command: node --test --test-concurrency=2 test/child-process.test.ts
+    scope: project
+    provenance:
+      author: codex-agent
+      created_at: "2026-12-17T08:47:56.928Z"
+      source_kind: local_mutation
+      source_ref: fix/late-recorded-entries-1217
 docs[2]{path,scope}:
   docs/usage.md,project
   README.md,project

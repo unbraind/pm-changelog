@@ -188,7 +188,7 @@ test("a closure merged after the tag follows Unreleased into the prepared releas
   const history = "# Changelog\n\n" + publishedSection;
   const version = "2021.12.6";
   const env = fixtureEnvironment();
-  const git = (...args: string[]) => execFileSync("git", args, { cwd, env, stdio: "pipe" });
+  const git = (...args: string[]) => execFileSync("git", args, { cwd, env: childEnvironment(env), stdio: "pipe" });
   const baseArgs = ["--pm-root=.agents/pm", "--respect-item-release", "--include-empty"];
   const fullArgs = ["--all-release-tags", "--no-verify-remote-release-tags", "--release-version-from-package", "--output=CHANGELOG.md"];
   const notesArgs = ["--since-previous-tag", "--until-release-tag", "--release-version-from-package", "--date-fallback=2021-12-06"];
