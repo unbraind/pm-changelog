@@ -63,7 +63,7 @@ export const agentContractMutations = [
       edits: [{ from: 'const characters = Array.from(body);\n  const truncated = characters.length > limit ? `${characters.slice(0, limit).join("")}…` : body;', to: 'const truncated = body.length > limit ? `${body.slice(0, limit)}…` : body;' }] },
     { file: "release-context.ts", name: "formatDate", rule: "Unicode-safe fallback date truncation", match: "^Unicode boundary:", testFile: "unicode-contract-output.test.ts",
       edits: [{ from: 'Array.from(normalizeUnicodeText(timestamp)).slice(0, 10).join("")', to: 'timestamp.slice(0, 10)' }] },
-    { file: "generator.ts", name: "encodeItemPathSegment", rule: "Unicode-safe link encoding", match: "^Unicode boundary:", testFile: "unicode-contract-output.test.ts",
+    { file: "item-links.ts", name: "encodeItemPathSegment", rule: "Unicode-safe link encoding", match: "^Unicode boundary:", testFile: "unicode-contract-output.test.ts",
       edits: [{ from: 'encodeURIComponent(normalizeUnicodeText(segment))', to: 'encodeURIComponent(segment)' }] },
     { file: "agent-contract-drift.ts", name: "buildAgentContractDrift", rule: "Unicode captured drift status identity", match: "^Unicode boundary:", testFile: "unicode-contract-output.test.ts",
       edits: [{ from: 'normalizeUnicodeOutput(new Map(options.statusSelection))', to: 'new Map(options.statusSelection)' }] },

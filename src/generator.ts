@@ -25,7 +25,7 @@ import type { SchemaListResult, CompletionTimestampSource } from "@unbrained/pm-
 
 import { isNonChangeClosure, needsNeutralClosure, countNonChangeClosures, isDoneStatus, normalizeChangelogStatus, defaultDoneStatuses } from "./closure-policy.ts";
 
-import { builtinItemFolder, resolveItemFolder } from "./item-links.ts";
+import { builtinItemFolder, encodeItemPathSegment, resolveItemFolder } from "./item-links.ts";
 import { assertNoChangelogOmissions, assertOmissionCheckApplicable } from "./omission-check.ts";
 
 import type {
@@ -1616,7 +1616,8 @@ function newestTaggedBlocks(gitCwd: string, tags: readonly ChangelogReleaseWindo
   usable: (block: PublishedChangelogBlock) => boolean, overrides: ReadonlyMap<string, PublishedSectionSource>,
   receipts: PublishedSectionOverride[], relocations: Map<string, RelocationEntry[]>,
   additiveEntries: Map<string, RelocationEntry[]>, publication: () => readonly string[],
-  base: ReadonlyMap<string | undefined, PublishedChangelogBlock>): Map<string, PublishedChangelogBlock> {
+  base: ReadonlyMap<string | undefined, PublishedChangelogBlock>, dependencyUpdates: boolean,
+): Map<string, PublishedChangelogBlock> {
   const documents = new Map<string, ReturnType<typeof read>>();
   const document = (ref: string): ReturnType<typeof read> => {
     if (!documents.has(ref)) documents.set(ref, read(ref));
@@ -1721,7 +1722,7 @@ function newestTaggedBlocks(gitCwd: string, tags: readonly ChangelogReleaseWindo
     ]);
     for (const { receipt, current, source, plan } of additive) {
       const { version } = receipt;
-      const { markdown, missing } = applyAdditiveRestore(version, current.markdown, plan, base.get(version)?.markdown);
+      const { markdown, missing } = applyAdditiveRestore(version, current.markdown, plan);
       receipt.restoredEntryCount = missing.length;
       receipt.redundant = missing.length === 0;
       if (missing.length) {
@@ -1780,6 +1781,12 @@ function newestTaggedBlocks(gitCwd: string, tags: readonly ChangelogReleaseWindo
     const block = selected.get(key)!;
     const markdown = appendPublishedCorrections(block.markdown, entries);
     selected.set(key, withPublishedMarkdown(block, markdown, evidence));
+  }
+  for (const { receipt: { version }, plan: { missing } } of additive) {
+    if (!missing.length) continue;
+    const { markdown } = selected.get(version)!;
+    const visible = dependencyUpdates ? markdown : withoutPublishedDependencyNotes(markdown);
+    assertNoNewAdditiveDuplicates(version, visible, missing, base.get(version)?.markdown ?? "");
   }
   return selected;
 }
@@ -1936,26 +1943,29 @@ function additiveRestoreEntries(current: string, source: string) {
 
 /** Add source occurrences in subsection order while keeping every byte of the current block. */
 export function restorePublishedEntries(version: string, current: string, source: string): { markdown: string; missing: RelocationEntry[] } {
-  return applyAdditiveRestore(version, current, additiveRestoreEntries(current, source));
+  const plan = additiveRestoreEntries(current, source);
+  const restored = applyAdditiveRestore(version, current, plan);
+  if (plan.missing.length) assertNoNewAdditiveDuplicates(version, restored.markdown, plan.missing, "");
+  return restored;
 }
 
 /** Refuse new linked-item duplicates while allowing exact occurrences already inherited from the base. */
-function assertNoNewAdditiveDuplicates(version: string, current: SubsectionEntry[], missing: SubsectionEntry[],
+function assertNoNewAdditiveDuplicates(version: string, markdown: string, missing: SubsectionEntry[],
   inherited: string): void {
   const byItem = new Map<string, SubsectionEntry[]>();
-  for (const entry of [...current, ...missing]) {
+  for (const entry of subsectionEntries(markdown)) {
     for (const id of additiveEntryItemIds(entry)) {
       const entries = byItem.get(id) ?? [];
       entries.push(entry);
       byItem.set(id, entries);
     }
   }
-  const candidates = new Set(missing);
+  const candidates = new Set(missing.map(subsectionFingerprint));
   /** Verify inherited occurrences without certifying a changed spelling or placement. */
   const exact = (entry: SubsectionEntry): string => JSON.stringify([entry.path, relocationFingerprint(entry)]);
   let baseEntries: SubsectionEntry[] | undefined;
   for (const [id, entries] of byItem) {
-    if (entries.length < 2 || !entries.some(entry => candidates.has(entry))) continue;
+    if (entries.length < 2 || !entries.some(entry => candidates.has(subsectionFingerprint(entry)))) continue;
     baseEntries ??= subsectionEntries(inherited);
     if (missingPublishedEntries(entries, baseEntries, exact).length) {
       throw relocationConflict(version, id, "the additive restoration would add a second entry for this item");
@@ -1966,10 +1976,8 @@ function assertNoNewAdditiveDuplicates(version: string, current: SubsectionEntry
 /** Apply the checked plan using original source slices. */
 function applyAdditiveRestore(version: string, current: string,
   { currentGroups, sourceGroups, currentEntries, sourceEntries, missing }: ReturnType<typeof additiveRestoreEntries>,
-  inherited = "",
 ): { markdown: string; missing: RelocationEntry[] } {
   if (!missing.length) return { markdown: current, missing };
-  assertNoNewAdditiveDuplicates(version, currentEntries, missing, inherited);
   const existing = new Map(currentGroups.map(group => [JSON.stringify(group.path), group]));
   const sourceByPath = new Map(sourceGroups.map(group => [JSON.stringify(group.path), group.heading]));
   const created = new Map<string, string[]>();
@@ -2184,7 +2192,7 @@ function planTaggedReleases(sections: ChangelogSection[], options: WriteChangelo
       ? newestTaggedBlocks(options.gitCwd, candidates, planned.map(({ heading }) => normalizeReleaseHeadingKey(heading)),
         revision => firstBlockByKey(committed(revision, true)),
         block => (block.key === oldestKey && terminal.has(block)) || composable(block), overrides, receipts, relocations, additiveEntries,
-        () => [existing, generated ?? renderTrackerChangelog(options, undefined, renderingVersion).markdown], base)
+        () => [existing, generated ?? renderTrackerChangelog(options, undefined, renderingVersion).markdown], base, options.dependencyUpdates !== false)
       : undefined;
     if (overrides.size) {
       const requested = new Set(planned.map(({ heading }) => normalizeReleaseHeadingKey(heading)));
@@ -4825,11 +4833,6 @@ function toonItemRef(item: PmItem, id: string, itemUrlBase: string, options: Gen
   const typeDir = resolveItemFolder(item, options.itemTypeFolders);
   const url = `${base}/${typeDir.split("/").map(encodeItemPathSegment).join("/")}/${encodeItemPathSegment(id)}.toon`;
   return ` ([${escapeMarkdown(id)}](${url}))`;
-}
-
-/** Encode a URL path segment, including parentheses that delimit Markdown links. */
-function encodeItemPathSegment(segment: string): string {
-  return encodeURIComponent(normalizeUnicodeText(segment)).replace(/[()]/g, (parenthesis) => parenthesis === "(" ? "%28" : "%29");
 }
 
 /** Public GitHub issue/PR link from the item's provenance tag, or `undefined`.

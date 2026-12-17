@@ -546,11 +546,11 @@ to `restoredEntryCount` in JSON and TOON receipts.
 
 If an insertion would add a second entry for the same linked item or GitHub
 issue or PR, the restore fails with `PUBLISHED_SECTION_RELOCATION_CONFLICT`
-and names the item. This also applies when the linked item has moved to
-another subsection. A regeneration can keep a pair of existing entries
-when the committed base already contains both with the same text and
-subsection placement. Entries without an identifiable link still match by
-bullet text and original subsection.
+and names the item. The check considers other subsections, incoming
+relocations, and the dependency notes selected for publication. Regeneration
+can keep a pair of existing entries when the committed base already contains
+both with the same text and subsection placement. Entries without an
+identifiable link still match by bullet text and original subsection.
 
 The Markdown parser checks eligibility before planning an additive restore.
 The changelog inputs and the source tag's selected section must be free of

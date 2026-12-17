@@ -2439,6 +2439,8 @@ test("#562 adds only missing occurrences and copies their escape spelling byte f
   const restored = restorePublishedEntries(OLDEST_RELEASE, current, source);
   assert.deepEqual(restored.missing.map(entry => entry.markdown), [String.raw`- Keep (same)\!`]);
   assert.equal(restored.markdown, current + "\n" + String.raw`- Keep (same)\!` + "\n\n");
+  assert.deepEqual(restorePublishedEntries(OLDEST_RELEASE, restored.markdown, source),
+    { markdown: restored.markdown, missing: [] });
 });
 
 test("#562 an additive source without bullets leaves current bytes and a zero receipt", async t => {
@@ -2515,6 +2517,49 @@ test("#562 refuses duplicate candidates and scopes GitHub identities to the repo
   assert.throws(() => restorePublishedEntries(OLDEST_RELEASE, header + encoded, header + original), {
     code: "PUBLISHED_SECTION_RELOCATION_CONFLICT", message: /pm-é.*second entry/u,
   });
+});
+
+test("#562 recognizes parentheses encoded by the item-link renderer", () => {
+  const section = OLDEST_HEADING + "\n\n";
+  const reference = " ([item(qa)](/tasks/item%28qa%29.toon))\n";
+  assert.throws(() => restorePublishedEntries(OLDEST_RELEASE, section + "- New" + reference, section + "- Old" + reference), {
+    code: "PUBLISHED_SECTION_RELOCATION_CONFLICT", message: /item\(qa\).*second entry/u,
+  });
+});
+
+test("#562 refuses duplicates created by an additive entry and an incoming relocation", async t => {
+  const f = await threeReleases(t);
+  const older = presetsBullet("Older wording", "pm-70um", "issues");
+  const relocated = presetsBullet("Relocated wording", "pm-70um", "issues").trimEnd();
+  writeFileSync(f.output, TITLE + SECOND + older + "\n" + FIRST);
+  f.commit("2026-11-18T12:00:00Z", true);
+  f.git("tag", "--no-sign", SOURCE_TAG);
+  const current = TITLE + THIRD + "\n" + SECOND + "\n" + FIRST + relocated + "\n";
+  cutNewest(f, current);
+  const options = await afterCutOptions(f);
+  declareSources(f.cwd, {
+    [OLDEST_RELEASE]: { tag: OWN_HEADING_TAG, relocateDisplacedEntries: { [relocated]: SOURCE_TAG } },
+    [PRIOR_RELEASE]: ADDITIVE_SOURCE,
+  });
+  assert.throws(() => writeChangelog(options), {
+    code: "PUBLISHED_SECTION_RELOCATION_CONFLICT", message: /pm-70um.*second entry/u,
+  });
+  assert.equal(readFileSync(f.output, "utf8"), current);
+});
+
+test("#562 excluded dependency notes do not cause duplicate refusals", async t => {
+  const dependencies = "### Dependencies\n\n";
+  const source = dependencies + "- Earlier ([#42](https://github.com/example/project/pull/42))\n";
+  const latest = OLDEST_HEADING + "\n\n" + dependencies + "- Later ([#42](https://github.com/example/project/pull/42))\n";
+  const f = await additiveHistory(t, source, latest);
+  declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
+  const result = writeChangelog({ ...f.options, dependencyUpdates: false });
+  assert.doesNotMatch(result.markdown, /### Dependencies|Earlier|Later/u);
+  assert.equal(result.publishedSectionOverrides?.[0]?.restoredEntryCount, 1);
+  assert.throws(() => writeChangelog({ ...f.options, dependencyUpdates: true }), {
+    code: "PUBLISHED_SECTION_RELOCATION_CONFLICT", message: /example\/project#42.*second entry/u,
+  });
+  assert.equal(readFileSync(f.output, "utf8"), result.markdown);
 });
 
 test("#538 restores missing bullets in source order while retaining every current entry and byte of the heading", async t => {

@@ -2,7 +2,7 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFootnoteFromMarkdown } from "mdast-util-gfm-footnote";
 import { gfmFootnote } from "micromark-extension-gfm-footnote";
 import { normalizeLineEndings } from "./line-endings.js";
-import { normalizeUnicodeText } from "./output-unicode.js";
+import { encodeItemPathSegment } from "./item-links.js";
 /** A relocation must resolve to a published destination and keep the original entry intact. */
 export class PublishedSectionRelocationError extends Error {
     /** Where callers can review and correct the relocation map. */
@@ -95,7 +95,7 @@ export function additiveEntryItemIds(entry) {
             continue;
         const label = node.children[0].value;
         const filename = node.url.split(/[?#]/u, 1)[0].split("/").at(-1);
-        if (filename === label + ".toon" || filename === encodeURIComponent(normalizeUnicodeText(label)) + ".toon")
+        if (filename === label + ".toon" || filename === encodeItemPathSegment(label) + ".toon")
             tracker.add(label);
         const issue = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/(?:pull|issues)\/([1-9]\d*)\/?$/iu.exec(node.url);
         if (issue && label === `#${issue[2]}`)

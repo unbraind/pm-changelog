@@ -3,7 +3,7 @@ import { gfmFootnoteFromMarkdown } from "mdast-util-gfm-footnote";
 import { gfmFootnote } from "micromark-extension-gfm-footnote";
 import type { ListItem, RootContent } from "mdast";
 import { normalizeLineEndings } from "./line-endings.ts";
-import { normalizeUnicodeText } from "./output-unicode.ts";
+import { encodeItemPathSegment } from "./item-links.ts";
 
 type Definition = Extract<RootContent, { type: "definition" | "footnoteDefinition" }>;
 
@@ -110,7 +110,7 @@ export function additiveEntryItemIds(entry: RelocationEntry): ReadonlySet<string
     if (node.type !== "link" || node.children.length !== 1 || node.children[0]?.type !== "text") continue;
     const label = node.children[0].value;
     const filename = node.url.split(/[?#]/u, 1)[0]!.split("/").at(-1);
-    if (filename === label + ".toon" || filename === encodeURIComponent(normalizeUnicodeText(label)) + ".toon") tracker.add(label);
+    if (filename === label + ".toon" || filename === encodeItemPathSegment(label) + ".toon") tracker.add(label);
     const issue = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/(?:pull|issues)\/([1-9]\d*)\/?$/iu.exec(node.url);
     if (issue && label === `#${issue[2]}`) github.add(`${issue[1]!.toLowerCase()}#${issue[2]}`);
   }

@@ -16,7 +16,7 @@ import { isDeepStrictEqual } from "node:util";
 import { inspectCompleteListResult, resolveCompletionTimestamp } from "@unbrained/pm-cli/sdk";
 import { certifyCompleteListResult } from "@unbrained/pm-cli/sdk/runtime";
 import { isNonChangeClosure, needsNeutralClosure, countNonChangeClosures, isDoneStatus, normalizeChangelogStatus, defaultDoneStatuses } from "./closure-policy.js";
-import { builtinItemFolder, resolveItemFolder } from "./item-links.js";
+import { builtinItemFolder, encodeItemPathSegment, resolveItemFolder } from "./item-links.js";
 import { assertNoChangelogOmissions, assertOmissionCheckApplicable } from "./omission-check.js";
 /** Rendering contract revision. Bump on every output-affecting change and retain
  * the preceding rules in this shared pipeline for exact check diagnostics. */
@@ -1415,7 +1415,7 @@ function samePublishedCopy(latest, selected) {
  *   section whose entries moved.
  * Later copies are read through their tag refs, and each listing and file is
  * read once. */
-function newestTaggedBlocks(gitCwd, tags, keys, read, usable, overrides, receipts, relocations, additiveEntries, publication, base) {
+function newestTaggedBlocks(gitCwd, tags, keys, read, usable, overrides, receipts, relocations, additiveEntries, publication, base, dependencyUpdates) {
     const documents = new Map();
     const document = (ref) => {
         if (!documents.has(ref))
@@ -1525,7 +1525,7 @@ function newestTaggedBlocks(gitCwd, tags, keys, read, usable, overrides, receipt
         ]);
         for (const { receipt, current, source, plan } of additive) {
             const { version } = receipt;
-            const { markdown, missing } = applyAdditiveRestore(version, current.markdown, plan, base.get(version)?.markdown);
+            const { markdown, missing } = applyAdditiveRestore(version, current.markdown, plan);
             receipt.restoredEntryCount = missing.length;
             receipt.redundant = missing.length === 0;
             if (missing.length) {
@@ -1587,6 +1587,13 @@ function newestTaggedBlocks(gitCwd, tags, keys, read, usable, overrides, receipt
         const block = selected.get(key);
         const markdown = appendPublishedCorrections(block.markdown, entries);
         selected.set(key, withPublishedMarkdown(block, markdown, evidence));
+    }
+    for (const { receipt: { version }, plan: { missing } } of additive) {
+        if (!missing.length)
+            continue;
+        const { markdown } = selected.get(version);
+        const visible = dependencyUpdates ? markdown : withoutPublishedDependencyNotes(markdown);
+        assertNoNewAdditiveDuplicates(version, visible, missing, base.get(version)?.markdown ?? "");
     }
     return selected;
 }
@@ -1733,24 +1740,28 @@ function additiveRestoreEntries(current, source) {
 }
 /** Add source occurrences in subsection order while keeping every byte of the current block. */
 export function restorePublishedEntries(version, current, source) {
-    return applyAdditiveRestore(version, current, additiveRestoreEntries(current, source));
+    const plan = additiveRestoreEntries(current, source);
+    const restored = applyAdditiveRestore(version, current, plan);
+    if (plan.missing.length)
+        assertNoNewAdditiveDuplicates(version, restored.markdown, plan.missing, "");
+    return restored;
 }
 /** Refuse new linked-item duplicates while allowing exact occurrences already inherited from the base. */
-function assertNoNewAdditiveDuplicates(version, current, missing, inherited) {
+function assertNoNewAdditiveDuplicates(version, markdown, missing, inherited) {
     const byItem = new Map();
-    for (const entry of [...current, ...missing]) {
+    for (const entry of subsectionEntries(markdown)) {
         for (const id of additiveEntryItemIds(entry)) {
             const entries = byItem.get(id) ?? [];
             entries.push(entry);
             byItem.set(id, entries);
         }
     }
-    const candidates = new Set(missing);
+    const candidates = new Set(missing.map(subsectionFingerprint));
     /** Verify inherited occurrences without certifying a changed spelling or placement. */
     const exact = (entry) => JSON.stringify([entry.path, relocationFingerprint(entry)]);
     let baseEntries;
     for (const [id, entries] of byItem) {
-        if (entries.length < 2 || !entries.some(entry => candidates.has(entry)))
+        if (entries.length < 2 || !entries.some(entry => candidates.has(subsectionFingerprint(entry))))
             continue;
         baseEntries ??= subsectionEntries(inherited);
         if (missingPublishedEntries(entries, baseEntries, exact).length) {
@@ -1759,10 +1770,9 @@ function assertNoNewAdditiveDuplicates(version, current, missing, inherited) {
     }
 }
 /** Apply the checked plan using original source slices. */
-function applyAdditiveRestore(version, current, { currentGroups, sourceGroups, currentEntries, sourceEntries, missing }, inherited = "") {
+function applyAdditiveRestore(version, current, { currentGroups, sourceGroups, currentEntries, sourceEntries, missing }) {
     if (!missing.length)
         return { markdown: current, missing };
-    assertNoNewAdditiveDuplicates(version, currentEntries, missing, inherited);
     const existing = new Map(currentGroups.map(group => [JSON.stringify(group.path), group]));
     const sourceByPath = new Map(sourceGroups.map(group => [JSON.stringify(group.path), group.heading]));
     const created = new Map();
@@ -1972,7 +1982,7 @@ function planTaggedReleases(sections, options, renderingVersion, checking, overr
         // recover it from the inherited file.
         const base = new Map(committed(committedChangelogBase(options.gitCwd)).map(block => [block.key, block]));
         const newest = releasedSections === "newest-tag"
-            ? newestTaggedBlocks(options.gitCwd, candidates, planned.map(({ heading }) => normalizeReleaseHeadingKey(heading)), revision => firstBlockByKey(committed(revision, true)), block => (block.key === oldestKey && terminal.has(block)) || composable(block), overrides, receipts, relocations, additiveEntries, () => [existing, generated ?? renderTrackerChangelog(options, undefined, renderingVersion).markdown], base)
+            ? newestTaggedBlocks(options.gitCwd, candidates, planned.map(({ heading }) => normalizeReleaseHeadingKey(heading)), revision => firstBlockByKey(committed(revision, true)), block => (block.key === oldestKey && terminal.has(block)) || composable(block), overrides, receipts, relocations, additiveEntries, () => [existing, generated ?? renderTrackerChangelog(options, undefined, renderingVersion).markdown], base, options.dependencyUpdates !== false)
             : undefined;
         if (overrides.size) {
             const requested = new Set(planned.map(({ heading }) => normalizeReleaseHeadingKey(heading)));
@@ -4533,10 +4543,6 @@ function toonItemRef(item, id, itemUrlBase, options) {
     const typeDir = resolveItemFolder(item, options.itemTypeFolders);
     const url = `${base}/${typeDir.split("/").map(encodeItemPathSegment).join("/")}/${encodeItemPathSegment(id)}.toon`;
     return ` ([${escapeMarkdown(id)}](${url}))`;
-}
-/** Encode a URL path segment, including parentheses that delimit Markdown links. */
-function encodeItemPathSegment(segment) {
-    return encodeURIComponent(normalizeUnicodeText(segment)).replace(/[()]/g, (parenthesis) => parenthesis === "(" ? "%28" : "%29");
 }
 /** Public GitHub issue/PR link from the item's provenance tag, or `undefined`.
  * `/issues/N` resolves to the PR view too, so one form covers issues and PRs. */
