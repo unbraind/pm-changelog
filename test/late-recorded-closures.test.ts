@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { commitImportedItem, getHistoryPath, readHistorySnapshot, PmClient, readSettings, runInit, runRestore, runUpdate } from "@unbrained/pm-cli/sdk";
 import { ChangelogOmissionError, createReleaseMilestone, DirectoryReleaseMilestoneStore, readTrackerReleaseSnapshot, resolveGitReleaseHistory, resolveReleaseTagWindows } from "../src/index.ts";
 import { createChangelog, publishedChangelogItems, sourceReleaseSections, writeChangelog } from "../src/generator.ts";
@@ -30,6 +30,18 @@ function commitAt(cwd: string, timestamp: string): void {
     "-c", "commit.gpgsign=false", "commit", "-m", "Record fixture release"], {
     cwd, env: childEnvironment({ ...fixtureEnvironment(), GIT_AUTHOR_DATE: timestamp, GIT_COMMITTER_DATE: timestamp }), stdio: "pipe",
   });
+}
+
+/**
+ * Starts a late-close fixture: a Git repository on main, a tracker, and the clock frozen at the old close.
+ * @param t - The test context whose Date mock is enabled.
+ * @param cwd - The fixture repository.
+ * @param pmRoot - The tracker root inside the fixture repository.
+ */
+async function startLateFixture(t: TestContext, cwd: string, pmRoot: string): Promise<void> {
+  initGitFixture(cwd, ["-b", "main"]);
+  await initTrackerFixture("late", pmRoot);
+  t.mock.timers.enable({ apis: ["Date"], now: new Date(oldClose) });
 }
 
 /** Store a real pm import, including its creation or completed transition event. */
@@ -587,9 +599,7 @@ for (const scenario of ["split completion clocks", "copied first close"] as cons
     const id = "late-cut";
     const release = copied ? releaseTwo + original : original;
     const version = "2021.12.6";
-    initGitFixture(cwd, ["-b", "main"]);
-    await initTrackerFixture("late", pmRoot);
-    t.mock.timers.enable({ apis: ["Date"], now: new Date(oldClose) });
+    await startLateFixture(t, cwd, pmRoot);
     await importItem(pmRoot, id, "New close", copied, "v2021.12.2");
     writeFileSync(output, prefix + original);
     git("add", ".agents/pm", "CHANGELOG.md");
@@ -735,9 +745,7 @@ test("release preparation preserves a reclosed entry in an untagged section afte
   const client = new PmClient({ pmRoot, author: "fixture", noExtensions: true });
   const closeAt = "2021-12-01T10:06:00Z";
   const redactedAt = "2021-12-03T10:00:00Z";
-  initGitFixture(cwd, ["-b", "main"]);
-  await initTrackerFixture("late", pmRoot);
-  t.mock.timers.enable({ apis: ["Date"], now: new Date(oldClose) });
+  await startLateFixture(t, cwd, pmRoot);
   await importItem(pmRoot, id, "Published close", true);
   await runUpdate(id, { status: "open", description: "synthetic history marker" }, { path: pmRoot, author: "fixture" });
   t.mock.timers.setTime(Date.parse(closeAt));
