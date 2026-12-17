@@ -1,10 +1,10 @@
 import { withTeardown } from "./teardown.ts";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
-import { getHistoryPath, parseItemDocument, readHistorySnapshot, readSettingsWithMetadata, SETTINGS_DEFAULTS } from "@unbrained/pm-cli/sdk";
+import { getHistoryPath, parseItemDocument, readHistorySnapshot, readSettingsWithMetadata, SETTINGS_DEFAULTS, type HistoryEntry } from "@unbrained/pm-cli/sdk";
 
 import { defaultDoneStatuses, isDoneStatus, normalizeChangelogStatus } from "./closure-policy.ts";
 import { publishedChangelogItems, sourceReleaseSections } from "./generator.ts";
@@ -22,23 +22,29 @@ export async function resolveLateRecordedClosures(options: GenerateChangelogOpti
   const prior = options.dependencySinceRef && windows.find(window => window.releaseTag === options.dependencySinceRef);
   const priorTag = Date.parse((prior && prior.until) || "");
   const { items: published, newestDate } = publishedChangelogItems(options, windows);
-  const bounds = windows.map(window => Date.parse(window.until ?? ""))
-    .filter(bound => Number.isFinite(bound) && (!Number.isFinite(priorTag) || bound <= priorTag))
-    .sort((left, right) => left - right);
-  if (!bounds.length) bounds.push(Date.parse(options.since ?? newestDate ?? ""));
+  const boundaries = windows.filter(window => !window.pending)
+    .map(window => ({ time: Date.parse(window.until ?? ""), window }))
+    .filter(({ time }) => Number.isFinite(time) && (!Number.isFinite(priorTag) || time <= priorTag))
+    .sort((left, right) => left.time - right.time);
+  const fallback = Date.parse(options.since ?? newestDate ?? "");
   const recorded = new Map<PmItem, string>();
+  const reopenedItems = new Set<PmItem>();
   const doneStatuses = new Set(defaultDoneStatuses(options));
   for (const item of options.items) {
-    if (!item.id || !item.closed_at || !isDoneStatus(item, options)) continue;
-    const external = Date.parse(item.closed_at);
-    const boundary = bounds.find(bound => external <= bound);
-    if (boundary === undefined) continue;
+    if (!item.id || !isDoneStatus(item, options)) continue;
+    const completion = Date.parse(item.completed_at ?? item.closed_at ?? "");
+    const external = Date.parse(item.closed_at ?? "");
+    const boundary = boundaries.find(({ time }) => completion <= time);
+    const clockBoundary = boundaries.find(({ time }) => external <= time);
+    const cutoff = clockBoundary?.time ?? (boundaries.length === 0 && external <= fallback ? fallback : Infinity);
+    if (!boundary && !Number.isFinite(cutoff)) continue;
     const membership = options.releaseMembership?.get(item.id);
     if (membership && options.releaseWindows?.some(window => window.heading === membership && window.trackerMilestone)) continue;
-    const { entries } = await readHistorySnapshot(getHistoryPath(pmRoot, item.id), item.id);
+    const historyPath = getHistoryPath(pmRoot, item.id);
+    const { entries } = await readHistorySnapshot(historyPath, item.id);
     let done = false;
     let reopened = false;
-    let timestamp: string | undefined;
+    let transition: HistoryEntry | undefined;
     for (const entry of entries) {
       for (const patch of entry.patch) {
         if (patch.path !== "/metadata/status") continue;
@@ -46,21 +52,52 @@ export async function resolveLateRecordedClosures(options: GenerateChangelogOpti
         // Restoring a saved closed state replays an earlier occurrence. It is
         // not a newly recorded close, even after an intervening reopen.
         if (nextDone && !done && entry.op !== "restore") {
-          reopened ||= timestamp !== undefined;
-          timestamp = entry.ts;
+          reopened ||= transition !== undefined;
+          transition = entry;
         }
         done = nextDone;
       }
     }
-    if (!done || !timestamp) continue;
-    const closeTime = Date.parse(timestamp);
+    if (!done || !transition) continue;
     const publishedAt = published.get(item);
-    // A first close can already be represented by a published delivery. A
-    // subsequent close is new only if the release could not have contained it.
-    if (publishedAt !== undefined && (!reopened || closeTime <= publishedAt)) continue;
-    if (closeTime > boundary) recorded.set(item, timestamp);
+    if (publishedAt !== undefined && !reopened) continue;
+    const closeTime = Date.parse(transition.ts);
+    const tag = boundary?.window.releaseTag;
+    // Keep the existing closure-clock rule for deliberately backfilled records
+    // whose completed_at and closed_at fall in different release windows.
+    const timestamp = closeTime > cutoff ? transition.ts
+      : tag && !boundary.window.trackerMilestone && closeTime <= boundary.time
+        ? firstParentCloseTime(pmRoot, historyPath, tag, transition, boundary.time)
+        : undefined;
+    if (timestamp === undefined || Date.parse(timestamp) <= (publishedAt ?? -Infinity)) continue;
+    recorded.set(item, timestamp);
+    if (reopened) reopenedItems.add(item);
+  }
+  if (recorded.size && options.gitCwd && windows.some(window => window.releaseTag && !window.pending && !window.trackerMilestone)) {
+    const tagged = publishedChangelogItems({ ...options, items: [...recorded.keys()] }, windows, true).items;
+    for (const [item, cutoff] of tagged) {
+      if (!reopenedItems.has(item) || Date.parse(recorded.get(item)!) <= cutoff) recorded.delete(item);
+    }
   }
   return recorded;
+}
+
+/** Find when the close event entered the release branch. The event's clock can
+ * precede the tag when its branch was merged after the release. Search for the
+ * event's record hash or its legacy resulting state hash to identify that
+ * transition among later metadata edits. */
+function firstParentCloseTime(pmRoot: string, historyPath: string, tag: string, event: HistoryEntry, cutoff: number): string | undefined {
+  const identity = event.record_hash !== undefined
+    ? `"record_hash"[[:space:]]*:[[:space:]]*"${event.record_hash}"`
+    : `"after_hash"[[:space:]]*:[[:space:]]*"${event.after_hash}"`;
+  const landed = spawnSync("git", ["log", "--first-parent", "--ancestry-path", "--reverse", "--format=%ct",
+    "--no-ext-diff", "--no-textconv", `-G${identity}`, `${tag}..HEAD`, "--", relative(pmRoot, historyPath)], {
+    cwd: pmRoot, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
+  });
+  if (landed.status !== 0) return undefined;
+  const [firstCommit] = landed.stdout.trim().split("\n", 1);
+  if (!firstCommit) return undefined;
+  return new Date(Math.max(Number(firstCommit) * 1000, cutoff + 1000)).toISOString();
 }
 
 /** Immutable Git blob identity and the SDK parser format selected by its path. */
@@ -94,17 +131,24 @@ export async function resolveGitReleaseMembership(
 export interface GitReleaseHistory {
   items: PmItem[];
   releaseMembership: ReadonlyMap<string, string | null>;
+  /** Verified close times for completed items that missed their published window. */
+  lateRecordedClosures?: ReadonlyMap<PmItem, string>;
 }
 
 /** Preserve earlier shipped completions when a canonical item is reopened.
  * Historical copies carry their containing release tag, so ordinary pure
  * generation applies the same status, exclusion, grouping and visibility rules.
- * Current explicit release declarations remain authoritative. */
+ * A supplied changelog path lets SDK callers use the same late-close and
+ * publication evidence as the commands. */
 export async function resolveGitReleaseHistory(
   options: GenerateChangelogOptions,
   pmRoot: string,
 ): Promise<GitReleaseHistory> {
-  return resolveGitReleaseEvidence(options, pmRoot, true);
+  const lateRecordedClosures = options.lateRecordedClosures ?? (options.changelogPath
+    ? await resolveLateRecordedClosures({ ...options, gitCwd: options.gitCwd ?? pmRoot }, pmRoot)
+    : undefined);
+  const evidence = await resolveGitReleaseEvidence({ ...options, lateRecordedClosures }, pmRoot, true);
+  return lateRecordedClosures?.size ? { ...evidence, lateRecordedClosures } : evidence;
 }
 
 /** Read tag evidence once for placement and optional prior occurrences. */

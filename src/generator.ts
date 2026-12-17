@@ -3085,6 +3085,7 @@ function changelogBlocks(markdown: string, version: RenderingVersion, preamblePr
  * bullets. Tag or milestone cutoffs take precedence over a display date. */
 export function publishedChangelogItems(options: GenerateChangelogOptions,
   windows: readonly ChangelogReleaseWindow[] = options.releaseWindows ?? [],
+  verifyTagged = false,
 ): { items: ReadonlyMap<PmItem, number>; newestDate: string | undefined } {
   const items = new Map<PmItem, number>();
   const path = options.changelogPath && resolve(options.gitCwd ?? process.cwd(), options.changelogPath);
@@ -3103,6 +3104,14 @@ export function publishedChangelogItems(options: GenerateChangelogOptions,
     markdown, RENDERING_VERSION, configuredTitleEnd(markdown, options.title, RENDERING_VERSION), keys,
   )).filter(block => block.key && block.key !== pendingKey
     && (keys.has(block.key) || /^\d+(?:\.\d+)+(?:[-+][\w.+-]+)?$/u.test(block.key)));
+  if (verifyTagged) {
+    // Use the writer's selection, including corrected and restored sections.
+    // Preview limits do not narrow the evidence that an item already shipped.
+    const history = { ...options, releaseWindows: releases, limit: undefined, sinceVersion: undefined };
+    const plan = planTaggedReleases(releases.map(({ heading }) => ({ heading, items: [] })),
+      history, RENDERING_VERSION, false);
+    released.push(...plan.published.values());
+  }
   const dates: string[] = [];
   const references = new Map<string, number>();
   for (const block of released) {

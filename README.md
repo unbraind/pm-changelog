@@ -419,13 +419,12 @@ pm update <id> --release 2026.6.1        # the release the fix actually shipped 
 npx pm-changelog --stdout --release-version 2026.7.24 --respect-item-release
 ```
 
-With `--respect-item-release`, an item that declares a `release` (top-level field or
-`metadata.release`) is **pinned** to it: kept when it matches the generated version regardless of
-timestamps, dropped otherwise (including from an unversioned `Unreleased` window — it already
-shipped). Items without a declared release keep the plain time-window behavior, so output is
-unchanged for workspaces that never set the field. `--all-release-tags` already honors the field and
-is unaffected; the flag makes the single-window path (`--since-previous-tag --until-release-tag`,
-`changelog:check`, release notes) agree with it. `--explain` reports what attribution dropped.
+With `--respect-item-release`, single-window release notes honor an item's declared
+`release`, including `metadata.release`. `--all-release-tags` honors the same field
+by default. The generator uses completion time for undeclared items. A close that reached the release branch after its nominal tag
+appears in Unreleased and then in the next prepared release if it is absent
+from published notes. Published sections retain their entries. See the
+[release attribution options](docs/usage.md#late-recorded-closures).
 
 #### Inferred-attribution report
 

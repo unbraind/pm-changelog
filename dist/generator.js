@@ -2820,7 +2820,7 @@ function changelogBlocks(markdown, version, preamblePrefix = 0, knownKeys = new 
 }
 /** Find the latest released occurrence of each item mentioned in release
  * bullets. Tag or milestone cutoffs take precedence over a display date. */
-export function publishedChangelogItems(options, windows = options.releaseWindows ?? []) {
+export function publishedChangelogItems(options, windows = options.releaseWindows ?? [], verifyTagged = false) {
     const items = new Map();
     const path = options.changelogPath && resolve(options.gitCwd ?? process.cwd(), options.changelogPath);
     if (!path)
@@ -2837,6 +2837,13 @@ export function publishedChangelogItems(options, windows = options.releaseWindow
     const keys = new Set(cutoffs.keys());
     const released = [...sources].flatMap(markdown => changelogBlocks(markdown, RENDERING_VERSION, configuredTitleEnd(markdown, options.title, RENDERING_VERSION), keys)).filter(block => block.key && block.key !== pendingKey
         && (keys.has(block.key) || /^\d+(?:\.\d+)+(?:[-+][\w.+-]+)?$/u.test(block.key)));
+    if (verifyTagged) {
+        // Use the writer's selection, including corrected and restored sections.
+        // Preview limits do not narrow the evidence that an item already shipped.
+        const history = { ...options, releaseWindows: releases, limit: undefined, sinceVersion: undefined };
+        const plan = planTaggedReleases(releases.map(({ heading }) => ({ heading, items: [] })), history, RENDERING_VERSION, false);
+        released.push(...plan.published.values());
+    }
     const dates = [];
     const references = new Map();
     for (const block of released) {

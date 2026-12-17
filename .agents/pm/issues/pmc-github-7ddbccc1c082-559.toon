@@ -1,0 +1,42 @@
+id: pmc-github-7ddbccc1c082-559
+title: Release cut drops Unreleased entries whose completed_at precedes the previous release tag
+description: "GH issue #559: https://github.com/unbraind/pm-changelog/issues/559 · author @unbraind · created 2026-12-17T07:24:59Z · updated 2026-12-17T07:25:22Z"
+type: Issue
+pm_format_version: 4
+status: open
+priority: 2
+tags[2]: "gh:unbraind/pm-changelog#559","github_author:unbraind"
+created_at: "2026-12-17T07:24:59Z"
+updated_at: "2026-12-17T08:05:19.123Z"
+author: pm-github
+deferred_fields[3]{field,reason}:
+  acceptance_criteria,Imported from GitHub issue #559. Required fields can be filled after triage.
+  deadline,Imported from GitHub issue #559. Required fields can be filled after triage.
+  estimated_minutes,Imported from GitHub issue #559. Required fields can be filled after triage.
+comments[6]{created_at,author,text}:
+  "2026-12-17T07:28:50.147Z",codex-agent,Started source tracing and isolated packed-baseline reproductions for Gantt and HTTP. The dated release cut and Unreleased preview must agree while preserving published blocks byte for byte.
+  "2026-12-17T07:31:45.744Z",codex-agent,"Packed main build b54d2c2 reproduced both drops. Gantt main e81ddba generated an empty 2026.12.17 section, and HTTP pre-release f8cf86e generated the section without issue 99. Their source changelogs list the fixes under Unreleased. The v2026.12.16 tags contain open tracker records; the close event timestamps precede the tags even though the closeout merges 6920649 and 137cf88 brought those events into first-parent history later. The existing history-clock test then leaves the explicit release pin in the frozen 2026.12.16 section."
+  "2026-12-17T07:37:25.099Z",codex-agent,"Verified both consumer cuts with packed code through npm and Bun. The recovered release sections contain the omitted tracker entries, and all prior release bytes match the baseline. The package and Presets control outputs also match byte for byte. Rollout and consumer recovery are tracked in issue #560."
+  "2026-12-17T07:48:40.905Z",codex-agent,"Behavioral revert proofs in disposable copies: reverting the release-membership resolver failed the Unreleased assertion for the merged-after-tag item. Removing only tag-selected publication evidence failed the duplicate assertion, with two occurrences instead of one. The corrected fixture verifies release preparation, strict check, and identical published bytes plus SDK, CLI JSON, and hosted JSON and TOON. Presets and this package are byte-identical on control renders."
+  "2026-12-17T07:52:07.059Z",codex-agent,Reverting only the SDK resolver integration failed the API evidence assertion with zero eligible items instead of the merged-after-tag item. Both packed consumer file checks passed with the restored entry; 102 prior Gantt sections and 13 prior HTTP sections matched exactly. Control output SHA-256 values are 68ff3b659c0c98bf8b602bd4cce575b9426ee399dfbdb5f2ccfe8d747d67a556 for the package and 9b7ed06dcaa53d3b18000e26ce512b680a20c1b26280532db904e29749ac9155 for Presets.
+  "2026-12-17T08:05:08.503Z",codex-agent,"Local typechecking, lint, docstrings, duplication, package privacy scan, linked regression and consumer changelog checks passed. The pinned PM linked run reported 8 passed and zero skipped. The focused run on the final fixture also covered legacy history, a close already in its tag, and a tag cutoff preceding the first-parent landing. Local coverage and full release gates are reserved for exact-head CI."
+files[3]{path,scope}:
+  src/generator.ts,project
+  src/release-membership.ts,project
+  test/late-recorded-closures.test.ts,project
+tests[1]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref},updated_by,updated_at}:
+  node --test --test-concurrency=2 test/late-recorded-closures.test.ts,project,600,codex-agent,"2026-12-17T07:36:35.090Z",local_mutation,fix/late-recorded-entries-1217,codex-agent,"2026-12-17T07:46:48.569Z"
+docs[2]{path,scope}:
+  docs/usage.md,project
+  README.md,project
+github_close_reason: ""
+github_closed_at: ""
+github_created_at: "2026-12-17T07:24:59Z"
+github_link_only: false
+github_number: 559
+github_release: ""
+github_state: open
+github_state_reason: unspecified
+github_updated_at: "2026-12-17T07:25:22Z"
+github_url: "https://github.com/unbraind/pm-changelog/issues/559"
+body: "## What happens\n\nAn entry listed under `## Unreleased` disappears when the next release section is cut. It is in neither the new section nor any published section, so it vanishes from the changelog.\n\nThis happens when the item's `completed_at` is earlier than the previous release tag, but its closure record reached main after that tag. That is the normal order when a fix merges, the daily release prepares, and the closure PR merges later. The generator then assigns the entry to the already-published window, which is rendered from its tag and frozen, so the entry is dropped.\n\n## Two cases from 2026-12-17\n\n- **pm-gantt-chart#320** (Release v2026.12.17, open). Item `pm-gantt-chart-github-072477cd0a70-313` was completed at 2026-12-16T05:58:18Z (delivered by #316). The v2026.12.16 release commit is 06:45:38Z. The closure PR #317 merged after the tag. On main the entry is under Unreleased → Fixed. The candidate renders `## 2026.12.17` as `No changes.` and removes the entry.\n- **pm-http#110** (Release v2026.12.17, already merged and published 06:34Z). Item `pm-http-github-3c83aae34e57-99` was listed under Unreleased → Fixed on main. The published 2026.12.17 section keeps the other Fixed entry and drops this one.\n\nThe `published_loss` check cannot see this: the entry was never in an npm artifact.\n\n## Expected\n\nAn entry that is listed under Unreleased on main must appear in the next release section, or the release must refuse with a typed error naming the entry. Preview (Unreleased) and the release cut must select the same entries. Placing a late-recorded entry in the next release is correct even if its code shipped earlier, because published sections stay frozen.\n\nRecovery: once fixed, the next releases of pm-gantt-chart and pm-http should list the two dropped entries.\n\n## Acceptance\n\n- A fixture with `completed_at` before the last tag and the closure commit after it: the entry appears in the next release section (both `changelog:full` and the release prepare path), and `changelog:check` agrees.\n- Entries already present in a published section are never duplicated.\n- Configurations without late-recorded entries produce byte-identical output."
