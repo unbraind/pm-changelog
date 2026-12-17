@@ -13,7 +13,7 @@ import { childEnvironment } from "./support/child-environment.ts";
 import { decodeReport, runNodeFixture } from "./support/cli-fixture.ts";
 import { installBuiltExtension } from "./support/installed-extension.ts";
 import { initTrackerFixture } from "./support/tracker-fixture.ts";
-import type { ChangelogDocument, PmItem } from "../src/types.ts";
+import type { ChangelogDocument, ChangelogReleaseWindow, PmItem } from "../src/types.ts";
 
 const oldClose = "2021-12-01T10:00:00Z";
 const firstTag = "2021-12-02T10:00:00Z";
@@ -630,14 +630,16 @@ for (const scenario of ["split completion clocks", "copied first close"] as cons
     assert.match(pending, /## Unreleased\n[\s\S]*New close/u);
 
     /** Re-read tagged attribution whenever the fixture changes its release line. */
-    const recorded = async () => {
+    const recorded = async (extraWindows: ChangelogReleaseWindow[] = []) => {
       const tracker = await readTrackerReleaseSnapshot(pmRoot);
       return resolveLateRecordedClosures({
-        items: [...tracker.items], releaseWindows: resolveReleaseTagWindows({ cwd }), gitCwd: cwd, changelogPath: output,
+        items: [...tracker.items], releaseWindows: [...resolveReleaseTagWindows({ cwd }), ...extraWindows],
+        gitCwd: cwd, changelogPath: output,
       }, pmRoot);
     };
     if (!copied) {
-      assert.deepEqual([...(await recorded()).values()], [new Date(landedAt).toISOString()]);
+      const untagged = { heading: "2021.12.3 - 2021-12-03", until: "2021-12-03T09:00:00Z" };
+      assert.deepEqual([...(await recorded([untagged])).values()], [new Date(landedAt).toISOString()]);
       git("add", "CHANGELOG.md");
       commitAt(cwd, "2021-12-05T10:00:00Z");
       git("update-ref", "refs/remotes/origin/main", "HEAD");

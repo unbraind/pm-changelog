@@ -76,9 +76,14 @@ export async function resolveLateRecordedClosures(options: GenerateChangelogOpti
       && (closeTime <= boundary.time || (!clockBoundary && declared === boundary
         && completion <= boundary.time && external > boundary.time))) {
       const tags = reachableTags ??= listReachableTags(pmRoot);
-      const reachable = tags.has(boundary.window.releaseTag) ? boundary : boundaries.find(
-        ({ window, time }) => boundary.time <= time && tags.has(window.releaseTag ?? ""),
-      );
+      // For split clocks, verify that the event actually missed the latest
+      // reachable cut. A backdated Git commit can already contain the close
+      // even when the tracker clock puts it after every tag.
+      const reachable = closeTime > boundary.time
+        ? boundaries.filter(({ window }) => tags.has(window.releaseTag ?? "")).at(-1)
+        : tags.has(boundary.window.releaseTag) ? boundary : boundaries.find(
+          ({ window, time }) => boundary.time <= time && tags.has(window.releaseTag ?? ""),
+        );
       if (reachable) {
         timestamp = firstParentCloseTime(pmRoot, historyPath, reachable.window.releaseTag!, transition, reachable.time);
       }

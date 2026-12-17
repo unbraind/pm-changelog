@@ -7,19 +7,21 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#566","github_author:unbraind"
 created_at: "2026-12-17T12:21:52Z"
-updated_at: "2026-12-17T14:58:34.916Z"
+updated_at: "2026-12-17T15:10:38.127Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #566. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #566. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #566. Required fields can be filled after triage.
-comments[6]{created_at,author,text}:
+comments[8]{created_at,author,text}:
   "2026-12-17T14:25:25.036Z",codex-agent,"Read the issue and both review threads. Reproducing each with real tracker mutations and first-parent merges before editing the resolver. Will check released bytes, machine output and tag-backed consumer controls."
   "2026-12-17T14:26:29.134Z",codex-agent,"Main 94c3661 reproduced both failures with two real Git/PM fixtures (0 passed, 2 failed): a declared v2021.12.2 close with split clocks was absent from Unreleased; the later tag copied the original bullet and suppressed the second close. Both histories use a first-parent merge."
   "2026-12-17T14:32:56.685Z",codex-agent,"The shared resolver now verifies first-parent landing for a declared release when completion precedes the tag and closure follows it. For reopened items, matching per-bullet publication evidence retains the original tagged clock. File generation and checks refuse an eligible Unreleased item missing from the prepared section, using the current file and HEAD. The tests exercise standalone and hosted release output in Markdown, JSON and TOON."
   "2026-12-17T14:40:50.092Z",codex-agent,"Disposable Node 26 reverts failed independently: restoring the old landing predicate dropped the split-clock close, restoring item-ID-only evidence dropped the reopened close, and removing the release-cut guard lost the typed omission receipt. Rebuilding with the fixes restored both original regression cases (2 passed). The guard now also checks the inherited branch base for an already committed draft."
   "2026-12-17T14:55:15.984Z",codex-agent,"The packed Presets control caught four deliberate historical backfills. Their close clocks already fit a later published window, so the new first-parent lookup applies only when no published boundary covers that clock. The real-Git regression now checks this boundary as well. A separate revert of the inherited-base lookup accepted a committed, dropped draft at exit 0. Treating every identical bullet as its first occurrence also made a proven second publication reappear under Unreleased."
   "2026-12-17T14:58:26.453Z",codex-agent,"Node 26 passed all three linked regression tests, with no skips. The backfill-window revert failed its preserved-attribution assertion. The packed Presets and Jev controls match both packed main and their committed changelogs. The revised release guard also passes the two existing SDK cases that leave work visible in Unreleased. Typecheck, test typecheck, lint, docstrings, zero duplication and the 151-file package privacy scan passed. All 187 original throw-new sites remain, with one new typed omission refusal."
+  "2026-12-17T15:08:35.567Z",codex-agent,"An existing #472 fixture found a split-clock close already in the first-parent history of a later published tag. The new lookup now checks the latest reachable published boundary for that case, preserving corrections already captured in Git even when the tracker clock follows every tag. The independent reverts and the existing published-correction fixture remain the release-membership checks."
+  "2026-12-17T15:10:29.949Z",codex-agent,"Node 26 reran seven focused tests successfully, including the three regressions from the broader run. With the earlier lookup, the existing #472 fixture duplicated a close that Git had already captured at the newest tag. Probing after the newest reachable tag restores that fixture without weakening its expected bytes. The original split-clock fixture still verifies the landing commit and preserves earlier backfills."
 files[4]{path,scope}:
   src/generator.ts,project
   src/omission-check.ts,project
