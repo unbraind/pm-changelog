@@ -55,19 +55,27 @@ export function signalProcessGroup(pid, signal) {
             throw error;
     }
 }
-/** A POSIX group with only zombies left has no process which can still write. */
-export function posixWritersExited(pid, timeout = 100) {
+/** Treat only ESRCH as proof that a POSIX group is gone. */
+function posixGroupGone(pid) {
     try {
         process.kill(-pid, 0);
+        return false;
     }
     catch (error) {
-        if (error.code === "ESRCH")
-            return true;
+        return error.code === "ESRCH";
     }
+}
+/** A missing or zombie-only POSIX group has no process which can still write. */
+export function posixWritersExited(pid, timeout = 100) {
+    if (posixGroupGone(pid))
+        return true;
     const { status, stdout } = spawnSync("ps", ["-ax", "-o", "pgid=", "-o", "stat="], {
         encoding: "utf8", timeout, killSignal: "SIGKILL",
     });
-    return status === 0 && !stdout.split("\n").some(row => {
+    // The group may have disappeared while the snapshot was blocked.
+    if (status !== 0)
+        return posixGroupGone(pid);
+    return !stdout.split("\n").some(row => {
         const [group, state] = row.trim().split(/\s+/);
         return group === String(pid) && !state?.startsWith("Z");
     });
