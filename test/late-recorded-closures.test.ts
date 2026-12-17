@@ -184,7 +184,7 @@ test("a closure merged after the tag follows Unreleased into the prepared releas
   const cwd = gitFixtureDirectory(t, "pm-closures-merge-");
   const pmRoot = join(cwd, ".agents/pm");
   const output = join(cwd, "CHANGELOG.md");
-  const publishedSection = "## 2021.12.2 - 2021-12-02\n\n### Fixed\n\n- Already shipped (late-shipped)\n";
+  const publishedSection = "## 2021.12.2 - 2021-12-02\n\n### Fixed\n\n- Already shipped ([late-shipped][original])\n\n[original]: https://example.invalid/pm/tasks/late-shipped.toon\n";
   const history = "# Changelog\n\n" + publishedSection;
   const version = "2021.12.6";
   const env = fixtureEnvironment();
@@ -239,7 +239,7 @@ test("a closure merged after the tag follows Unreleased into the prepared releas
   const preview = cli(...fullArgs, "--stdout");
   assert.equal(preview.status, 0, preview.stderr);
   assert.match(preview.stdout, /## Unreleased\n[\s\S]*Merged closure \(late-merge\)/u);
-  assert.equal(preview.stdout.match(/late-shipped/gu)?.length, 1, "tag-only publication must prevent a duplicate");
+  assert.equal(preview.stdout.match(/^- Already shipped /gmu)?.length, 1, "tag-only publication must prevent a duplicate");
   assert.ok(preview.stdout.endsWith(publishedSection), "the tag supplies the original release bytes");
   const tracker = await readTrackerReleaseSnapshot(pmRoot);
   const sdkOptions = { items: [...tracker.items], gitCwd: cwd, changelogPath: output, releaseWindows: resolveReleaseTagWindows({ cwd }) };
@@ -385,23 +385,25 @@ test("published references come from released list entries, not drafts or code",
   const cwd = gitFixtureDirectory(t, "pm-published-refs-");
   const output = join(cwd, "CHANGELOG.md");
   writeFileSync(output, [
-    "# Changelog", "", "## Unreleased", "", "- Pending (pending)", "",
+    "# Changelog", "", "[ref-item]: https://example.invalid/pm/tasks/reference.toon", "",
+    "## Unreleased", "", "- Pending (pending)", "",
     "## 2021.12.5 - 2021-12-05", "", "- Prepared (draft)", "",
     "## 2021.12.4 - 2021-12-04", "", "### Changed", "",
     "- Tracker link ([linked](https://example.invalid/pm/tasks/linked.toon))",
     "- Tracker label (labeled)",
+    "- Tracker reference ([link][ref-item])",
     "- GitHub ref ([#4](https://github.com/example/project/issues/4))",
     "- > Nested example (example)", "",
     "```markdown", "- Example (example)", "```", "",
     "## 2021.12.3 - 2021-99-99", "", "- Legacy date (legacy)", "",
     "## 2021.12.2", "", "- Undated release (undated)", "",
   ].join("\n"));
-  const items = [ { title: "No id" }, ...["pending", "draft", "linked", "labeled", "github", "example", "legacy", "undated"].map(id =>
+  const items = [ { title: "No id" }, ...["pending", "draft", "linked", "labeled", "reference", "github", "example", "legacy", "undated"].map(id =>
     ({ id, title: id, tags: id === "github" ? ["gh:example/project#4"] : [] })) ];
   const publication = publishedChangelogItems({ items, changelogPath: output, version: "2021.12.5", pendingRelease: true },
     [{ heading: "2021.12.2", releaseTag: "2021.12.2" }]);
   assert.equal(publication.newestDate, "2021-12-04");
-  assert.deepEqual([...publication.items.keys()].map(item => item.id), ["linked", "labeled", "github", "legacy", "undated"]);
+  assert.deepEqual([...publication.items.keys()].map(item => item.id), ["linked", "labeled", "reference", "github", "legacy", "undated"]);
   assert.deepEqual([...publication.items.values()].slice(-2), [Infinity, Infinity]);
   assert.equal(publishedChangelogItems({ items }).items.size, 0);
 });

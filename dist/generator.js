@@ -1189,7 +1189,8 @@ function omittedClosedItems(markdown, sections, options, releases) {
     }
     if (!selected.size)
         return [];
-    const emitted = emittedItemReferences(markdown, options, releases);
+    const blocks = changelogBlocks(markdown, RENDERING_VERSION, configuredTitleEnd(markdown, options.title, RENDERING_VERSION), new Set(releases.headings.keys())).filter(block => block.key);
+    const emitted = new Set([...emittedItemReferences(markdown, blocks).values()].flatMap(references => [...references]));
     return [...selected].filter(([, { item }]) => !itemReferences(item).some(ref => emitted.has(ref)))
         .map(([id, { reason }]) => `closed_item_omitted: ${JSON.stringify(id)} appears in no section because ${reason}. Check its release assignment.`);
 }
@@ -1201,11 +1202,10 @@ function itemReferences(item) {
         refs.push(`https://github.com/${source.owner}/${source.repo}/issues/${source.number}`);
     return refs;
 }
-/** Read actual release bullets and resolve reference links in document order. */
-function emittedItemReferences(markdown, options, releases) {
-    const sections = changelogBlocks(markdown, RENDERING_VERSION, configuredTitleEnd(markdown, options.title, RENDERING_VERSION), new Set(releases.headings.keys())).filter(block => block.key);
+/** Read actual release bullets and resolve reference links in document order, per section. */
+function emittedItemReferences(markdown, sections) {
     const { blocks, shift } = parseMarkdownBlocks(markdown);
-    const emitted = new Set();
+    const references = new Map();
     let targets;
     let index = 0;
     for (const node of blocks) {
@@ -1217,6 +1217,8 @@ function emittedItemReferences(markdown, options, releases) {
         const section = sections[index];
         if (!section || offset < section.index)
             continue;
+        const emitted = references.get(section.index) ?? new Set();
+        references.set(section.index, emitted);
         for (const entry of node.children) {
             const paragraph = entry.children[0];
             if (paragraph?.type !== "paragraph")
@@ -1245,7 +1247,7 @@ function emittedItemReferences(markdown, options, releases) {
             emitted.add(id ? `toon:${id}` : url);
         }
     }
-    return emitted;
+    return references;
 }
 /** Run a read-only Git listing; a failed one, such as an unknown tag or no Git at all, lists nothing. */
 function gitLines(gitCwd, args) {
@@ -2835,48 +2837,37 @@ export function publishedChangelogItems(options, windows = options.releaseWindow
     const pendingKey = pending && normalizeReleaseHeadingKey(pending);
     const cutoffs = new Map(releases.map(window => [normalizeReleaseHeadingKey(window.heading), Date.parse(window.until ?? "")]));
     const keys = new Set(cutoffs.keys());
-    const released = [...sources].flatMap(markdown => changelogBlocks(markdown, RENDERING_VERSION, configuredTitleEnd(markdown, options.title, RENDERING_VERSION), keys)).filter(block => block.key && block.key !== pendingKey
-        && (keys.has(block.key) || /^\d+(?:\.\d+)+(?:[-+][\w.+-]+)?$/u.test(block.key)));
+    const documents = [...sources].map(markdown => ({
+        markdown,
+        sections: changelogBlocks(markdown, RENDERING_VERSION, configuredTitleEnd(markdown, options.title, RENDERING_VERSION), keys)
+            .filter(block => block.key && block.key !== pendingKey
+            && (keys.has(block.key) || /^\d+(?:\.\d+)+(?:[-+][\w.+-]+)?$/u.test(block.key))),
+    }));
     if (verifyTagged) {
         // Use the writer's selection, including corrected and restored sections.
         // Preview limits do not narrow the evidence that an item already shipped.
         const history = { ...options, releaseWindows: releases, limit: undefined, sinceVersion: undefined };
-        const plan = planTaggedReleases(releases.map(({ heading }) => ({ heading, items: [] })), history, RENDERING_VERSION, false);
-        released.push(...plan.published.values());
+        const plan = planTaggedReleases(releases.map(({ heading }) => ({ heading, items: [] })), history, RENDERING_VERSION, false, undefined, undefined, existing);
+        for (const block of plan.published.values()) {
+            documents.push({ markdown: block.markdown, sections: [{ ...block, index: 0, end: block.markdown.length }] });
+        }
     }
     const dates = [];
     const references = new Map();
-    for (const block of released) {
-        const date = / - (\d{4}-\d{2}-\d{2})$/u.exec(block.heading)?.[1];
-        const endOfDay = Date.parse(`${date ?? ""}T23:59:59.999Z`);
-        if (Number.isFinite(endOfDay))
-            dates.push(date);
-        const bound = cutoffs.get(block.key);
-        // Without a release clock, a date denotes a whole day. An undated
-        // published entry is still evidence, but cannot prove a later occurrence.
-        const committedAt = bound !== undefined && Number.isFinite(bound) ? bound
-            : Number.isFinite(endOfDay) ? endOfDay : Infinity;
-        /** Keep the newest release that cites this reference. */
-        const remember = (reference) => {
-            references.set(reference, Math.max(references.get(reference) ?? -Infinity, committedAt));
-        };
-        for (const node of parseMarkdownBlocks(block.markdown).blocks) {
-            if (node.type !== "list")
-                continue;
-            for (const entry of node.children) {
-                const paragraph = entry.children[0];
-                if (paragraph?.type !== "paragraph")
-                    continue;
-                for (const part of paragraph.children) {
-                    if (part.type === "link") {
-                        const id = /\/([^/]+)\.toon$/u.exec(part.url)?.[1];
-                        remember(id ? `toon:${id}` : part.url);
-                    }
-                    if (part.type === "text") {
-                        for (const [, id] of part.value.matchAll(/ \(([^()]+)\)/gu))
-                            remember(`label:${id}`);
-                    }
-                }
+    for (const { markdown, sections } of documents) {
+        const emitted = emittedItemReferences(markdown, sections);
+        for (const block of sections) {
+            const date = / - (\d{4}-\d{2}-\d{2})$/u.exec(block.heading)?.[1];
+            const endOfDay = Date.parse(`${date ?? ""}T23:59:59.999Z`);
+            if (Number.isFinite(endOfDay))
+                dates.push(date);
+            const bound = cutoffs.get(block.key);
+            // Without a release clock, a date denotes a whole day. An undated
+            // published entry is still evidence, but cannot prove a later occurrence.
+            const committedAt = bound !== undefined && Number.isFinite(bound) ? bound
+                : Number.isFinite(endOfDay) ? endOfDay : Infinity;
+            for (const reference of emitted.get(block.index) ?? []) {
+                references.set(reference, Math.max(references.get(reference) ?? -Infinity, committedAt));
             }
         }
     }

@@ -7,13 +7,13 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#559","github_author:unbraind"
 created_at: "2026-12-17T07:24:59Z"
-updated_at: "2026-12-17T08:49:56.507Z"
+updated_at: "2026-12-17T09:07:44.451Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #559. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #559. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #559. Required fields can be filled after triage.
-comments[8]{created_at,author,text}:
+comments[10]{created_at,author,text}:
   "2026-12-17T07:28:50.147Z",codex-agent,Started source tracing and isolated packed-baseline reproductions for Gantt and HTTP. The dated release cut and Unreleased preview must agree while preserving published blocks byte for byte.
   "2026-12-17T07:31:45.744Z",codex-agent,"Packed main build b54d2c2 reproduced both drops. Gantt main e81ddba generated an empty 2026.12.17 section, and HTTP pre-release f8cf86e generated the section without issue 99. Their source changelogs list the fixes under Unreleased. The v2026.12.16 tags contain open tracker records; the close event timestamps precede the tags even though the closeout merges 6920649 and 137cf88 brought those events into first-parent history later. The existing history-clock test then leaves the explicit release pin in the frozen 2026.12.16 section."
   "2026-12-17T07:37:25.099Z",codex-agent,"Verified both consumer cuts with packed code through npm and Bun. The recovered release sections contain the omitted tracker entries, and all prior release bytes match the baseline. The package and Presets control outputs also match byte for byte. Rollout and consumer recovery are tracked in issue #560."
@@ -22,6 +22,8 @@ comments[8]{created_at,author,text}:
   "2026-12-17T08:05:08.503Z",codex-agent,"Local typechecking, lint, docstrings, duplication, package privacy scan, linked regression and consumer changelog checks passed. The pinned PM linked run reported 8 passed and zero skipped. The focused run on the final fixture also covered legacy history, a close already in its tag, and a tag cutoff preceding the first-parent landing. Local coverage and full release gates are reserved for exact-head CI."
   "2026-12-17T08:47:53.612Z",codex-agent,"Node 22 CI on 52e257e reported 1,886 passed and one failure in the test subprocess telemetry policy. The fixture environment already opts out, and the structural check requires the shared helper at the call site. The original fixture reproduced the same Node 22 failure locally at 2 passed and 1 failed. The correction calls the helper explicitly in the fixture."
   "2026-12-17T08:49:51.064Z",codex-agent,The pinned PM subprocess policy test now passes 3 of 3 with zero skips. Reverting the single call-site change restores the Node 22 structural failure at the new Git fixture; no generation behavior or thresholds changed.
+  "2026-12-17T09:04:04.732Z",codex-agent,A tag-only published bullet using a Markdown reference link reproduced a duplicate in a disposable copy of c7683e4. The publication resolver now uses the same reference index as omission checks and recognizes tag-only references and definitions in the committed preamble. Targeted verification is in progress.
+  "2026-12-17T09:07:21.494Z",codex-agent,"The reference-style proof failed on c7683e4 at two occurrences versus one. The corrected focused tests passed 3 of 3, including the prepared release, matching SDK and command projections, a preamble-defined tracker reference, and the subprocess policy. The repair preserves the publication context when indexing each release."
 files[3]{path,scope}:
   src/generator.ts,project
   src/release-membership.ts,project

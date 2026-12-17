@@ -74,9 +74,10 @@ export async function resolveLateRecordedClosures(options: GenerateChangelogOpti
     if (reopened) reopenedItems.add(item);
   }
   if (recorded.size && options.gitCwd && windows.some(window => window.releaseTag && !window.pending && !window.trackerMilestone)) {
-    const tagged = publishedChangelogItems({ ...options, items: [...recorded.keys()] }, windows, true).items;
-    for (const [item, cutoff] of tagged) {
-      if (!reopenedItems.has(item) || Date.parse(recorded.get(item)!) <= cutoff) recorded.delete(item);
+    const tagged = publishedChangelogItems(options, windows, true).items;
+    for (const [item, timestamp] of recorded) {
+      const cutoff = tagged.get(item);
+      if (cutoff !== undefined && (!reopenedItems.has(item) || Date.parse(timestamp) <= cutoff)) recorded.delete(item);
     }
   }
   return recorded;
