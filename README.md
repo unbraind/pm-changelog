@@ -165,6 +165,8 @@ note bodies when no tag is available.
 If a later release published a shortened section, the repository can
 [restore a specific published copy](docs/usage.md#restore-a-correction-lost-in-a-later-publication)
 with `pmChangelog.publishedSectionOverrides` in its root `package.json`.
+Use [`headingTag`](docs/usage.md#keep-the-date-from-the-releases-own-tag)
+to keep the release's own tagged date with the selected published body.
 Use [`restoreMissingEntriesFrom`](docs/usage.md#restore-missing-bullets-alongside-later-additions)
 to add missing bullets from a reviewed tag while retaining the current
 published section's heading and entries.

@@ -799,13 +799,14 @@ export function buildChangelogDocument(options: GenerateChangelogOptions, projec
     published = planTaggedReleases(generated.sections, options, RENDERING_VERSION, false, overrides, generated.markdown);
     planChangelogMerge(undefined, generated, options, RENDERING_VERSION, false, overrides, published);
   }
-
   const releases: ChangelogDocumentRelease[] = visibleSections.map((section) => {
+    const key = normalizeReleaseHeadingKey(section.heading);
+    const release = published?.published.get(key);
     const presentation = sectionPresentation(section, sectionBy, options);
     const sectionGroups: ChangelogDocumentSection[] = presentation.groups
       .map((group) => ({ heading: group.heading, items: group.items.map((item) => toDocumentItem(item, options)) }));
     return {
-      heading: section.heading,
+      heading: release && overrides.get(key)?.headingTag ? release.heading : section.heading,
       version: sectionVersionKey(section.heading),
       item_count: section.items.length,
       sections: sectionGroups,
@@ -1484,7 +1485,7 @@ function shortTag(tag: string): string {
   return tag.replace(/^refs\/tags\//u, "");
 }
 
-type PublishedSectionSource = { tag: string; moves?: ReadonlyMap<string, string>; additive?: true };
+type PublishedSectionSource = { tag: string; headingTag?: string; moves?: ReadonlyMap<string, string>; additive?: true };
 
 /** Read the explicit entry-to-tag map without using Markdown or tag names as object properties. */
 function relocationMap(value: unknown): ReadonlyMap<string, string> {
@@ -1525,6 +1526,13 @@ function sectionOverrides(options: GenerateChangelogOptions, version: RenderingV
     if (!key || key === UNRELEASED_HEADING_KEY || overrides.has(key) || typeof tag !== "string" || !tag.trim()) {
       throw new InvalidSectionOverrideError(`Invalid or duplicate published section override for ${JSON.stringify(label)}.`);
     }
+    let headingTag: string | undefined;
+    if (objectSource && Object.hasOwn(value, "headingTag")) {
+      headingTag = `v${key}`;
+      if (value.headingTag !== headingTag || additive) {
+        throw new InvalidSectionOverrideError(`Override for ${key} requires headingTag ${headingTag} with a body tag.`);
+      }
+    }
     if (additive) {
       if (Object.hasOwn(value, "tag") || Object.hasOwn(value, "relocateDisplacedEntries")) {
         throw new InvalidSectionOverrideError("restoreMissingEntriesFrom cannot be combined with tag or relocateDisplacedEntries.");
@@ -1532,8 +1540,9 @@ function sectionOverrides(options: GenerateChangelogOptions, version: RenderingV
       overrides.set(key, { tag: shortTag(tag.trim()), additive: true });
       continue;
     }
-    const moves = objectSource ? relocationMap(value.relocateDisplacedEntries) : undefined;
-    overrides.set(key, { tag: shortTag(tag.trim()), moves });
+    const moves = objectSource && (!headingTag || Object.hasOwn(value, "relocateDisplacedEntries"))
+      ? relocationMap(value.relocateDisplacedEntries) : undefined;
+    overrides.set(key, { tag: shortTag(tag.trim()), headingTag, moves });
   }
   if (overrides.size && !root) throw new InvalidSectionOverrideError("Published section restoration needs a git repository.");
   return overrides;
@@ -1542,12 +1551,38 @@ function sectionOverrides(options: GenerateChangelogOptions, version: RenderingV
 /** Surface removable overrides without changing the check verdict or Markdown. */
 export function publishedSectionReceipt(selection: GeneratedChangelog["publishedSectionOverrides"]): Record<string, PublishedSectionOverride[]> {
   if (!selection) return {};
-  for (const { version, tag, redundant, restoredEntryCount } of selection) {
-    if (redundant && restoredEntryCount === 0) {
+  for (const { version, tag, headingTag, redundant, restoredEntryCount } of selection) {
+    if (headingTag) {
+      console.error(`Published section override for ${version}: body from ${tag}, heading from ${headingTag}.${redundant ? " Remove the redundant entry from pmChangelog.publishedSectionOverrides." : ""}`);
+    } else if (redundant && restoredEntryCount === 0) {
       console.error(`Redundant published section override for ${version}: the newest published copy already contains the entries from ${tag}. Remove the entry from pmChangelog.publishedSectionOverrides.`);
     } else if (redundant) console.error(`Redundant published section override for ${version}: the newest published copy equals ${tag}. Remove the entry from pmChangelog.publishedSectionOverrides.`);
   }
   return { published_section_overrides: [...selection] };
+}
+
+/** Read the only replaceable span of an ATX release heading. */
+function datedHeading(block: PublishedChangelogBlock): RegExpExecArray | null {
+  const line = block.markdown.slice(0, block.headingEnd - block.index);
+  return /^([ \t]{0,3}##[ \t].*[ \t]-[ \t]+)(\d{4}-\d{2}-\d{2})((?:[ \t]+#+)?[ \t]*)$/u.exec(line);
+}
+
+/** Copy only the verified date, keeping the body tag's source bytes and reference targets. */
+function withOwnTagHeading(key: string, body: PublishedChangelogBlock, own: PublishedChangelogBlock): PublishedChangelogBlock {
+  const from = datedHeading(body);
+  const to = datedHeading(own);
+  if (!from || !to || from[1] !== to[1] || from[3] !== to[3]
+    || !tryCalendarDateFromVersion(from[2]!.replaceAll("-", "."))
+    || !tryCalendarDateFromVersion(to[2]!.replaceAll("-", "."))) {
+    throw new InvalidSectionOverrideError(`Release headings for ${key} must have valid YYYY-MM-DD dates and may differ only in the date.`);
+  }
+  return { ...body, heading: own.heading, markdown: to[0] + body.markdown.slice(from[0].length) };
+}
+
+/** A former last section can gain a block separator without changing its published content. */
+function samePublishedCopy(latest: PublishedChangelogBlock | undefined, selected: PublishedChangelogBlock): boolean {
+  return latest?.markdown === selected.markdown || ["\n", "\r\n", "\r"].some(ending =>
+    latest?.markdown === selected.markdown + separatorBeforeRelease(selected.markdown, ending));
 }
 
 /** Select each released section from the latest release tag that contains the
@@ -1607,7 +1642,7 @@ function newestTaggedBlocks(gitCwd: string, tags: readonly ChangelogReleaseWindo
   }
   const selected = new Map<string, PublishedChangelogBlock>();
   const active = new Map<string, { before: PublishedChangelogBlock; restored: PublishedChangelogBlock;
-    moves: ReadonlyMap<string, string>; receipt: PublishedSectionOverride }>();
+    moves: ReadonlyMap<string, string>; bodyRedundant: boolean; receipt: PublishedSectionOverride }>();
   const additive: AdditiveRestore[] = [];
   // An override can affect references in any release. Resolve the whole
   // publication before the caller projects the requested sections.
@@ -1631,7 +1666,7 @@ function newestTaggedBlocks(gitCwd: string, tags: readonly ChangelogReleaseWindo
     const block = latest === undefined ? document(`refs/tags/${ownName}`).get(key) : copy(latest);
     const source = overrides.get(key);
     if (source !== undefined) {
-      const { tag, moves } = source;
+      const { tag, headingTag, moves } = source;
       // Deduplication may have kept another spelling of the same publication.
       // Only a release identity at the same commit inherits window eligibility.
       const candidates = [ownName, ...later];
@@ -1639,25 +1674,32 @@ function newestTaggedBlocks(gitCwd: string, tags: readonly ChangelogReleaseWindo
       if (windowTag === undefined || ownKeys.get(windowTag) === UNRELEASED_HEADING_KEY) {
         throw new InvalidSectionOverrideError(`Override for ${key} requires an eligible release tag at or before HEAD: ${tag}.`);
       }
-      const restored = copy(tag, windowTag);
-      if (!restored) throw new InvalidSectionOverrideError(`Tag ${tag} does not publish a usable section for ${key}.`);
+      const body = copy(tag, windowTag);
+      if (!body) throw new InvalidSectionOverrideError(`Tag ${tag} does not publish a usable section for ${key}.`);
       if (source.additive) {
         const receipt = { version: key, tag, redundant: true, restoredEntryCount: 0 };
-        additive.push({ receipt, current: block!, source: restored.markdown });
+        additive.push({ receipt, current: block!, source: body.markdown });
         receipts.push(receipt);
         selected.set(key, block!);
         continue;
       }
-      // When a former last section now precedes another heading, the writer
-      // supplies a block separator. Only that exact addition is immaterial.
-      const redundant = block?.markdown === restored.markdown || ["\n", "\r\n", "\r"].some(ending =>
-        block?.markdown === restored.markdown + separatorBeforeRelease(restored.markdown, ending));
-      const receipt: PublishedSectionOverride = { version: key, tag, redundant };
+      let restored = body;
+      if (headingTag) {
+        if (!line.has(headingTag)) {
+          throw new InvalidSectionOverrideError(`Heading tag ${headingTag} for ${key} must be on the first-parent history of HEAD.`);
+        }
+        const heading = document(`refs/tags/${headingTag}`).get(key);
+        if (!heading) throw new InvalidSectionOverrideError(`Heading tag ${headingTag} must publish a usable release heading for ${key}.`);
+        restored = withOwnTagHeading(key, body, heading);
+      }
+      const redundant = samePublishedCopy(block, restored);
+      const receipt: PublishedSectionOverride = { version: key, tag, redundant, ...(headingTag && { headingTag }) };
       receipts.push(receipt);
       if (moves) {
         // The restored candidate participates in the same ranking that found
         // the latest usable copy, so there is always a baseline.
-        active.set(key, { before: block!, restored, moves, receipt });
+        const bodyRedundant = redundant || (headingTag !== undefined && samePublishedCopy(block, body));
+        active.set(key, { before: block!, restored, moves, bodyRedundant, receipt });
       }
       selected.set(key, restored);
     } else if (block !== undefined) selected.set(key, block);
@@ -1707,7 +1749,7 @@ function newestTaggedBlocks(gitCwd: string, tags: readonly ChangelogReleaseWindo
         .filter(candidate => normalizeLineEndings(candidate.markdown) === entry);
       const original = displaced.get(entry);
       const alreadyPresent = original ? identicalText.some(candidate => relocationFingerprint(candidate) === relocationFingerprint(original))
-        : source.receipt.redundant && identicalText.length > 0;
+        : source.bodyRedundant && identicalText.length > 0;
       if (!original && !alreadyPresent) {
         throw relocationConflict(sourceKey, entry, "the declared entry is absent from the displaced entries");
       }

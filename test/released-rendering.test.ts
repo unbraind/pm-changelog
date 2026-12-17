@@ -1119,6 +1119,8 @@ test("a release tag that Git cannot list keeps the inherited section instead of 
 
 const SOURCE_TAG = `v${PRIOR_RELEASE}`;
 const RESTORED = FIRST.replace("- Ship", "- [Published correction](https://example.org/pull/42)  \n  More context.\n- Ship").replaceAll("\n", "\r\n");
+const OWN_HEADING_TAG = `v${OLDEST_RELEASE}`;
+const OWN_HEADING_SOURCE = { tag: SOURCE_TAG, headingTag: OWN_HEADING_TAG };
 const SHORTENED = TITLE + THIRD + "\n" + SECOND + "\n" + FIRST;
 const COMPLETE = SHORTENED.replace(FIRST, RESTORED);
 
@@ -1163,6 +1165,154 @@ function runOverrideHost(f: Awaited<ReturnType<typeof overrideEdgeHistory>>, jso
     "--path", f.pmRoot, ...(json ? ["--json"] : []), "changelog", "generate", "--all-release-tags",
     "--no-dependency-updates", "--mode=replace", ...args], f.cwd, fixtureEnvironment());
 }
+
+/** Use different heading dates and make the later body distinguishable byte for byte. */
+async function headingTagHistory(t: TestContext, own = OLDEST_HEADING, later = own.replace("2026-11-17", "2026-11-18")) {
+  const f = await overrideEdgeHistory(t, FIRST.replace(OLDEST_HEADING, own), SECOND);
+  const body = RESTORED.replace(OLDEST_HEADING, later)
+    + "\r\n### Additional notes\r\n\r\n- Read [the guide][guide].\r\n\r\n[guide]: /original\r\n";
+  const original = TITLE + SECOND + "\n" + body;
+  writeFileSync(f.output, original);
+  f.commit("2026-11-18T12:00:00Z", true);
+  f.git("tag", "--no-sign", "--force", SOURCE_TAG);
+  const options = await afterCutOptions(f);
+  declareSources(f.cwd, { [OLDEST_RELEASE]: OWN_HEADING_SOURCE });
+  return { ...f, options, original, body, corrected: body.replace(later, own) };
+}
+
+test("#536 preserves every body byte and reports both sources through writes, checks and exports", async t => {
+  const own = `## [${OLDEST_RELEASE}](/release) - 2026-11-17 ###`;
+  const f = await headingTagHistory(t, own);
+  const expected = f.original.replace(f.body, f.corrected);
+  const receipt = [{ version: OLDEST_RELEASE, ...OWN_HEADING_SOURCE, redundant: false }];
+  for (const mode of ["prepend", "replace"] as const) {
+    writeFileSync(f.output, f.original);
+    const preview = writeChangelog({ ...f.options, mode, check: true });
+    assert.equal(preview.markdown, expected);
+    assert.deepEqual(preview.publishedSectionOverrides, receipt);
+    assert.equal(readFileSync(f.output, "utf8"), f.original);
+    assert.equal(writeChangelog({ ...f.options, mode }).markdown, preview.markdown);
+    assert.equal(writeChangelog({ ...f.options, mode, checkPending: true }).changed, false);
+  }
+  assert.equal(createChangelogExport(f.options).markdown, expected);
+  const document = buildChangelogDocument(f.options);
+  assert.equal(document.releases.find(release => release.version === OLDEST_RELEASE)?.heading, `[${OLDEST_RELEASE}](/release) - 2026-11-17`);
+  assert.deepEqual(document.published_section_overrides, [{ ...receipt[0], markdown: f.corrected }]);
+  const plain = f.run("--stdout");
+  assert.equal(plain.status, 0, plain.stderr);
+  assert.equal(plain.stdout, expected);
+  assert.match(plain.stderr, /body from v2026\.11\.18, heading from v2026\.11\.17/u);
+  const json = f.run("--output=CHANGELOG.md", "--check-preview", "--json");
+  assert.equal(json.status, 0, json.stderr);
+  assert.deepEqual(JSON.parse(json.stdout).published_section_overrides, receipt);
+  const standaloneDocument = f.run("--changelog-json");
+  assert.equal(standaloneDocument.status, 0, standaloneDocument.stderr);
+  assert.deepEqual(JSON.parse(standaloneDocument.stdout).published_section_overrides, document.published_section_overrides);
+  installBuiltExtension(f.pmRoot, true);
+  for (const json of [true, false]) {
+    const report = runOverrideHost({ ...f, receipt }, json, "--output=CHANGELOG.md", "--check-preview", "--no-verify-remote-release-tags");
+    assert.equal(report.status, 0, report.stderr);
+    const result = decodeReport(report.stdout, json) as { changelog: string; published_section_overrides: unknown };
+    assert.equal(result.changelog, expected);
+    assert.deepEqual(result.published_section_overrides, receipt);
+  }
+});
+
+test("#536 randomized scoped check previews agree with the writer and keep excluded releases intact", async t => {
+  const f = await headingTagHistory(t);
+  const options = { ...f.options, mode: "prepend" as const };
+  for (let trial = 0; trial < 8; trial++) {
+    const limit = 1 + trial % 2;
+    const initial = randomInt(2) ? f.original : f.original.replace(f.body, f.corrected);
+    writeFileSync(f.output, initial);
+    const preview = writeChangelog({ ...options, limit, check: true });
+    assert.equal(readFileSync(f.output, "utf8"), initial);
+    const expected = limit === 1 && initial === f.original ? f.body : f.corrected;
+    assert.ok(preview.markdown.endsWith(expected));
+    assert.equal(writeChangelog({ ...options, limit }).markdown, preview.markdown);
+  }
+});
+
+test("#536 recognizes the combined section as redundant after it ships", async t => {
+  const f = await headingTagHistory(t);
+  const corrected = f.original.replace(f.body, f.corrected);
+  cutNewest(f, TITLE + THIRD + "\n" + corrected.slice(TITLE.length));
+  declareSources(f.cwd, { [OLDEST_RELEASE]: { ...OWN_HEADING_SOURCE, relocateDisplacedEntries: {} } });
+  const options = await afterCutOptions(f);
+  const result = createChangelogExport(options);
+  assert.equal(result.publishedSectionOverrides?.[0]?.redundant, true);
+  assert.deepEqual(result.publishedSectionOverrides?.[0]?.displacedEntries, []);
+  const messages: string[] = [];
+  captureConsoleErrors(t, messages);
+  publishedSectionReceipt(result.publishedSectionOverrides);
+  assert.match(messages.join("\n"), /Remove the redundant entry/u);
+  declareSources(f.cwd, { [OLDEST_RELEASE]: SOURCE_TAG });
+  const legacy = createChangelogExport(options);
+  assert.equal(legacy.markdown, result.markdown.replace(f.corrected, f.body));
+  assert.equal(legacy.publishedSectionOverrides?.[0]?.headingTag, undefined);
+});
+
+test("#536 refuses aliases, other tags, malformed values and additive overrides with a heading tag", async t => {
+  const f = await headingTagHistory(t);
+  f.git("tag", "--no-sign", "heading-alias", `refs/tags/${OWN_HEADING_TAG}`);
+  for (const headingTag of [SOURCE_TAG, "heading-alias", `refs/tags/${OWN_HEADING_TAG}`, ` ${OWN_HEADING_TAG}`, null, 17]) {
+    declareSources(f.cwd, { [OLDEST_RELEASE]: { ...OWN_HEADING_SOURCE, headingTag } });
+    assert.throws(() => writeChangelog(f.options), { code: "INVALID_PUBLISHED_SECTION_OVERRIDE", remedy: /heading|fetch release tags/u, message: /requires headingTag/u });
+  }
+  assert.equal(readFileSync(f.output, "utf8"), f.original);
+  const additive = await overrideEdgeHistory(t, FIRST, SECOND);
+  const source = { restoreMissingEntriesFrom: SOURCE_TAG };
+  declareSources(additive.cwd, { [OLDEST_RELEASE]: source });
+  assert.doesNotThrow(() => createChangelogExport(additive.options));
+  declareSources(additive.cwd, { [OLDEST_RELEASE]: { ...source, headingTag: OWN_HEADING_TAG } });
+  assert.throws(() => createChangelogExport(additive.options), { code: "INVALID_PUBLISHED_SECTION_OVERRIDE", message: /with a body tag/u });
+});
+
+test("#536 refuses an own tag reached only through a merged side branch", async t => {
+  const f = await headingTagHistory(t);
+  f.git("checkout", "-b", "heading-side", `refs/tags/${OWN_HEADING_TAG}`);
+  f.commit("2026-11-17T14:00:00Z", true);
+  f.git("tag", "--no-sign", "--force", OWN_HEADING_TAG);
+  f.git("checkout", "main");
+  f.git("-c", "commit.gpgsign=false", "merge", "--no-ff", "-s", "ours", "-m", "Merge heading-side", "heading-side");
+  assert.throws(() => writeChangelog(f.options), { code: "INVALID_PUBLISHED_SECTION_OVERRIDE", message: /first-parent/u });
+  assert.equal(readFileSync(f.output, "utf8"), f.original);
+});
+
+test("#536 refuses a wrong-version heading at the literal own tag, even for an excluded release", async t => {
+  const f = await headingTagHistory(t, OLDEST_HEADING.replace(OLDEST_RELEASE, "2026.11.15"), OLDEST_HEADING);
+  const options = { ...f.options, limit: 1 };
+  assert.throws(() => buildChangelogDocument(options), { code: "INVALID_PUBLISHED_SECTION_OVERRIDE", message: /usable release heading for 2026\.11\.17/u });
+  assert.throws(() => writeChangelog(options), { code: "INVALID_PUBLISHED_SECTION_OVERRIDE" });
+  assert.equal(readFileSync(f.output, "utf8"), f.original);
+});
+
+for (const [label, own, later] of [
+  ["body is undated", OLDEST_HEADING, `## ${OLDEST_RELEASE}`],
+  ["own heading is undated", `## ${OLDEST_RELEASE}`, OLDEST_HEADING],
+  ["link target changes", `## [${OLDEST_RELEASE}](/elsewhere) - 2026-11-17`, `## [${OLDEST_RELEASE}](/original) - 2026-11-18`],
+  ["closing markers change", OLDEST_HEADING + " ###", OLDEST_HEADING + " ##"],
+  ["body date is invalid", OLDEST_HEADING, OLDEST_HEADING.replace("11-17", "11-31")],
+  ["own date is invalid", OLDEST_HEADING.replace("11-17", "11-31"), OLDEST_HEADING],
+] as const) {
+  test(`#536 refuses when ${label}`, async t => {
+    const f = await headingTagHistory(t, own, later);
+    assert.throws(() => createChangelogExport(f.options), { code: "INVALID_PUBLISHED_SECTION_OVERRIDE", message: /may differ only in the date/u });
+    assert.throws(() => writeChangelog(f.options), { code: "INVALID_PUBLISHED_SECTION_OVERRIDE" });
+    assert.equal(readFileSync(f.output, "utf8"), f.original);
+  });
+}
+
+test("#536 refuses a published reference conflict before writing or emitting a receipt", async t => {
+  const f = await headingTagHistory(t);
+  const conflicting = TITLE + THIRD + "\n" + SECOND + "\n[guide]: /conflict\n\n" + FIRST;
+  cutNewest(f, conflicting);
+  const options = await afterCutOptions(f);
+  const expected = { code: "INVALID_PUBLISHED_SECTION_OVERRIDE", message: /Conflicting destinations.*guide/u };
+  assert.throws(() => writeChangelog(options), expected);
+  assert.throws(() => buildChangelogDocument(options), expected);
+  assert.equal(readFileSync(f.output, "utf8"), conflicting);
+});
 
 test("#486 limit applies after empty Unreleased is omitted in writes and checks", async t => {
   const f = await overrideEdgeHistory(t, RESTORED, SECOND);
@@ -1777,6 +1927,25 @@ test("#513 published corrections survive a later release and make the override r
   assert.equal(released.markdown.split(DISPLACED_ENTRY).length - 1, 1);
   declareSources(f.cwd, {});
   assert.equal(createChangelogExport({ ...f.options, releaseWindows: resolveReleaseTagWindows({ cwd: f.cwd }) }).markdown, released.markdown);
+});
+
+test("#536 a republished own-tag heading keeps reconciled entries at their destinations", async t => {
+  const f = await headingTagHistory(t);
+  const extra = INLINE_DISPLACED.replaceAll("\n", "\r\n");
+  const choices = { ...OWN_HEADING_SOURCE, relocateDisplacedEntries: { [INLINE_DISPLACED]: SOURCE_TAG } };
+  declareSources(f.cwd, { [OLDEST_RELEASE]: choices });
+  const options = publishWidenedHistory(f, TITLE + THIRD + "\n" + f.original.slice(TITLE.length) + `\r\n${extra}\r\n`);
+  const written = writeChangelog(options);
+  assert.equal(written.publishedSectionOverrides?.[0]?.displacedEntries?.[0]?.action, "relocated");
+
+  writeFileSync(f.output, written.markdown.replace(TITLE, TITLE + THIRD.replace(RELEASE, "2026.11.22") + "\n"));
+  f.commit("2026-11-22T12:00:00Z", true);
+  f.git("tag", "--no-sign", "v2026.11.22");
+  const released = createChangelogExport({ ...options, releaseWindows: resolveReleaseTagWindows({ cwd: f.cwd }) });
+  const receipt = released.publishedSectionOverrides?.[0];
+  assert.deepEqual([receipt?.redundant, receipt?.headingTag, receipt?.displacedEntries?.[0]?.action],
+    [true, OWN_HEADING_TAG, "already_present"]);
+  assert.equal(released.markdown.replaceAll("\r\n", "\n").split(INLINE_DISPLACED).length, 2);
 });
 
 test("#513 emits the same report in hosted JSON, TOON and a tagged export", async t => {
