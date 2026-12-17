@@ -536,9 +536,12 @@ newest published section's current heading and entries.
 ```
 
 The same tag eligibility rules apply. This form preserves the current
-published block and adds missing top-level Markdown list items in source order
-within their subsections. A missing subsection is created from its source
-heading. Matching uses the heading chain and the full bullet Markdown.
+published block and inserts missing top-level list items next to their retained
+published neighbours. When the neighbours do not establish an order, the
+items go directly after the subsection's last bullet. Restored bullets join
+the list without blank lines where their published Markdown can share a list.
+A missing subsection is created from its source heading. Matching uses the
+heading chain and the full bullet Markdown.
 Line endings and CommonMark backslash escapes of ASCII punctuation are
 normalized for comparison when the Markdown parses the same way. The
 published text retains its original spelling. An escape-only match adds zero

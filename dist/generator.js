@@ -1654,17 +1654,6 @@ function subsectionEntries(markdown, groups = publishedSubsections(markdown)) {
 function subsectionFingerprint(entry) {
     return JSON.stringify([entry.path, additiveEntryFingerprint(entry)]);
 }
-/** Require both documents' bullet counts at their original heading paths after the splice. */
-function assertPublishedSubsections(version, markdown, current, source) {
-    const actual = subsectionEntries(markdown);
-    for (const expected of [current, source]) {
-        const [missing] = missingPublishedEntries(expected, actual, subsectionFingerprint);
-        if (!missing)
-            continue;
-        const headings = missing.path.map(part => part.replace(/^\d+:\d+:/u, ""));
-        throw relocationConflict(version, missing.markdown, `the additive restoration would lose a published occurrence at subsection path ${JSON.stringify(headings)}`);
-    }
-}
 /** Find a terminal fence that would swallow a following heading and insert before it. */
 function publishedInsertionEnd(markdown) {
     const probe = markdown + separatorBeforeRelease(markdown, "\n") + "## 0.0.0\n";
@@ -1777,8 +1766,69 @@ function assertNoNewAdditiveDuplicates(version, markdown, missing, inherited) {
         }
     }
 }
+/** Index bullet occurrences by their subsection and escape-aware identity. */
+function additiveOccurrences(entries) {
+    const groups = new Map();
+    for (const entry of entries) {
+        const key = subsectionFingerprint(entry);
+        const group = groups.get(key) ?? [];
+        group.push(entry);
+        groups.set(key, group);
+    }
+    return groups;
+}
+/** Find retained occurrences that can anchor insertions without guessing between repeated bullets. */
+function retainedAdditiveAnchors(source, current) {
+    const candidates = additiveOccurrences(current);
+    const occurrences = additiveOccurrences(source);
+    const anchors = new Map();
+    for (const [key, entries] of occurrences) {
+        const retained = candidates.get(key);
+        if (retained?.length !== entries.length)
+            continue;
+        entries.forEach((entry, index) => anchors.set(entry, retained[index]));
+    }
+    return anchors;
+}
+/** Locate each restored occurrence next to its nearest retained published neighbours. */
+function additiveListTargets(current, source, missing) {
+    const anchors = retainedAdditiveAnchors(source, current);
+    const last = new Map(current.map(entry => [JSON.stringify(entry.path), entry]));
+    const next = new Map();
+    const previous = new Map();
+    const following = new Map();
+    for (let index = source.length - 1; index >= 0; index--) {
+        const entry = source[index];
+        const key = JSON.stringify(entry.path);
+        const anchor = anchors.get(entry);
+        if (anchor)
+            next.set(key, anchor);
+        else
+            following.set(entry, next.get(key));
+    }
+    const additions = new Set(missing);
+    const targets = new Map();
+    for (const entry of source) {
+        const key = JSON.stringify(entry.path);
+        const retained = anchors.get(entry);
+        if (retained)
+            previous.set(key, retained);
+        if (!additions.has(entry))
+            continue;
+        const after = previous.get(key);
+        const before = following.get(entry);
+        if (before && (!after || after.offset < before.offset))
+            targets.set(entry, { anchor: before, before: true });
+        else if (after && !before)
+            targets.set(entry, { anchor: after, before: false });
+        else if (last.has(key))
+            targets.set(entry, { anchor: last.get(key), before: false });
+    }
+    return targets;
+}
 /** Apply the checked plan using original source slices. */
-function applyAdditiveRestore(version, current, { currentGroups, sourceGroups, currentEntries, sourceEntries, missing }) {
+function applyAdditiveRestore(version, current, plan, separate = new Set()) {
+    const { currentGroups, sourceGroups, currentEntries, sourceEntries, missing } = plan;
     if (!missing.length)
         return { markdown: current, missing };
     const existing = new Map(currentGroups.map(group => [JSON.stringify(group.path), group]));
@@ -1786,6 +1836,8 @@ function applyAdditiveRestore(version, current, { currentGroups, sourceGroups, c
     const created = new Map();
     const terminal = publishedInsertionEnd(current);
     const insertions = new Map();
+    const listInsertions = new Map();
+    const targets = additiveListTargets(currentEntries, sourceEntries, missing);
     /** Group insertions at a boundary by the depth of their existing parent. */
     const partsAt = (offset, priority) => {
         const boundary = Math.min(offset, terminal);
@@ -1804,17 +1856,37 @@ function applyAdditiveRestore(version, current, { currentGroups, sourceGroups, c
         const parent = path.slice(0, -1);
         const existingParent = existing.get(JSON.stringify(parent));
         const parts = existingParent ? partsAt(existingParent.subtreeEnd, parent.length) : newSubsection(parent);
-        parts.push(sourceByPath.get(key));
+        parts.push([sourceByPath.get(key)], []);
         created.set(key, parts);
         return parts;
     };
     for (const entry of missing) {
-        const destination = existing.get(JSON.stringify(entry.path));
+        const key = JSON.stringify(entry.path);
+        const compact = !separate.has(key);
+        const target = targets.get(entry);
+        const column = entry.item.position.start.column;
+        let offset;
+        if (target) {
+            const anchorColumn = target.anchor.item.position.start.column;
+            const start = target.anchor.offset - anchorColumn + 1;
+            offset = target.before ? start : start + target.anchor.markdown.length;
+            if (compact) {
+                const parts = listInsertions.get(offset) ?? [];
+                parts.push(entry.markdown);
+                listInsertions.set(offset, parts);
+                continue;
+            }
+        }
+        const destination = existing.get(key);
         // At a shared boundary, finish the existing subsection before opening any new heading.
-        const parts = destination ? partsAt(destination.end, Infinity) : newSubsection(entry.path);
-        if (entry.markdown.startsWith(" "))
-            parts.push("<!-- -->");
-        parts.push(entry.markdown);
+        const lineBreak = offset === undefined ? "" : /^(?:\r\n|[\r\n])/u.exec(current.slice(offset))?.[0] ?? "";
+        const parts = destination ? partsAt(offset === undefined ? destination.end : offset + lineBreak.length, Infinity)
+            : newSubsection(entry.path);
+        if (column > 1 && !compact)
+            parts.push(["<!-- -->"]);
+        if (!compact || !parts.length)
+            parts.push([]);
+        parts.at(-1).push(entry.markdown);
     }
     // An occurrence moved to a different subsection can still supply its reference
     // definitions. Its old placement must also be restored.
@@ -1826,20 +1898,40 @@ function applyAdditiveRestore(version, current, { currentGroups, sourceGroups, c
         if (definitions.has(key))
             continue;
         definitions.add(key);
-        partsAt(current.length, -1).push(definition);
+        partsAt(current.length, -1).push([definition]);
     }
     const ending = current.match(/\r\n|[\r\n]/u)?.[0] ?? "\n";
     let markdown = "";
     let cursor = 0;
-    for (const [offset, groups] of [...insertions].sort(([a], [b]) => a - b)) {
-        const before = current.slice(cursor, offset);
-        const parts = [...groups].sort(([a], [b]) => b - a).flatMap(([, entries]) => entries);
-        markdown += before + separatorBeforeRelease(before, ending) + parts.join(ending.repeat(2)) + ending.repeat(2);
+    const offsets = new Set([...listInsertions.keys(), ...insertions.keys()]);
+    for (const offset of [...offsets].sort((a, b) => a - b)) {
+        markdown += current.slice(cursor, offset);
+        const joined = listInsertions.get(offset);
+        if (joined) {
+            if (!/[\r\n]$/u.test(markdown))
+                markdown += ending;
+            markdown += joined.join(ending);
+            if (!/^[\r\n]/u.test(current.slice(offset)))
+                markdown += ending;
+        }
+        const groups = insertions.get(offset);
+        if (groups) {
+            const parts = [...groups].sort(([a], [b]) => b - a).flatMap(([, blocks]) => blocks.filter(block => block.length).map(block => block.join(ending)));
+            markdown += separatorBeforeRelease(markdown, ending) + parts.join(ending.repeat(2)) + ending.repeat(2);
+        }
         cursor = offset;
     }
     markdown += current.slice(cursor);
-    assertPublishedSubsections(version, markdown, currentEntries, sourceEntries);
-    return { markdown, missing };
+    const actual = subsectionEntries(markdown);
+    const lost = [currentEntries, sourceEntries].flatMap(entries => missingPublishedEntries(entries, actual, subsectionFingerprint));
+    const firstLost = lost[0];
+    if (!firstLost)
+        return { markdown, missing };
+    // Certain published markers or indentation need a block boundary to stay top-level.
+    if (!separate.size)
+        return applyAdditiveRestore(version, current, plan, new Set(lost.map(entry => JSON.stringify(entry.path))));
+    const headings = firstLost.path.map(part => part.replace(/^\d+:\d+:/u, ""));
+    throw relocationConflict(version, firstLost.markdown, `the additive restoration would lose a published occurrence at subsection path ${JSON.stringify(headings)}`);
 }
 /** Identify the source entry that would be lost if the selected override were written. */
 function missingRelocationTarget(source, entry, target) {

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomInt } from "node:crypto";
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { fromMarkdown } from "mdast-util-from-markdown";
 import { join, resolve } from "node:path";
 import test, { type TestContext } from "node:test";
 import { listAllComplete, PmCliError, runCreate, runInit, runUpdate, schemaAddField } from "@unbrained/pm-cli/sdk";
@@ -2340,6 +2341,45 @@ async function additiveHistory(t: TestContext, body: string, latest: string) {
 
 const ADDITIVE_SOURCE = { restoreMissingEntriesFrom: SOURCE_TAG };
 
+test("#568 restores before and between published neighbours in a tight list", async t => {
+  const subsection = "### Added\n\n";
+  const opening = "- Restore \\(first\\)\\!\n";
+  const kept = "- Keep (second)!\n";
+  const escapedKept = "- Keep \\(second\\)\\!\n";
+  const middle = "- Restore \\[third\\]  \n  Continued.\n";
+  const last = "- Keep fourth\n";
+  const f = await additiveHistory(t, subsection + opening + kept + middle + last,
+    OLDEST_HEADING + "\n\n" + subsection + escapedKept + last);
+  declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
+
+  const planned = writeChangelog({ ...f.options, check: true });
+  const expected = f.current.replace(escapedKept + last, opening + escapedKept + middle + last);
+  assert.equal(planned.markdown, expected);
+  const added = planned.markdown.slice(planned.markdown.indexOf(subsection));
+  const list = fromMarkdown(added).children.at(-1);
+  assert.equal(list?.type, "list");
+  assert.equal(list.spread, false);
+  assert.equal(list.children.length, 4);
+  assert.equal(added.replace(/\\([()[\]!])/gu, "$1"),
+    subsection + "- Restore (first)!\n" + kept + "- Restore [third]  \n  Continued.\n" + last);
+  assert.equal(readFileSync(f.output, "utf8"), f.current);
+  assert.equal(writeChangelog(f.options).markdown, expected);
+  assert.equal(writeChangelog(f.options).changed, false);
+});
+
+test("#568 appends a tight run after the last bullet when published order has no usable neighbours", async t => {
+  const subsection = "### Fixed\n\n";
+  const first = "- Kept first\n";
+  const second = "- Kept second\n";
+  const restored = "- Restore one\n- Restore two\n";
+  const prose = "\nKeep the closing paragraph.\n";
+  const source = subsection + first + restored + second;
+  const f = await additiveHistory(t, source, OLDEST_HEADING + "\n\n" + subsection + second + first + prose);
+  declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
+  const expected = f.current.replace(first + prose, first + restored + prose);
+  assert.equal(writeChangelog(f.options).markdown, expected);
+});
+
 /** Keep the Presets bullet text and linked item identity in the release fixture. */
 function presetsBullet(text: string, id: string, folder = "tasks"): string {
   return `- ${text} ([${id}](https://github.com/unbraind/pm-presets/blob/main/.agents/pm/${folder}/${id}.toon))\n`;
@@ -2374,7 +2414,7 @@ test("#562 restores exactly pm-14it for the Presets 2026.6.3 case and none for 2
   const current = TITLE + THIRD + "\n" + newer + "\n" + changed;
   cutNewest(f, current);
   const options = await afterCutOptions(f);
-  const expected = current.replace(laterAddition, laterAddition + "\n" + dropped);
+  const expected = current.replace(laterAddition, laterAddition + dropped);
   declareSources(f.cwd, { [PRIOR_RELEASE]: ADDITIVE_SOURCE, [OLDEST_RELEASE]: ADDITIVE_SOURCE });
 
   const planned = writeChangelog({ ...options, check: true });
@@ -2422,7 +2462,7 @@ test("#562 preserves distinct CommonMark syntax, code, non-ASCII and non-punctua
   const current = section + "- Read *text* and `a.b` and café in a path\n";
   const source = section + "- Read \\*text\\* and `a\\.b` and caf\\é in a \\path\n";
   assert.equal(restorePublishedEntries(OLDEST_RELEASE, current, source).markdown,
-    current + "\n" + source.slice(section.length) + "\n");
+    current + source.slice(section.length));
   for (const [left, right] of [
     ["Read *text*", "Read \\*text\\*"],
     ["Read `a.b`", "Read `a\\.b`"],
@@ -2438,7 +2478,7 @@ test("#562 adds only missing occurrences and copies their escape spelling byte f
   const source = section + "- Keep (same)!\n" + String.raw`- Keep (same)\!` + "\n";
   const restored = restorePublishedEntries(OLDEST_RELEASE, current, source);
   assert.deepEqual(restored.missing.map(entry => entry.markdown), [String.raw`- Keep (same)\!`]);
-  assert.equal(restored.markdown, current + "\n" + String.raw`- Keep (same)\!` + "\n\n");
+  assert.equal(restored.markdown, current + String.raw`- Keep (same)\!` + "\n");
   assert.deepEqual(restorePublishedEntries(OLDEST_RELEASE, restored.markdown, source),
     { markdown: restored.markdown, missing: [] });
 });
@@ -2449,7 +2489,7 @@ test("#562 an additive source without bullets leaves current bytes and a zero re
 
 test("#562 retains exact linked corrections inherited from the base without certifying working-file duplicates", async t => {
   const older = "### Closed\n\n" + presetsBullet("Closed: Retain the original correction", "pm-70um", "issues")
-    + "\n" + presetsBullet("Closed: Retain the second correction", "pm-jau2", "issues");
+    + presetsBullet("Closed: Retain the second correction", "pm-jau2", "issues");
   const latest = "### Fixed\n\n" + presetsBullet("Retain the original correction", "pm-70um", "issues")
     + presetsBullet("Retain the second correction", "pm-jau2", "issues");
   const f = await additiveHistory(t, older, OLDEST_HEADING + "\n\n" + latest);
@@ -2507,11 +2547,11 @@ test("#562 refuses duplicate candidates and scopes GitHub identities to the repo
   const distinct = second.replace("Example/Project", "Example/Elsewhere");
   const content = "- Ordinary [guide](/guide) and [*emphasis*](/guide) and [](/guide)\n";
   assert.equal(restorePublishedEntries(OLDEST_RELEASE, header + first, header + first + distinct + content).markdown,
-    header + first + "\n" + distinct + "\n" + content + "\n");
+    header + first + distinct + content);
   const priorPair = header + first + second;
   const newItem = "- New ([#43](https://github.com/example/project/pull/43))\n";
   assert.equal(restorePublishedEntries(OLDEST_RELEASE, priorPair, priorPair + newItem).markdown,
-    priorPair + "\n" + newItem + "\n");
+    priorPair + newItem);
   const encoded = "- Latest ([pm-é](/issues/pm-%C3%A9.toon))\n";
   const original = "- Earlier ([pm-é](/tasks/pm-é.toon))\n";
   assert.throws(() => restorePublishedEntries(OLDEST_RELEASE, header + encoded, header + original), {
@@ -2586,8 +2626,8 @@ test("#538 restores missing bullets in source order while retaining every curren
   const legacy = f.current.replace(current, OLDEST_HEADING + "\n\n" + source);
   assert.equal(writeChangelog(f.options).markdown, legacy);
   declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
-  const expected = f.current.replace("### Other\r\n", "- First dropped\r\n\r\n- Second dropped\r\n\r\n### Other\r\n")
-    + "\r\n- Other dropped\r\n\r\n";
+  const expected = f.current.replace("- Shared bullet\r\n", "- First dropped\r\n- Shared bullet\r\n- Second dropped\r\n")
+    + "- Other dropped\r\n";
   const planned = writeChangelog({ ...f.options, check: true });
   assert.equal(planned.changed, true);
   assert.equal(planned.markdown, expected);
@@ -2604,7 +2644,7 @@ test("#538 recreates missing subsections, including repeated headings, and prese
   const current = heading + "### Changed\n\n- Later addition [shared](/shared)\n";
   const f = await additiveHistory(t, "### Notes\n\n#### Documented\n\n- First [shared](/shared) and [new](/new)\n- Second [new](/new)\n\n### Notes\n\n- Third under the repeated heading\n", current);
   declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
-  const expected = f.current + "\n### Notes\n\n#### Documented\n\n- First [shared](/shared) and [new](/new)\n\n- Second [new](/new)\n\n### Notes\n\n- Third under the repeated heading\n\n";
+  const expected = f.current + "\n### Notes\n\n#### Documented\n\n- First [shared](/shared) and [new](/new)\n- Second [new](/new)\n\n### Notes\n\n- Third under the repeated heading\n\n";
   const output = writeChangelog(f.options);
   assert.equal(output.markdown, expected);
   assert.equal(writeChangelog({ ...f.options, check: true }).changed, false);
@@ -2631,7 +2671,7 @@ test("#538 matches exact bullet occurrences across subsections, counts repeats a
     heading + "### Changed\n\n- Published\n- Shared\n");
   declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
   const written = writeChangelog(f.options);
-  assert.equal(written.markdown, f.current + "\n### Original\n\n- Published\n\n- Published\n\n### Fixed\n\n- Shared\n\n");
+  assert.equal(written.markdown, f.current + "\n### Original\n\n- Published\n- Published\n\n### Fixed\n\n- Shared\n\n");
   assert.equal(written.publishedSectionOverrides?.[0]?.restoredEntryCount, 3);
   f.commit("2026-11-20T12:00:00Z", true);
   const version = "2026.11.20";
@@ -2688,7 +2728,7 @@ test("#538 respects the explicit dependency notes filter after a restore", async
 test("#538 insertion retains effective source definitions and copies each missing definition once", () => {
   const current = OLDEST_HEADING + "\n\n### Changed\n\n- Later addition [shared]\n\n[shared]: /shared\n";
   const source = OLDEST_HEADING + "\n\n### Notes\n\n#### Documented\n\n- First [shared] and [new]\n- Second [new]\n\n### Notes\n\n- Third under the repeated heading\n\n[shared]: /shared\n[new]: /new\n";
-  const expected = current + "\n### Notes\n\n#### Documented\n\n- First [shared] and [new]\n\n- Second [new]\n\n### Notes\n\n- Third under the repeated heading\n\n[new]: /new\n\n";
+  const expected = current + "\n### Notes\n\n#### Documented\n\n- First [shared] and [new]\n- Second [new]\n\n### Notes\n\n- Third under the repeated heading\n\n[new]: /new\n\n";
   assert.equal(restorePublishedEntries(OLDEST_RELEASE, current, source).markdown, expected);
 });
 
@@ -2717,15 +2757,20 @@ test("#538 completes an existing subsection before opening a sibling at the same
     OLDEST_HEADING + "\n\n### Notes\n\n#### Existing\n\n- Kept\n");
   declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
   const result = writeChangelog(f.options);
-  assert.equal(result.markdown, f.current + "\n- First existing\n\n- Second existing\n\n#### New\n\n- Under New\n\n");
+  assert.equal(result.markdown, f.current + "- First existing\n- Second existing\n\n#### New\n\n- Under New\n\n");
 });
 
 test("#538 retains an indented source bullet as a top-level entry", async t => {
-  const f = await additiveHistory(t, "### Fixed\n\n  - Missing\n    Continued.\n",
-    OLDEST_HEADING + "\n\n### Fixed\n\n- Kept\n");
+  const subsection = "### Fixed\n\n";
+  const bullet = "  - Missing\n    Continued.\n";
+  const current = OLDEST_HEADING + "\n\n" + subsection + "- Kept";
+  const suffix = "\n<!-- -->\n\n" + bullet + "\n";
+  const f = await additiveHistory(t, subsection + bullet, current + "\n");
   declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
   const result = writeChangelog(f.options);
-  assert.equal(result.markdown, f.current + "\n<!-- -->\n\n  - Missing\n    Continued.\n\n");
+  assert.equal(result.markdown, f.current + suffix);
+  const source = OLDEST_HEADING + "\n\n" + subsection + bullet;
+  assert.equal(restorePublishedEntries(OLDEST_RELEASE, current, source).markdown, current + "\n" + suffix);
 });
 
 test("#538 insertion stays before a terminal unclosed fence without editing its bytes", () => {
@@ -2733,7 +2778,7 @@ test("#538 insertion stays before a terminal unclosed fence without editing its 
   const source = OLDEST_HEADING + "\n\n### Fixed\n\n- Missing\n";
   const current = OLDEST_HEADING + "\n\n### Fixed\n\n- Kept\n\n" + fence;
   assert.equal(restorePublishedEntries(OLDEST_RELEASE, current, source).markdown,
-    current.replace(fence, "- Missing\n\n" + fence));
+    current.replace("\n" + fence, "- Missing\n\n" + fence));
 });
 
 test("#538 insertion refuses to change a retained bullet under its original subsection", () => {
@@ -2845,7 +2890,7 @@ test("#541 allows escaped text, inline Markdown, and raw HTML in a retained entr
   assert.equal(writeChangelog(f.options).markdown, f.current);
   declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
   const result = writeChangelog(f.options);
-  assert.equal(result.markdown, f.current + "\n" + markdown + "\n");
+  assert.equal(result.markdown, f.current.replace("- Retained", markdown + "- Retained"));
   assert.equal(result.publishedSectionOverrides?.[0]?.restoredEntryCount, 1);
   assert.equal(writeChangelog({ ...f.options, check: true }).changed, false);
 });
