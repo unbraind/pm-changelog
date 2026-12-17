@@ -365,6 +365,11 @@ for (const scenario of ["declared tag", "whole-second cutoff", "orphaned cutoff"
     const selected = sourceReleaseSections({ ...options, lateRecordedClosures });
     const section = selected.find(group => group.items.some(item => item.id === "late-boundary"));
     assert.equal(section?.heading, declared ? "2021.12.4 - 2021-12-05" : "Unreleased");
+    if (scenario === "whole-second cutoff") {
+      git("config", "diff.orderFile", "missing-order-file");
+      const history = await resolveGitReleaseHistory(options, pmRoot);
+      assert.equal(history.lateRecordedClosures, undefined, "a failed Git landing probe cannot prove a late close");
+    }
   });
 }
 

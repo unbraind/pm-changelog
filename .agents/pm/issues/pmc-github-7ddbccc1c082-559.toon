@@ -7,13 +7,13 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#559","github_author:unbraind"
 created_at: "2026-12-17T07:24:59Z"
-updated_at: "2026-12-17T10:20:32.171Z"
+updated_at: "2026-12-17T11:50:54.034Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #559. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #559. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #559. Required fields can be filled after triage.
-comments[16]{created_at,author,text}:
+comments[21]{created_at,author,text}:
   "2026-12-17T07:28:50.147Z",codex-agent,Started source tracing and isolated packed-baseline reproductions for Gantt and HTTP. The dated release cut and Unreleased preview must agree while preserving published blocks byte for byte.
   "2026-12-17T07:31:45.744Z",codex-agent,"Packed main build b54d2c2 reproduced both drops. Gantt main e81ddba generated an empty 2026.12.17 section, and HTTP pre-release f8cf86e generated the section without issue 99. Their source changelogs list the fixes under Unreleased. The v2026.12.16 tags contain open tracker records; the close event timestamps precede the tags even though the closeout merges 6920649 and 137cf88 brought those events into first-parent history later. The existing history-clock test then leaves the explicit release pin in the frozen 2026.12.16 section."
   "2026-12-17T07:37:25.099Z",codex-agent,"Verified both consumer cuts with packed code through npm and Bun. The recovered release sections contain the omitted tracker entries, and all prior release bytes match the baseline. The package and Presets control outputs also match byte for byte. Rollout and consumer recovery are tracked in issue #560."
@@ -30,11 +30,16 @@ comments[16]{created_at,author,text}:
   "2026-12-17T09:49:03.788Z",codex-agent,The final packed build ran in pm-gantt-chart e81ddba via npm and pm-http f8cf86e via Bun. Items 313 and 99 each occur once in the next release and both consumer changelog checks passed. All 102 Gantt and 13 HTTP older sections are unchanged. The pm-changelog and Presets control renders match their baseline bytes. The pinned PM review command passed five tests with zero skips.
   "2026-12-17T09:54:10.811Z",codex-agent,"Isolated review reverts each exited 1. Reference links: two copies instead of one. Declared release: the resolver returned a late landing on December 3 instead of keeping the item in its declared release. Whole-second comparison and orphan fallback: each returned an empty map instead of the December 6 landing. Relative SDK path: the selected item IDs included the already published item. Publication clock: the target heading supplied the December 2 cutoff instead of the December 5 source tag."
   "2026-12-17T10:20:27.966Z",codex-agent,"The 38-file targeted suite passed 1173 of 1173 tests with 0 skips. The seven focused tests passed after sharing the Git tag reader, and the isolated orphan revert still fails. Typecheck, test typecheck, lint, docstring, zero duplication, and the 151-file package scan passed. A fresh build matches all 136 packed distribution files. Project health passed with user-installed extensions disabled because the host pm-github uses a newer SDK than the pinned CLI."
+  "2026-12-17T10:54:09.483Z",codex-agent,"Exact head 20ebfb45fa8839f237045430ebdc038f42c9a00b at the CI cutoff (10:54:07 UTC). CI run https://github.com/unbraind/pm-changelog/actions/runs/50030967858. test (26) in_progress at https://github.com/unbraind/pm-changelog/actions/runs/50030967858/job/154228302261. test (22) in_progress at https://github.com/unbraind/pm-changelog/actions/runs/50030967858/job/154228302413. Automatic CI runs the Bun and bunx packed smoke and the direct Bun CLI and SDK checks after the Node 26 npm release gate. The full Bun release gate is in the deep workflow."
+  "2026-12-17T11:35:34.182Z",codex-agent,Resumed after Node 26 CI run 50030967858 reported 99.65% branch coverage in release-membership.ts. Running local source-scoped LCOV to identify the missing branch before changing the test.
+  "2026-12-17T11:45:59.879Z",codex-agent,"Local LCOV on the parent pinpoints the missing branch at release-membership.ts:115, the nonzero Git log exit. A real repository with a missing diff.orderFile keeps its tag reachable but makes the landing probe exit 128. The extended public SDK fixture asserts that the failed probe reports no late-close evidence. The focused case passes on Node 22.23.4 and 26.13.1 with BRDA:115,55,0,1 on both."
+  "2026-12-17T11:47:48.212Z",codex-agent,"Reverting only the test change in a disposable copy returned BRDA:115,51,0,0 on Node 26.13.1. The updated focused fixture returns BRDA:115,55,0,1 on Node 22.23.4 and 26.13.1. The pinned PM test passed. Two later review reports were reproduced separately: a close after its declared release whose closed_at also follows the tag, and an unchanged copied bullet that suppresses a second close. These remain outside the coverage follow-up and the PR uses Refs #559."
+  "2026-12-17T11:50:50.224Z",codex-agent,"Node 26.13.1 source-scoped coverage passed 33 of 33 tests with zero skips and 100% line, branch, and function coverage in release-membership.ts. Typecheck, test typecheck, lint, docstring, duplication, and all 151 package scan checks passed."
 files[3]{path,scope}:
   src/generator.ts,project
   src/release-membership.ts,project
   test/late-recorded-closures.test.ts,project
-tests[3]:
+tests[4]:
   - command: node --test --test-concurrency=2 test/late-recorded-closures.test.ts
     scope: project
     timeout_seconds: 600
@@ -58,6 +63,13 @@ tests[3]:
     provenance:
       author: codex-agent
       created_at: "2026-12-17T09:41:46.613Z"
+      source_kind: local_mutation
+      source_ref: fix/late-recorded-entries-1217
+  - command: "node --test --test-concurrency=2 --test-name-pattern=\"whole-second cutoff\" test/late-recorded-closures.test.ts"
+    scope: project
+    provenance:
+      author: codex-agent
+      created_at: "2026-12-17T11:46:07.917Z"
       source_kind: local_mutation
       source_ref: fix/late-recorded-entries-1217
 docs[2]{path,scope}:
