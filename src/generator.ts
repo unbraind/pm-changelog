@@ -1698,7 +1698,8 @@ function newestTaggedBlocks(gitCwd: string, tags: readonly ChangelogReleaseWindo
       if (moves) {
         // The restored candidate participates in the same ranking that found
         // the latest usable copy, so there is always a baseline.
-        active.set(key, { before: block!, restored, moves, bodyRedundant: headingTag ? samePublishedCopy(block, body) : redundant, receipt });
+        const bodyRedundant = redundant || (headingTag !== undefined && samePublishedCopy(block, body));
+        active.set(key, { before: block!, restored, moves, bodyRedundant, receipt });
       }
       selected.set(key, restored);
     } else if (block !== undefined) selected.set(key, block);

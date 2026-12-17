@@ -7,13 +7,13 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#536","github_author:unbraind"
 created_at: "2026-12-16T04:41:03Z"
-updated_at: "2026-12-17T04:52:42.473Z"
+updated_at: "2026-12-17T04:59:21.599Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #536. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #536. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #536. Required fields can be filled after triage.
-comments[7]{created_at,author,text}:
+comments[8]{created_at,author,text}:
   "2026-12-17T04:19:20.169Z",codex-agent,"Scope: preserve the selected published body through a date-only own-tag heading option in the shared tagged release planner. Verify the released consumer reproduction before editing and use the same plan for writes, checks, previews and structured receipts."
   "2026-12-17T04:23:31.631Z",codex-agent,"Reproduced with the installed pm-changelog 2026.12.16 CLI in pm-jev main e14bbe3. The npm pm-jev 2026.12.14 changelog and v2026.12.14 are byte-identical. The raw body-tag preview emitted 2026-12-01, 2026-11-20 and 2026-11-17. Current pm-jev main has a hard-coded wrapper that post-processes those dates, so the packed acceptance uses the engine directly."
   "2026-12-17T04:29:21.816Z",codex-agent,"Packed consumer proof in pm-jev main e14bbe3: npm and Bun produced identical writes and passed direct file checks. The heading dates are 2026-11-29, 2026-11-19 and 2026-11-16, with 5, 2 and 8 artifact bullets respectively. All 120 artifact bullets across 22 published sections remain, and the 20 other rendered release sections are unchanged. The selected body is byte-identical below the heading in each of the three changed sections. Consumer wrapper adoption is tracked in unbraind/pm-jev#199 (pmc-u60d)."
@@ -21,6 +21,7 @@ comments[7]{created_at,author,text}:
   "2026-12-17T04:34:33.484Z",codex-agent,"Independent behavioral reverts in a disposable copy failed the expected #536 fixtures: date splice and redundancy (2), scoped preview and writer (1), JSON/TOON receipt transport after rebuild (1), JSON release heading (1), exact own-tag spelling and additive exclusion (1), first-parent ancestry (1), section-key lookup (1), date-only compatibility and calendar validity (6), and assembled Markdown reference conflict (1). The source was restored after each run. The untouched package tarball used by npm and Bun had SHA-256 20750679cf88c76b4086565108f66d1fdd0ed28525ebf292cb20af6d1cfbcb88."
   "2026-12-17T04:36:24.675Z",codex-agent,"The pinned linked test command completed with 13 passing fixtures and zero skipped. A reference-free additive control succeeds without headingTag. Disabling only the additive combination guard made the same configuration silently accept headingTag and fail the refusal fixture, which passed again with the guard restored."
   "2026-12-17T04:52:42.447Z",codex-agent,"Final packed build SHA-256 0c708e67c2e3683bac7ce0f183a358fff337f413805f30607ee93e6c96b6a950 repeats the npm and Bun consumer proof. Its original-config baseline compares byte-for-byte in Markdown (18,670 bytes), JSON preview (21,038 bytes) and structured document (59,482 bytes). Typecheck, lint, docstrings, duplication, package scan and tracker validation passed. The tracker claim is released and the item is open."
+  "2026-12-17T04:59:21.583Z",codex-agent,"The main targeted suite passed 1,117 tests with zero skips. Review found a compatibility case for an existing relocation after a combined heading and body has already shipped. Preserve the established relocation proof when the newest published copy matches the selected body with either verified date. The new fixture fails with PUBLISHED_SECTION_RELOCATION_CONFLICT on the preceding implementation and passes with the fix, retaining exactly one relocated occurrence. Final packed build SHA-256 63be0289194e4cef783d20ccd608808005e942df2d45da3c91a1c6224b7ea22e."
 files[3]{path,scope}:
   src/generator.ts,project
   src/types.ts,project

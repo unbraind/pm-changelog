@@ -1929,6 +1929,25 @@ test("#513 published corrections survive a later release and make the override r
   assert.equal(createChangelogExport({ ...f.options, releaseWindows: resolveReleaseTagWindows({ cwd: f.cwd }) }).markdown, released.markdown);
 });
 
+test("#536 a republished own-tag heading keeps reconciled entries at their destinations", async t => {
+  const f = await headingTagHistory(t);
+  const extra = INLINE_DISPLACED.replaceAll("\n", "\r\n");
+  const choices = { ...OWN_HEADING_SOURCE, relocateDisplacedEntries: { [INLINE_DISPLACED]: SOURCE_TAG } };
+  declareSources(f.cwd, { [OLDEST_RELEASE]: choices });
+  const options = publishWidenedHistory(f, TITLE + THIRD + "\n" + f.original.slice(TITLE.length) + `\r\n${extra}\r\n`);
+  const written = writeChangelog(options);
+  assert.equal(written.publishedSectionOverrides?.[0]?.displacedEntries?.[0]?.action, "relocated");
+
+  writeFileSync(f.output, written.markdown.replace(TITLE, TITLE + THIRD.replace(RELEASE, "2026.11.22") + "\n"));
+  f.commit("2026-11-22T12:00:00Z", true);
+  f.git("tag", "--no-sign", "v2026.11.22");
+  const released = createChangelogExport({ ...options, releaseWindows: resolveReleaseTagWindows({ cwd: f.cwd }) });
+  const receipt = released.publishedSectionOverrides?.[0];
+  assert.deepEqual([receipt?.redundant, receipt?.headingTag, receipt?.displacedEntries?.[0]?.action],
+    [true, OWN_HEADING_TAG, "already_present"]);
+  assert.equal(released.markdown.replaceAll("\r\n", "\n").split(INLINE_DISPLACED).length, 2);
+});
+
 test("#513 emits the same report in hosted JSON, TOON and a tagged export", async t => {
   const f = await displacedHistory(t);
   declareRelocation(f.cwd, SOURCE_TAG);
