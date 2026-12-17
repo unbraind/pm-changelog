@@ -1989,8 +1989,11 @@ function planTaggedReleases(sections, options, renderingVersion, checking, overr
             receipts = receipts.filter(entry => requested.has(entry.version)
                 || entry.displacedEntries?.some(move => requested.has(move.targetVersion)));
         }
-        for (const { version } of receipts)
-            overrideMarkdown.set(version, newest.get(version).markdown);
+        for (const { version, restoredEntryCount } of receipts) {
+            const { markdown } = newest.get(version);
+            overrideMarkdown.set(version, restoredEntryCount !== undefined && options.dependencyUpdates === false
+                ? withoutPublishedDependencyNotes(markdown) : markdown);
+        }
         const taggedByKey = new Map(gitTagged.map(window => [normalizeReleaseHeadingKey(window.heading), window]));
         for (const { heading } of planned) {
             const key = normalizeReleaseHeadingKey(heading);

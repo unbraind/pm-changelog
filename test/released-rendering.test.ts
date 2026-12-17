@@ -2555,7 +2555,20 @@ test("#562 excluded dependency notes do not cause duplicate refusals", async t =
   declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
   const result = writeChangelog({ ...f.options, dependencyUpdates: false });
   assert.doesNotMatch(result.markdown, /### Dependencies|Earlier|Later/u);
-  assert.equal(result.publishedSectionOverrides?.[0]?.restoredEntryCount, 1);
+  const receipt = result.publishedSectionOverrides?.[0];
+  assert.equal(receipt?.restoredEntryCount, 1);
+  const projected = { ...receipt, markdown: OLDEST_HEADING + "\n\n" };
+  assert.deepEqual(buildChangelogDocument({ ...f.options, dependencyUpdates: false }).published_section_overrides, [projected]);
+  const cli = f.run("--no-verify-remote-release-tags", "--changelog-json");
+  assert.equal(cli.status, 0, cli.stderr);
+  assert.deepEqual(JSON.parse(cli.stdout).published_section_overrides, [projected]);
+  installBuiltExtension(f.pmRoot, true);
+  const host = runOverrideHost({ ...f, receipt: [] }, false, "--changelog-json", "--no-verify-remote-release-tags");
+  assert.equal(host.status, 0, host.stderr);
+  assert.deepEqual(JSON.parse(host.stdout).document.published_section_overrides, [projected]);
+  const preview = runOverrideHost({ ...f, receipt: [] }, false, "--output=CHANGELOG.md", "--check-preview", "--no-verify-remote-release-tags");
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.deepEqual((decodeReport(preview.stdout, false) as { published_section_overrides: unknown }).published_section_overrides, [receipt]);
   assert.throws(() => writeChangelog({ ...f.options, dependencyUpdates: true }), {
     code: "PUBLISHED_SECTION_RELOCATION_CONFLICT", message: /example\/project#42.*second entry/u,
   });
@@ -2668,6 +2681,8 @@ test("#538 respects the explicit dependency notes filter after a restore", async
   assert.equal(writeChangelog({ ...f.options, check: true }).changed, false);
   const withDependencies = writeChangelog({ ...f.options, dependencyUpdates: true });
   assert.match(withDependencies.markdown, /### Dependencies\n\n- Bump \[dependency\]\(\/new\)/u);
+  const structured = buildChangelogDocument({ ...f.options, dependencyUpdates: true });
+  assert.match(structured.published_section_overrides?.[0]?.markdown ?? "", /### Dependencies/u);
 });
 
 test("#538 insertion retains effective source definitions and copies each missing definition once", () => {

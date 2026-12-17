@@ -573,9 +573,9 @@ occurrence is refused.
 Run full-history generation and `changelog:check` with the usual project
 options. Markdown previews, checks and exports use the same insertion plan.
 The override receipt includes `restoredEntryCount`, and the structured
-changelog document includes the resulting block's `markdown`. When the
-newest published copy already contains every source bullet, the receipt
-reports zero and marks the override redundant. Configure this form by itself
+changelog document includes the resulting block's `markdown` with the same
+dependency-note selection. When the newest published copy already contains
+every source bullet, the receipt reports zero and marks the override redundant. Configure this form by itself
 for a version. The `tag` and `relocateDisplacedEntries` fields belong to the
 replacement form.
 
