@@ -18,6 +18,7 @@
 
 ### Fixed
 
+- Allow published section overrides to retain an independently verified own-tag heading ([pmc-github-7ddbccc1c082-536](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-536.toon))
 - Budget slow POSIX group observations in the acceptance watchdog ([pmc-github-7ddbccc1c082-551](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-551.toon))
 - Remote probe group-descendant fixture can fail exit confirmation under load ([pmc-github-7ddbccc1c082-545](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-545.toon))
 - release_tags_stale fails CI runs whose checkout predates a newly published release tag ([pmc-github-7ddbccc1c082-543](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-543.toon))
