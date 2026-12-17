@@ -840,14 +840,19 @@ with the rebuilt history. Items without a declared release keep the plain time-w
 
 A close that missed its release belongs in Unreleased and then in the next
 release being prepared, even if an importer declared the old release. This
-covers a backdated completion recorded after the tag and a close recorded
-earlier on a branch that reached the release branch after the tag. Placement
-uses the close transition or the commit that brought it into first-parent
-history. An explicit `--since` still limits notes by that time. An entry
-already present in a published section stays there, including when a tag
-supplies the only surviving copy. A reopened item can have a new close while
-its earlier entry stays published. Tracker milestones provide frozen release
-boundaries without Git.
+covers an item completed before its declared tag and closed after the
+latest published boundary, as well as a close recorded earlier on a branch
+that reached first-parent history after the tag. Placement uses the close transition or the commit that brought
+it into that history. An explicit `--since` still limits notes by that time.
+A reopened item can have a new close while its first entry stays published.
+A later tag that copies the original bullet in the same section preserves the
+bullet's original publication time.
+
+When a release is being prepared, generation and file checks fail with
+`unreleased_item_omitted` if an eligible closed item would disappear from
+both the prepared section and Unreleased. The diagnostic names the missing items.
+The check uses Unreleased from the working changelog, HEAD, and the branch's
+recorded base. It can detect the omission even after a draft has been committed.
 
 When a selected closed item names an already-published release and appears
 nowhere in the resulting changelog, `closed_item_omitted` identifies the item,

@@ -72,7 +72,9 @@ export async function resolveLateRecordedClosures(options: GenerateChangelogOpti
     // Keep the existing closure-clock rule for deliberately backfilled records
     // whose completed_at and closed_at fall in different release windows.
     let timestamp = closeTime > cutoff ? transition.ts : undefined;
-    if (timestamp === undefined && boundary?.window.releaseTag && !boundary.window.trackerMilestone && closeTime <= boundary.time) {
+    if (timestamp === undefined && boundary?.window.releaseTag && !boundary.window.trackerMilestone
+      && (closeTime <= boundary.time || (!clockBoundary && declared === boundary
+        && completion <= boundary.time && external > boundary.time))) {
       const tags = reachableTags ??= listReachableTags(pmRoot);
       const reachable = tags.has(boundary.window.releaseTag) ? boundary : boundaries.find(
         ({ window, time }) => boundary.time <= time && tags.has(window.releaseTag ?? ""),
@@ -86,7 +88,7 @@ export async function resolveLateRecordedClosures(options: GenerateChangelogOpti
     if (reopened) reopenedItems.add(item);
   }
   if (recorded.size && options.gitCwd && windows.some(window => window.releaseTag && !window.pending && !window.trackerMilestone)) {
-    const tagged = publishedChangelogItems(options, windows, true).items;
+    const tagged = publishedChangelogItems(options, windows, true, reopenedItems).items;
     for (const [item, timestamp] of recorded) {
       const cutoff = tagged.get(item);
       if (cutoff !== undefined && (!reopenedItems.has(item) || Date.parse(timestamp) <= cutoff)) recorded.delete(item);

@@ -1,0 +1,43 @@
+id: pmc-github-7ddbccc1c082-566
+title: Late-recorded closes still dropped in two narrow cases after #561
+description: "GH issue #566: https://github.com/unbraind/pm-changelog/issues/566 · author @unbraind · created 2026-12-17T12:21:52Z · updated 2026-12-17T12:21:52Z"
+type: Issue
+pm_format_version: 4
+status: open
+priority: 2
+tags[2]: "gh:unbraind/pm-changelog#566","github_author:unbraind"
+created_at: "2026-12-17T12:21:52Z"
+updated_at: "2026-12-17T14:58:34.916Z"
+author: pm-github
+deferred_fields[3]{field,reason}:
+  acceptance_criteria,Imported from GitHub issue #566. Required fields can be filled after triage.
+  deadline,Imported from GitHub issue #566. Required fields can be filled after triage.
+  estimated_minutes,Imported from GitHub issue #566. Required fields can be filled after triage.
+comments[6]{created_at,author,text}:
+  "2026-12-17T14:25:25.036Z",codex-agent,"Read the issue and both review threads. Reproducing each with real tracker mutations and first-parent merges before editing the resolver. Will check released bytes, machine output and tag-backed consumer controls."
+  "2026-12-17T14:26:29.134Z",codex-agent,"Main 94c3661 reproduced both failures with two real Git/PM fixtures (0 passed, 2 failed): a declared v2021.12.2 close with split clocks was absent from Unreleased; the later tag copied the original bullet and suppressed the second close. Both histories use a first-parent merge."
+  "2026-12-17T14:32:56.685Z",codex-agent,"The shared resolver now verifies first-parent landing for a declared release when completion precedes the tag and closure follows it. For reopened items, matching per-bullet publication evidence retains the original tagged clock. File generation and checks refuse an eligible Unreleased item missing from the prepared section, using the current file and HEAD. The tests exercise standalone and hosted release output in Markdown, JSON and TOON."
+  "2026-12-17T14:40:50.092Z",codex-agent,"Disposable Node 26 reverts failed independently: restoring the old landing predicate dropped the split-clock close, restoring item-ID-only evidence dropped the reopened close, and removing the release-cut guard lost the typed omission receipt. Rebuilding with the fixes restored both original regression cases (2 passed). The guard now also checks the inherited branch base for an already committed draft."
+  "2026-12-17T14:55:15.984Z",codex-agent,"The packed Presets control caught four deliberate historical backfills. Their close clocks already fit a later published window, so the new first-parent lookup applies only when no published boundary covers that clock. The real-Git regression now checks this boundary as well. A separate revert of the inherited-base lookup accepted a committed, dropped draft at exit 0. Treating every identical bullet as its first occurrence also made a proven second publication reappear under Unreleased."
+  "2026-12-17T14:58:26.453Z",codex-agent,"Node 26 passed all three linked regression tests, with no skips. The backfill-window revert failed its preserved-attribution assertion. The packed Presets and Jev controls match both packed main and their committed changelogs. The revised release guard also passes the two existing SDK cases that leave work visible in Unreleased. Typecheck, test typecheck, lint, docstrings, zero duplication and the 151-file package privacy scan passed. All 187 original throw-new sites remain, with one new typed omission refusal."
+files[4]{path,scope}:
+  src/generator.ts,project
+  src/omission-check.ts,project
+  src/release-membership.ts,project
+  test/late-recorded-closures.test.ts,project
+tests[1]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-concurrency=1 --test-name-pattern=release.cut.retains test/late-recorded-closures.test.ts,project,360,codex-agent,"2026-12-17T14:33:21.919Z",local_mutation,fix/late-close-cases-1217
+docs[2]{path,scope}:
+  docs/release.md,project
+  docs/usage.md,project
+github_close_reason: ""
+github_closed_at: ""
+github_created_at: "2026-12-17T12:21:52Z"
+github_link_only: false
+github_number: 566
+github_release: ""
+github_state: open
+github_state_reason: unspecified
+github_updated_at: "2026-12-17T12:21:52Z"
+github_url: "https://github.com/unbraind/pm-changelog/issues/566"
+body: "#561 fixes the general #559 class: a close that reaches main after the next release tag now goes into the next release section instead of a frozen one. It was reproduced and fixed on pm-gantt-chart (item 313) and pm-http (item 99). Review on #561 found two narrower cases where a late-recorded close is still dropped. Both are dropped on main too, so #561 does not make them worse.\n\n1. **Declared release, closed after its tag** ([thread](https://github.com/unbraind/pm-changelog/pull/561#discussion_r4961189417)). `completed_at` is before the declared tag, but `closed_at` and the close transition come after it. The resolver's cutoff becomes infinite, so the transition does not count as late (`src/release-membership.ts`). A release using `--respect-item-release` then excludes the item, because it still declares the old release.\n2. **A copied older bullet suppresses a reopened item's late second close** ([thread](https://github.com/unbraind/pm-changelog/pull/561#discussion_r4961189429)). A later tag carries the first close's bullet unchanged inside an older section. The publication-evidence check treats that copy as a publication of the second close and removes it from Unreleased. Publication evidence must match the completion occurrence, not only the item id: copying an unchanged bullet must not move the occurrence cutoff.\n\n## Acceptance\n\n- One fixture per case, reproduced first on main, so each must fail before the fix. With the fix, the close appears exactly once in the next release section.\n- The #561 cases (pm-gantt-chart item 313, pm-http item 99) stay fixed, and output without late closes is byte-identical.\n\nRefs #559"

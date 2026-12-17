@@ -3,7 +3,7 @@ import type { ChangelogCheckOptions } from "./types.ts";
 
 /** Failure details shared by the SDK and the command output encodings. */
 interface OmissionCheckReceipt {
-  code: "closed_item_omitted" | "fail_on_omitted_requires_check";
+  code: "closed_item_omitted" | "fail_on_omitted_requires_check" | "unreleased_item_omitted";
   exit_code: number;
   message: string;
   warnings?: readonly string[];
@@ -46,4 +46,14 @@ export function assertNoChangelogOmissions(options: ChangelogCheckOptions, warni
       warnings,
     });
   }
+}
+
+/** Refuse a release cut that would lose a tracked entry from Unreleased. */
+export function assertNoUnreleasedOmissions(items: readonly string[], heading: string): void {
+  if (!items.length) return;
+  throw new ChangelogOmissionError({
+    code: "unreleased_item_omitted",
+    exit_code: EXIT_CODE.GENERIC_FAILURE,
+    message: `Unreleased entries missing from ${JSON.stringify(heading)}: ${items.map(id => JSON.stringify(id)).join(", ")}.`,
+  });
 }
