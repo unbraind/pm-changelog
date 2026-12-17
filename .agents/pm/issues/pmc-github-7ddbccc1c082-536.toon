@@ -1,0 +1,43 @@
+id: pmc-github-7ddbccc1c082-536
+title: Allow published section overrides to retain an independently verified own-tag heading
+description: "GH issue #536: https://github.com/unbraind/pm-changelog/issues/536 · author @unbraind · created 2026-12-16T04:41:03Z · updated 2026-12-16T04:41:31Z"
+type: Issue
+pm_format_version: 4
+status: open
+priority: 2
+tags[2]: "gh:unbraind/pm-changelog#536","github_author:unbraind"
+created_at: "2026-12-16T04:41:03Z"
+updated_at: "2026-12-17T04:52:42.473Z"
+author: pm-github
+deferred_fields[3]{field,reason}:
+  acceptance_criteria,Imported from GitHub issue #536. Required fields can be filled after triage.
+  deadline,Imported from GitHub issue #536. Required fields can be filled after triage.
+  estimated_minutes,Imported from GitHub issue #536. Required fields can be filled after triage.
+comments[7]{created_at,author,text}:
+  "2026-12-17T04:19:20.169Z",codex-agent,"Scope: preserve the selected published body through a date-only own-tag heading option in the shared tagged release planner. Verify the released consumer reproduction before editing and use the same plan for writes, checks, previews and structured receipts."
+  "2026-12-17T04:23:31.631Z",codex-agent,"Reproduced with the installed pm-changelog 2026.12.16 CLI in pm-jev main e14bbe3. The npm pm-jev 2026.12.14 changelog and v2026.12.14 are byte-identical. The raw body-tag preview emitted 2026-12-01, 2026-11-20 and 2026-11-17. Current pm-jev main has a hard-coded wrapper that post-processes those dates, so the packed acceptance uses the engine directly."
+  "2026-12-17T04:29:21.816Z",codex-agent,"Packed consumer proof in pm-jev main e14bbe3: npm and Bun produced identical writes and passed direct file checks. The heading dates are 2026-11-29, 2026-11-19 and 2026-11-16, with 5, 2 and 8 artifact bullets respectively. All 120 artifact bullets across 22 published sections remain, and the 20 other rendered release sections are unchanged. The selected body is byte-identical below the heading in each of the three changed sections. Consumer wrapper adoption is tracked in unbraind/pm-jev#199 (pmc-u60d)."
+  "2026-12-17T04:30:58.446Z",codex-agent,"Compatibility comparison uses the base commit and packed build. This repository’s full changelog generation is byte-identical with its original configuration. In pm-jev, the original configuration produces identical Markdown and identical raw JSON preview and changelog-document bytes against the base commit. The scratch plain tracker still generates tracker-only output and refuses an explicit tagged override with the typed no-Git diagnostic before modifying the file."
+  "2026-12-17T04:34:33.484Z",codex-agent,"Independent behavioral reverts in a disposable copy failed the expected #536 fixtures: date splice and redundancy (2), scoped preview and writer (1), JSON/TOON receipt transport after rebuild (1), JSON release heading (1), exact own-tag spelling and additive exclusion (1), first-parent ancestry (1), section-key lookup (1), date-only compatibility and calendar validity (6), and assembled Markdown reference conflict (1). The source was restored after each run. The untouched package tarball used by npm and Bun had SHA-256 20750679cf88c76b4086565108f66d1fdd0ed28525ebf292cb20af6d1cfbcb88."
+  "2026-12-17T04:36:24.675Z",codex-agent,"The pinned linked test command completed with 13 passing fixtures and zero skipped. A reference-free additive control succeeds without headingTag. Disabling only the additive combination guard made the same configuration silently accept headingTag and fail the refusal fixture, which passed again with the guard restored."
+  "2026-12-17T04:52:42.447Z",codex-agent,"Final packed build SHA-256 0c708e67c2e3683bac7ce0f183a358fff337f413805f30607ee93e6c96b6a950 repeats the npm and Bun consumer proof. Its original-config baseline compares byte-for-byte in Markdown (18,670 bytes), JSON preview (21,038 bytes) and structured document (59,482 bytes). Typecheck, lint, docstrings, duplication, package scan and tracker validation passed. The tracker claim is released and the item is open."
+files[3]{path,scope}:
+  src/generator.ts,project
+  src/types.ts,project
+  test/released-rendering.test.ts,project
+tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  "node --test --test-concurrency=2 --test-name-pattern=\"#536\" test/released-rendering.test.ts",project,codex-agent,"2026-12-17T04:27:25.184Z",local_mutation,feat/own-tag-heading-override-1217
+docs[2]{path,scope}:
+  docs/usage.md,project
+  README.md,project
+github_close_reason: ""
+github_closed_at: ""
+github_created_at: "2026-12-16T04:41:03Z"
+github_link_only: false
+github_number: 536
+github_release: ""
+github_state: open
+github_state_reason: unspecified
+github_updated_at: "2026-12-16T04:41:31Z"
+github_url: "https://github.com/unbraind/pm-changelog/issues/536"
+body: "pm-jev's registry artifact for 2026.12.14 and the Git file at v2026.12.14 are byte-identical. Three sections, 2026.11.29, 2026.11.19 and 2026.11.16, have later-published bullets under a date that differs from the original release heading. No eligible tag contains both the own-tag heading and the artifact's section body.\n\nWith pm-changelog 2026.12.16 on pm-jev main c911aa1, select v2026.12.14 for those three versions using `pmChangelog.publishedSectionOverrides`, then make a full-history Markdown or JSON preview. The selected bullets survive, but the dates read 2026-12-01, 2026-11-20 and 2026-11-17. Selecting each own tag restores dates 2026-11-29, 2026-11-19 and 2026-11-16 and drops published bullets or requires relocation. pm-jev#191 requires those bullets to remain in their published sections.\n\nPlease support a verified own-tag heading with a separately selected published body, including consistent file checks, previews and JSON/TOON receipts. The existing first-parent tag and reference validation should cover both sources. This is separate from the first-restoration duplicate in #535. The fleet heading audit #525 records the pm-jev cases."

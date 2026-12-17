@@ -334,6 +334,8 @@ export type PublishedSectionOverride = {
   version: string;
   tag: string;
   redundant: boolean;
+  /** Own release tag supplying the heading date, when selected independently of the body tag. */
+  headingTag?: string;
   /** Number of missing bullets inserted by an additive override. */
   restoredEntryCount?: number;
   restoredHeading?: { previous: string; restored: string };

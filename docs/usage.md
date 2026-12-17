@@ -478,6 +478,41 @@ published block matches the selected bytes, the command prints a removal
 notice and reports `redundant: true`. Remove that entry in a reviewed change
 and verify that regeneration leaves the file unchanged.
 
+#### Keep the date from the release's own tag
+
+When a later tag carries the right body but a different release date, add
+`headingTag` to a body-tag override.
+
+```json
+{
+  "pmChangelog": {
+    "publishedSectionOverrides": {
+      "2026.11.29": {
+        "tag": "v2026.12.14",
+        "headingTag": "v2026.11.29"
+      }
+    }
+  }
+}
+```
+
+Use the literal `v` followed by the normalized section version for
+`headingTag`. That tag must be on HEAD's first-parent history and publish
+the same release heading as the body source, with a valid `YYYY-MM-DD` date
+in each heading. Only the date may differ. The body source still supplies
+the line endings, subsections, bullets and reference definitions. Invalid
+selections produce `INVALID_PUBLISHED_SECTION_OVERRIDE` with a remedy.
+
+Writes, checks and previews apply the same date selection. JSON and TOON
+receipts keep the body source in `tag` and include the separate `headingTag`.
+The structured changelog document uses the selected heading in the release
+row and in the published Markdown. A later publication makes the override
+redundant once it matches the combined heading and body.
+
+`headingTag` requires a replacement `tag` and can accompany
+`relocateDisplacedEntries`. An additive `restoreMissingEntriesFrom` override
+continues to retain its current heading.
+
 #### Restore missing bullets alongside later additions
 
 Use `restoreMissingEntriesFrom` when you need the earlier bullets and the
