@@ -354,7 +354,14 @@ npx pm-changelog --all-release-tags --mode replace --output CHANGELOG.md \
   --item-url-base https://github.com/owner/repo/blob/main/.agents/pm
 ```
 
-`--all-release-tags` creates a newest-first `Unreleased` section for closed items after the latest tag, then one section per matching git tag. Release section dates come from the tag commit timestamp. Items with a `release` field whose value matches a known tag (`v2026.05.24-7`, `2026.05.24-7`, etc.) are bucketed into that tag's section regardless of timestamps; items without a matching `release` field use each item's authoritative `completed_at`, then fall back to the inferred `closed_at`, `updated_at`, and `created_at` for legacy records. Empty versioned release windows are omitted unless `--include-empty` is passed. Empty `Unreleased` sections are always omitted.
+`--all-release-tags` creates a newest-first Unreleased section for pending
+closed items, then one section per matching Git tag. Section dates come from
+the tag commit timestamp. A `release` field that matches a known tag, such as
+`v2026.05.24-7`, takes precedence over timestamps. An unpublished late-recorded
+close moves to the pending section. For items without a matching declaration,
+placement uses `completed_at`, then falls back to `closed_at`, `updated_at`
+and `created_at`. Versioned sections with no entries require `--include-empty`.
+Unreleased appears when it has entries.
 
 Before building any windows, full-history generation, checks, previews, and
 audits verify local release refs against the configured `--remote` (default
@@ -658,7 +665,8 @@ For live tracker reads, the CLI and extension also verify undeclared items again
 the item state stored in each tag. Work completed on a branch before an unrelated
 release stays `Unreleased` until the first tag contains its selected status. A
 pending release being prepared can include that work before its tag exists.
-Explicit release declarations remain authoritative; tags with no tracker
+Release declarations take precedence over timestamp placement. A close that
+missed its nominal tag uses the late-recording rule below. Tags with no tracker
 documents retain historical timestamp placement. Membership reads use Git blobs
 and the public pm SDK parser, and malformed evidence fails generation.
 This behavior is tracked in [pmc-3jq8](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-3jq8.toon).
@@ -675,13 +683,15 @@ pending until a tag contains that completion, even when an older tag already
 contains the same item in a closed state. Only `completed_at` or `closed_at`
 establishes a distinct occurrence; administrative `updated_at` changes do not. Dated current completions require a
 matching dated tag record; an undated closed snapshot cannot prove that occurrence.
-Explicit current release declarations retain their existing authoritative behavior.
+Current release declarations follow the same late-recording rule.
 Tracked in [pmc-reopened-history](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-reopened-history.toon).
 
 API callers needing both occurrence preservation and membership verification can
 use `createChangelog({ ...options, ...await resolveGitReleaseHistory(options, pmRoot) })`.
 Import `resolveGitReleaseHistory` from `pm-changelog`; it returns a new item array
-plus placement corrections without mutating the tracker or caller input.
+plus placement corrections without mutating the tracker or caller input. Pass
+`gitCwd` and `changelogPath` with the release windows to account for closes
+that reached the release branch after their nominal tag.
 
 Tagged schema verification removes its temporary directory on either outcome.
 If verification and removal both fail, the SDK and commands report the original
@@ -818,13 +828,18 @@ say) and dropped otherwise, including from an unversioned `Unreleased` window. `
 already honors this field, so the flag is what makes `changelog:check` and release notes agree
 with the rebuilt history. Items without a declared release keep the plain time-window behavior.
 
-An unpublished close recorded after the release window containing its backdated
-`closed_at` is an exception. It belongs in Unreleased (or the next release
-being prepared), even if an importer declared the old release. The placement
-clock is the tracker history's close transition, not the item's last edit.
-A reopened item can have a new close while its earlier entry stays published.
-An explicit `--since` still limits the notes by the recorded time. Tracker
-milestones provide frozen release boundaries without Git.
+### Late-recorded closures
+
+A close that missed its release belongs in Unreleased and then in the next
+release being prepared, even if an importer declared the old release. This
+covers a backdated completion recorded after the tag and a close recorded
+earlier on a branch that reached the release branch after the tag. Placement
+uses the close transition or the commit that brought it into first-parent
+history. An explicit `--since` still limits notes by that time. An entry
+already present in a published section stays there, including when a tag
+supplies the only surviving copy. A reopened item can have a new close while
+its earlier entry stays published. Tracker milestones provide frozen release
+boundaries without Git.
 
 When a selected closed item names an already-published release and appears
 nowhere in the resulting changelog, `closed_item_omitted` identifies the item,

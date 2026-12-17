@@ -296,6 +296,8 @@ export declare function resolveInstalledPmCommand(dependencies?: InstalledPmComm
 export declare function readPmItems(options?: ReadPmItemsOptions): PmItem[];
 /** Use opaque release blocks except in historical renderers and mutable milestone views. */
 export declare function preservesPublishedBlocks(options: GenerateChangelogOptions, renderingVersion?: RenderingVersion): boolean;
+/** Run a read-only Git listing; a failed one, such as an unknown tag or no Git at all, lists nothing. */
+export declare function gitLines(gitCwd: string, args: readonly string[]): string[];
 /** A declared source must resolve to an eligible published copy, without fallback. */
 export declare class InvalidSectionOverrideError extends Error {
     /** Stable diagnostic for standalone and hosted callers. */
@@ -351,6 +353,27 @@ export declare class IncompleteListAllError extends Error {
 export declare function parseListAllItemsJson(raw: string): PmItem[];
 /** Supply uncombined source occurrences while Git verifies each record's release membership. */
 export declare function sourceReleaseSections(options: GenerateChangelogOptions): ChangelogSection[];
+/**
+ * Canonical key for release *identity* comparisons (window tag vs item
+ * `release` field vs `--release-version`).
+ *
+ * Strips a leading `v`, lowercases, then removes leading zeros from each
+ * dot-separated segment's numeric prefix. Calendar release tags are commonly
+ * zero-padded (`v2026.06.07`) while the same release is spelled unpadded in
+ * `package.json`, in `--release-version`, and in the rendered
+ * `## 2026.6.7 - 2026-06-07` heading. Without this canonicalization an item that
+ * declares the version as it appears everywhere a human or agent can read it
+ * (`release: 2026.6.7`) fails to match the window built from the padded tag, and
+ * silently falls through to `Unreleased` instead of being attributed to the
+ * release that shipped it.
+ *
+ * Non-numeric segments and suffixes are preserved verbatim, so calendar
+ * `-N` disambiguators and semver prereleases still compare exactly:
+ * `2026.06.02-1` -> `2026.6.2-1`, `1.0.0-rc.1` -> `1.0.0-rc.1`.
+ */
+export declare function normalizeReleaseKey(value: string): string;
+/** Convert epoch milliseconds to the whole-second granularity of release windows. */
+export declare function toSecond(ms: number): number;
 /** Order two release headings, pinning a `fallback` heading (the unset
  * `Unreleased` bucket) ahead of every versioned release, then newest-first by
  * version. Exported for direct testing because the comparator's fallback and
@@ -378,7 +401,7 @@ interface MarkdownHeadingMatch {
 export declare function findMarkdownHeadings(markdown: string, marker: "#" | "##" | "both", renderingVersion?: RenderingVersion): MarkdownHeadingMatch[];
 /** Find the latest released occurrence of each item mentioned in release
  * bullets. Tag or milestone cutoffs take precedence over a display date. */
-export declare function publishedChangelogItems(options: GenerateChangelogOptions, windows?: readonly ChangelogReleaseWindow[]): {
+export declare function publishedChangelogItems(options: GenerateChangelogOptions, windows?: readonly ChangelogReleaseWindow[], verifyTagged?: boolean): {
     items: ReadonlyMap<PmItem, number>;
     newestDate: string | undefined;
 };

@@ -28,11 +28,14 @@ export declare function resolveGitReleaseMembership(options: GenerateChangelogOp
 export interface GitReleaseHistory {
     items: PmItem[];
     releaseMembership: ReadonlyMap<string, string | null>;
+    /** Verified close times for completed items that missed their published window. */
+    lateRecordedClosures?: ReadonlyMap<PmItem, string>;
 }
 /** Preserve earlier shipped completions when a canonical item is reopened.
  * Historical copies carry their containing release tag, so ordinary pure
  * generation applies the same status, exclusion, grouping and visibility rules.
- * Current explicit release declarations remain authoritative. */
+ * A supplied changelog path lets SDK callers use the same late-close and
+ * publication evidence as the commands. */
 export declare function resolveGitReleaseHistory(options: GenerateChangelogOptions, pmRoot: string): Promise<GitReleaseHistory>;
 /**
  * Decode length-prefixed Git batch blobs with the public SDK item parser.

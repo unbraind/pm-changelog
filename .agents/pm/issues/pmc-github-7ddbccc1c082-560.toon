@@ -1,0 +1,27 @@
+id: pmc-github-7ddbccc1c082-560
+title: Recover dropped changelog entries in pm-gantt-chart and pm-http after #559
+description: "GH issue #560: https://github.com/unbraind/pm-changelog/issues/560 · author @unbraind · created 2026-12-17T07:36:21Z · updated 2026-12-17T07:36:46Z"
+type: Issue
+pm_format_version: 4
+status: open
+priority: 2
+tags[2]: "gh:unbraind/pm-changelog#560","github_author:unbraind"
+created_at: "2026-12-17T07:36:21Z"
+updated_at: "2026-12-17T07:36:58.812Z"
+author: pm-github
+deferred_fields[4]{field,reason}:
+  acceptance_criteria,Imported from GitHub issue #560. Required fields can be filled after triage.
+  assignee,Imported from GitHub issue #560. Required fields can be filled after triage.
+  deadline,Imported from GitHub issue #560. Required fields can be filled after triage.
+  estimated_minutes,Imported from GitHub issue #560. Required fields can be filled after triage.
+github_close_reason: ""
+github_closed_at: ""
+github_created_at: "2026-12-17T07:36:21Z"
+github_link_only: false
+github_number: 560
+github_release: ""
+github_state: open
+github_state_reason: unspecified
+github_updated_at: "2026-12-17T07:36:46Z"
+github_url: "https://github.com/unbraind/pm-changelog/issues/560"
+body: "The packed baseline for #559 reproduced dropped Unreleased bullets in two consumer release cuts. After a version containing the generator fix is available, adopt it in the affected consumers and verify the release output against the previous published sections.\n\n- unbraind/pm-gantt-chart#320 at `e81ddba` renders an empty 2026.12.17 section. The prepared section should account for `pm-gantt-chart-github-072477cd0a70-313`, which was visible under Unreleased at `ac714ae`.\n- unbraind/pm-http#110 published v2026.12.17 without `pm-http-github-3c83aae34e57-99`, which was visible under Unreleased at `f8cf86e`. Verify that the next release lists it once and keeps the tagged v2026.12.17 section byte-identical.\n\nThe packed fix restored both entries on the same historical inputs. The rollout and release checks belong in the consumer repositories."
