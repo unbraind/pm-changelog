@@ -400,7 +400,8 @@ export default defineExtension({
                     const history = resolveTrackerReleaseHistory(await readReleaseMilestones(new DirectoryReleaseMilestoneStore(ctx.pm_root)), items, generationOptions.statusRegistry);
                     Object.assign(generationOptions, history);
                 }
-                const lateRecordedClosures = await resolveLateRecordedClosures(generationOptions, ctx.pm_root);
+                const publicationDestination = !projectedOutput && mode === "prepend" && (!stdout || checkPreview) ? resolve(output) : undefined;
+                const lateRecordedClosures = await resolveLateRecordedClosures(generationOptions, ctx.pm_root, publicationDestination);
                 Object.assign(generationOptions, { lateRecordedClosures });
                 if (allReleaseTags) {
                     try {

@@ -10,14 +10,14 @@ import { resolveReleaseTagWindows } from "./release-context.js";
 /** Read the transition that actually recorded each backdated completion. A
  * comment, repair note or later import that leaves status unchanged is not a
  * new close. This read needs a tracker, not a Git repository. */
-export async function resolveLateRecordedClosures(options, pmRoot) {
+export async function resolveLateRecordedClosures(options, pmRoot, destination) {
     // For a single release, look only at tags up to the actual preceding tag.
     // An explicit --since filters the result; it is not a published boundary.
     const windows = options.releaseWindows ?? (options.dependencySinceRef && options.gitCwd && options.since
         ? resolveReleaseTagWindows({ cwd: options.gitCwd, includeUnreleased: false }) : []);
     const prior = options.dependencySinceRef && windows.find(window => window.releaseTag === options.dependencySinceRef);
     const priorTag = toSecond(Date.parse((prior && prior.until) || ""));
-    const { items: published, newestDate } = publishedChangelogItems(options, windows);
+    const { items: published, newestDate } = publishedChangelogItems(options, windows, false, undefined, { destination });
     const boundaries = windows.filter(window => !window.pending)
         .map(window => ({ time: toSecond(Date.parse(window.until ?? "")), window }))
         .filter(({ time }) => Number.isFinite(time) && (!Number.isFinite(priorTag) || time <= priorTag))
@@ -74,11 +74,18 @@ export async function resolveLateRecordedClosures(options, pmRoot) {
         // Keep the existing closure-clock rule for deliberately backfilled records
         // whose completed_at and closed_at fall in different release windows.
         let timestamp = closeTime > cutoff ? transition.ts : undefined;
-        if (timestamp === undefined && boundary?.window.releaseTag && !boundary.window.trackerMilestone && closeTime <= boundary.time) {
+        if (timestamp === undefined && boundary?.window.releaseTag && !boundary.window.trackerMilestone
+            && (closeTime <= boundary.time || (!clockBoundary && declared === boundary
+                && completion <= boundary.time && external > boundary.time))) {
             const tags = reachableTags ??= listReachableTags(pmRoot);
-            const reachable = tags.has(boundary.window.releaseTag) ? boundary : boundaries.find(({ window, time }) => boundary.time <= time && tags.has(window.releaseTag ?? ""));
+            // For split clocks, verify that the event actually missed the latest
+            // reachable cut. A backdated Git commit can already contain the close
+            // even when the tracker clock puts it after every tag.
+            const reachable = closeTime > boundary.time
+                ? boundaries.filter(({ window }) => tags.has(window.releaseTag ?? "")).at(-1)
+                : tags.has(boundary.window.releaseTag) ? boundary : boundaries.find(({ window, time }) => boundary.time <= time && tags.has(window.releaseTag ?? ""));
             if (reachable) {
-                timestamp = firstParentCloseTime(pmRoot, historyPath, reachable.window.releaseTag, transition, reachable.time);
+                timestamp = firstParentCloseTime(pmRoot, historyPath, reachable.window.releaseTag, transition, reachable.time, reopened);
             }
         }
         if (timestamp === undefined || Date.parse(timestamp) <= (publishedAt ?? -Infinity))
@@ -88,9 +95,9 @@ export async function resolveLateRecordedClosures(options, pmRoot) {
             reopenedItems.add(item);
     }
     if (recorded.size && options.gitCwd && windows.some(window => window.releaseTag && !window.pending && !window.trackerMilestone)) {
-        const tagged = publishedChangelogItems(options, windows, true).items;
+        const verified = publishedChangelogItems(options, windows, true, reopenedItems, { destination }).items;
         for (const [item, timestamp] of recorded) {
-            const cutoff = tagged.get(item);
+            const cutoff = verified.get(item);
             if (cutoff !== undefined && (!reopenedItems.has(item) || Date.parse(timestamp) <= cutoff))
                 recorded.delete(item);
         }
@@ -103,14 +110,17 @@ function listReachableTags(pmRoot) {
 }
 /** Find when the close event entered the release branch. The event's clock can
  * precede the tag when its branch was merged after the release. Search for the
- * event's record hash or its legacy resulting state hash to identify that
- * transition among later metadata edits. */
-function firstParentCloseTime(pmRoot, historyPath, tag, event, cutoff) {
+ * event's hash for first closes. A reclose uses the count of status events
+ * at that timestamp so redaction of earlier history cannot redate it. */
+function firstParentCloseTime(pmRoot, historyPath, tag, event, cutoff, reopened) {
     const identity = event.record_hash !== undefined
         ? `"record_hash"[[:space:]]*:[[:space:]]*"${event.record_hash}"`
         : `"after_hash"[[:space:]]*:[[:space:]]*"${event.after_hash}"`;
+    const pickaxe = reopened
+        ? ["--pickaxe-regex", `-S"ts"[[:space:]]*:[[:space:]]*${JSON.stringify(event.ts).replaceAll(".", "[.]")}[^\n]*"/metadata/status"`]
+        : [`-G${identity}`];
     const landed = spawnSync("git", ["log", "--first-parent", "--ancestry-path", "--reverse", "--format=%ct",
-        "--no-ext-diff", "--no-textconv", `-G${identity}`, `${tag}..HEAD`, "--", relative(pmRoot, historyPath)], {
+        "--no-ext-diff", "--no-textconv", ...pickaxe, `${tag}..HEAD`, "--", relative(pmRoot, historyPath)], {
         cwd: pmRoot, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
     });
     if (landed.status !== 0)

@@ -1,0 +1,90 @@
+id: pmc-github-7ddbccc1c082-566
+title: Late-recorded closes still dropped in two narrow cases after #561
+description: "GH issue #566: https://github.com/unbraind/pm-changelog/issues/566 · author @unbraind · created 2026-12-17T12:21:52Z · updated 2026-12-17T12:21:52Z"
+type: Issue
+pm_format_version: 4
+status: open
+priority: 2
+tags[2]: "gh:unbraind/pm-changelog#566","github_author:unbraind"
+created_at: "2026-12-17T12:21:52Z"
+updated_at: "2026-12-17T19:19:27.314Z"
+author: pm-github
+deferred_fields[3]{field,reason}:
+  acceptance_criteria,Imported from GitHub issue #566. Required fields can be filled after triage.
+  deadline,Imported from GitHub issue #566. Required fields can be filled after triage.
+  estimated_minutes,Imported from GitHub issue #566. Required fields can be filled after triage.
+comments[21]{created_at,author,text}:
+  "2026-12-17T14:25:25.036Z",codex-agent,"Read the issue and both review threads. Reproducing each with real tracker mutations and first-parent merges before editing the resolver. Will check released bytes, machine output and tag-backed consumer controls."
+  "2026-12-17T14:26:29.134Z",codex-agent,"Main 94c3661 reproduced both failures with two real Git/PM fixtures (0 passed, 2 failed): a declared v2021.12.2 close with split clocks was absent from Unreleased; the later tag copied the original bullet and suppressed the second close. Both histories use a first-parent merge."
+  "2026-12-17T14:32:56.685Z",codex-agent,"The shared resolver now verifies first-parent landing for a declared release when completion precedes the tag and closure follows it. For reopened items, matching per-bullet publication evidence retains the original tagged clock. File generation and checks refuse an eligible Unreleased item missing from the prepared section, using the current file and HEAD. The tests exercise standalone and hosted release output in Markdown, JSON and TOON."
+  "2026-12-17T14:40:50.092Z",codex-agent,"Disposable Node 26 reverts failed independently: restoring the old landing predicate dropped the split-clock close, restoring item-ID-only evidence dropped the reopened close, and removing the release-cut guard lost the typed omission receipt. Rebuilding with the fixes restored both original regression cases (2 passed). The guard now also checks the inherited branch base for an already committed draft."
+  "2026-12-17T14:55:15.984Z",codex-agent,"The packed Presets control caught four deliberate historical backfills. Their close clocks already fit a later published window, so the new first-parent lookup applies only when no published boundary covers that clock. The real-Git regression now checks this boundary as well. A separate revert of the inherited-base lookup accepted a committed, dropped draft at exit 0. Treating every identical bullet as its first occurrence also made a proven second publication reappear under Unreleased."
+  "2026-12-17T14:58:26.453Z",codex-agent,"Node 26 passed all three linked regression tests, with no skips. The backfill-window revert failed its preserved-attribution assertion. The packed Presets and Jev controls match both packed main and their committed changelogs. The revised release guard also passes the two existing SDK cases that leave work visible in Unreleased. Typecheck, test typecheck, lint, docstrings, zero duplication and the 151-file package privacy scan passed. All 187 original throw-new sites remain, with one new typed omission refusal."
+  "2026-12-17T15:08:35.567Z",codex-agent,"An existing #472 fixture found a split-clock close already in the first-parent history of a later published tag. The new lookup now checks the latest reachable published boundary for that case, preserving corrections already captured in Git even when the tracker clock follows every tag. The independent reverts and the existing published-correction fixture remain the release-membership checks."
+  "2026-12-17T15:10:29.949Z",codex-agent,"Node 26 reran seven focused tests successfully, including the three regressions from the broader run. With the earlier lookup, the existing #472 fixture duplicated a close that Git had already captured at the newest tag. Probing after the newest reachable tag restores that fixture without weakening its expected bytes. The original split-clock fixture still verifies the landing commit and preserves earlier backfills."
+  "2026-12-17T16:04:40.241Z",codex-agent,"Round 2: reproducing the July pm-web duplication with packed f4f3096 and the published build. Will preserve the tagged reopen and absent-item recoveries and run the packed fleet comparison before pushing."
+  "2026-12-17T16:08:19.091Z",codex-agent,"Packed f4f3096 and the published build both passed full check on pm-web at 6b68e0f, but f4f3096 placed pm-web-qihk under both 2026.7.13 and 2026.12.18. Published 2026.12.17 wrote No changes. A Git fixture with an untagged section, a real reclose and later history redaction failed on the old resolver and passed with the publication cutoff fix. The redaction changed the close hash and created a later Git match without a new close. Seven remaining Greptile findings are tracked in unbraind/pm-changelog#571."
+  "2026-12-17T16:15:09.869Z",codex-agent,"The pinned PM linked commands passed 4 of 4 tests with no skips, including both #566 fixtures. An exact f4f3096 source copy failed the new fixture with two entries. A separate destination-evidence revert also failed in the alternate history-path run. Added a public follow-up via the importer as pmc-github-7ddbccc1c082-571."
+  "2026-12-17T16:20:28.556Z",codex-agent,Literal packed gate is blocked by duplicate item references already on consumer main branches. Confirmed pm-brand preserves 16 such cross-section IDs in byte-identical prepared output from both builds. Continuing comparison for all consumers and waiting for the owner to decide whether identical inherited duplicates are admissible.
+  "2026-12-17T16:34:59.966Z",codex-agent,"The rebuilt packed candidate matches published pm-changelog byte for byte on pm-web at 6b68e0f, leaving pm-web-qihk once under 2026.7.13. pm-ado item pm-ado-github-5532dc4b9a65-184 and pm-http item pm-http-github-3c83aae34e57-99 are absent on their default branches and each appears once under 2026.12.18. The separate-history fixture now covers hosted generation and independently fails when only the hosted destination path resolution is reverted."
+  "2026-12-17T16:48:33.669Z",codex-agent,Completed all 25 packed consumer comparisons with each pinned PM peer. Only the two expected recoveries changed prepared bytes. Candidate introduced no refusal and no duplicate relative to the published build. The literal gate is blocked by 54 shared duplicate IDs. pm-unit's in-progress item pm-unit-ci-v2 is listed under Unreleased and 2026.11.6 on main. Both builds move the Unreleased occurrence to 2026.12.18 and produce identical bytes. The other 53 duplicate IDs are already in the same sections of both the prepared and committed changelogs. All disposable consumer worktrees were removed.
+  "2026-12-17T17:29:00.060Z",codex-agent,"Final targeted Node 26 verification passed all 1,496 tests across 58 referenced files, with no failures or skips. The hosted recheck passed 420 tests at the repository CI quick depth. The pinned linked commands passed 4 of 4 and explicit tag signing was verified with tag.gpgsign enabled. Typecheck, test typecheck, lint, docstrings, identity checks and all 151 packed privacy checks passed. The literal consumer duplicate gate prevents pushing this candidate. Follow-up unbraind/pm-changelog#571 tracks the seven open review findings. Issue #566 and its PM item remain open."
+  "2026-12-17T18:20:15.002Z",codex-agent,Round 3 compares six review claims on 90507a8 and 1c581be with real Git fixtures. The existing follow-up issue covers defects outside this PR.
+  "2026-12-17T18:26:33.311Z",codex-agent,"Real Git fixtures compared 90507a8 and 1c581be. Threads 1–5 are regressions: export and full overwrite lose a first close, projections fail on an unused directory, and a tagged or untagged first-close note hides a post-tag reclose. Thread 6 duplicates the item on both revisions and remains tracked at https://github.com/unbraind/pm-changelog/issues/571#issuecomment-7816387581."
+  "2026-12-17T18:31:30.399Z",codex-agent,"Five independent behavioral reverts in a disposable build each failed its named review fixture. Restoring export destination evidence dropped the first close. Restoring projection destination access returned EISDIR. Comparing the earlier event clock instead of the landing hid the tagged reclose. Restoring overwrite destination evidence dropped the backfilled first close. Extending an untagged note to the latest tag suppressed the reclose after the fixture's second cut. The fixed build passed all five fixtures, both original #566 cases and the round-2 redaction fixture (8 of 8)."
+  "2026-12-17T18:48:39.125Z",codex-agent,"Packed reference sweep against npm pm-changelog 2026.12.17 at 25 paired consumer revisions with empty homes. Prepared files differ only for the two recovered items, each absent from every section on its consumer main. Zero new refusals or cross-section repeats. pm-budget used local main because it has no configured origin. Both builds reported tracker_root_missing there. pm-swarm advanced between the first two runs, so reran both at a single pinned revision with identical output.\n\n| Consumer | Full check pub → PR | Prepared pub → PR | Result |\n| --- | --- | --- | --- |\n| pm-ado | 0 → 0 | 1 → 0 | Recovered `pm-ado-github-5532dc4b9a65-184` |\n| pm-beads | 0 → 0 | 0 → 0 | Identical |\n| pm-brand | 0 → 0 | 0 → 0 | Identical |\n| pm-budget | 1 → 1 | 1 → 1 | Identical, both builds reported missing tracker |\n| pm-case | 0 → 0 | 0 → 0 | Identical |\n| pm-evidence | 0 → 0 | 0 → 0 | Identical |\n| pm-glossary | 0 → 0 | 0 → 0 | Identical |\n| pm-graph | 0 → 0 | 0 → 0 | Identical |\n| pm-http | 0 → 0 | 0 → 0 | Recovered `pm-http-github-3c83aae34e57-99` |\n| pm-hypothesis | 0 → 0 | 0 → 0 | Identical |\n| pm-jev | 0 → 0 | 0 → 0 | Identical |\n| pm-jira | 0 → 0 | 0 → 0 | Identical |\n| pm-lint | 1 → 1 | 0 → 0 | Identical, same title-link drift |\n| pm-memory | 0 → 0 | 0 → 0 | Identical |\n| pm-presets | 0 → 0 | 0 → 0 | Identical |\n| pm-reduce | 0 → 0 | 0 → 0 | Identical |\n| pm-rlm | 0 → 0 | 0 → 0 | Identical |\n| pm-screen | 0 → 0 | 0 → 0 | Identical |\n| pm-slack-standup | 0 → 0 | 0 → 0 | Identical |\n| pm-starter | 0 → 0 | 0 → 0 | Identical |\n| pm-swarm | 0 → 0 | 0 → 0 | Identical |\n| pm-todos | 0 → 0 | 0 → 0 | Identical |\n| pm-ts-starter | 0 → 0 | 0 → 0 | Identical |\n| pm-unit | 0 → 0 | 0 → 0 | Identical |\n| pm-web | 0 → 0 | 0 → 0 | Identical, `pm-web-qihk` once |\n\nCross-section repeat counts (main / published / candidate) 54 / 54 / 54"
+  "2026-12-17T19:07:35.128Z",codex-agent,The broader suite caught an ambiguous itemless proof target after the output guard added a second matching suffix. The proof now targets the history destination expression explicitly. This changes only the proof script and leaves the packed runtime bytes from the consumer sweep unchanged.
+  "2026-12-17T19:19:24.566Z",codex-agent,"Node 26 targeted suite at CI quick depth ran 1653 tests across 66 files. 1650 passed initially. The three itemless proof-selector failures passed after the selector was tightened. The affected proof suite passed 48 of 48, and the tracker-linked proof command passed 21 of 21. Typecheck, test typecheck, lint, docstrings (529 declarations), zero duplication and the package content scan (151 files) passed."
+files[7]{path,scope}:
+  scripts/prove-itemless-pending-revert.ts,project
+  src/cli.ts,project
+  src/extension.ts,project
+  src/generator.ts,project
+  src/omission-check.ts,project
+  src/release-membership.ts,project
+  test/late-recorded-closures.test.ts,project
+tests[4]:
+  - command: node --test --test-concurrency=1 --test-name-pattern=release.cut.retains test/late-recorded-closures.test.ts
+    scope: project
+    timeout_seconds: 360
+    provenance:
+      author: codex-agent
+      created_at: "2026-12-17T14:33:21.919Z"
+      source_kind: local_mutation
+      source_ref: fix/late-close-cases-1217
+  - command: node --test --test-concurrency=2 --test-name-pattern='untagged section after history redaction' test/late-recorded-closures.test.ts
+    scope: project
+    provenance:
+      author: codex-agent
+      created_at: "2026-12-17T16:08:26.335Z"
+      source_kind: local_mutation
+      source_ref: fix/late-close-cases-1217
+  - command: node --test --test-concurrency=2 --test-name-pattern='^review ' test/late-recorded-closures.test.ts
+    scope: project
+    provenance:
+      author: codex-agent
+      created_at: "2026-12-17T18:26:43.504Z"
+      source_kind: local_mutation
+      source_ref: fix/late-close-cases-1217
+  - command: node --test --test-concurrency=2 test/nested-proof-teardown.test.ts test/revert-proof-targets.test.ts
+    scope: project
+    provenance:
+      author: codex-agent
+      created_at: "2026-12-17T19:07:30.867Z"
+      source_kind: local_mutation
+      source_ref: fix/late-close-cases-1217
+docs[3]{path,scope}:
+  docs/release.md,project
+  docs/usage.md,project
+  "https://github.com/unbraind/pm-changelog/issues/571",project
+github_close_reason: ""
+github_closed_at: ""
+github_created_at: "2026-12-17T12:21:52Z"
+github_link_only: false
+github_number: 566
+github_release: ""
+github_state: open
+github_state_reason: unspecified
+github_updated_at: "2026-12-17T12:21:52Z"
+github_url: "https://github.com/unbraind/pm-changelog/issues/566"
+body: "#561 fixes the general #559 class: a close that reaches main after the next release tag now goes into the next release section instead of a frozen one. It was reproduced and fixed on pm-gantt-chart (item 313) and pm-http (item 99). Review on #561 found two narrower cases where a late-recorded close is still dropped. Both are dropped on main too, so #561 does not make them worse.\n\n1. **Declared release, closed after its tag** ([thread](https://github.com/unbraind/pm-changelog/pull/561#discussion_r4961189417)). `completed_at` is before the declared tag, but `closed_at` and the close transition come after it. The resolver's cutoff becomes infinite, so the transition does not count as late (`src/release-membership.ts`). A release using `--respect-item-release` then excludes the item, because it still declares the old release.\n2. **A copied older bullet suppresses a reopened item's late second close** ([thread](https://github.com/unbraind/pm-changelog/pull/561#discussion_r4961189429)). A later tag carries the first close's bullet unchanged inside an older section. The publication-evidence check treats that copy as a publication of the second close and removes it from Unreleased. Publication evidence must match the completion occurrence, not only the item id: copying an unchanged bullet must not move the occurrence cutoff.\n\n## Acceptance\n\n- One fixture per case, reproduced first on main, so each must fail before the fix. With the fix, the close appears exactly once in the next release section.\n- The #561 cases (pm-gantt-chart item 313, pm-http item 99) stay fixed, and output without late closes is byte-identical.\n\nRefs #559"

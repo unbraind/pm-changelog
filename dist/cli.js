@@ -263,7 +263,8 @@ async function main(args = process.argv.slice(2)) {
         Object.assign(generationOptions, history);
     }
     if (!options.input && !options.stdin) {
-        generationOptions.lateRecordedClosures = await resolveLateRecordedClosures(generationOptions, trackerRoot);
+        const publicationDestination = !projectedOutput && options.mode === "prepend" && (!options.stdout || filePreview) ? outputPath : undefined;
+        generationOptions.lateRecordedClosures = await resolveLateRecordedClosures(generationOptions, trackerRoot, publicationDestination);
     }
     if (options.allReleaseTags && !options.input && !options.stdin) {
         Object.assign(generationOptions, await resolveGitReleaseHistory(generationOptions, trackerRoot));

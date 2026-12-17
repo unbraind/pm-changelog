@@ -34,4 +34,14 @@ export function assertNoChangelogOmissions(options, warnings) {
         });
     }
 }
+/** Refuse a release cut that would lose a tracked entry from Unreleased. */
+export function assertNoUnreleasedOmissions(items, heading) {
+    if (!items.length)
+        return;
+    throw new ChangelogOmissionError({
+        code: "unreleased_item_omitted",
+        exit_code: EXIT_CODE.GENERIC_FAILURE,
+        message: `Unreleased entries missing from ${JSON.stringify(heading)}: ${items.map(id => JSON.stringify(id)).join(", ")}.`,
+    });
+}
 //# sourceMappingURL=omission-check.js.map

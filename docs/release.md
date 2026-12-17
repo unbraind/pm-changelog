@@ -117,6 +117,12 @@ without git. Tag-derived release windows and dependency commit notes require git
 Generation does not mutate tracker evidence or existing tags. Prepend mode retains
 older release sections; full regeneration deliberately reclassifies historical rows.
 
+A release write or check fails with `unreleased_item_omitted` if an eligible
+closed entry disappears from both the prepared section and Unreleased.
+The diagnostic lists its tracker ID. See
+[late-recorded closures](usage.md#late-recorded-closures) for how Git records
+a close that arrives after its release tag.
+
 ## Automated Release
 
 `.github/workflows/release.yml` runs daily and by manual dispatch. It uses free GitHub Actions features only.
