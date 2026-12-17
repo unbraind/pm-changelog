@@ -1,0 +1,27 @@
+id: pmc-github-7ddbccc1c082-571
+title: Follow up on release attribution and pending-note evidence from PR #570
+description: "GH issue #571: https://github.com/unbraind/pm-changelog/issues/571 · author @unbraind · created 2026-12-17T16:07:57Z · updated 2026-12-17T16:07:57Z"
+type: Issue
+pm_format_version: 4
+status: open
+priority: 2
+tags[2]: "gh:unbraind/pm-changelog#571","github_author:unbraind"
+created_at: "2026-12-17T16:07:57Z"
+updated_at: "2026-12-17T16:08:31.470Z"
+author: pm-github
+deferred_fields[4]{field,reason}:
+  acceptance_criteria,Imported from GitHub issue #571. Required fields can be filled after triage.
+  assignee,Imported from GitHub issue #571. Required fields can be filled after triage.
+  deadline,Imported from GitHub issue #571. Required fields can be filled after triage.
+  estimated_minutes,Imported from GitHub issue #571. Required fields can be filled after triage.
+github_close_reason: ""
+github_closed_at: ""
+github_created_at: "2026-12-17T16:07:57Z"
+github_link_only: false
+github_number: 571
+github_release: ""
+github_state: open
+github_state_reason: unspecified
+github_updated_at: "2026-12-17T16:07:57Z"
+github_url: "https://github.com/unbraind/pm-changelog/issues/571"
+body: "PR #570 addresses the two release attribution cases in #566, the duplicate pm-web entry, and the fixture tag-signing report. This issue tracks the seven remaining review findings. Each fix should come with a real Git release fixture that exercises the affected write or check.\n\n- Preparing v2 can refuse when a stale branch base still lists an item in Unreleased that already shipped in v1. [Review thread](https://github.com/unbraind/pm-changelog/pull/570#discussion_r4964478962)\n- The omission guard can refuse a release when an explicit date range intentionally excludes a previously pending item. [Review thread](https://github.com/unbraind/pm-changelog/pull/570#discussion_r4964478987)\n- When the output and history paths differ, a pending note present only in the output can be overwritten without a refusal. [Review thread](https://github.com/unbraind/pm-changelog/pull/570#discussion_r4964479010)\n- When a tag removes a published bullet and a later tag restores identical text after reclosure, the occurrence lookup can reuse the first publication clock. [Review thread](https://github.com/unbraind/pm-changelog/pull/570#discussion_r4964479026)\n- A newer second-parent maintenance tag can hide a split-clock close that landed on the first-parent release line. [Review thread](https://github.com/unbraind/pm-changelog/pull/570#discussion_r4964479040)\n- A parenthetical mention in another note title can be mistaken for an emitted tracker ID and mask a missing note. [Review thread](https://github.com/unbraind/pm-changelog/pull/570#discussion_r4964479048)\n- The ordinary file check can report only advisory drift when a draft drops a previously visible pending note. The strict check rejects that draft. [Review thread](https://github.com/unbraind/pm-changelog/pull/570#discussion_r4964479080)"

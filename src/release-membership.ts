@@ -14,14 +14,16 @@ import type { GenerateChangelogOptions, PmItem } from "./types.ts";
 /** Read the transition that actually recorded each backdated completion. A
  * comment, repair note or later import that leaves status unchanged is not a
  * new close. This read needs a tracker, not a Git repository. */
-export async function resolveLateRecordedClosures(options: GenerateChangelogOptions, pmRoot: string): Promise<ReadonlyMap<PmItem, string>> {
+export async function resolveLateRecordedClosures(
+  options: GenerateChangelogOptions, pmRoot: string, destination?: string,
+): Promise<ReadonlyMap<PmItem, string>> {
   // For a single release, look only at tags up to the actual preceding tag.
   // An explicit --since filters the result; it is not a published boundary.
   const windows = options.releaseWindows ?? (options.dependencySinceRef && options.gitCwd && options.since
     ? resolveReleaseTagWindows({ cwd: options.gitCwd, includeUnreleased: false }) : []);
   const prior = options.dependencySinceRef && windows.find(window => window.releaseTag === options.dependencySinceRef);
   const priorTag = toSecond(Date.parse((prior && prior.until) || ""));
-  const { items: published, newestDate } = publishedChangelogItems(options, windows);
+  const { items: published, newestDate } = publishedChangelogItems(options, windows, false, undefined, { destination });
   const boundaries = windows.filter(window => !window.pending)
     .map(window => ({ time: toSecond(Date.parse(window.until ?? "")), window }))
     .filter(({ time }) => Number.isFinite(time) && (!Number.isFinite(priorTag) || time <= priorTag))
@@ -33,7 +35,7 @@ export async function resolveLateRecordedClosures(options: GenerateChangelogOpti
   }));
   let reachableTags: ReadonlySet<string> | undefined;
   const recorded = new Map<PmItem, string>();
-  const reopenedItems = new Set<PmItem>();
+  const reopenedAt = new Map<PmItem, number>();
   const doneStatuses = new Set(defaultDoneStatuses(options));
   for (const item of options.items) {
     if (!item.id || !isDoneStatus(item, options)) continue;
@@ -90,13 +92,20 @@ export async function resolveLateRecordedClosures(options: GenerateChangelogOpti
     }
     if (timestamp === undefined || Date.parse(timestamp) <= (publishedAt ?? -Infinity)) continue;
     recorded.set(item, timestamp);
-    if (reopened) reopenedItems.add(item);
+    if (reopened) reopenedAt.set(item, Date.parse(transition.ts));
   }
   if (recorded.size && options.gitCwd && windows.some(window => window.releaseTag && !window.pending && !window.trackerMilestone)) {
-    const tagged = publishedChangelogItems(options, windows, true, reopenedItems).items;
+    const tags = reachableTags ??= listReachableTags(pmRoot);
+    const latestCut = boundaries.filter(({ window }) => tags.has(window.releaseTag ?? "")).at(-1)?.time ?? -Infinity;
+    const verified = publishedChangelogItems(options, windows, true, new Set(reopenedAt.keys()), {
+      destination, untaggedCutoff: latestCut * 1000,
+    }).items;
     for (const [item, timestamp] of recorded) {
-      const cutoff = tagged.get(item);
-      if (cutoff !== undefined && (!reopenedItems.has(item) || Date.parse(timestamp) <= cutoff)) recorded.delete(item);
+      const cutoff = verified.get(item);
+      // A Git landing can date an unpublished close, but a rewrite of the
+      // item's history must not make an already published close new again.
+      const reclosed = Math.min(reopenedAt.get(item) ?? -Infinity, Date.parse(timestamp));
+      if (cutoff !== undefined && reclosed <= cutoff) recorded.delete(item);
     }
   }
   return recorded;

@@ -388,19 +388,19 @@ test("corrected and additive sections use the tag that published each entry", (t
   writeFileSync(output, prefix + "- Preamble bullet\n");
   git("add", "CHANGELOG.md");
   commitAt(cwd, "2021-11-29T10:00:00Z");
-  git("tag", "v2021.11.29");
+  git("-c", "tag.gpgsign=false", "tag", "v2021.11.29");
   git("switch", "-c", "orphan-copy");
   const orphanDate = "2021-11-30T10:00:00Z";
   const orphan = { id: "orphan-note", title: "Orphan publication" };
   writeFileSync(output, prefix + "## 2021.11.30 - 2021-11-30\n\n- Orphan publication (orphan-note)\n\n" + original);
   git("add", "CHANGELOG.md");
   commitAt(cwd, orphanDate);
-  git("tag", "v2021.11.30");
+  git("-c", "tag.gpgsign=false", "tag", "v2021.11.30");
   git("switch", "main");
   writeFileSync(output, prefix + "## 2021.11.29-1 - 2021-11-29\n\n- Orphan publication (orphan-note)\n");
   git("add", "CHANGELOG.md");
   commitAt(cwd, "2021-11-29T12:00:00Z");
-  git("tag", "v2021.11.29-1");
+  git("-c", "tag.gpgsign=false", "tag", "v2021.11.29-1");
 
   for (const [tag, date, content] of [
     ["v2021.12.2", firstTag, original],
@@ -594,7 +594,7 @@ for (const scenario of ["split completion clocks", "copied first close"] as cons
     writeFileSync(output, prefix + original);
     git("add", ".agents/pm", "CHANGELOG.md");
     commitAt(cwd, firstTag);
-    git("tag", "v2021.12.2");
+    git("-c", "tag.gpgsign=false", "tag", "v2021.12.2");
     git("switch", "-c", "record-close");
     const closedAt = "2021-12-03T10:00:00Z";
     t.mock.timers.setTime(Date.parse(closedAt));
@@ -616,7 +616,7 @@ for (const scenario of ["split completion clocks", "copied first close"] as cons
       writeFileSync(output, prefix + release);
       git("add", "CHANGELOG.md");
       commitAt(cwd, secondTag);
-      git("tag", "v2021.12.4");
+      git("-c", "tag.gpgsign=false", "tag", "v2021.12.4");
     }
 
     const fullArgs = ["--all-release-tags", "--include-empty", "--release-version-from-package", "--date-from-version"];
@@ -704,7 +704,7 @@ for (const scenario of ["split completion clocks", "copied first close"] as cons
       assert.match(committedDraft.stderr, /unreleased_item_omitted.*late-cut/u);
       assert.equal(readFileSync(output, "utf8"), dropped);
       git("config", "--unset", "diff.orderFile");
-      git("tag", "v2021.12.7");
+      git("-c", "tag.gpgsign=false", "tag", "v2021.12.7");
       assert.equal((await recorded()).size, 0, "a later published window already covers the closure clock");
     } else {
       // Publishing an additional bullet under the old heading records a
@@ -712,7 +712,7 @@ for (const scenario of ["split completion clocks", "copied first close"] as cons
       writeFileSync(output, prefix + "## 2021.12.6 - 2021-12-06\n\nNo changes.\n\n" + release + "- Original close (late-cut)\n");
       git("add", "CHANGELOG.md");
       commitAt(cwd, recordedAt);
-      git("tag", "v2021.12.6");
+      git("-c", "tag.gpgsign=false", "tag", "v2021.12.6");
       const shipped = cli(...fullArgs, "--check-preview");
       assert.equal(shipped.status, 0, shipped.stderr);
       assert.doesNotMatch(shipped.stdout, /## Unreleased/u);
@@ -721,6 +721,72 @@ for (const scenario of ["split completion clocks", "copied first close"] as cons
   });
 }
 
+
+
+test("release preparation preserves a reclosed entry in an untagged section after history redaction", async t => {
+  const cwd = gitFixtureDirectory(t, "pm-untagged-close-");
+  const pmRoot = join(cwd, ".agents/pm");
+  const output = join(cwd, "CHANGELOG.md");
+  const env = fixtureEnvironment();
+  const git = textGitFixture(cwd, env);
+  const id = "late-untagged";
+  const bullet = "- Published close (late-untagged)";
+  const original = "# Changelog\n\n## 2021.12.1 - 2021-12-01\n\n" + bullet + "\n";
+  const client = new PmClient({ pmRoot, author: "fixture", noExtensions: true });
+  const closeAt = "2021-12-01T10:06:00Z";
+  const redactedAt = "2021-12-03T10:00:00Z";
+  initGitFixture(cwd, ["-b", "main"]);
+  await initTrackerFixture("late", pmRoot);
+  t.mock.timers.enable({ apis: ["Date"], now: new Date(oldClose) });
+  await importItem(pmRoot, id, "Published close", true);
+  await runUpdate(id, { status: "open", description: "synthetic history marker" }, { path: pmRoot, author: "fixture" });
+  t.mock.timers.setTime(Date.parse(closeAt));
+  await client.commitItemMutations({
+    transactionId: "untagged-reclose",
+    mutations: [{ op: "finalize", id, set: { status: "closed", closed_at: closeAt } }],
+  });
+  writeFileSync(output, original);
+  git("add", ".agents/pm", "CHANGELOG.md");
+  commitAt(cwd, "2021-12-01T12:00:00Z");
+
+  const prefix = "# Changelog\n\n";
+  const historyPath = join(cwd, "HISTORY.md");
+  writeFileSync(historyPath, prefix + releaseOne);
+  writeFileSync(output, prefix + releaseOne + "\n" + original.slice(prefix.length));
+  git("add", "CHANGELOG.md", "HISTORY.md");
+  commitAt(cwd, firstTag);
+  git("-c", "tag.gpgsign=false", "tag", "v2021.12.2");
+
+  t.mock.timers.setTime(Date.parse(redactedAt));
+  const result = await client.historyRedact(id, { literal: "synthetic history marker", replacement: "redacted", force: true });
+  assert.equal(result.changed, true);
+  t.mock.timers.reset();
+  writeFileSync(output, "# Changelog\n\n" + releaseTwo + readFileSync(output, "utf8").slice("# Changelog\n\n".length));
+  git("add", ".agents/pm", "CHANGELOG.md");
+  commitAt(cwd, secondTag);
+  git("-c", "tag.gpgsign=false", "tag", "v2021.12.4");
+
+  writeFileSync(join(cwd, "package.json"), JSON.stringify({ version: "2021.12.6" }));
+  const cutArgs = ["--respect-item-release", "--mode=prepend", "--output=CHANGELOG.md", "--since-previous-tag",
+    "--until-release-tag", "--release-version-from-package", "--date-from-version", "--include-empty"];
+  const separateHistory = "--history-path=HISTORY.md";
+  for (const history of [[], [separateHistory]]) {
+    const cut = runNodeFixture([resolve("src/cli.ts"), "--pm-root=.agents/pm", ...cutArgs, ...history], cwd, env);
+    assert.equal(cut.status, 0, cut.stderr);
+    const prepared = readFileSync(output, "utf8");
+    assert.match(prepared, /## 2021\.12\.6 - 2021-12-06\n\nNo changes\./u);
+    assert.equal(prepared.split(bullet).length - 1, 1, prepared);
+    assert.ok(prepared.endsWith(original.slice(prefix.length)));
+  }
+
+  const prepared = readFileSync(output, "utf8");
+  writeFileSync(output, git("show", "HEAD:CHANGELOG.md") + "\n");
+  installBuiltExtension(pmRoot, true);
+  const hosted = runNodeFixture([resolve("node_modules/@unbrained/pm-cli/dist/cli.js"), "--path", pmRoot,
+    "changelog", "generate", ...cutArgs, separateHistory], cwd, env);
+  assert.equal(hosted.status, 0, hosted.stderr);
+  assert.equal(readFileSync(output, "utf8"), prepared);
+});
 
 test("release cut retains eligible closed tracker notes in an SDK write without Git", t => {
   const cwd = gitFixtureDirectory(t, "pm-unreleased-guard-");

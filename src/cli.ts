@@ -378,7 +378,7 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
     Object.assign(generationOptions, history);
   }
   if (!options.input && !options.stdin) {
-    generationOptions.lateRecordedClosures = await resolveLateRecordedClosures(generationOptions, trackerRoot);
+    generationOptions.lateRecordedClosures = await resolveLateRecordedClosures(generationOptions, trackerRoot, options.stdout && !filePreview ? undefined : outputPath);
   }
   if (options.allReleaseTags && !options.input && !options.stdin) {
     Object.assign(generationOptions, await resolveGitReleaseHistory(
