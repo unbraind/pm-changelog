@@ -538,11 +538,19 @@ newest published section's current heading and entries.
 The same tag eligibility rules apply. This form preserves the current
 published block and adds missing top-level Markdown list items in source order
 within their subsections. A missing subsection is created from its source
-heading. Matching uses the heading chain and the full bullet Markdown, with
-line endings normalized. A bullet that moved to another subsection keeps its
-current placement and regains its source placement. A reworded bullet has
-different Markdown, so review the preview for entries that describe the same
-change.
+heading. Matching uses the heading chain and the full bullet Markdown.
+Line endings and CommonMark backslash escapes of ASCII punctuation are
+normalized for comparison when the Markdown parses the same way. The
+published text retains its original spelling. An escape-only match adds zero
+to `restoredEntryCount` in JSON and TOON receipts.
+
+If an insertion would add a second entry for the same linked item or GitHub
+issue or PR, the restore fails with `PUBLISHED_SECTION_RELOCATION_CONFLICT`
+and names the item. This also applies when the linked item has moved to
+another subsection. A regeneration can keep a pair of existing entries
+when the committed base already contains both with the same text and
+subsection placement. Entries without an identifiable link still match by
+bullet text and original subsection.
 
 The Markdown parser checks eligibility before planning an additive restore.
 The changelog inputs and the source tag's selected section must be free of

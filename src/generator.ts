@@ -9,7 +9,8 @@ import { comparePendingDrift, externallyDefinedReleaseBlocks,
 import { isLineTerminator, isMarkdownWhitespace, normalizeLineEndings, sameChangelogText, trimMarkdownBlankLinesAtEnd } from "./line-endings.ts";
 import { formatPendingReleaseHeadingDate, resolveReleaseTagWindows, tryCalendarDateFromVersion } from "./release-context.ts";
 import { normalizeUnicodeText } from "./output-unicode.ts";
-import { displacedEntries, PublishedSectionRelocationError, readRelocationEntries, relocationFingerprint,
+import { additiveEntryFingerprint, additiveEntryItemIds, displacedEntries, PublishedSectionRelocationError,
+  readRelocationEntries, relocationFingerprint,
   missingPublishedEntries, type RelocationEntry } from "./published-relocations.ts";
 import { readContractChange } from "./contract-changes.ts";
 import { spawnSync } from "node:child_process";
@@ -1289,8 +1290,8 @@ function planChangelogMerge(
       ? mergeChangelogContent(existing, generated.markdown, { title: options.title }, renderingVersion)
       : replaceChangelog(existing, generated.markdown);
   }
-  if (releases?.restoredEntries.size) {
-    verifyPublishedCorrections(result.markdown, options, renderingVersion, releases, releases.restoredEntries, false);
+  if (releases?.additiveEntries.size) {
+    verifyPublishedCorrections(result.markdown, options, renderingVersion, releases, releases.additiveEntries, false, additiveEntryFingerprint);
   }
   if (options.dependencyUpdates === false && releases?.published.size) {
     const markdown = withoutPublishedDependencyNotes(result.markdown);
@@ -1431,7 +1432,7 @@ interface TaggedReleasePlan {
   overrides: PublishedSectionOverride[];
   overrideMarkdown: ReadonlyMap<string, string>;
   relocations: ReadonlyMap<string, readonly RelocationEntry[]>;
-  restoredEntries: ReadonlyMap<string, readonly RelocationEntry[]>;
+  additiveEntries: ReadonlyMap<string, readonly RelocationEntry[]>;
   published: ReadonlyMap<string, PublishedChangelogBlock>;
   headings: ReadonlyMap<string, string | undefined>;
   omittedKeys: ReadonlySet<string>;
@@ -1614,7 +1615,7 @@ function newestTaggedBlocks(gitCwd: string, tags: readonly ChangelogReleaseWindo
   read: (revision: string) => ReadonlyMap<string | undefined, PublishedChangelogBlock>,
   usable: (block: PublishedChangelogBlock) => boolean, overrides: ReadonlyMap<string, PublishedSectionSource>,
   receipts: PublishedSectionOverride[], relocations: Map<string, RelocationEntry[]>,
-  restoredEntries: Map<string, RelocationEntry[]>, publication: () => readonly string[],
+  additiveEntries: Map<string, RelocationEntry[]>, publication: () => readonly string[],
   base: ReadonlyMap<string | undefined, PublishedChangelogBlock>): Map<string, PublishedChangelogBlock> {
   const documents = new Map<string, ReturnType<typeof read>>();
   const document = (ref: string): ReturnType<typeof read> => {
@@ -1683,7 +1684,8 @@ function newestTaggedBlocks(gitCwd: string, tags: readonly ChangelogReleaseWindo
       if (!body) throw new InvalidSectionOverrideError(`Tag ${tag} does not publish a usable section for ${key}.`);
       if (source.additive) {
         const receipt = { version: key, tag, redundant: true, restoredEntryCount: 0 };
-        additive.push({ receipt, current: block!, source: body });
+        additive.push({ receipt, current: block!, source: body,
+          plan: additiveRestoreEntries(block!.markdown, body.markdown) });
         receipts.push(receipt);
         selected.set(key, block!);
         continue;
@@ -1717,15 +1719,16 @@ function newestTaggedBlocks(gitCwd: string, tags: readonly ChangelogReleaseWindo
       // A relocation can bring a definition across from its pre-override block.
       ...[...active.values()].map(({ before }) => before.markdown),
     ]);
-    for (const { receipt, current, source } of additive) {
+    for (const { receipt, current, source, plan } of additive) {
       const { version } = receipt;
-      const { markdown, missing } = restorePublishedEntries(version, current.markdown, source.markdown);
+      const { markdown, missing } = applyAdditiveRestore(version, current.markdown, plan, base.get(version)?.markdown);
       receipt.restoredEntryCount = missing.length;
       receipt.redundant = missing.length === 0;
       if (missing.length) {
-        selected.set(version, withPublishedMarkdown(current, markdown, missing.map(entry => publicationEntry(entry, source.publicationEvidence[0].tag))));
-        restoredEntries.set(version, missing);
+        const inserted = missing.map(entry => publicationEntry(entry, source.publicationEvidence[0].tag));
+        selected.set(version, withPublishedMarkdown(current, markdown, inserted));
       }
+      if (plan.sourceEntries.length) additiveEntries.set(version, plan.sourceEntries);
     }
   }
   const corrected = new Map<string, { entries: RelocationEntry[]; evidence: PublicationEvidence[] }>();
@@ -1833,7 +1836,7 @@ function subsectionEntries(markdown: string, groups = publishedSubsections(markd
 
 /** Compare both the original bullet identity and its published placement. */
 function subsectionFingerprint(entry: SubsectionEntry): string {
-  return JSON.stringify([entry.path, relocationFingerprint(entry)]);
+  return JSON.stringify([entry.path, additiveEntryFingerprint(entry)]);
 }
 
 /** Require both documents' bullet counts at their original heading paths after the splice. */
@@ -1862,6 +1865,7 @@ type AdditiveRestore = {
   receipt: PublishedSectionOverride & { restoredEntryCount: number };
   current: PublishedChangelogBlock;
   source: PublishedChangelogBlock;
+  plan: ReturnType<typeof additiveRestoreEntries>;
 };
 
 /** Walk parsed Markdown nodes, including definitions inside list items and quotes. */
@@ -1892,13 +1896,13 @@ function assertAdditiveRestoreEligible(restores: readonly AdditiveRestore[], pub
       throw new InvalidSectionOverrideError(`Cannot restore missing entries for release ${restores[0]!.receipt.version}: the changelog contains ${definition}.`);
     }
   }
-  for (const { receipt: { version }, current, source } of restores) {
+  for (const { receipt: { version }, current, source, plan } of restores) {
     const prefix = `Cannot restore missing entries for release ${version}:`;
     for (const node of publishedMarkdownNodes(parseMarkdownBlocks(current.markdown, true).blocks)) {
       if (node.type === "code") throw new InvalidSectionOverrideError(`${prefix} the target section contains a code block.`);
     }
     const { blocks, shift } = parseMarkdownBlocks(source.markdown, true);
-    const missingOffsets = new Set(additiveRestoreEntries(current.markdown, source.markdown).missing.map(({ offset }) => offset));
+    const missingOffsets = new Set(plan.missing.map(({ offset }) => offset));
     for (const block of blocks) {
       if (block.type !== "list") continue;
       for (const item of block.children) {
@@ -1932,8 +1936,40 @@ function additiveRestoreEntries(current: string, source: string) {
 
 /** Add source occurrences in subsection order while keeping every byte of the current block. */
 export function restorePublishedEntries(version: string, current: string, source: string): { markdown: string; missing: RelocationEntry[] } {
-  const { currentGroups, sourceGroups, currentEntries, sourceEntries, missing } = additiveRestoreEntries(current, source);
+  return applyAdditiveRestore(version, current, additiveRestoreEntries(current, source));
+}
+
+/** Refuse new linked-item duplicates while allowing exact occurrences already inherited from the base. */
+function assertNoNewAdditiveDuplicates(version: string, current: SubsectionEntry[], missing: SubsectionEntry[],
+  inherited: string): void {
+  const byItem = new Map<string, SubsectionEntry[]>();
+  for (const entry of [...current, ...missing]) {
+    for (const id of additiveEntryItemIds(entry)) {
+      const entries = byItem.get(id) ?? [];
+      entries.push(entry);
+      byItem.set(id, entries);
+    }
+  }
+  const candidates = new Set(missing);
+  /** Verify inherited occurrences without certifying a changed spelling or placement. */
+  const exact = (entry: SubsectionEntry): string => JSON.stringify([entry.path, relocationFingerprint(entry)]);
+  let baseEntries: SubsectionEntry[] | undefined;
+  for (const [id, entries] of byItem) {
+    if (entries.length < 2 || !entries.some(entry => candidates.has(entry))) continue;
+    baseEntries ??= subsectionEntries(inherited);
+    if (missingPublishedEntries(entries, baseEntries, exact).length) {
+      throw relocationConflict(version, id, "the additive restoration would add a second entry for this item");
+    }
+  }
+}
+
+/** Apply the checked plan using original source slices. */
+function applyAdditiveRestore(version: string, current: string,
+  { currentGroups, sourceGroups, currentEntries, sourceEntries, missing }: ReturnType<typeof additiveRestoreEntries>,
+  inherited = "",
+): { markdown: string; missing: RelocationEntry[] } {
   if (!missing.length) return { markdown: current, missing };
+  assertNoNewAdditiveDuplicates(version, currentEntries, missing, inherited);
   const existing = new Map(currentGroups.map(group => [JSON.stringify(group.path), group]));
   const sourceByPath = new Map(sourceGroups.map(group => [JSON.stringify(group.path), group.heading]));
   const created = new Map<string, string[]>();
@@ -1970,7 +2006,7 @@ export function restorePublishedEntries(version: string, current: string, source
   // An occurrence moved to a different subsection can still supply its reference
   // definitions. Its old placement must also be restored.
   const movedCandidates = missingPublishedEntries(currentEntries, sourceEntries, subsectionFingerprint);
-  const needsDefinitions = missingPublishedEntries(missing, movedCandidates);
+  const needsDefinitions = missingPublishedEntries(missing, movedCandidates, additiveEntryFingerprint);
   const definitions = new Set(markdownDefinitionBlocks(current).map(normalizeLineEndings));
   for (const definition of needsDefinitions.flatMap(entry => entry.definitions)) {
     const key = normalizeLineEndings(definition);
@@ -2022,7 +2058,8 @@ function appendPublishedCorrections(markdown: string, entries: RelocationEntry[]
 /** Verify the final document still resolves every corrected entry as published. */
 function verifyPublishedCorrections(markdown: string, options: WriteChangelogOptions,
   version: RenderingVersion, releases: TaggedReleasePlan,
-  entriesByVersion: ReadonlyMap<string, readonly RelocationEntry[]>, writingExisting: boolean): void {
+  entriesByVersion: ReadonlyMap<string, readonly RelocationEntry[]>, writingExisting: boolean,
+  fingerprint = relocationFingerprint): void {
   if (!entriesByVersion.size) return;
   const destinations = new Set(releases.published.keys());
   if (writingExisting) {
@@ -2043,9 +2080,9 @@ function verifyPublishedCorrections(markdown: string, options: WriteChangelogOpt
       throw relocationConflict(target, expected[0]!.markdown, "the destination section is missing from this file update");
     }
     const present = new Set(entries.filter(entry => entry.offset >= section.index && entry.offset < section.end)
-      .map(relocationFingerprint));
+      .map(fingerprint));
     for (const entry of expected) {
-      if (!present.has(relocationFingerprint(entry))) {
+      if (!present.has(fingerprint(entry))) {
         throw relocationConflict(target, entry.markdown, "the corrected Markdown would hide the entry or change its links");
       }
       if (entry.definitions.some(definition => shadowing.has(normalizeLineEndings(definition)))) {
@@ -2070,7 +2107,7 @@ function planTaggedReleases(sections: ChangelogSection[], options: WriteChangelo
   let receipts: PublishedSectionOverride[] = [];
   const overrideMarkdown = new Map<string, string>();
   const relocations = new Map<string, RelocationEntry[]>();
-  const restoredEntries = new Map<string, RelocationEntry[]>();
+  const additiveEntries = new Map<string, RelocationEntry[]>();
   const { releasedSections, inheritedReferences: trackInheritedReferences } = RENDERING_PROFILES[renderingVersion];
   const taggedFirst = releasedSections !== "inherited";
   const verifyTagged = taggedFirst || checking;
@@ -2146,7 +2183,7 @@ function planTaggedReleases(sections: ChangelogSection[], options: WriteChangelo
     const newest = releasedSections === "newest-tag"
       ? newestTaggedBlocks(options.gitCwd, candidates, planned.map(({ heading }) => normalizeReleaseHeadingKey(heading)),
         revision => firstBlockByKey(committed(revision, true)),
-        block => (block.key === oldestKey && terminal.has(block)) || composable(block), overrides, receipts, relocations, restoredEntries,
+        block => (block.key === oldestKey && terminal.has(block)) || composable(block), overrides, receipts, relocations, additiveEntries,
         () => [existing, generated ?? renderTrackerChangelog(options, undefined, renderingVersion).markdown], base)
       : undefined;
     if (overrides.size) {
@@ -2177,7 +2214,7 @@ function planTaggedReleases(sections: ChangelogSection[], options: WriteChangelo
       if (headings.has(key) && !rendered.has(key) && !published.has(key)) omittedKeys.add(key);
     }
   }
-  return { published, headings, omittedKeys, overrides: receipts, overrideMarkdown, relocations, restoredEntries };
+  return { published, headings, omittedKeys, overrides: receipts, overrideMarkdown, relocations, additiveEntries };
 }
 
 /** Render a standalone export with the same published release bytes as a file write. */

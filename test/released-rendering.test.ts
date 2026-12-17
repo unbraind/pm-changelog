@@ -2340,6 +2340,183 @@ async function additiveHistory(t: TestContext, body: string, latest: string) {
 
 const ADDITIVE_SOURCE = { restoreMissingEntriesFrom: SOURCE_TAG };
 
+/** Keep the Presets bullet text and linked item identity in the release fixture. */
+function presetsBullet(text: string, id: string, folder = "tasks"): string {
+  return `- ${text} ([${id}](https://github.com/unbraind/pm-presets/blob/main/.agents/pm/${folder}/${id}.toon))\n`;
+}
+
+/** Preview an additive override through the installed host in both machine formats. */
+function additiveHostPreviews(f: Awaited<ReturnType<typeof additiveHistory>>) {
+  installBuiltExtension(f.pmRoot, true);
+  return [true, false].map(json => [json, runOverrideHost({ ...f, receipt: [] }, json, "--output=CHANGELOG.md",
+    "--check-preview", "--no-verify-remote-release-tags")] as const);
+}
+
+test("#562 restores exactly pm-14it for the Presets 2026.6.3 case and none for 2026.6.1", async t => {
+  const dropped = presetsBullet("Add unified presets list/apply + kanban preset + registerItemTypes", "pm-14it", "features");
+  const shared = [
+    ["Implement presets validate", "all bundled presets parse/load", "pm-e2qb"],
+    [String.raw`Implement presets diff <name\>`, "workspace vs preset, --json", "pm-xa8m"],
+    [String.raw`Implement presets show <name\>`, "full definition, --json, exit 3", "pm-0r28"],
+  ];
+  const older = PRIOR_HEADING + "\n\n### Fixed\n\n" +
+    presetsBullet("Preset handlers threw plain Error (no exitCode) → runtime double-invocation", "pm-xp9p", "issues");
+  const newer = older.replace("(no exitCode)", String.raw`\(no exitCode\)`);
+  const laterAddition = "- Keep a later addition\n";
+  const changed = OLDEST_HEADING + "\n\n### Added\n\n" + laterAddition + "\n### Other\n\n" +
+    shared.map(([title, detail, id]) => presetsBullet(`${title} \\(${detail}\\)`, id!)).join("");
+  const source = OLDEST_HEADING + "\n\n### Added\n\n" + dropped + "\n### Other\n\n" +
+    shared.map(([title, detail, id]) => presetsBullet(`${title} (${detail})`, id!)).join("");
+  const f = await threeReleases(t);
+  writeFileSync(f.output, TITLE + older + "\n" + source);
+  f.commit("2026-11-18T12:00:00Z", true);
+  f.git("tag", "--no-sign", SOURCE_TAG);
+  const current = TITLE + THIRD + "\n" + newer + "\n" + changed;
+  cutNewest(f, current);
+  const options = await afterCutOptions(f);
+  const expected = current.replace(laterAddition, laterAddition + "\n" + dropped);
+  declareSources(f.cwd, { [PRIOR_RELEASE]: ADDITIVE_SOURCE, [OLDEST_RELEASE]: ADDITIVE_SOURCE });
+
+  const planned = writeChangelog({ ...options, check: true });
+  assert.equal(planned.markdown, expected);
+  assert.equal(readFileSync(f.output, "utf8"), current);
+  const counts = new Map(planned.publishedSectionOverrides?.map(receipt =>
+    [receipt.version, [receipt.restoredEntryCount, receipt.redundant]]));
+  assert.deepEqual(counts, new Map([[PRIOR_RELEASE, [0, true]], [OLDEST_RELEASE, [1, false]]]));
+  assert.equal(createChangelogExport(options).markdown, expected);
+  const document = buildChangelogDocument(options);
+  assert.equal(document.published_section_overrides?.find(entry => entry.version === OLDEST_RELEASE)?.markdown,
+    expected.slice(expected.indexOf(OLDEST_HEADING)));
+  assert.equal(writeChangelog(options).markdown, expected);
+  assert.equal(writeChangelog({ ...options, checkPending: true }).changed, false);
+  assert.equal(writeChangelog(options).changed, false);
+
+  for (const [json, report] of additiveHostPreviews({ ...f, options, current })) {
+    assert.equal(report.status, 0, report.stderr);
+    assert.deepEqual((decodeReport(report.stdout, json) as { published_section_overrides: unknown }).published_section_overrides,
+      planned.publishedSectionOverrides);
+  }
+  const cli = f.run("--no-verify-remote-release-tags", "--output=CHANGELOG.md", "--check", "--json");
+  assert.equal(cli.status, 0, cli.stderr);
+  assert.deepEqual(JSON.parse(cli.stdout).published_section_overrides, planned.publishedSectionOverrides);
+});
+
+/** A redundant restore leaves every original byte and the receipt intact. */
+async function assertRedundantAdditive(t: TestContext, source: string, current: string) {
+  const f = await additiveHistory(t, source, current);
+  declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
+  const result = writeChangelog({ ...f.options, check: true });
+  assert.equal(result.markdown, f.current);
+  assert.deepEqual(result.publishedSectionOverrides,
+    [{ version: OLDEST_RELEASE, tag: SOURCE_TAG, redundant: true, restoredEntryCount: 0 }]);
+}
+
+test("#562 checks eligibility using the same escape-aware matches as insertion", async t => {
+  const current = FIRST + String.raw`- Keep <kbd>Enter</kbd> \(already published\)\! @tag` + "\n";
+  const source = "- Keep <kbd>Enter</kbd> (already published)! \\@tag\n";
+  await assertRedundantAdditive(t, source, current);
+});
+
+test("#562 preserves distinct CommonMark syntax, code, non-ASCII and non-punctuation backslashes", () => {
+  const section = OLDEST_HEADING + "\n\n";
+  const current = section + "- Read *text* and `a.b` and café in a path\n";
+  const source = section + "- Read \\*text\\* and `a\\.b` and caf\\é in a \\path\n";
+  assert.equal(restorePublishedEntries(OLDEST_RELEASE, current, source).markdown,
+    current + "\n" + source.slice(section.length) + "\n");
+  for (const [left, right] of [
+    ["Read *text*", "Read \\*text\\*"],
+    ["Read `a.b`", "Read `a\\.b`"],
+    ["Read café in a path", "Read caf\\é in a \\path"],
+  ]) {
+    assert.equal(restorePublishedEntries(OLDEST_RELEASE, section + `- ${left}\n`, section + `- ${right}\n`).missing.length, 1);
+  }
+});
+
+test("#562 adds only missing occurrences and copies their escape spelling byte for byte", () => {
+  const section = OLDEST_HEADING + "\n\n";
+  const current = section + String.raw`- Keep \(same\)!` + "\n";
+  const source = section + "- Keep (same)!\n" + String.raw`- Keep (same)\!` + "\n";
+  const restored = restorePublishedEntries(OLDEST_RELEASE, current, source);
+  assert.deepEqual(restored.missing.map(entry => entry.markdown), [String.raw`- Keep (same)\!`]);
+  assert.equal(restored.markdown, current + "\n" + String.raw`- Keep (same)\!` + "\n\n");
+});
+
+test("#562 an additive source without bullets leaves current bytes and a zero receipt", async t => {
+  await assertRedundantAdditive(t, "No changes.\n", FIRST);
+});
+
+test("#562 retains exact linked corrections inherited from the base without certifying working-file duplicates", async t => {
+  const older = "### Closed\n\n" + presetsBullet("Closed: Retain the original correction", "pm-70um", "issues")
+    + "\n" + presetsBullet("Closed: Retain the second correction", "pm-jau2", "issues");
+  const latest = "### Fixed\n\n" + presetsBullet("Retain the original correction", "pm-70um", "issues")
+    + presetsBullet("Retain the second correction", "pm-jau2", "issues");
+  const f = await additiveHistory(t, older, OLDEST_HEADING + "\n\n" + latest);
+  declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
+  const inherited = f.current + "\n" + older + "\n";
+  const refusal = { code: "PUBLISHED_SECTION_RELOCATION_CONFLICT", message: /pm-70um.*second entry/u };
+
+  writeFileSync(f.output, inherited);
+  assert.throws(() => writeChangelog({ ...f.options, check: true }), refusal);
+  writeFileSync(f.output, inherited.replace(latest, ""));
+  f.commit("2026-11-20T10:00:00Z", true);
+  assert.throws(() => writeChangelog(f.options), refusal);
+
+  writeFileSync(f.output, inherited);
+  f.commit("2026-11-20T11:00:00Z", true);
+  const check = writeChangelog({ ...f.options, check: true });
+  assert.equal(check.changed, false);
+  assert.equal(check.markdown, inherited);
+  assert.equal(check.publishedSectionOverrides?.[0]?.restoredEntryCount, 2);
+  assert.equal(writeChangelog(f.options).changed, false);
+});
+
+test("#562 refuses a second linked entry for an item before writes and machine receipts", async t => {
+  const current = OLDEST_HEADING + "\n\n### Fixed\n\n" + presetsBullet("New description", "pm-e2qb");
+  const f = await additiveHistory(t, "### Original\n\n" + presetsBullet("Old description", "pm-e2qb"), current);
+  declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
+  const refusal = {
+    code: "PUBLISHED_SECTION_RELOCATION_CONFLICT",
+    message: /pm-e2qb.*second entry/u,
+  };
+  assert.throws(() => writeChangelog(f.options), refusal);
+  assert.throws(() => writeChangelog({ ...f.options, check: true }), refusal);
+  assert.throws(() => createChangelogExport(f.options), refusal);
+  assert.throws(() => buildChangelogDocument(f.options), refusal);
+  const cli = f.run("--no-verify-remote-release-tags", "--output=CHANGELOG.md", "--check-preview", "--json");
+  assert.notEqual(cli.status, 0);
+  assert.match(cli.stderr, /PUBLISHED_SECTION_RELOCATION_CONFLICT/u);
+  assert.match(cli.stderr, refusal.message);
+  assert.equal(cli.stdout, "");
+  for (const [, host] of additiveHostPreviews(f)) {
+    assert.notEqual(host.status, 0);
+    assert.match(host.stdout + host.stderr, refusal.message);
+    assert.doesNotMatch(host.stdout + host.stderr, /published_section_overrides/u);
+  }
+  assert.equal(readFileSync(f.output, "utf8"), f.current);
+});
+
+test("#562 refuses duplicate candidates and scopes GitHub identities to the repository", () => {
+  const first = "- Existing ([#42](https://github.com/example/project/pull/42))\n";
+  const second = "- Older ([#42](https://github.com/Example/Project/issues/42))\n";
+  const header = OLDEST_HEADING + "\n\n";
+  assert.throws(() => restorePublishedEntries(OLDEST_RELEASE, header, header + first + second), {
+    code: "PUBLISHED_SECTION_RELOCATION_CONFLICT", message: /example\/project#42.*second entry/u,
+  });
+  const distinct = second.replace("Example/Project", "Example/Elsewhere");
+  const content = "- Ordinary [guide](/guide) and [*emphasis*](/guide) and [](/guide)\n";
+  assert.equal(restorePublishedEntries(OLDEST_RELEASE, header + first, header + first + distinct + content).markdown,
+    header + first + "\n" + distinct + "\n" + content + "\n");
+  const priorPair = header + first + second;
+  const newItem = "- New ([#43](https://github.com/example/project/pull/43))\n";
+  assert.equal(restorePublishedEntries(OLDEST_RELEASE, priorPair, priorPair + newItem).markdown,
+    priorPair + "\n" + newItem + "\n");
+  const encoded = "- Latest ([pm-é](/issues/pm-%C3%A9.toon))\n";
+  const original = "- Earlier ([pm-é](/tasks/pm-é.toon))\n";
+  assert.throws(() => restorePublishedEntries(OLDEST_RELEASE, header + encoded, header + original), {
+    code: "PUBLISHED_SECTION_RELOCATION_CONFLICT", message: /pm-é.*second entry/u,
+  });
+});
+
 test("#538 restores missing bullets in source order while retaining every current entry and byte of the heading", async t => {
   const heading = `## ${OLDEST_RELEASE}  ###\r\n\r\n`;
   const later = "### Fixed ###\r\n\r\n- Shared bullet\r\n- Added later  \r\n  Continued.\r\n";

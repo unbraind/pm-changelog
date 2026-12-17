@@ -169,7 +169,9 @@ Use [`headingTag`](docs/usage.md#keep-the-date-from-the-releases-own-tag)
 to keep the release's own tagged date with the selected published body.
 Use [`restoreMissingEntriesFrom`](docs/usage.md#restore-missing-bullets-alongside-later-additions)
 to add missing bullets from a reviewed tag while retaining the current
-published section's heading and entries.
+published section's heading and entries. Matching accounts for CommonMark
+backslash escapes, and a second entry for the same linked item causes a
+refusal.
 An [object-form override](docs/usage.md#relocate-entries-displaced-by-a-restoration)
 can also move displaced entries to the published releases that shipped them
 and report the changes before writing.
