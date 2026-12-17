@@ -3,16 +3,21 @@ title: Budget slow POSIX group observations in the acceptance watchdog
 description: "GH issue #551: https://github.com/unbraind/pm-changelog/issues/551 · author @unbraind · created 2026-12-16T21:27:30Z · updated 2026-12-16T21:27:51Z"
 type: Issue
 pm_format_version: 4
-status: open
+status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#551","github_author:unbraind"
 created_at: "2026-12-16T21:27:30Z"
-updated_at: "2026-12-16T23:29:37.208Z"
+updated_at: "2026-12-17T00:11:47.959Z"
+closed_at: "2026-12-17T00:11:47.929Z"
+completed_at: "2026-12-17T00:11:47.929Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #551. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #551. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #551. Required fields can be filled after triage.
+resolution: Implemented and merged in #554 (d081989).
+expected_result: The change described by this item is on main.
+actual_result: "Merged in #554 as d081989; checks successful at head e917195: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
 comments[8]{created_at,author,text}:
   "2026-12-16T22:21:19.170Z",codex-agent,"Confirmed both acceptance watchdog observations omit the timeout and inherit the 100 ms fallback. Will reproduce on unchanged main, then exercise the shared confirmation grace and preserve the existing receipts and scratch ownership."
   "2026-12-16T22:26:49.358Z",codex-agent,"Unchanged main at 266d03f reproduced the 120 ms deadline scenario and failed all 30 three-scenario trials under one bounded nice-19 burner per core (90/90 scenario failures). The acceptance runner now uses the #552 polling and group-observation helpers for a single 750 ms grace. The first snapshot can avoid a hard kill, and every retry spends only the remaining grace. The shared runner covers the npm and Bun acceptance entry points; the published tag probe already passes its budget via #552."
@@ -31,6 +36,7 @@ tests[2]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   node --test --test-concurrency=2 --test-name-pattern=^a.timed-out.POSIX.snapshot test/acceptance-process.test.ts,project,codex-agent,"2026-12-16T23:13:05.285Z",local_mutation,fix/acceptance-watchdog-budget-1216
 docs[1]{path,scope}:
   docs/ci-tiers.md,project
+close_reason: "Delivered by #554 \"Share the acceptance watchdog shutdown grace\" (merged as d081989). Checks successful at the PR head e917195: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
 github_close_reason: ""
 github_closed_at: ""
 github_created_at: "2026-12-16T21:27:30Z"
