@@ -18,11 +18,11 @@
 
 ### Fixed
 
-- Use selected publication headings in JSON summary and unsplit override rows ([pmc-github-7ddbccc1c082-563](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-563.toon))
-- Additive restore inserts restored entries as a loose list in a different order than the published section ([pmc-github-7ddbccc1c082-568](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-568.toon))
+- Use selected publication headings in structured changelogs ([pmc-github-7ddbccc1c082-563](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-563.toon))
+- Keep additive changelog restores tight and ordered ([pmc-github-7ddbccc1c082-568](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-568.toon))
 - Late-recorded closes still dropped in two narrow cases after \#561 ([pmc-github-7ddbccc1c082-566](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-566.toon))
-- Additive restore duplicates entries that differ only in Markdown backslash escaping ([pmc-github-7ddbccc1c082-562](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-562.toon))
-- Release cut drops Unreleased entries whose completed_at precedes the previous release tag ([pmc-github-7ddbccc1c082-559](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-559.toon))
+- Match Markdown escapes in additive changelog restores ([pmc-github-7ddbccc1c082-562](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-562.toon))
+- Carry late-recorded closes into the next release ([pmc-github-7ddbccc1c082-559](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-559.toon))
 
 ### Dependencies
 
