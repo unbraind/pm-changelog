@@ -24,6 +24,11 @@
 - Additive restore duplicates entries that differ only in Markdown backslash escaping ([pmc-github-7ddbccc1c082-562](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-562.toon))
 - Release cut drops Unreleased entries whose completed_at precedes the previous release tag ([pmc-github-7ddbccc1c082-559](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-559.toon))
 
+### Dependencies
+
+- Bump the pm-toolchain group across 1 directory with 2 updates
+- Bump marked ([#580](https://github.com/unbraind/pm-changelog/pull/580))
+
 ## 2026.12.17 - 2026-12-17
 
 ### Fixed
