@@ -871,6 +871,18 @@ reports `closed_item_omitted_count` if the details need to be compacted.
 By default the warning leaves the changelog and the check's exit status unchanged.
 Add `--fail-on-omitted` to make that advisory fail a check.
 
+A preserved published section can also drop an item that its release window
+attributes to it. This happens, for example, when the tracker closure was
+recorded before the tag but merged after it. Receipts then group those ids by
+release in `published_section_omitted_items` (`[{ version, ids }]`). These are
+the standalone `--json` receipt, hosted JSON and TOON receipts, `pm changelog
+export`, the `--changelog-json` document and the SDK result's
+`publishedSectionOmittedItems`. `--explain` and `--explain-selection` add one
+hint per release that names up to three ids and the remedy: pin `release:` on
+the item to a later unpublished version. The key is absent when nothing is
+omitted. Like the warning, it never changes the written changelog or an exit
+status.
+
 ```sh
 pm-changelog --all-release-tags --check --fail-on-omitted
 pm changelog generate --all-release-tags --check --fail-on-omitted

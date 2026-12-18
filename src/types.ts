@@ -344,9 +344,16 @@ export type PublishedSectionOverride = {
   displacedEntries?: PublishedSectionRelocation[];
 };
 
+/** Item ids a preserved published section silently drops: the release window
+ * attributes them to the version, but the published text does not list them.
+ * Advisory only; the written Markdown and every exit code stay unchanged. */
+export type PublishedSectionOmittedItems = { version: string; ids: readonly string[] };
+
 /** Present only when this render selected explicitly configured tag copies. */
 interface PublishedSectionSelection {
   publishedSectionOverrides?: readonly PublishedSectionOverride[];
+  /** Per published release, the item ids its preserved section omits. */
+  publishedSectionOmittedItems?: readonly PublishedSectionOmittedItems[];
 }
 
 /** Rendered markdown plus the structure it came from, so a caller can inspect
@@ -565,6 +572,7 @@ export interface ChangelogDocumentDependency {
 export interface ChangelogDocument {
   /** Opaque published prose stays separate from the tracker's structured item records. */
   published_section_overrides?: readonly (PublishedSectionOverride & { markdown: string })[];
+  published_section_omitted_items?: readonly PublishedSectionOmittedItems[];
   title: string;
   group_by: ChangelogGroupBy;
   /** Present when an explicit entry source was requested. */

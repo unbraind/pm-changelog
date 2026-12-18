@@ -1,5 +1,5 @@
 import { type RelocationEntry } from "./published-relocations.ts";
-import type { ChangelogClaimSource, ChangelogStatusContext, ChangelogDocument, ChangelogEntryFrom, ChangelogReleaseWindow, ChangelogSelectionReport, ChangelogSection, ChangelogSummaryEntry, CreateChangelogOptions, DependencyCommit, GeneratedChangelog, GenerateChangelogOptions, MergeChangelogOptions, MergeChangelogResult, PmItem, PublishedSectionOverride, ReadPmItemsOptions, SemverSuggestion, WriteChangelogOptions, WriteChangelogResult } from "./types.ts";
+import type { ChangelogClaimSource, ChangelogStatusContext, ChangelogDocument, ChangelogEntryFrom, ChangelogReleaseWindow, ChangelogSelectionReport, ChangelogSection, ChangelogSummaryEntry, CreateChangelogOptions, DependencyCommit, GeneratedChangelog, GenerateChangelogOptions, MergeChangelogOptions, MergeChangelogResult, PmItem, PublishedSectionOmittedItems, ReadPmItemsOptions, SemverSuggestion, WriteChangelogOptions, WriteChangelogResult } from "./types.ts";
 /** Rendering contract revision. Bump on every output-affecting change and retain
  * the preceding rules in this shared pipeline for exact check diagnostics. */
 export declare const RENDERING_VERSION = "2026.12.18";
@@ -325,8 +325,13 @@ export declare class InvalidSectionOverrideError extends Error {
     /** Make the repository setting easy to locate in a failed check. */
     readonly remedy = "Review pmChangelog.publishedSectionOverrides in the repository root package.json and fetch release tags.";
 }
-/** Surface removable overrides without changing the check verdict or Markdown. */
-export declare function publishedSectionReceipt(selection: GeneratedChangelog["publishedSectionOverrides"]): Record<string, PublishedSectionOverride[]>;
+/** Surface removable overrides without changing the check verdict or Markdown.
+ * The advisory omitted-items receipt names what a preserved published section
+ * silently drops; the key stays absent when nothing was omitted. */
+export declare function publishedSectionReceipt(selection: GeneratedChangelog["publishedSectionOverrides"], omitted?: readonly PublishedSectionOmittedItems[]): Record<string, unknown>;
+/** One actionable `--explain` hint per published section that silently drops
+ * items, naming a bounded sample of the ids and the remedy. */
+export declare function publishedSectionOmissionHints(omitted: readonly PublishedSectionOmittedItems[] | undefined): string[];
 /** Add source occurrences in subsection order while keeping every byte of the current block. */
 export declare function restorePublishedEntries(version: string, current: string, source: string): {
     markdown: string;

@@ -38,6 +38,7 @@ import {
   MissingChangelogHistoryError,
   InvalidSectionOverrideError,
   publishedSectionReceipt,
+  publishedSectionOmissionHints,
   resolveChangelogHistory,
   buildChangelogDocument,
   buildPmListArgs,
@@ -70,6 +71,7 @@ import type {
   ChangelogSectionBy,
   GenerateChangelogOptions,
   PmItem,
+  PublishedSectionOmittedItems,
 } from "./types.ts";
 
 interface CliOptions {
@@ -450,6 +452,7 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
   if (options.changelogJson) {
     const document = buildChangelogDocument(generationOptions);
     publishedSectionReceipt(document.published_section_overrides);
+    appendPublishedSectionHints(selectionReport, document.published_section_omitted_items);
     const payload = selectionReport
       ? { ...document, selection_report: selectionReport }
       : document;
@@ -478,8 +481,9 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
       validateMarkdown,
     });
     for (const warning of result.warnings ?? []) console.error(`Warning: ${warning}`);
+    appendPublishedSectionHints(selectionReport, result.publishedSectionOmittedItems);
     const summary = buildSummary(options, result, outputPath, selectionReport);
-    Object.assign(summary, publishedSectionReceipt(result.publishedSectionOverrides));
+    Object.assign(summary, publishedSectionReceipt(result.publishedSectionOverrides, result.publishedSectionOmittedItems));
     let driftMessage: string | undefined;
     if (options.check && result.changed) {
       const committed = existsSync(outputPath) ? readFileSync(outputPath, "utf-8") : "";
@@ -531,7 +535,8 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
     ? writeChangelog({ ...generationOptions, output: outputPath, mode: options.mode, check: true })
     : undefined);
   const final = planned ?? generated;
-  const receipt = publishedSectionReceipt(final.publishedSectionOverrides);
+  appendPublishedSectionHints(selectionReport, final.publishedSectionOmittedItems);
+  const receipt = publishedSectionReceipt(final.publishedSectionOverrides, final.publishedSectionOmittedItems);
   const existing = !planned && options.mode === "prepend" && existsSync(outputPath)
     ? readFileSync(outputPath, "utf-8")
     : undefined;
@@ -1191,6 +1196,14 @@ function writeCheckDiff(options: CliOptions, outputPath: string, generated: stri
       `... diff truncated: ${diff.omittedLines} more lines not shown (${DEFAULT_MAX_DIFF_LINES}-line cap). Use --check-preview in place of the check flag and omit --json to see the full preview.\n`
     );
   }
+}
+
+/** Extend an `--explain` report with one hint per published section that
+ * silently drops items, so advisory omissions stay actionable on stderr and in
+ * the JSON selection report without changing selection counts. */
+function appendPublishedSectionHints(report: ChangelogSelectionReport | undefined,
+  omitted: readonly PublishedSectionOmittedItems[] | undefined): void {
+  if (report) report.hints.push(...publishedSectionOmissionHints(omitted));
 }
 
 /** Print `--explain` diagnostics to stderr: how many items each filter stage

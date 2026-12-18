@@ -124,7 +124,8 @@ test("#517 omission checks keep the default bytes and report the same refusal on
     const result = standalone("--check", "--json");
     const expected = { output: f.output, mode: "replace", action: "unchanged", changed: false,
       itemCount: 2, warnings: [warning], excluded_non_change_count: 0, bytes: 91, check: true,
-      rendering_version: "2026.12.18", previous_rendering_version: "2026.12.13-2" };
+      rendering_version: "2026.12.18", previous_rendering_version: "2026.12.13-2",
+      published_section_omitted_items: [{ version: "2026.11.19", ids: ["released-late-pin"] }] };
     assert.deepEqual([result.status, result.stdout, result.stderr],
       [0, JSON.stringify(expected) + "\n", `Warning: ${warning}\n`]);
   });
@@ -1244,8 +1245,12 @@ for (const split of [true, false]) {
     assert.equal(markdown.stdout, f.original.replace(f.body, archived));
 
     const actual = projections();
-    const { published_section_overrides: receipts, ...document } = actual.document;
+    const { published_section_overrides: receipts, published_section_omitted_items: omitted, ...document } = actual.document;
     assert.equal(receipts?.[0]?.markdown, archived);
+    // The hand-written published bullets use bare labels such as "(first-shipped)", which the item reference
+    // matcher cannot see, so the receipt mirrors the closed_item_omitted warnings the write path already prints.
+    assert.deepEqual(omitted, [{ version: "2026.11.18", ids: ["released-second-shipped"] },
+      { version: "2026.11.17", ids: ["released-first-shipped"] }]);
     const heading = own.slice(3);
     const previous = OLDEST_HEADING.slice(3);
     for (const rows of [tracker.summary.entries, tracker.document.releases]) {

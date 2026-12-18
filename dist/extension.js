@@ -14,7 +14,7 @@ import { auditChangelogClaims, assertChangelogClaims, formatClaimAudit, parseCla
 import { countNonChangeClosures } from "./closure-policy.js";
 import { PENDING_ONLY_MESSAGE, PENDING_ONLY_REMEDY, canonicalRegenerationOptions, regenerationCommand, regenerationOptionsCarryCredentials } from "./check-drift.js";
 import { describeCheckDrift } from "./check-diagnostics.js";
-import { InvalidSectionOverrideError, publishedSectionReceipt, RENDERING_VERSION, PREVIOUS_RENDERING_VERSION, assertRequestedRelease, requestedReleaseSuppressed, MissingRequestedReleaseError, MissingChangelogHistoryError, resolveChangelogHistory, buildChangelogDocument, createChangelog, createChangelogExport, createChangelogSummary, explainChangelogSelection, formatSummaryLine, lintChangelogEntries, parseChangelogEntryFrom, mergeChangelog, resolveInstalledPmCommand, suggestSemver, writeChangelog } from "./generator.js";
+import { InvalidSectionOverrideError, publishedSectionReceipt, publishedSectionOmissionHints, RENDERING_VERSION, PREVIOUS_RENDERING_VERSION, assertRequestedRelease, requestedReleaseSuppressed, MissingRequestedReleaseError, MissingChangelogHistoryError, resolveChangelogHistory, buildChangelogDocument, createChangelog, createChangelogExport, createChangelogSummary, explainChangelogSelection, formatSummaryLine, lintChangelogEntries, parseChangelogEntryFrom, mergeChangelog, resolveInstalledPmCommand, suggestSemver, writeChangelog } from "./generator.js";
 import { MissingTagHistoryError, StaleReleaseTagsError, resolveGenerationReleaseWindows, resolveReleaseContext, resolveReleaseTagWindowResolution, } from "./release-context.js";
 import { resolveGitReleaseHistory, resolveLateRecordedClosures } from "./release-membership.js";
 /** Flags with the same spelling and help in generate and export. */
@@ -159,6 +159,12 @@ function reportOmissions(result) {
     for (const warning of result.warnings ?? [])
         console.error(`Warning: ${warning}`);
     return result.warnings ? { warnings: result.warnings } : {};
+}
+/** Extend an `--explain-selection` report with one hint per published section
+ * that silently drops items, mirroring the CLI's `--explain` output. */
+function appendPublishedSectionHints(report, omitted) {
+    if (report)
+        report.hints.push(...publishedSectionOmissionHints(omitted));
 }
 export default defineExtension({
     name: "pm-changelog",
@@ -467,6 +473,7 @@ export default defineExtension({
                 if (changelogJson) {
                     const document = withTagHistoryDiagnostics(() => buildChangelogDocument(generationOptions));
                     publishedSectionReceipt(document.published_section_overrides);
+                    appendPublishedSectionHints(selectionReport, document.published_section_omitted_items);
                     return renderedCommandResult({
                         document,
                         format: "json",
@@ -495,9 +502,10 @@ export default defineExtension({
                     const merged = preview ?? (mode === "prepend" && !generated.publishedSectionOverrides
                         ? mergeChangelog(undefined, generated.markdown, { title: titleOption })
                         : { markdown: generated.markdown, action: mode === "prepend" ? "created" : "replaced", changed: true });
+                    appendPublishedSectionHints(selectionReport, generated.publishedSectionOmittedItems);
                     return {
                         ...reportOmissions(generated),
-                        ...publishedSectionReceipt(generated.publishedSectionOverrides),
+                        ...publishedSectionReceipt(generated.publishedSectionOverrides, generated.publishedSectionOmittedItems),
                         changelog: merged.markdown,
                         action: merged.action,
                         changed: merged.changed,
@@ -584,8 +592,9 @@ export default defineExtension({
                 const pendingMessage = (result.message ?? PENDING_ONLY_MESSAGE) + "\n" + PENDING_ONLY_REMEDY;
                 if (result.classification)
                     console.error(pendingMessage);
+                appendPublishedSectionHints(selectionReport, result.publishedSectionOmittedItems);
                 return {
-                    ...publishedSectionReceipt(result.publishedSectionOverrides),
+                    ...publishedSectionReceipt(result.publishedSectionOverrides, result.publishedSectionOmittedItems),
                     ...(result.classification ? { classification: result.classification, message: pendingMessage, remedy: PENDING_ONLY_REMEDY } : {}),
                     ...reportOmissions(result),
                     file: result.output,
@@ -710,7 +719,7 @@ export default defineExtension({
             Object.assign(generationOptions, { lateRecordedClosures });
             withRequestedReleaseDiagnostics(() => assertRequestedRelease(generationOptions, true), "export");
             const generated = withTagHistoryDiagnostics(() => createChangelogExport(generationOptions));
-            const receipt = { ...reportOmissions(generated), ...publishedSectionReceipt(generated.publishedSectionOverrides) };
+            const receipt = { ...reportOmissions(generated), ...publishedSectionReceipt(generated.publishedSectionOverrides, generated.publishedSectionOmittedItems) };
             if (format === "json") {
                 const payload = {
                     ...receipt,

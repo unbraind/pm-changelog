@@ -1,0 +1,18 @@
+id: pmc-2shb
+title: Report items a preserved published section silently omits (GH #586)
+description: "With --all-release-tags --mode replace a published section is kept verbatim; an item whose closed_at falls in that window but whose closure merged after the tag appears in no section, with no --explain hint and --check passing. Add a report-only slice: receipt field published_section_omitted_items plus an --explain hint per affected version. No written bytes or exit-code changes."
+type: Issue
+pm_format_version: 4
+status: open
+priority: 1
+tags[1]: "gh:unbraind/pm-changelog#586"
+created_at: "2026-12-18T22:04:08.377Z"
+updated_at: "2026-12-18T23:23:34.450Z"
+author: pi-glm
+acceptance_criteria: "Receipt lists omitted item ids per published version; --explain prints one remedy hint per affected version; written CHANGELOG bytes and exit codes unchanged; no false positives for items listed in the published text or pinned via release:"
+deferred_fields[2]{field,reason}:
+  deadline,"Report-only slice; no fixed deadline, estimate or assignee yet"
+  estimated_minutes,"Report-only slice; no fixed deadline, estimate or assignee yet"
+comments[1]{created_at,author,text}:
+  "2026-12-18T23:23:34.441Z",claude-hub,"Orchestrator takeover 2026-12-18: the agent ended before committing (it had reverted src/generator.ts and restored it from the source map; src now equals the built map). Verified: the pm-github repro (item pm-github-dwla with its pin removed) emits the receipt and hint while the written bytes and exit code stay unchanged. Updated the #517 golden and the #563 projections for the additive key: the fixture bullets use bare labels, which mirrors the existing closed_item_omitted warning. Documented the receipt in docs/usage.md."
+body: "Real case: pm-github item pm-github-dwla attributed to 2026.12.18 while the published section reads No changes. Report-only slice per the task brief: compute item ids present in the generated section but absent from the published text and surface them in the receipt and --explain."
