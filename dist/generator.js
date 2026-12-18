@@ -655,6 +655,22 @@ function groupSectionItems(items, sectionBy, options, renderingVersion = RENDERI
     }
     return result;
 }
+/** Resolve and validate overrides with the same publication plan used for Markdown. */
+function planStructuredPublication(options) {
+    const overrides = sectionOverrides(options, RENDERING_VERSION);
+    if (!overrides.size)
+        return undefined;
+    const generated = renderTrackerChangelog(options);
+    const published = planTaggedReleases(generated.sections, options, RENDERING_VERSION, false, overrides, generated.markdown);
+    planChangelogMerge(undefined, generated, options, RENDERING_VERSION, false, overrides, published);
+    return published;
+}
+/** Project the selected override heading while retaining the tracker heading for other releases. */
+function structuredReleaseHeading(section, published) {
+    const key = normalizeReleaseHeadingKey(section.heading);
+    const selected = published?.overrideMarkdown.has(key) ? published.published.get(key) : undefined;
+    return selected?.heading ?? section.heading;
+}
 /**
  * OPT-IN (`--changelog-json`): build a structured representation of the
  * changelog (releases -> sections -> items) for downstream tooling. This is
@@ -666,21 +682,13 @@ function groupSectionItems(items, sectionBy, options, renderingVersion = RENDERI
  */
 export function buildChangelogDocument(options, projection = "entries") {
     const { visibleSections, sectionBy } = selectChangelogSections(options, RENDERING_VERSION, projection);
-    const overrides = sectionOverrides(options, RENDERING_VERSION);
-    let published;
-    if (overrides.size) {
-        const generated = renderTrackerChangelog(options);
-        published = planTaggedReleases(generated.sections, options, RENDERING_VERSION, false, overrides, generated.markdown);
-        planChangelogMerge(undefined, generated, options, RENDERING_VERSION, false, overrides, published);
-    }
+    const published = planStructuredPublication(options);
     const releases = visibleSections.map((section) => {
-        const key = normalizeReleaseHeadingKey(section.heading);
-        const release = published?.published.get(key);
         const presentation = sectionPresentation(section, sectionBy, options);
         const sectionGroups = presentation.groups
             .map((group) => ({ heading: group.heading, items: group.items.map((item) => toDocumentItem(item, options)) }));
         return {
-            heading: release && overrides.get(key)?.headingTag ? release.heading : section.heading,
+            heading: structuredReleaseHeading(section, published),
             version: sectionVersionKey(section.heading),
             item_count: section.items.length,
             sections: sectionGroups,
@@ -727,23 +735,25 @@ export function buildChangelogDocument(options, projection = "entries") {
  */
 export function createChangelogSummary(options) {
     const { visibleSections, sectionBy } = selectChangelogSections(options);
+    const published = planStructuredPublication(options);
     const entries = [];
     for (const section of visibleSections) {
         const version = sectionVersionKey(section.heading);
+        const heading = structuredReleaseHeading(section, published);
         if (section.items.length > 0) {
             const presentation = sectionPresentation(section, sectionBy, options);
             for (const item of presentation.pairedBreaking)
-                entries.push(toSummaryEntry(section.heading, version, "Breaking Changes", item, options));
+                entries.push(toSummaryEntry(heading, version, "Breaking Changes", item, options));
             for (const group of presentation.groups) {
                 for (const item of group.items) {
-                    entries.push(toSummaryEntry(section.heading, version, group.heading, item, options));
+                    entries.push(toSummaryEntry(heading, version, group.heading, item, options));
                 }
             }
         }
         // A dependency-only release is still a release: list its bumps too.
         for (const commit of section.dependencyCommits ?? []) {
             entries.push({
-                heading: section.heading,
+                heading,
                 version,
                 category: "Dependencies",
                 id: commit.prNumber === undefined ? undefined : `#${commit.prNumber}`,
