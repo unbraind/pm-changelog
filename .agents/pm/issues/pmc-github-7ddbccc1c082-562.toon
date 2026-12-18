@@ -1,15 +1,15 @@
 id: pmc-github-7ddbccc1c082-562
 title: Additive restore duplicates entries that differ only in Markdown backslash escaping
-description: "GH issue #562: https://github.com/unbraind/pm-changelog/issues/562 · author @unbraind · created 2026-12-17T09:02:48Z · updated 2026-12-17T09:03:19Z"
+description: "GH issue #562: https://github.com/unbraind/pm-changelog/issues/562 · author @unbraind · state reason completed · created 2026-12-17T09:02:48Z · updated 2026-12-17T14:18:47Z"
 type: Issue
 pm_format_version: 4
 status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#562","github_author:unbraind"
 created_at: "2026-12-17T09:02:48Z"
-updated_at: "2026-12-17T14:20:36.615Z"
-closed_at: "2026-12-17T14:20:36.596Z"
-completed_at: "2026-12-17T14:18:46.000Z"
+updated_at: "2026-12-18T11:06:45.118Z"
+closed_at: "2026-12-17T14:18:47Z"
+completed_at: "2026-12-17T14:18:47Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #562. Required fields can be filled after triage.
@@ -44,15 +44,15 @@ tests[1]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,
 docs[2]{path,scope}:
   docs/usage.md,project
   README.md,project
-close_reason: "Delivered by #565 \"Match Markdown escapes in additive changelog restores\" (merged as 94c3661). Checks successful at the PR head b3c00b2: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
-github_close_reason: ""
-github_closed_at: ""
+close_reason: "Closed on GitHub as completed on 2026-12-17T14:18:47Z; closing PR https://github.com/unbraind/pm-changelog/pull/565 (\"Match Markdown escapes in additive changelog restores\")"
+github_close_reason: "Closed on GitHub as completed on 2026-12-17T14:18:47Z; closing PR https://github.com/unbraind/pm-changelog/pull/565 (\"Match Markdown escapes in additive changelog restores\")"
+github_closed_at: "2026-12-17T14:18:47Z"
 github_created_at: "2026-12-17T09:02:48Z"
 github_link_only: false
 github_number: 562
 github_release: ""
-github_state: open
-github_state_reason: unspecified
-github_updated_at: "2026-12-17T09:03:19Z"
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-12-17T14:18:47Z"
 github_url: "https://github.com/unbraind/pm-changelog/issues/562"
-body: "## What happens\n\n`restoreMissingEntriesFrom` (#538, released in 2026.12.17) compares raw entry text. Since 2026.12.13, the generator escapes parentheses in entry text (`\\(`…`\\)`). An entry that a later release published in escaped form is therefore treated as missing from its source tag, and the restore adds the unescaped copy next to it. The section then lists the same item twice, and both copies render identically.\n\n## Case: unbraind/pm-presets#309 (head `2502bed`, not merged)\n\nThat PR sets `restoreMissingEntriesFrom: v2026.12.12` for five sections and reports 8 restorations. Checked against the npm artifacts `pm-presets@2026.12.12` and `@2026.12.17`:\n\n| Section | Reported restored | Genuinely missing | Escape-only duplicates added |\n|---|---:|---:|---|\n| 2026.8.31 | 1 | 1 | — |\n| 2026.7.23 | 1 | 1 | — |\n| 2026.6.3 | 4 | 1 (pm-14it) | pm-e2qb, pm-xa8m, pm-0r28 |\n| 2026.6.1 | 1 | 0 | pm-xp9p |\n| 2026.5.28 | 1 | 1 | — |\n\n`pm-presets@2026.12.17` has no duplicates. The PR head has 4 entries that become duplicates once backslash escapes are removed.\n\n## Expected\n\n- Entry matching for the additive restore, the published-entry checks and the restore receipts treats CommonMark backslash escapes of ASCII punctuation as equal to the unescaped character. Comparing by the entry's linked item id or PR number, when it has one, is also acceptable.\n- An entry already present in escaped form is not restored again. The receipt does not count it.\n- A restore that would add a second entry for an item already in the section refuses with a typed error naming the item, instead of writing a duplicate.\n\n## Acceptance\n\n- A fixture reproducing the pm-presets 2026.6.3 case restores exactly pm-14it, and the 2026.6.1 case restores nothing.\n- Revert proof: the fixture fails on the current matcher.\n- Configurations without escape-only differences produce byte-identical output.\n\nRelated: #539 (downstream verification found this), unbraind/pm-presets#303."
+body: "## What happens\n\n`restoreMissingEntriesFrom` (#538, released in 2026.12.17) compares raw entry text. Since 2026.12.13, the generator escapes parentheses in entry text (`\\(`…`\\)`). An entry that a later release published in escaped form is therefore treated as missing from its source tag, and the restore adds the unescaped copy next to it. The section then lists the same item twice, and both copies render identically.\n\n## Case: unbraind/pm-presets#309 (head `2502bed`, not merged)\n\nThat PR sets `restoreMissingEntriesFrom: v2026.12.12` for five sections and reports 8 restorations. Checked against the npm artifacts `pm-presets@2026.12.12` and `@2026.12.17`:\n\n| Section | Reported restored | Genuinely missing | Escape-only duplicates added |\n|---|---:|---:|---|\n| 2026.8.31 | 1 | 1 | — |\n| 2026.7.23 | 1 | 1 | — |\n| 2026.6.3 | 4 | 1 (pm-14it) | pm-e2qb, pm-xa8m, pm-0r28 |\n| 2026.6.1 | 1 | 0 | pm-xp9p |\n| 2026.5.28 | 1 | 1 | — |\n\n`pm-presets@2026.12.17` has no duplicates. The PR head has 4 entries that become duplicates once backslash escapes are removed.\n\n## Expected\n\n- Entry matching for the additive restore, the published-entry checks and the restore receipts treats CommonMark backslash escapes of ASCII punctuation as equal to the unescaped character. Comparing by the entry's linked item id or PR number, when it has one, is also acceptable.\n- An entry already present in escaped form is not restored again. The receipt does not count it.\n- A restore that would add a second entry for an item already in the section refuses with a typed error naming the item, instead of writing a duplicate.\n\n## Acceptance\n\n- A fixture reproducing the pm-presets 2026.6.3 case restores exactly pm-14it, and the 2026.6.1 case restores nothing.\n- Revert proof: the fixture fails on the current matcher.\n- Configurations without escape-only differences produce byte-identical output.\n\nRelated: #539 (downstream verification found this), unbraind/pm-presets#303.\n\n\n---\n\n### GitHub comments (1)\n\n> **@coderabbitai[bot]** (2026-12-17T09:03:18Z)\n>\n> <!-- coderabbit-ai-generated:v1 -->\n> \n> <!-- This is an auto-generated issue plan by CodeRabbit -->\n> <details>\n> <summary>🔗 Related PRs</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> unbraind/pm-changelog#540 - Restore missing published changelog bullets additively [merged]\n> </dd>\n> </dl>\n> </details>\n> \n> ---\n> <details>\n> <summary>📝 Issue Planner</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> <sub>Check the box below or use the `@coderabbitai plan` command to generate an implementation plan and prompts that you can use with your favorite coding assistant.</sub>\n> \n> - [ ] <!-- {\"checkboxId\":\"8d4f2b9c-3e1a-4f7c-a9b2-d5e8f1c4a7b9\"} --> Create Plan\n> </dd>\n> </dl>\n> </details>\n> \n> \n> ---\n> <details>\n> <summary> 🧪 Issue enrichment is currently in open beta.</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> \n> You can configure auto-planning by selecting labels in the issue_enrichment configuration.\n> \n> To disable automatic issue enrichment, add the following to your `.coderabbit.yaml`:\n> ```yaml\n> issue_enrichment:\n>   auto_enrich:\n>     enabled: false\n> ```\n> </dd>\n> </dl>\n> </details>\n> \n> 💬 Have feedback or questions? Drop into our [discord](https://discord.gg/coderabbit)!"

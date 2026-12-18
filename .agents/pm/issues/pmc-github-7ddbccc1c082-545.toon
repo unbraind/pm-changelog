@@ -1,20 +1,21 @@
 id: pmc-github-7ddbccc1c082-545
 title: Remote probe group-descendant fixture can fail exit confirmation under load
-description: "GH issue #545: https://github.com/unbraind/pm-changelog/issues/545 · author @unbraind · created 2026-12-16T18:31:50Z · updated 2026-12-16T18:31:50Z"
+description: "GH issue #545: https://github.com/unbraind/pm-changelog/issues/545 · author @unbraind · state reason completed · created 2026-12-16T18:31:50Z · updated 2026-12-16T22:15:52Z"
 type: Issue
 pm_format_version: 4
 status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#545","github_author:unbraind"
 created_at: "2026-12-16T18:31:50Z"
-updated_at: "2026-12-16T22:16:35.921Z"
-closed_at: "2026-12-16T22:16:35.896Z"
-completed_at: "2026-12-16T22:16:35.896Z"
+updated_at: "2026-12-18T11:06:44.259Z"
+closed_at: "2026-12-16T22:15:52Z"
+completed_at: "2026-12-16T22:15:52Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #545. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #545. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #545. Required fields can be filled after triage.
+release: v2026.12.17
 resolution: Implemented and merged in #552 (266d03f).
 expected_result: The change described by this item is on main.
 actual_result: "Merged in #552 as 266d03f; checks successful at head 6e57a6d: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
@@ -38,15 +39,15 @@ tests[2]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=2 --test-name-pattern='watchdog outcome through group-descendant' test/remote-release-tags.test.ts,project,codex-agent,"2026-12-16T21:30:44.755Z",local_mutation,fix/watchdog-exit-confirmation-1216
 docs[1]{path,scope,note}:
   docs/usage.md,project,Remote release tag verification and sanitized warning contract
-close_reason: "Delivered by #552 \"Confirm remote probe writer exit within the shutdown grace\" (merged as 266d03f). Checks successful at the PR head 6e57a6d: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
-github_close_reason: ""
-github_closed_at: ""
+close_reason: "Closed on GitHub as completed on 2026-12-16T22:15:52Z; closing PR https://github.com/unbraind/pm-changelog/pull/552 (\"Confirm remote probe writer exit within the shutdown grace\")"
+github_close_reason: "Closed on GitHub as completed on 2026-12-16T22:15:52Z; closing PR https://github.com/unbraind/pm-changelog/pull/552 (\"Confirm remote probe writer exit within the shutdown grace\")"
+github_closed_at: "2026-12-16T22:15:52Z"
 github_created_at: "2026-12-16T18:31:50Z"
 github_link_only: false
 github_number: 545
-github_release: ""
-github_state: open
-github_state_reason: unspecified
-github_updated_at: "2026-12-16T18:31:50Z"
+github_release: v2026.12.17
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-12-16T22:15:52Z"
 github_url: "https://github.com/unbraind/pm-changelog/issues/545"
 body: "The existing `group-descendant` case in `test/remote-release-tags.test.ts` can report `Transport exit could not be confirmed.` on Linux under load even after the finite fixture records that its pipe-free writer finished. The assertion at the process-group exit check then fails. The output-budget and sanitized EPERM diagnostics are still present.\n\nThis reproduced on unchanged main at `fa2558e1713c6efad44dba84080a2046ae07ac09` with Node 24.19.0, as well as in the #541 checkout. An isolated Node 26.13.0 retry passed. #502 is the earlier watchdog contract.\n\n```sh\nPM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=2 --test-name-pattern='watchdog outcome through group-descendant' test/remote-release-tags.test.ts\n```\n\nInvestigate the confirmation deadline and process-group observation in `src/teardown.ts` and the finite transport under `test/support/`. Keep the bounded shutdown and sanitized diagnostic contracts. The additive Markdown eligibility work in #541 leaves this path alone."

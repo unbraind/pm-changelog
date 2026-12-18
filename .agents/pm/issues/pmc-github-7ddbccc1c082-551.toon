@@ -1,20 +1,21 @@
 id: pmc-github-7ddbccc1c082-551
 title: Budget slow POSIX group observations in the acceptance watchdog
-description: "GH issue #551: https://github.com/unbraind/pm-changelog/issues/551 · author @unbraind · created 2026-12-16T21:27:30Z · updated 2026-12-16T21:27:51Z"
+description: "GH issue #551: https://github.com/unbraind/pm-changelog/issues/551 · author @unbraind · state reason completed · created 2026-12-16T21:27:30Z · updated 2026-12-17T00:10:30Z"
 type: Issue
 pm_format_version: 4
 status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#551","github_author:unbraind"
 created_at: "2026-12-16T21:27:30Z"
-updated_at: "2026-12-17T00:11:47.959Z"
-closed_at: "2026-12-17T00:11:47.929Z"
-completed_at: "2026-12-17T00:11:47.929Z"
+updated_at: "2026-12-18T11:06:44.582Z"
+closed_at: "2026-12-17T00:10:30Z"
+completed_at: "2026-12-17T00:10:30Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #551. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #551. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #551. Required fields can be filled after triage.
+release: v2026.12.17
 resolution: Implemented and merged in #554 (d081989).
 expected_result: The change described by this item is on main.
 actual_result: "Merged in #554 as d081989; checks successful at head e917195: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
@@ -36,15 +37,15 @@ tests[2]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   node --test --test-concurrency=2 --test-name-pattern=^a.timed-out.POSIX.snapshot test/acceptance-process.test.ts,project,codex-agent,"2026-12-16T23:13:05.285Z",local_mutation,fix/acceptance-watchdog-budget-1216
 docs[1]{path,scope}:
   docs/ci-tiers.md,project
-close_reason: "Delivered by #554 \"Share the acceptance watchdog shutdown grace\" (merged as d081989). Checks successful at the PR head e917195: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
-github_close_reason: ""
-github_closed_at: ""
+close_reason: "Closed on GitHub as completed on 2026-12-17T00:10:30Z; closing PR https://github.com/unbraind/pm-changelog/pull/554 (\"Share the acceptance watchdog shutdown grace\")"
+github_close_reason: "Closed on GitHub as completed on 2026-12-17T00:10:30Z; closing PR https://github.com/unbraind/pm-changelog/pull/554 (\"Share the acceptance watchdog shutdown grace\")"
+github_closed_at: "2026-12-17T00:10:30Z"
 github_created_at: "2026-12-16T21:27:30Z"
 github_link_only: false
 github_number: 551
-github_release: ""
-github_state: open
-github_state_reason: unspecified
-github_updated_at: "2026-12-16T21:27:51Z"
+github_release: v2026.12.17
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-12-17T00:10:30Z"
 github_url: "https://github.com/unbraind/pm-changelog/issues/551"
-body: "The acceptance watchdog in `scripts/acceptance-process.ts` still uses a 100 ms timeout for each POSIX process-group snapshot, including the confirmation poll and the preliminary check when a root has already closed. Under CPU load on Linux, `ps -ax -o pgid= -o stat=` took 160–318 ms in successful samples. Repeated 100 ms timeouts can leave `writersExited: false` and retain consumer scratch after the writers have exited.\n\nA finite `runCommand` probe reproduced this with a 120 ms operation deadline, a child that exits naturally, an injected group SIGKILL refusal, and a process-group snapshot that needs 150 ms. Keeping the group observable as a zombie-only group resulted in repeated 100 ms requests and the existing “Writer exit could not be confirmed” receipt after the real group was gone.\n\nUse the remaining shutdown budget for the confirmation snapshots and review the preliminary check in the same component. Preserve the primary failure, nested termination receipts, cleanup ownership, and the total shutdown bound. Include a finite regression for both a slow successful snapshot and a group with surviving writers.\n\nRelated process in the shipped remote-tag watchdog is tracked in #545."
+body: "The acceptance watchdog in `scripts/acceptance-process.ts` still uses a 100 ms timeout for each POSIX process-group snapshot, including the confirmation poll and the preliminary check when a root has already closed. Under CPU load on Linux, `ps -ax -o pgid= -o stat=` took 160–318 ms in successful samples. Repeated 100 ms timeouts can leave `writersExited: false` and retain consumer scratch after the writers have exited.\n\nA finite `runCommand` probe reproduced this with a 120 ms operation deadline, a child that exits naturally, an injected group SIGKILL refusal, and a process-group snapshot that needs 150 ms. Keeping the group observable as a zombie-only group resulted in repeated 100 ms requests and the existing “Writer exit could not be confirmed” receipt after the real group was gone.\n\nUse the remaining shutdown budget for the confirmation snapshots and review the preliminary check in the same component. Preserve the primary failure, nested termination receipts, cleanup ownership, and the total shutdown bound. Include a finite regression for both a slow successful snapshot and a group with surviving writers.\n\nRelated process in the shipped remote-tag watchdog is tracked in #545.\n\n\n---\n\n### GitHub comments (1)\n\n> **@coderabbitai[bot]** (2026-12-16T21:27:51Z)\n>\n> <!-- coderabbit-ai-generated:v1 -->\n> \n> <!-- This is an auto-generated issue plan by CodeRabbit -->\n> <details>\n> <summary>🔗 Related PRs</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> unbraind/pm-changelog#503 - Preserve acceptance watchdog diagnostics through termination [merged]\n> </dd>\n> </dl>\n> </details>\n> \n> ---\n> <details>\n> <summary>📝 Issue Planner</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> <sub>Check the box below or use the `@coderabbitai plan` command to generate an implementation plan and prompts that you can use with your favorite coding assistant.</sub>\n> \n> - [ ] <!-- {\"checkboxId\":\"8d4f2b9c-3e1a-4f7c-a9b2-d5e8f1c4a7b9\"} --> Create Plan\n> </dd>\n> </dl>\n> </details>\n> \n> \n> ---\n> <details>\n> <summary> 🧪 Issue enrichment is currently in open beta.</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> \n> You can configure auto-planning by selecting labels in the issue_enrichment configuration.\n> \n> To disable automatic issue enrichment, add the following to your `.coderabbit.yaml`:\n> ```yaml\n> issue_enrichment:\n>   auto_enrich:\n>     enabled: false\n> ```\n> </dd>\n> </dl>\n> </details>\n> \n> 💬 Have feedback or questions? Drop into our [discord](https://discord.gg/coderabbit)!"

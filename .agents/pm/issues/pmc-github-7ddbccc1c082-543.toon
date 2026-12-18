@@ -1,20 +1,21 @@
 id: pmc-github-7ddbccc1c082-543
 title: release_tags_stale fails CI runs whose checkout predates a newly published release tag
-description: "GH issue #543: https://github.com/unbraind/pm-changelog/issues/543 · author @unbraind · created 2026-12-16T11:45:56Z · updated 2026-12-16T11:46:20Z"
+description: "GH issue #543: https://github.com/unbraind/pm-changelog/issues/543 · author @unbraind · state reason completed · created 2026-12-16T11:45:56Z · updated 2026-12-16T21:15:24Z"
 type: Issue
 pm_format_version: 4
 status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#543","github_author:unbraind"
 created_at: "2026-12-16T11:45:56Z"
-updated_at: "2026-12-16T21:16:00.420Z"
-closed_at: "2026-12-16T21:16:00.401Z"
-completed_at: "2026-12-16T21:16:00.401Z"
+updated_at: "2026-12-18T11:06:44.092Z"
+closed_at: "2026-12-16T21:15:24Z"
+completed_at: "2026-12-16T21:15:24Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #543. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #543. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #543. Required fields can be filled after triage.
+release: v2026.12.17
 resolution: Implemented and merged in #549 (159349c).
 expected_result: The change described by this item is on main.
 actual_result: "Merged in #549 as 159349c; checks successful at head 20c7cd9: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
@@ -39,15 +40,15 @@ tests[2]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,
 docs[2]{path,scope}:
   docs/release.md,project
   docs/usage.md,project
-close_reason: "Delivered by #549 \"Accept missing release tags proven later than the checkout\" (merged as 159349c). Checks successful at the PR head 20c7cd9: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
-github_close_reason: ""
-github_closed_at: ""
+close_reason: "Closed on GitHub as completed on 2026-12-16T21:15:24Z; closing PR https://github.com/unbraind/pm-changelog/pull/549 (\"Accept missing release tags proven later than the checkout\")"
+github_close_reason: "Closed on GitHub as completed on 2026-12-16T21:15:24Z; closing PR https://github.com/unbraind/pm-changelog/pull/549 (\"Accept missing release tags proven later than the checkout\")"
+github_closed_at: "2026-12-16T21:15:24Z"
 github_created_at: "2026-12-16T11:45:56Z"
 github_link_only: false
 github_number: 543
-github_release: ""
-github_state: open
-github_state_reason: unspecified
-github_updated_at: "2026-12-16T11:46:20Z"
+github_release: v2026.12.17
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-12-16T21:15:24Z"
 github_url: "https://github.com/unbraind/pm-changelog/issues/543"
-body: "`verifyRemoteReleaseTags` (src/release-context.ts) reports every remote release tag that is missing locally. A CI run that checked out main before the daily release pushed its tag therefore fails `changelog:check` minutes later. The missing tag points at a later release commit, which cannot change the changelog at the checked-out HEAD: `listReleaseTags` already ignores it (`--merged HEAD`, and `listDescendantTagNames` drops descendants under `includeOrphaned`).\n\nSeen twice in one day:\n- pm-presets scheduled CI Deep, 2026-12-15 22:14Z: `Local release tags are stale against the configured remote: v2026.12.16 (missing)`. https://github.com/unbraind/pm-presets/actions/runs/49660748675\n- pm-brand scheduled CI Deep, 2026-12-15 20:16Z, release tag v2026.12.15 pushed at 20:46Z during the run. https://github.com/unbraind/pm-brand/actions/runs/49637511459\n\nBoth alert as FAILING-SCHEDULED and hide real Deep failures behind a race.\n\nExpected: a missing or moved remote tag whose target is a descendant of HEAD is not a stale-tag error for this checkout. It may be reported as a warning or receipt line. Tags that could change HEAD's output (reachable or orphaned targets, or a target that cannot be classified) keep failing closed.\n- A target object that is not present locally cannot be classified without a fetch. Choose and document one rule: fetch only that object without touching refs, or keep refusing with a remedy that names the race.\n- Fixtures must fail without the fix, cover both the descendant and the orphan case, and leave output byte-identical for checkouts whose tags match the remote."
+body: "`verifyRemoteReleaseTags` (src/release-context.ts) reports every remote release tag that is missing locally. A CI run that checked out main before the daily release pushed its tag therefore fails `changelog:check` minutes later. The missing tag points at a later release commit, which cannot change the changelog at the checked-out HEAD: `listReleaseTags` already ignores it (`--merged HEAD`, and `listDescendantTagNames` drops descendants under `includeOrphaned`).\n\nSeen twice in one day:\n- pm-presets scheduled CI Deep, 2026-12-15 22:14Z: `Local release tags are stale against the configured remote: v2026.12.16 (missing)`. https://github.com/unbraind/pm-presets/actions/runs/49660748675\n- pm-brand scheduled CI Deep, 2026-12-15 20:16Z, release tag v2026.12.15 pushed at 20:46Z during the run. https://github.com/unbraind/pm-brand/actions/runs/49637511459\n\nBoth alert as FAILING-SCHEDULED and hide real Deep failures behind a race.\n\nExpected: a missing or moved remote tag whose target is a descendant of HEAD is not a stale-tag error for this checkout. It may be reported as a warning or receipt line. Tags that could change HEAD's output (reachable or orphaned targets, or a target that cannot be classified) keep failing closed.\n- A target object that is not present locally cannot be classified without a fetch. Choose and document one rule: fetch only that object without touching refs, or keep refusing with a remedy that names the race.\n- Fixtures must fail without the fix, cover both the descendant and the orphan case, and leave output byte-identical for checkouts whose tags match the remote.\n\n---\n\n### GitHub comments (1)\n\n> **@coderabbitai[bot]** (2026-12-16T11:46:19Z)\n>\n> <!-- coderabbit-ai-generated:v1 -->\n> \n> <!-- This is an auto-generated issue plan by CodeRabbit -->\n> <details>\n> <summary>🔗 Related PRs</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> unbraind/pm-changelog#452 - Refuse --all-release-tags generation when local release tags are stale against the remote (fixes `#449`) [merged]\n> </dd>\n> </dl>\n> </details>\n> \n> ---\n> <details>\n> <summary>📝 Issue Planner</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> <sub>Check the box below or use the `@coderabbitai plan` command to generate an implementation plan and prompts that you can use with your favorite coding assistant.</sub>\n> \n> - [ ] <!-- {\"checkboxId\":\"8d4f2b9c-3e1a-4f7c-a9b2-d5e8f1c4a7b9\"} --> Create Plan\n> </dd>\n> </dl>\n> </details>\n> \n> \n> ---\n> <details>\n> <summary> 🧪 Issue enrichment is currently in open beta.</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> \n> You can configure auto-planning by selecting labels in the issue_enrichment configuration.\n> \n> To disable automatic issue enrichment, add the following to your `.coderabbit.yaml`:\n> ```yaml\n> issue_enrichment:\n>   auto_enrich:\n>     enabled: false\n> ```\n> </dd>\n> </dl>\n> </details>\n> \n> 💬 Have feedback or questions? Drop into our [discord](https://discord.gg/coderabbit)!"

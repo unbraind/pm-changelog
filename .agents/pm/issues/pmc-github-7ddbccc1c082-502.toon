@@ -1,20 +1,21 @@
 id: pmc-github-7ddbccc1c082-502
-title: Preserve primary diagnostics when subprocess or transport termination fails
-description: "GH issue #502: https://github.com/unbraind/pm-changelog/issues/502 · author @unbraind · created 2026-12-14T02:02:25Z · updated 2026-12-14T02:02:25Z"
+title: Preserve the remote release-tag probe diagnostic when Git transport termination fails
+description: "GH issue #502: https://github.com/unbraind/pm-changelog/issues/502 · author @unbraind · state reason completed · created 2026-12-14T02:02:25Z · updated 2026-12-14T05:10:55Z"
 type: Issue
 pm_format_version: 4
 status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#502","github_author:unbraind"
 created_at: "2026-12-14T02:02:25Z"
-updated_at: "2026-12-14T05:12:43.266Z"
-closed_at: "2026-12-14T05:12:43.216Z"
-completed_at: "2026-12-14T05:12:43.216Z"
+updated_at: "2026-12-18T11:06:41.492Z"
+closed_at: "2026-12-14T05:10:55Z"
+completed_at: "2026-12-14T05:10:55Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #502. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #502. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #502. Required fields can be filled after triage.
+release: v2026.12.14
 resolution: Implemented and merged in #505 (8b64949).
 expected_result: The change described by this item is on main.
 actual_result: "Merged in #505 as 8b64949; checks successful at head 10c3385: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
@@ -52,15 +53,15 @@ docs[3]{path,scope}:
   docs/ci-tiers.md,project
   docs/release.md,project
   docs/usage.md,project
-close_reason: "Delivered by #505 \"Preserve remote tag and acceptance teardown diagnostics\" (merged as 8b64949). Checks successful at the PR head 10c3385: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
-github_close_reason: ""
-github_closed_at: ""
+close_reason: "Closed on GitHub as completed on 2026-12-14T05:10:55Z; closing PR https://github.com/unbraind/pm-changelog/pull/505 (\"Preserve remote tag and acceptance teardown diagnostics\")"
+github_close_reason: "Closed on GitHub as completed on 2026-12-14T05:10:55Z; closing PR https://github.com/unbraind/pm-changelog/pull/505 (\"Preserve remote tag and acceptance teardown diagnostics\")"
+github_closed_at: "2026-12-14T05:10:55Z"
 github_created_at: "2026-12-14T02:02:25Z"
 github_link_only: false
 github_number: 502
-github_release: ""
-github_state: open
-github_state_reason: unspecified
-github_updated_at: "2026-12-14T02:02:25Z"
+github_release: v2026.12.14
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-12-14T05:10:55Z"
 github_url: "https://github.com/unbraind/pm-changelog/issues/502"
-body: "Related to #498 and the published preflight introduced by #454.\n\nThe published release-context API runs a separate watchdog for `git ls-remote` in `src/release-context.ts`. In a bounded fault fixture, a finite transport was still alive when the probe exited with an injected EPERM on process-group SIGKILL. The failure became an uncaught termination error, and the wrapper discarded stderr and emitted its generic warning. The Windows taskkill fallback also needs a writer-lifetime check and separate termination reporting.\n\nKeep the original remote-tag deadline or output-budget outcome, retain a sanitized termination diagnostic alongside it, and bound confirmation of transport exit. Any new diagnostic must preserve the existing privacy boundary around Git stderr and remote configuration. Cover process-group and taskkill failures in bounded disposable fixtures."
+body: "Related to #498 and the published preflight introduced by #454.\n\nThe published release-context API runs a separate watchdog for `git ls-remote` in `src/release-context.ts`. In a bounded fault fixture, a finite transport was still alive when the probe exited with an injected EPERM on process-group SIGKILL. The failure became an uncaught termination error, and the wrapper discarded stderr and emitted its generic warning. The Windows taskkill fallback also needs a writer-lifetime check and separate termination reporting.\n\nKeep the original remote-tag deadline or output-budget outcome, retain a sanitized termination diagnostic alongside it, and bound confirmation of transport exit. Any new diagnostic must preserve the existing privacy boundary around Git stderr and remote configuration. Cover process-group and taskkill failures in bounded disposable fixtures.\n\n\n---\n\n### GitHub comments (1)\n\n> **@coderabbitai[bot]** (2026-12-14T02:04:47Z)\n>\n> <!-- coderabbit-ai-generated:v1 -->\n> \n> <!-- This is an auto-generated issue plan by CodeRabbit -->\n> <details>\n> <summary>🔗 Related PRs</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> unbraind/pm-changelog#452 - Refuse --all-release-tags generation when local release tags are stale against the remote (fixes `#449`) [merged]\n> </dd>\n> </dl>\n> </details>\n> \n> ---\n> <details>\n> <summary>📝 Issue Planner</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> <sub>Check the box below or use the `@coderabbitai plan` command to generate an implementation plan and prompts that you can use with your favorite coding assistant.</sub>\n> \n> - [ ] <!-- {\"checkboxId\":\"8d4f2b9c-3e1a-4f7c-a9b2-d5e8f1c4a7b9\"} --> Create Plan\n> </dd>\n> </dl>\n> </details>\n> \n> \n> ---\n> <details>\n> <summary> 🧪 Issue enrichment is currently in open beta.</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> \n> You can configure auto-planning by selecting labels in the issue_enrichment configuration.\n> \n> To disable automatic issue enrichment, add the following to your `.coderabbit.yaml`:\n> ```yaml\n> issue_enrichment:\n>   auto_enrich:\n>     enabled: false\n> ```\n> </dd>\n> </dl>\n> </details>\n> \n> 💬 Have feedback or questions? Drop into our [discord](https://discord.gg/coderabbit)!"

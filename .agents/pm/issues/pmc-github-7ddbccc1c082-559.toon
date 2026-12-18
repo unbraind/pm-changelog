@@ -1,15 +1,15 @@
 id: pmc-github-7ddbccc1c082-559
 title: Release cut drops Unreleased entries whose completed_at precedes the previous release tag
-description: "GH issue #559: https://github.com/unbraind/pm-changelog/issues/559 · author @unbraind · created 2026-12-17T07:24:59Z · updated 2026-12-17T07:25:22Z"
+description: "GH issue #559: https://github.com/unbraind/pm-changelog/issues/559 · author @unbraind · state reason completed · created 2026-12-17T07:24:59Z · updated 2026-12-17T12:23:16Z"
 type: Issue
 pm_format_version: 4
 status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#559","github_author:unbraind"
 created_at: "2026-12-17T07:24:59Z"
-updated_at: "2026-12-17T13:30:09.941Z"
-closed_at: "2026-12-17T12:23:43.094Z"
-completed_at: "2026-12-17T12:22:55.000Z"
+updated_at: "2026-12-18T11:06:44.761Z"
+closed_at: "2026-12-17T12:23:16Z"
+completed_at: "2026-12-17T12:23:16Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #559. Required fields can be filled after triage.
@@ -80,15 +80,15 @@ tests[4]:
 docs[2]{path,scope}:
   docs/usage.md,project
   README.md,project
-close_reason: "Delivered by #561 \"Carry late-recorded closes into the next release\" (merged as 09eed80). Checks successful at the PR head 0250d1f: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
-github_close_reason: ""
-github_closed_at: ""
+close_reason: "Closed on GitHub as completed on 2026-12-17T12:23:16Z"
+github_close_reason: "Closed on GitHub as completed on 2026-12-17T12:23:16Z"
+github_closed_at: "2026-12-17T12:23:16Z"
 github_created_at: "2026-12-17T07:24:59Z"
 github_link_only: false
 github_number: 559
 github_release: ""
-github_state: open
-github_state_reason: unspecified
-github_updated_at: "2026-12-17T07:25:22Z"
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-12-17T12:23:16Z"
 github_url: "https://github.com/unbraind/pm-changelog/issues/559"
-body: "## What happens\n\nAn entry listed under `## Unreleased` disappears when the next release section is cut. It is in neither the new section nor any published section, so it vanishes from the changelog.\n\nThis happens when the item's `completed_at` is earlier than the previous release tag, but its closure record reached main after that tag. That is the normal order when a fix merges, the daily release prepares, and the closure PR merges later. The generator then assigns the entry to the already-published window, which is rendered from its tag and frozen, so the entry is dropped.\n\n## Two cases from 2026-12-17\n\n- **pm-gantt-chart#320** (Release v2026.12.17, open). Item `pm-gantt-chart-github-072477cd0a70-313` was completed at 2026-12-16T05:58:18Z (delivered by #316). The v2026.12.16 release commit is 06:45:38Z. The closure PR #317 merged after the tag. On main the entry is under Unreleased → Fixed. The candidate renders `## 2026.12.17` as `No changes.` and removes the entry.\n- **pm-http#110** (Release v2026.12.17, already merged and published 06:34Z). Item `pm-http-github-3c83aae34e57-99` was listed under Unreleased → Fixed on main. The published 2026.12.17 section keeps the other Fixed entry and drops this one.\n\nThe `published_loss` check cannot see this: the entry was never in an npm artifact.\n\n## Expected\n\nAn entry that is listed under Unreleased on main must appear in the next release section, or the release must refuse with a typed error naming the entry. Preview (Unreleased) and the release cut must select the same entries. Placing a late-recorded entry in the next release is correct even if its code shipped earlier, because published sections stay frozen.\n\nRecovery: once fixed, the next releases of pm-gantt-chart and pm-http should list the two dropped entries.\n\n## Acceptance\n\n- A fixture with `completed_at` before the last tag and the closure commit after it: the entry appears in the next release section (both `changelog:full` and the release prepare path), and `changelog:check` agrees.\n- Entries already present in a published section are never duplicated.\n- Configurations without late-recorded entries produce byte-identical output."
+body: "## What happens\n\nAn entry listed under `## Unreleased` disappears when the next release section is cut. It is in neither the new section nor any published section, so it vanishes from the changelog.\n\nThis happens when the item's `completed_at` is earlier than the previous release tag, but its closure record reached main after that tag. That is the normal order when a fix merges, the daily release prepares, and the closure PR merges later. The generator then assigns the entry to the already-published window, which is rendered from its tag and frozen, so the entry is dropped.\n\n## Two cases from 2026-12-17\n\n- **pm-gantt-chart#320** (Release v2026.12.17, open). Item `pm-gantt-chart-github-072477cd0a70-313` was completed at 2026-12-16T05:58:18Z (delivered by #316). The v2026.12.16 release commit is 06:45:38Z. The closure PR #317 merged after the tag. On main the entry is under Unreleased → Fixed. The candidate renders `## 2026.12.17` as `No changes.` and removes the entry.\n- **pm-http#110** (Release v2026.12.17, already merged and published 06:34Z). Item `pm-http-github-3c83aae34e57-99` was listed under Unreleased → Fixed on main. The published 2026.12.17 section keeps the other Fixed entry and drops this one.\n\nThe `published_loss` check cannot see this: the entry was never in an npm artifact.\n\n## Expected\n\nAn entry that is listed under Unreleased on main must appear in the next release section, or the release must refuse with a typed error naming the entry. Preview (Unreleased) and the release cut must select the same entries. Placing a late-recorded entry in the next release is correct even if its code shipped earlier, because published sections stay frozen.\n\nRecovery: once fixed, the next releases of pm-gantt-chart and pm-http should list the two dropped entries.\n\n## Acceptance\n\n- A fixture with `completed_at` before the last tag and the closure commit after it: the entry appears in the next release section (both `changelog:full` and the release prepare path), and `changelog:check` agrees.\n- Entries already present in a published section are never duplicated.\n- Configurations without late-recorded entries produce byte-identical output.\n\n\n---\n\n### GitHub comments (2)\n\n> **@coderabbitai[bot]** (2026-12-17T07:25:22Z)\n>\n> <!-- coderabbit-ai-generated:v1 -->\n> \n> <!-- This is an auto-generated issue plan by CodeRabbit -->\n> \n> <details>\n> <summary>⚠️ Possible Duplicate Issue(s)</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> - https://github.com/unbraind/pm-changelog/issues/431\n> </dd>\n> </dl>\n> </details>\n> \n> ---\n> <details>\n> <summary>📝 Issue Planner</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> <sub>Check the box below or use the `@coderabbitai plan` command to generate an implementation plan and prompts that you can use with your favorite coding assistant.</sub>\n> \n> - [ ] <!-- {\"checkboxId\":\"8d4f2b9c-3e1a-4f7c-a9b2-d5e8f1c4a7b9\"} --> Create Plan\n> </dd>\n> </dl>\n> </details>\n> \n> \n> ---\n> <details>\n> <summary> 🧪 Issue enrichment is currently in open beta.</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> \n> You can configure auto-planning by selecting labels in the issue_enrichment configuration.\n> \n> To disable automatic issue enrichment, add the following to your `.coderabbit.yaml`:\n> ```yaml\n> issue_enrichment:\n>   auto_enrich:\n>     enabled: false\n> ```\n> </dd>\n> </dl>\n> </details>\n> \n> 💬 Have feedback or questions? Drop into our [discord](https://discord.gg/coderabbit)!\n\n> **@unbraind** (2026-12-17T12:23:15Z)\n>\n> Fixed by #561 (merged). The release cut now uses Git landing evidence: a close that reaches main after the next tag goes into the next release section instead of a frozen one. Verified with the packed build on pm-gantt-chart main (item 313 returns under Unreleased, every other line byte-identical) and on pm-http (item 99, by the agent via Bun). Consumer recovery is #560, after the next pm-changelog release. Two narrower cases from review, also dropped before #561, are tracked in #566."
