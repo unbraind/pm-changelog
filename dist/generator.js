@@ -1,7 +1,7 @@
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFootnoteFromMarkdown } from "mdast-util-gfm-footnote";
 import { gfmFootnote } from "micromark-extension-gfm-footnote";
-import { linkedMirror, linkedIssueFields, projectLinkedDeliveries } from "./linked-deliveries.js";
+import { isImportedIssue, linkedMirror, linkedIssueFields, projectLinkedDeliveries } from "./linked-deliveries.js";
 import { comparePendingDrift, externallyDefinedReleaseBlocks, conflictingRestoredReference, preambleReferenceChanged, preparedReleaseHeading, releaseReferenceTargets, markdownDefinitionBlocks, retainedReferenceDefinitions } from "./check-drift.js";
 import { isLineTerminator, isMarkdownWhitespace, normalizeLineEndings, sameChangelogText, trimMarkdownBlankLinesAtEnd } from "./line-endings.js";
 import { formatPendingReleaseHeadingDate, resolveReleaseTagWindows, tryCalendarDateFromVersion } from "./release-context.js";
@@ -20,9 +20,9 @@ import { builtinItemFolder, encodeItemPathSegment, resolveItemFolder } from "./i
 import { assertNoChangelogOmissions, assertNoUnreleasedOmissions, assertOmissionCheckApplicable } from "./omission-check.js";
 /** Rendering contract revision. Bump on every output-affecting change and retain
  * the preceding rules in this shared pipeline for exact check diagnostics. */
-export const RENDERING_VERSION = "2026.12.13-2";
-/** Previous output contract always took the newest published copy. */
-export const PREVIOUS_RENDERING_VERSION = "2026.12.13-1";
+export const RENDERING_VERSION = "2026.12.18";
+/** Previous output contract rendered imported fixes from the issue title by default. */
+export const PREVIOUS_RENDERING_VERSION = "2026.12.13-2";
 /** Dependabot's squash-merged subjects: a conventional-commit type, a `deps` or
  * `deps-dev` scope, and the `bump` verb (`build(deps-dev): bump jscpd from …`,
  * `chore(deps): bump the codeql-action group with 2 updates`). The type, scope
@@ -39,7 +39,8 @@ const LEGACY_DEPENDABOT_SUBJECT = /^[\w-]+\((?:deps|deps-dev)\): bump /;
  * the inherited committed file, the section's own tag, or the newest release
  * tag. `inheritedReferences` indexes inherited link destinations. */
 export const RENDERING_PROFILES = {
-    "2026.12.13-2": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "newest-tag", inheritedReferences: true, changedIn: "2026.12.13-2" },
+    "2026.12.18": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "newest-tag", inheritedReferences: true, changedIn: "2026.12.18" },
+    "2026.12.13-2": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "newest-tag", inheritedReferences: true, changedIn: "2026.12.18" },
     "2026.12.13-1": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "newest-tag", inheritedReferences: true, changedIn: "2026.12.13-2" },
     "2026.12.12-1": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "own-tag", inheritedReferences: true, changedIn: "2026.12.13-1" },
     "2026.12.11-1": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "own-tag", inheritedReferences: false, changedIn: "2026.12.12-1" },
@@ -57,6 +58,8 @@ export const HISTORICAL_RENDERING_VERSIONS = Object.keys(RENDERING_PROFILES)
     .filter((version) => compareVersionStrings(version, RENDERING_VERSION) < 0)
     .sort((a, b) => compareVersionStrings(b, a));
 const DEFAULT_TITLE = "Changelog";
+/** A display-only title attached after category selection. */
+const fixedEntryTitle = Symbol("imported Fixed entry title");
 const SUPPRESSED_PENDING_RELEASE = Symbol.for("pm-changelog.suppressedPendingRelease");
 const DEFAULT_PM_JSON_MAX_BUFFER = 64 * 1024 * 1024;
 const DEFAULT_INSTALLED_PM_COMMAND_DEPENDENCIES = {
@@ -636,7 +639,13 @@ function sectionPresentation(section, sectionBy, options, renderingVersion = REN
     const breaking = options.breakingChanges ? collectBreakingItems(section.items, options, renderingVersion) : undefined;
     const pairedBreaking = new Set(breaking?.filter((item) => item[linkedMirror]));
     const regular = pairedBreaking.size ? section.items.filter(item => !pairedBreaking.has(item)) : section.items;
-    return { breaking, pairedBreaking, groups: groupSectionItems(regular, sectionBy, options, categoryVersionForSection(section.heading, renderingVersion)) };
+    const groups = groupSectionItems(regular, sectionBy, options, categoryVersionForSection(section.heading, renderingVersion));
+    if (renderingVersion === RENDERING_VERSION && mutableEntrySection(section.heading, options)) {
+        const fixed = groups.find(group => group.category === "Fixed");
+        if (fixed)
+            fixed.items = fixed.items.map(item => projectFixedEntryTitle(item, options));
+    }
+    return { breaking, pairedBreaking, groups };
 }
 /** Build the canonical ordered groups for one visible release section. */
 function groupSectionItems(items, sectionBy, options, renderingVersion = RENDERING_VERSION) {
@@ -649,6 +658,7 @@ function groupSectionItems(items, sectionBy, options, renderingVersion = RENDERI
         if (!categoryItems || categoryItems.length === 0)
             continue;
         result.push({
+            category,
             heading: options.conventional ? CONVENTIONAL_HEADINGS[category] : category,
             items: categoryItems,
         });
@@ -1151,7 +1161,7 @@ function planChangelogMerge(existing, generated, options, renderingVersion, chec
         assertRestoredReferences(result.markdown, options, renderingVersion, releases);
         result.publishedSectionOverrides = releases.overrides;
     }
-    if (renderingVersion === RENDERING_VERSION && releases?.headings.size) {
+    if (usesPublicationOverrides(renderingVersion) && releases?.headings.size) {
         const warnings = omittedClosedItems(result.markdown, generated.sections, options, releases);
         if (warnings.length)
             return { ...result, warnings };
@@ -1337,11 +1347,15 @@ function relocationMap(value) {
     }
     return moves;
 }
+/** Keep publication overrides available when replaying the preceding title policy. */
+function usesPublicationOverrides(version) {
+    return version === RENDERING_VERSION || version === PREVIOUS_RENDERING_VERSION;
+}
 /** Only the target repository's manifest may declare published section sources. */
 function sectionOverrides(options, version) {
     const overrides = new Map();
     const { gitCwd, releaseWindows, dependencyUntilRef } = options;
-    if (version !== RENDERING_VERSION || !gitCwd || (!releaseWindows && !(dependencyUntilRef && options.version))
+    if (!usesPublicationOverrides(version) || !gitCwd || (!releaseWindows && !(dependencyUntilRef && options.version))
         || releaseWindows?.some(window => window.trackerMilestone))
         return overrides;
     const [root] = gitLines(gitCwd, ["rev-parse", "--show-toplevel"]);
@@ -4360,9 +4374,45 @@ export function parseChangelogEntryFrom(value) {
         return value;
     throw new Error("--entry-from must be 'title' or 'close_reason'");
 }
+/** A tagged or frozen release window keeps its historical rendering rules. */
+function mutableEntrySection(heading, options) {
+    if (isInReleaseWindowMode(options)) {
+        const window = options.releaseWindows.find(candidate => candidate.heading === heading);
+        return window !== undefined && !window.trackerMilestone && (!window.releaseTag || window.pending === true);
+    }
+    return sectionVersionKey(heading) === undefined || Boolean(options.version && !options.dependencyUntilRef);
+}
+/** Extract only the importer’s explicit closing PR title. Linked PRs and commits
+ * may describe related work, so their text cannot stand in for the fix. */
+function importedClosingPrTitle(reason) {
+    const match = reason?.match(/^Closed on GitHub as [a-z_]+ on [^;]+; closing PR https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/[1-9]\d* \((".*")\)$/u);
+    if (!match)
+        return undefined;
+    try {
+        return toSingleLine(JSON.parse(match[1])) || undefined;
+    }
+    catch {
+        return undefined;
+    }
+}
+/** Prefer authored release prose, then the importer's recorded closer, then the report title. */
+function projectFixedEntryTitle(item, options) {
+    if (!BUG_LIKE_ITEM_TYPES.has(String(item.type).trim().toLowerCase()) || !isDoneStatus(item, options) || !isImportedIssue(item))
+        return item;
+    const summary = resolveChangelogResolution(item);
+    const source = typeof item.github_close_reason === "string" ? item.github_close_reason.trim() : undefined;
+    const authored = summary && summary !== toSingleLine(source ?? "")
+        && !/^(?:Closed on GitHub as [a-z_]+ on |GitHub issue #\d+ closed$)/u.test(summary) ? summary : undefined;
+    const title = authored ?? importedClosingPrTitle(source || summary) ?? toSingleLine(item.title);
+    const entry = { ...item, [fixedEntryTitle]: title };
+    return entry;
+}
 /** Resolve entry prose without mutating the tracker title or its classification.
  * Empty, whitespace-only and non-string resolutions fall back to title. */
 function resolveEntryTitle(item, options, renderingVersion = RENDERING_VERSION) {
+    const fixedTitle = item[fixedEntryTitle];
+    if (fixedTitle !== undefined)
+        return fixedTitle;
     if (RENDERING_PROFILES[renderingVersion].contractFormatting && readContractChange(item))
         return toSingleLine(item.title);
     if (needsNeutralClosure(item, options))

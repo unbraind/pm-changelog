@@ -1,0 +1,43 @@
+id: pmc-github-7ddbccc1c082-564
+title: "Render Fixed entries from the closing change, not the bug report's title"
+description: "GH issue #564: https://github.com/unbraind/pm-changelog/issues/564 · author @unbraind · created 2026-12-17T11:59:45Z · updated 2026-12-17T11:59:45Z"
+type: Issue
+pm_format_version: 4
+status: open
+priority: 2
+tags[2]: "gh:unbraind/pm-changelog#564","github_author:unbraind"
+created_at: "2026-12-17T11:59:45Z"
+updated_at: "2026-12-18T05:52:09.667Z"
+author: pm-github
+deferred_fields[3]{field,reason}:
+  acceptance_criteria,Imported from GitHub issue #564. Required fields can be filled after triage.
+  deadline,Imported from GitHub issue #564. Required fields can be filled after triage.
+  estimated_minutes,Imported from GitHub issue #564. Required fields can be filled after triage.
+comments[6]{created_at,author,text}:
+  "2026-12-18T05:19:49.186Z",codex-agent,Main is 2440429. The issue importer created this record. The generator already has importer provenance and a native entry-from close_reason source. The upstream implementation and pm-jev issue 116 show that the importer also persists a specifically attributed closing PR and title in github_close_reason. Verifying a real tracker and Git fixture before changing the renderer.
+  "2026-12-18T05:22:51.685Z",codex-agent,"Reproduced on main using a real tracker and two-parent PR merge. The default Unreleased Fixed line was The reader does not open a saved file, although the importer receipt contained the PR title. Main failed authored summary, recorded PR title, and the fallback check with --entry-from close_reason, which printed the importer closure receipt instead of the item title."
+  "2026-12-18T05:27:54.019Z",codex-agent,"All three precedence assertions fail on exact main 2440429 and on a disposable branch copy with only projectFixedEntryTitle returning the original item. The fixed fixture suite passed 5/5, and the linked pm test passed 1/1 command. The default neither-source case already fell back on main. Its revert proof selects --entry-from close_reason, which exposed the automatic closure receipt instead of the required report-title fallback."
+  "2026-12-18T05:35:57.650Z",codex-agent,"Verified the package changelog full regeneration and check. Only eligible Unreleased Fixed text changed in the generated draft. Main advanced to 8fbe7f6 with issue 563 tracker and changelog notes only, so the branch fast-forwarded without changing the source used by the packed control. The packed consumer comparison uses npm latest 2026.12.17 and a fresh home per run."
+  "2026-12-18T05:52:02.538Z",codex-agent,"Packed consumer sweep used the same consumer revision for main 2440429, candidate, and npm latest 2026.12.17. All 25 full checks passed on all builds. Main and candidate had identical check logs after normalizing worktree paths, identical published bytes, and no new refusal or cross-section repeat. The npm build alone refused the simulated pm-ado prepare with MISSING_REQUESTED_RELEASE. The Presets reader used its pinned SDK and pm-budget used its local committed head because it has no origin.\n\n| Consumer | Full main/head/npm | Prepare main/head/npm | Published head vs main | Prepared head vs main |\n| --- | --- | --- | --- | --- |\n| pm-ado | 0/0/0 | 0/0/1 | identical | identical |\n| pm-beads | 0/0/0 | 0/0/0 | identical | identical |\n| pm-brand | 0/0/0 | 0/0/0 | identical | identical |\n| pm-budget | 0/0/0 | 0/0/0 | identical | identical |\n| pm-case | 0/0/0 | 0/0/0 | identical | identical |\n| pm-evidence | 0/0/0 | 0/0/0 | identical | identical |\n| pm-glossary | 0/0/0 | 0/0/0 | identical | identical |\n| pm-graph | 0/0/0 | 0/0/0 | identical | identical |\n| pm-http | 0/0/0 | 0/0/0 | identical | title changes below |\n| pm-hypothesis | 0/0/0 | 0/0/0 | identical | identical |\n| pm-jev | 0/0/0 | 0/0/0 | identical | title changes below |\n| pm-jira | 0/0/0 | 0/0/0 | identical | identical |\n| pm-lint | 0/0/0 | 0/0/0 | identical | identical |\n| pm-memory | 0/0/0 | 0/0/0 | identical | identical |\n| pm-presets | 0/0/0 | 0/0/0 | identical | identical |\n| pm-reduce | 0/0/0 | 0/0/0 | identical | identical |\n| pm-rlm | 0/0/0 | 0/0/0 | identical | identical |\n| pm-screen | 0/0/0 | 0/0/0 | identical | identical |\n| pm-slack-standup | 0/0/0 | 0/0/0 | identical | identical |\n| pm-starter | 0/0/0 | 0/0/0 | identical | identical |\n| pm-swarm | 0/0/0 | 0/0/0 | identical | identical |\n| pm-todos | 0/0/0 | 0/0/0 | identical | identical |\n| pm-ts-starter | 0/0/0 | 0/0/0 | identical | identical |\n| pm-unit | 0/0/0 | 0/0/0 | identical | title changes below |\n| pm-web | 0/0/0 | 0/0/0 | identical | identical |"
+  "2026-12-18T05:52:04.985Z",codex-agent,"All eight prepared substitutions occurred under Fixed in the simulated new release. Each retains the item ID and heading. The replacement text is the tracked authored close_reason for pm-jev and the importer-recorded closing PR title for pm-http and pm-unit.\n\n| Consumer | Item ID | Old text | New text |\n| --- | --- | --- | --- |\n| pm-http | pm-http-github-3c83aae34e57-99 | Restore published changelog entries before shipping the merged 2026.12.16 release | Restore published pm-http changelog entries |\n| pm-jev | pm-jev-github-21e139da0658-199 | Use pm-changelog own-tag headings for published sections | Delivered by \\#201 \"Use own-tag headings for published changelog sections\" (merged as affad7f). Checks successful at the PR head fa67d67: CodeQL, codeql, test (22), test (26). |\n| pm-unit | pm-unit-github-2c5788c54ae6-92 | Pass the release-workflow provenance tests with pm-ops 2026.12.15 so the toolchain can leave pm-changelog 2026.12.12 | Verify release workflow provenance with pm-ops 2026.12.15 |\n| pm-unit | pm-unit-github-2c5788c54ae6-86 | Keep December closeout entries out of the published 2026.11.6 changelog section | Keep the published 2026.11.6 changelog section immutable (pm-changelog 2026.12.12 + repaired release tag) |\n| pm-unit | pm-unit-github-2c5788c54ae6-56 | Address the deferred Minor review findings on semantic mappings, kernel refusals and release workflow tests | Address deferred Unit review findings |\n| pm-unit | pm-unit-github-2c5788c54ae6-52 | Native harness expects a read-output budget on unit create and blocks the host upgrade | Separate Unit host refusals from package budget tests |\n| pm-unit | pm-unit-github-2c5788c54ae6-40 | Unmet spec criteria: domain declarations, provider conformance, and daily OIDC publication | Support reviewed semantic mappings and verify provider conformance |\n| pm-unit | pm-unit-github-2c5788c54ae6-36 | Generated issue sync flips the existing changelog heading and fails its own gate | Keep the issue sync changelog aligned with its gate |"
+files[4]{path,scope}:
+  src/generator.ts,project
+  src/linked-deliveries.ts,project
+  src/types.ts,project
+  test/fixed-entry-titles.test.ts,project
+tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-concurrency=2 test/fixed-entry-titles.test.ts,project,codex-agent,"2026-12-18T05:25:19.182Z",local_mutation,fix/fixed-entry-titles-1218
+docs[2]{path,scope}:
+  docs/usage.md,project
+  README.md,project
+github_close_reason: ""
+github_closed_at: ""
+github_created_at: "2026-12-17T11:59:45Z"
+github_link_only: false
+github_number: 564
+github_release: ""
+github_state: open
+github_state_reason: unspecified
+github_updated_at: "2026-12-17T11:59:45Z"
+github_url: "https://github.com/unbraind/pm-changelog/issues/564"
+body: "## What happens\n\nWhen a Fixed entry is imported from a bug report (a GitHub issue synced into pm), the changelog renders the bug report's title. Readers then see what failed (\"X does not work\") instead of what changed.\n\nReported again by review on unbraind/pm-jev#200 (Release v2026.12.17). The owner's direction from unbraind/pm-jev#147:\n\n> For a Fixed changelog entry imported from a bug report, the durable generator fix is to render the closing PR's title or the item's changelog summary instead of the bug report's title, which describes the bug.\n\n## Expected\n\n- For Fixed entries whose item came from a bug report, prefer the item's changelog summary field when set. Otherwise use the title of the merged PR that closed it.\n- Fall back to the item title only when neither exists.\n- Published sections stay byte-identical: the change applies only to entries rendered for new releases, and to Unreleased.\n\n## Acceptance\n\n- Fixture: a bug-report item closed by a PR renders the PR title. With a changelog summary set, it renders the summary. With neither, it renders the item title.\n- Revert proof for each case. Configurations without bug-report items produce byte-identical output."

@@ -52,6 +52,13 @@ export function releaseIssueUrl(item: PmItem): string | undefined {
   return url;
 }
 
+/** Require importer ownership of an issue, excluding link-only rows and imported PRs. */
+export function isImportedIssue(item: PmItem): boolean {
+  return importerCreated(item) && typeof item.github_url === "string"
+    && /\/issues\/[1-9]\d*\/?$/i.test(item.github_url.trim().split(/[?#]/, 1)[0]!)
+    && releaseIssueUrl(item) !== undefined;
+}
+
 /** A local item may cite several issues, by tag or by its explicit web locator. */
 function citedIssues(item: PmItem): Set<string> {
   const urls = new Set<string>();

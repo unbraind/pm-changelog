@@ -19,6 +19,8 @@ export interface DeliveryEntry extends PairingItem, ChangelogEntryReferences {
 export declare function relatedDependencies(item: PmItem): Dependency[];
 /** Keep only the canonical locator for a citation or a fully attributed importer mirror. */
 export declare function releaseIssueUrl(item: PmItem): string | undefined;
+/** Require importer ownership of an issue, excluding link-only rows and imported PRs. */
+export declare function isImportedIssue(item: PmItem): boolean;
 /** Fold unique pairs within each evidence scope. Captures own their complete graph, including unclaimed rows. */
 export declare function projectLinkedDeliveries(sections: ChangelogSection[], items: readonly PairingItem[], options: GenerateChangelogOptions): ChangelogSection[];
 /** Add native mirror identity and any verified upstream URL only to paired structured entries. */

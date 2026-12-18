@@ -41,6 +41,8 @@ export interface PmItem {
   github_number?: unknown;
   github_import?: unknown;
   github_link_only?: unknown;
+  /** Original closure receipt recorded by the GitHub importer. */
+  github_close_reason?: unknown;
   /** Long-form prose. In pm workspaces the item body is stored in
    * `description`; `body` is frequently empty. The opt-in `--body-preview`
    * feature falls back to this when `body` is empty. Never affects default

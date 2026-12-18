@@ -1157,6 +1157,14 @@ recognized English defect title and no resolution, and prints the update command
 Warnings are advisory and keep the drift exit status unchanged. See the
 [full source and warning contract](../README.md#resolution-prose-for-release-notes).
 
+For a closed issue imported from GitHub that appears under **Fixed**, Unreleased
+and newly prepared release notes automatically use authored `close_reason` prose
+first. When the importer filled the field with a closure receipt, the generator
+uses the closing PR title recorded in that receipt or in `github_close_reason`.
+If the tracker has no recorded closing PR title or authored summary, the issue
+title is used. This works offline and retains the original item title for sorting
+and classification. Published sections keep their original wording.
+
 ### Registered item folders and link checks
 
 Tracker reads resolve custom item folders through the same pm host's `schema list`

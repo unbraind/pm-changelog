@@ -124,7 +124,7 @@ test("#517 omission checks keep the default bytes and report the same refusal on
     const result = standalone("--check", "--json");
     const expected = { output: f.output, mode: "replace", action: "unchanged", changed: false,
       itemCount: 2, warnings: [warning], excluded_non_change_count: 0, bytes: 91, check: true,
-      rendering_version: "2026.12.13-2", previous_rendering_version: "2026.12.13-1" };
+      rendering_version: "2026.12.18", previous_rendering_version: "2026.12.13-2" };
     assert.deepEqual([result.status, result.stdout, result.stderr],
       [0, JSON.stringify(expected) + "\n", `Warning: ${warning}\n`]);
   });
@@ -1529,7 +1529,9 @@ test("#471 counts a declared override restoration and still warns for an absent 
 test("#476 restore the exact tag-two copy after tag three shortened it, including projected and staged output", async t => {
   const f = await shortenedHistory(t);
   const { options, output } = f;
-  const legacy = writeChangelog({ ...options, check: true }, PREVIOUS_RENDERING_VERSION);
+  // This fixture predates publication overrides, which the immediate previous profile now retains.
+  const legacyProfile = "2026.12.13-1";
+  const legacy = writeChangelog({ ...options, check: true }, legacyProfile);
   assert.equal(legacy.markdown, SHORTENED);
   assert.equal(legacy.publishedSectionOverrides, undefined);
   const receipt = [{ version: OLDEST_RELEASE, tag: SOURCE_TAG, redundant: false }];
@@ -1551,7 +1553,7 @@ test("#476 restore the exact tag-two copy after tag three shortened it, includin
   const staged = writeChangelog({ ...options, output: join(f.cwd, "stage.md"), changelogPath: output });
   assert.equal(staged.markdown, COMPLETE);
   const drift = describeCheckDrift(SHORTENED, COMPLETE, options, {}, ["pm-changelog"]);
-  assert.equal(drift.details.compared_rendering_version, PREVIOUS_RENDERING_VERSION);
+  assert.equal(drift.details.compared_rendering_version, legacyProfile);
   const single = createChangelogExport({ ...options, releaseWindows: undefined, version: OLDEST_RELEASE,
     dependencyUntilRef: `v${OLDEST_RELEASE}`, respectItemRelease: true });
   assert.equal(single.markdown, TITLE + RESTORED);
