@@ -1,20 +1,21 @@
 id: pmc-github-7ddbccc1c082-528
 title: Handle truncated provenance scans in the CI tracker health gate
-description: "GH issue #528: https://github.com/unbraind/pm-changelog/issues/528 · author @unbraind · created 2026-12-15T13:10:01Z · updated 2026-12-15T13:10:01Z"
+description: "GH issue #528: https://github.com/unbraind/pm-changelog/issues/528 · author @unbraind · state reason completed · created 2026-12-15T13:10:01Z · updated 2026-12-15T14:19:36Z"
 type: Issue
 pm_format_version: 4
 status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#528","github_author:unbraind"
 created_at: "2026-12-15T13:10:01Z"
-updated_at: "2026-12-15T14:21:51.189Z"
-closed_at: "2026-12-15T14:21:51.171Z"
-completed_at: "2026-12-15T14:21:51.171Z"
+updated_at: "2026-12-18T11:06:42.836Z"
+closed_at: "2026-12-15T14:19:36Z"
+completed_at: "2026-12-15T14:19:36Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #528. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #528. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #528. Required fields can be filled after triage.
+release: v2026.12.16
 resolution: Implemented and merged in #529 (64d167e).
 expected_result: The change described by this item is on main.
 actual_result: "Merged in #529 as 64d167e; checks successful at head 8f171cc: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
@@ -32,15 +33,15 @@ tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   node --test --test-concurrency=2 test/ci-health-filter.test.ts test/ci-deep.test.ts test/ci-docs.test.ts test/ci-node-toolchain.test.ts test/ci-release-gate.test.ts test/ci-routing.test.ts test/shipped-docs.test.ts,project,codex-agent,"2026-12-15T13:28:36.556Z",local_mutation,fix/health-filter-truncated-scan-1215
 docs[1]{path,scope}:
   docs/ci-tiers.md,project
-close_reason: "Delivered by #529 \"Handle truncated provenance scans in CI tracker health\" (merged as 64d167e). Checks successful at the PR head 8f171cc: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
-github_close_reason: ""
-github_closed_at: ""
+close_reason: "Closed on GitHub as completed on 2026-12-15T14:19:36Z; closing PR https://github.com/unbraind/pm-changelog/pull/529 (\"Handle truncated provenance scans in CI tracker health\")"
+github_close_reason: "Closed on GitHub as completed on 2026-12-15T14:19:36Z; closing PR https://github.com/unbraind/pm-changelog/pull/529 (\"Handle truncated provenance scans in CI tracker health\")"
+github_closed_at: "2026-12-15T14:19:36Z"
 github_created_at: "2026-12-15T13:10:01Z"
 github_link_only: false
 github_number: 528
-github_release: ""
-github_state: open
-github_state_reason: unspecified
-github_updated_at: "2026-12-15T13:10:01Z"
+github_release: v2026.12.16
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-12-15T14:19:36Z"
 github_url: "https://github.com/unbraind/pm-changelog/issues/528"
 body: "The tracker-only [batch 2 PR #527](https://github.com/unbraind/pm-changelog/pull/527) crosses pm-changelog's pinned PM CLI 2026.12.12 provenance scan limit. [Both PR CI jobs fail at Verify tracked pm project health](https://github.com/unbraind/pm-changelog/actions/runs/49546757475). The CLI health command exits 0 and reports no blocking findings. The workflow's jq filter exits 1 because it requires the exact legacy warning `provenance_value_domain_invalid:claude-code:role:single_digit:32`, and the CLI suppresses provenance warnings when the scan is incomplete.\n\n| Clean checkout | History bytes | Bytes scanned | Events read | Complete | Workflow jq exit |\n| --- | ---: | ---: | ---: | --- | ---: |\n| Main `a95168f33246118077c7716b247fe91a899ac5c7` | 8,374,226 | 8,374,226 | 5,314 | true | 0 |\n| PR head `cb825e999bbc21aad4ec847ac7bc2d8cc9c8afbe` | 8,411,849 | 8,388,608 | 5,316 | false | 1 |\n\nThe two new history streams account for the difference. Existing streams have no diff. Both samples have zero malformed records and zero unreadable streams.\n\nTo reproduce, install the pinned dependencies in clean checkouts of both commits and run `npx --no-install pm health --strict-exit --json --require-merge-drivers --full`. Compare the provenance scan receipts and evaluate each report with the jq program in `.github/workflows/ci.yml`. CI Deep uses the same filter. `test/ci-health-filter.test.ts` currently requires the exact legacy warning and checks equality between the two filters.\n\nProvide a complete provenance assessment for both workflow tiers even after the tracker exceeds the default summary scan budget. Preserve the existing restrictions on unexpected warnings and changed legacy counts, distinguish an incomplete scan from a complete result, and exercise both sides of the limit with append-only tracker history."

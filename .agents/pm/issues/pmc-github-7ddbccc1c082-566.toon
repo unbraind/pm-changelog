@@ -1,16 +1,16 @@
 id: pmc-github-7ddbccc1c082-566
 title: Late-recorded closes still dropped in two narrow cases after #561
-description: "GH issue #566: https://github.com/unbraind/pm-changelog/issues/566 · author @unbraind · created 2026-12-17T12:21:52Z · updated 2026-12-17T12:21:52Z"
+description: "GH issue #566: https://github.com/unbraind/pm-changelog/issues/566 · author @unbraind · state reason completed · created 2026-12-17T12:21:52Z · updated 2026-12-17T20:00:49Z"
 type: Issue
 pm_format_version: 4
 status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#566","github_author:unbraind"
 created_at: "2026-12-17T12:21:52Z"
-updated_at: "2026-12-17T19:58:51.798Z"
+updated_at: "2026-12-18T11:06:45.758Z"
 deadline: "2026-12-17T00:00:00.000Z"
-closed_at: "2026-12-17T19:58:50.210Z"
-completed_at: "2026-12-17T19:56:56.000Z"
+closed_at: "2026-12-17T20:00:49Z"
+completed_at: "2026-12-17T20:00:49Z"
 author: pm-github
 estimated_minutes: 480
 acceptance_criteria: Both late-recorded close cases from #566 appear exactly once in the release that ships them; an entry already published in any section (tagged or untagged) is never placed again; packed release preparation on fleet consumers adds no new cross-section repeat and no new refusal compared with the published build.
@@ -81,15 +81,15 @@ docs[3]{path,scope}:
   docs/release.md,project
   docs/usage.md,project
   "https://github.com/unbraind/pm-changelog/issues/571",project
-close_reason: "Delivered by #570 (merged as 61ce2a0 at 2026-12-17T19:56:56Z), three rounds. Round 1 (43b1a13, f4f3096) fixed both late-close cases from #566 with Git fixtures. Round 2 (9facfa2) stopped an already-published untagged entry (pm-web-qihk under 2026.7.13) from being placed again, using the destination changelog as publication evidence; 1c581be shared the fixture setup for the 0% duplication gate. Round 3 (fe4995c) fixed five Greptile-reported regressions of round 2, each with a fixture that fails on 1c581be (verified by the orchestrator: 5/5 fail there, 6/6 review tests pass on fe4995c), and scoped destination evidence to content the write keeps. Exact-head CI passed 1,911 tests on Node 22 and 26 with 100% line, branch and function coverage on Node 26. Packed comparison against published 2026.12.17 across 25 fleet consumers: pm-web identical, no new cross-section repeat, no new refusal, and the only differences are the intended recoveries of pm-ado item 184 and pm-http item 99. published_loss rc=0. Remaining pre-existing edge cases are tracked in #571."
-github_close_reason: ""
-github_closed_at: ""
+close_reason: "Closed on GitHub as completed on 2026-12-17T20:00:49Z"
+github_close_reason: "Closed on GitHub as completed on 2026-12-17T20:00:49Z"
+github_closed_at: "2026-12-17T20:00:49Z"
 github_created_at: "2026-12-17T12:21:52Z"
 github_link_only: false
 github_number: 566
 github_release: ""
-github_state: open
-github_state_reason: unspecified
-github_updated_at: "2026-12-17T12:21:52Z"
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-12-17T20:00:49Z"
 github_url: "https://github.com/unbraind/pm-changelog/issues/566"
-body: "#561 fixes the general #559 class: a close that reaches main after the next release tag now goes into the next release section instead of a frozen one. It was reproduced and fixed on pm-gantt-chart (item 313) and pm-http (item 99). Review on #561 found two narrower cases where a late-recorded close is still dropped. Both are dropped on main too, so #561 does not make them worse.\n\n1. **Declared release, closed after its tag** ([thread](https://github.com/unbraind/pm-changelog/pull/561#discussion_r4961189417)). `completed_at` is before the declared tag, but `closed_at` and the close transition come after it. The resolver's cutoff becomes infinite, so the transition does not count as late (`src/release-membership.ts`). A release using `--respect-item-release` then excludes the item, because it still declares the old release.\n2. **A copied older bullet suppresses a reopened item's late second close** ([thread](https://github.com/unbraind/pm-changelog/pull/561#discussion_r4961189429)). A later tag carries the first close's bullet unchanged inside an older section. The publication-evidence check treats that copy as a publication of the second close and removes it from Unreleased. Publication evidence must match the completion occurrence, not only the item id: copying an unchanged bullet must not move the occurrence cutoff.\n\n## Acceptance\n\n- One fixture per case, reproduced first on main, so each must fail before the fix. With the fix, the close appears exactly once in the next release section.\n- The #561 cases (pm-gantt-chart item 313, pm-http item 99) stay fixed, and output without late closes is byte-identical.\n\nRefs #559"
+body: "#561 fixes the general #559 class: a close that reaches main after the next release tag now goes into the next release section instead of a frozen one. It was reproduced and fixed on pm-gantt-chart (item 313) and pm-http (item 99). Review on #561 found two narrower cases where a late-recorded close is still dropped. Both are dropped on main too, so #561 does not make them worse.\n\n1. **Declared release, closed after its tag** ([thread](https://github.com/unbraind/pm-changelog/pull/561#discussion_r4961189417)). `completed_at` is before the declared tag, but `closed_at` and the close transition come after it. The resolver's cutoff becomes infinite, so the transition does not count as late (`src/release-membership.ts`). A release using `--respect-item-release` then excludes the item, because it still declares the old release.\n2. **A copied older bullet suppresses a reopened item's late second close** ([thread](https://github.com/unbraind/pm-changelog/pull/561#discussion_r4961189429)). A later tag carries the first close's bullet unchanged inside an older section. The publication-evidence check treats that copy as a publication of the second close and removes it from Unreleased. Publication evidence must match the completion occurrence, not only the item id: copying an unchanged bullet must not move the occurrence cutoff.\n\n## Acceptance\n\n- One fixture per case, reproduced first on main, so each must fail before the fix. With the fix, the close appears exactly once in the next release section.\n- The #561 cases (pm-gantt-chart item 313, pm-http item 99) stay fixed, and output without late closes is byte-identical.\n\nRefs #559\n\n\n---\n\n### GitHub comments (1)\n\n> **@unbraind** (2026-12-17T20:00:48Z)\n>\n> Fixed by #570 (merged as 61ce2a0). Both late-recorded close cases now ship exactly once, and an entry already published in any section is never placed again. A packed comparison against published 2026.12.17 on 25 fleet consumers showed no new repeat or refusal; the only differences are two recoveries of entries missing from every section (pm-ado item 184, pm-http item 99). The tracker item closes in #572. The remaining pre-existing edge cases found in review are tracked in #571."

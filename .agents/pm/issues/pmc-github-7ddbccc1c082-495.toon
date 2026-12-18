@@ -1,20 +1,21 @@
 id: pmc-github-7ddbccc1c082-495
 title: Preserve primary failures during package verification and release storage teardown
-description: "GH issue #495: https://github.com/unbraind/pm-changelog/issues/495 · author @unbraind · created 2026-12-13T22:03:54Z · updated 2026-12-13T22:03:54Z"
+description: "GH issue #495: https://github.com/unbraind/pm-changelog/issues/495 · author @unbraind · state reason completed · created 2026-12-13T22:03:54Z · updated 2026-12-14T01:03:26Z"
 type: Issue
 pm_format_version: 4
 status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#495","github_author:unbraind"
 created_at: "2026-12-13T22:03:54Z"
-updated_at: "2026-12-14T01:04:49.663Z"
-closed_at: "2026-12-14T01:04:49.642Z"
-completed_at: "2026-12-14T01:04:49.642Z"
+updated_at: "2026-12-18T11:06:41.151Z"
+closed_at: "2026-12-14T01:03:26Z"
+completed_at: "2026-12-14T01:03:26Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #495. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #495. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #495. Required fields can be filled after triage.
+release: v2026.12.14
 resolution: Implemented and merged in #500 (6584635).
 expected_result: The change described by this item is on main.
 actual_result: "Merged in #500 as 6584635; checks successful at head 395c578: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
@@ -87,15 +88,15 @@ docs[4]{path,scope}:
   docs/release-corrections.md,project
   docs/release.md,project
   docs/tracker-milestones.md,project
-close_reason: "Delivered by #500 \"Preserve nested proof and release snapshot failures\" (merged as 6584635). Checks successful at the PR head 395c578: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
-github_close_reason: ""
-github_closed_at: ""
+close_reason: "Closed on GitHub as completed on 2026-12-14T01:03:26Z; closing PR https://github.com/unbraind/pm-changelog/pull/500 (\"Preserve nested proof and release snapshot failures\")"
+github_close_reason: "Closed on GitHub as completed on 2026-12-14T01:03:26Z; closing PR https://github.com/unbraind/pm-changelog/pull/500 (\"Preserve nested proof and release snapshot failures\")"
+github_closed_at: "2026-12-14T01:03:26Z"
 github_created_at: "2026-12-13T22:03:54Z"
 github_link_only: false
 github_number: 495
-github_release: ""
-github_state: open
-github_state_reason: unspecified
-github_updated_at: "2026-12-13T22:03:54Z"
+github_release: v2026.12.14
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-12-14T01:03:26Z"
 github_url: "https://github.com/unbraind/pm-changelog/issues/495"
-body: "The tagged schema scratch reader is covered by #494. Other components put fallible teardown directly in a finally block, where a second failure can replace the original diagnostic.\n\n- `scripts/verify-package.ts` removes the packing tree after npm, tar and archive scanning. `scripts/bun-packed-smoke.ts` removes two separate install trees, and a failure on the first removal can skip the second. Review the same pattern in the repository's `scripts/accept-*.ts`, `scripts/prove-*.ts` and other disposable verification scripts.\n- `src/milestones.ts` closes handles, unlinks a temporary publication file and removes its writer lock. Later teardown can replace an earlier storage or capture-order failure. Review the committed state explicitly when publication succeeds and teardown fails.\n- `src/release-correction-command.ts` closes an input handle from finally, which can replace the earlier read or JSON parse failure before the command maps it to its public diagnostic.\n\nInject operation and teardown failures independently in each affected component. Preserve the original failure, report permanent teardown failures after success, attempt all applicable cleanup, and keep sibling state intact."
+body: "The tagged schema scratch reader is covered by #494. Other components put fallible teardown directly in a finally block, where a second failure can replace the original diagnostic.\n\n- `scripts/verify-package.ts` removes the packing tree after npm, tar and archive scanning. `scripts/bun-packed-smoke.ts` removes two separate install trees, and a failure on the first removal can skip the second. Review the same pattern in the repository's `scripts/accept-*.ts`, `scripts/prove-*.ts` and other disposable verification scripts.\n- `src/milestones.ts` closes handles, unlinks a temporary publication file and removes its writer lock. Later teardown can replace an earlier storage or capture-order failure. Review the committed state explicitly when publication succeeds and teardown fails.\n- `src/release-correction-command.ts` closes an input handle from finally, which can replace the earlier read or JSON parse failure before the command maps it to its public diagnostic.\n\nInject operation and teardown failures independently in each affected component. Preserve the original failure, report permanent teardown failures after success, attempt all applicable cleanup, and keep sibling state intact.\n\n\n---\n\n### GitHub comments (1)\n\n> **@unbraind** (2026-12-14T00:14:24Z)\n>\n> #499 (merged) covers package verification, Bun smoke, packed acceptance, proof workspaces, correction validation, lifecycle and fleet verification, milestone storage, correction input and tagged-schema reading, through the shared `withTeardown` helper. Still open here: nested proof restoration and release snapshot teardown. The watchdog termination diagnostics are tracked separately in #498."

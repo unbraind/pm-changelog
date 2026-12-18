@@ -18,11 +18,42 @@
 
 ### Fixed
 
+- Verify and restore published corrections in five consumer changelogs after \#472 ships ([pmc-github-7ddbccc1c082-476](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-476.toon))
+- Refuse stale prepared release notes in pm-changelog's own publish lifecycle ([pmc-github-7ddbccc1c082-468](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-468.toon))
+- Adopt the canonical fleet ESLint and duplication gates ([pmc-quality-gates-438](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-quality-gates-438.toon))
+- Keep late-recorded closures out of published changelog sections ([pmc-late-closes-431](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-late-closes-431.toon))
+- Detect tagged changelog drift in SDK headings and preamble links ([pmc-released-check-429](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-released-check-429.toon))
+- Verify tagged sections in changelog file checks ([pmc-o5ag](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-o5ag.toon))
+- Export the changelog drift diagnostic as public API ([pmc-public-drift-425](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-public-drift-425.toon))
+- Treat untagged prepared release sections as pending in changelog:check ([pmc-github-7ddbccc1c082-409](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-409.toon))
+- Package-install smoke teardown can fail in the fixture telemetry directory on Node 22 ([pmc-github-7ddbccc1c082-405](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-405.toon))
+- Follow up Windows portability in release preparation and explicit pm-bin ([pmc-github-7ddbccc1c082-403](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-403.toon))
+- Follow up Windows portability in copied regeneration commands and independent proof scripts ([pmc-github-7ddbccc1c082-395](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-395.toon))
+- changelog --check names the drifted sections, a bounded sample of moved rows and an explicit membership verdict ([pmc-github-7ddbccc1c082-393](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-393.toon))
+- Render a linked GitHub issue mirror and local delivery once per release ([pmc-github-7ddbccc1c082-390](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-390.toon))
+- changelog:check makes every pull request own the Unreleased section, so concurrent PRs fail or conflict after each merge (54 Dependabot PRs stuck fleet-wide) ([pmc-github-7ddbccc1c082-384](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-384.toon))
+- A merged Dependabot update leaves changelog:check red on main: the dependency entry changes text after its merge ([pmc-github-7ddbccc1c082-382](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-382.toon))
+- changelog --check reports tracker_changed for a CRLF-only difference on Windows checkouts ([pmc-github-7ddbccc1c082-363](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-363.toon))
+- Follow-up to \#341: normalize line endings before the drift revert proof matches multiline seams ([pmc-github-7ddbccc1c082-346](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-346.toon))
 - Use selected publication headings in JSON summary and unsplit override rows ([pmc-github-7ddbccc1c082-563](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-563.toon))
 - Additive restore inserts restored entries as a loose list in a different order than the published section ([pmc-github-7ddbccc1c082-568](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-568.toon))
 - Late-recorded closes still dropped in two narrow cases after \#561 ([pmc-github-7ddbccc1c082-566](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-566.toon))
 - Additive restore duplicates entries that differ only in Markdown backslash escaping ([pmc-github-7ddbccc1c082-562](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-562.toon))
 - Release cut drops Unreleased entries whose completed_at precedes the previous release tag ([pmc-github-7ddbccc1c082-559](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-559.toon))
+
+### Security
+
+- classifyItem lets a title keyword (security, deprecated) outrank type and tags, so a title that names a doc file misfiles the entry under Security ([pmc-github-7ddbccc1c082-340](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-340.toon))
+
+### Closed
+
+- Closed: Daily gated issue sync is failing ([pmc-github-7ddbccc1c082-493](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-493.toon))
+- Closed: Regeneration since 2026.12.12 drops published corrections: each released section is copied from its own tag, so 686 entries vanish from pm-cli's changelog ([pmc-github-7ddbccc1c082-472](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-472.toon))
+- Closed: Changelog writer edge cases: BOM before the configured title, escaped angle-bracket destinations, U+2028/2029, check-preview release validation ([pmc-github-7ddbccc1c082-413](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-413.toon))
+
+### Dependencies
+
+- Bump marked ([#580](https://github.com/unbraind/pm-changelog/pull/580))
 
 ## 2026.12.17 - 2026-12-17
 

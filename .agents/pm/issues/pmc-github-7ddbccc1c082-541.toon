@@ -1,20 +1,21 @@
 id: pmc-github-7ddbccc1c082-541
 title: "Harden the additive published-section restore: terminal unclosed fence, inherited reference shadowing, repeated prose-only headings"
-description: "GH issue #541: https://github.com/unbraind/pm-changelog/issues/541 · author @unbraind · created 2026-12-16T11:17:53Z · updated 2026-12-16T17:17:14Z"
+description: "GH issue #541: https://github.com/unbraind/pm-changelog/issues/541 · author @unbraind · state reason completed · created 2026-12-16T11:17:53Z · updated 2026-12-16T19:46:00Z"
 type: Issue
 pm_format_version: 4
 status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#541","github_author:unbraind"
 created_at: "2026-12-16T11:17:53Z"
-updated_at: "2026-12-16T19:16:23.398Z"
-closed_at: "2026-12-16T19:16:23.371Z"
-completed_at: "2026-12-16T19:16:23.371Z"
+updated_at: "2026-12-18T11:06:43.918Z"
+closed_at: "2026-12-16T19:15:55Z"
+completed_at: "2026-12-16T19:15:55Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #541. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #541. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #541. Required fields can be filled after triage.
+release: v2026.12.17
 resolution: Implemented and merged in #546 (c1df1f4).
 expected_result: The change described by this item is on main.
 actual_result: "Merged in #546 as c1df1f4; checks successful at head 9627fa3: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
@@ -36,15 +37,15 @@ tests[1]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,
   PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=2 --test-name-pattern=#541 test/released-rendering.test.ts,project,360,codex-agent,"2026-12-16T17:32:57.934Z",local_mutation,fix/restore-eligibility-1216,codex-agent,"2026-12-16T17:46:57.041Z"
 docs[1]{path,scope}:
   docs/usage.md,project
-close_reason: "Delivered by #546 \"Refuse ineligible additive changelog restores before planning\" (merged as c1df1f4). Checks successful at the PR head 9627fa3: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
-github_close_reason: ""
-github_closed_at: ""
+close_reason: "Closed on GitHub as completed on 2026-12-16T19:15:55Z; closing PR https://github.com/unbraind/pm-changelog/pull/546 (\"Refuse ineligible additive changelog restores before planning\")"
+github_close_reason: "Closed on GitHub as completed on 2026-12-16T19:15:55Z; closing PR https://github.com/unbraind/pm-changelog/pull/546 (\"Refuse ineligible additive changelog restores before planning\")"
+github_closed_at: "2026-12-16T19:15:55Z"
 github_created_at: "2026-12-16T11:17:53Z"
 github_link_only: false
 github_number: 541
-github_release: ""
-github_state: open
-github_state_reason: unspecified
-github_updated_at: "2026-12-16T17:17:14Z"
+github_release: v2026.12.17
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-12-16T19:46:00Z"
 github_url: "https://github.com/unbraind/pm-changelog/issues/541"
-body: "Follow-up to #538 / #540 (`restoreMissingEntriesFrom`). Greptile's second review of #540 (head 92c71ef) found three edge cases. None occurs in the only consumer, pm-presets, whose five restored sections were verified end to end with the packed build: 8 bullets restored, nothing lost, every npm pm-presets@2026.12.16 bullet kept, no heading changed.\n\n1. **Terminal unclosed fence plus a new sibling heading (silent):** when the oldest published block ends with `### Fixed` and an unclosed code sample, restoring a bullet under a new `### Added` puts the heading before the sample, so the sample is reparented under Added. The bullet-only verification accepts this. Expected: keep insertions into the fence's own subsection before the fence, but refuse (or close the fence at EOF before) new sibling headings so non-list content never changes parent. A refusal is acceptable.\n2. **Reference shadowing already in the baseline (false refusal):** a moved bullet `- See [id]` whose block already defines `[id]: /effective` and then `[id]: /unused` makes `verifyPublishedCorrections` reject the restore for shadowing that was already present. Expected: for additive restores, reject only shadowing that the restore introduces.\n3. **Repeated headings with a prose-only earlier occurrence (false refusal):** source `### Notes` (prose) then `### Notes` / `- Missing`, with no `### Notes` in the current block: only one heading is created, so the restored bullet lands at occurrence 1 while the source expects occurrence 2, and `assertPublishedSubsections` throws. Expected: recreate the occurrence structure needed for the path, or match empty occurrences explicitly.\n\nEach fix needs a fixture that fails without it, and output for workspaces that do not use `restoreMissingEntriesFrom` must stay byte-identical."
+body: "Follow-up to #538 / #540 (`restoreMissingEntriesFrom`). Greptile's second review of #540 (head 92c71ef) found three edge cases. None occurs in the only consumer, pm-presets, whose five restored sections were verified end to end with the packed build: 8 bullets restored, nothing lost, every npm pm-presets@2026.12.16 bullet kept, no heading changed.\n\n1. **Terminal unclosed fence plus a new sibling heading (silent):** when the oldest published block ends with `### Fixed` and an unclosed code sample, restoring a bullet under a new `### Added` puts the heading before the sample, so the sample is reparented under Added. The bullet-only verification accepts this. Expected: keep insertions into the fence's own subsection before the fence, but refuse (or close the fence at EOF before) new sibling headings so non-list content never changes parent. A refusal is acceptable.\n2. **Reference shadowing already in the baseline (false refusal):** a moved bullet `- See [id]` whose block already defines `[id]: /effective` and then `[id]: /unused` makes `verifyPublishedCorrections` reject the restore for shadowing that was already present. Expected: for additive restores, reject only shadowing that the restore introduces.\n3. **Repeated headings with a prose-only earlier occurrence (false refusal):** source `### Notes` (prose) then `### Notes` / `- Missing`, with no `### Notes` in the current block: only one heading is created, so the restored bullet lands at occurrence 1 while the source expects occurrence 2, and `assertPublishedSubsections` throws. Expected: recreate the occurrence structure needed for the path, or match empty occurrences explicitly.\n\nEach fix needs a fixture that fails without it, and output for workspaces that do not use `restoreMissingEntriesFrom` must stay byte-identical.\n\n---\n\n### GitHub comments (1)\n\n> **@unbraind** (2026-12-16T19:46:00Z)\n>\n> Resolution note: #546 resolves this by narrowing scope, not by accepting every input. Case 1 (terminal unclosed fence) is refused instead of silently reparented. Cases 2 (inherited reference shadowing) and 3 (repeated prose-only headings) remain typed refusals and are documented in docs/usage.md as limits of `restoreMissingEntriesFrom`: any link-reference or footnote definition in the changelog makes a restore ineligible. Accepting them would need the whole-document reference verification that #544 attempted and that did not converge over three review rounds. They fail closed with a clear error, no consumer needs them (pm-presets, the only one, has no definitions), and the remedy is to omit that release from the override. Reopen with a concrete consumer if that changes."
