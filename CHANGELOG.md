@@ -14,7 +14,7 @@
 
 > Release note (issue 476): if a later release published a shortened section, set `pmChangelog.publishedSectionOverrides` in the root `package.json` to select an earlier published copy. Regenerate and check the file. Remove each override once the newest release publishes identical bytes.
 
-## Unreleased
+## 2026.12.18 - 2026-12-18
 
 ### Fixed
 
