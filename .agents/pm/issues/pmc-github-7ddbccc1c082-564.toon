@@ -1,18 +1,22 @@
 id: pmc-github-7ddbccc1c082-564
-title: "Render Fixed entries from the closing change, not the bug report's title"
+title: Render imported Fixed entries from the closing change
 description: "GH issue #564: https://github.com/unbraind/pm-changelog/issues/564 · author @unbraind · created 2026-12-17T11:59:45Z · updated 2026-12-17T11:59:45Z"
 type: Issue
 pm_format_version: 4
-status: open
+status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#564","github_author:unbraind"
 created_at: "2026-12-17T11:59:45Z"
-updated_at: "2026-12-18T09:59:05.506Z"
+updated_at: "2026-12-18T12:00:45.589Z"
+deadline: "2026-12-18T00:00:00.000Z"
+closed_at: "2026-12-18T12:00:43.888Z"
+completed_at: "2026-12-18T11:58:05.000Z"
 author: pm-github
-deferred_fields[3]{field,reason}:
-  acceptance_criteria,Imported from GitHub issue #564. Required fields can be filled after triage.
-  deadline,Imported from GitHub issue #564. Required fields can be filled after triage.
-  estimated_minutes,Imported from GitHub issue #564. Required fields can be filled after triage.
+estimated_minutes: 240
+acceptance_criteria: "Imported bug-report Fixed entries render the importer-recorded closing PR title, then the quoted PR title of a leading Delivered-by receipt, then the item title; free-form close text is never used automatically; An explicit --entry-from choice is unchanged and tagged replay keeps the new wording only when the tag holds that exact Fixed bullet"
+resolution: Delivered by #578 (merged 2026-12-18 as e566f5b); replay follow-ups tracked in #583
+expected_result: "Fixed entries for imported bug reports describe the delivered change, and published sections stay byte-identical"
+actual_result: "Packed head-vs-main run over 25 consumers: 22 identical, pm-unit and pm-http change only imported Fixed titles in the prepared section; published_loss clean; duplicate scans 0"
 comments[16]{created_at,author,text}:
   "2026-12-18T05:19:49.186Z",codex-agent,Main is 2440429. The issue importer created this record. The generator already has importer provenance and a native entry-from close_reason source. The upstream implementation and pm-jev issue 116 show that the importer also persists a specifically attributed closing PR and title in github_close_reason. Verifying a real tracker and Git fixture before changing the renderer.
   "2026-12-18T05:22:51.685Z",codex-agent,"Reproduced on main using a real tracker and two-parent PR merge. The default Unreleased Fixed line was The reader does not open a saved file, although the importer receipt contained the PR title. Main failed authored summary, recorded PR title, and the fallback check with --entry-from close_reason, which printed the importer closure receipt instead of the item title."
@@ -43,6 +47,7 @@ docs[3]{path,scope}:
   CHANGELOG.md,project
   docs/usage.md,project
   README.md,project
+close_reason: "Delivered by #578 \"Render imported Fixed entries from the closing change\" (merged as e566f5b). Revert proof: four feature tests fail on main 84a6bb8 and 11/11 pass on the head; 25-consumer packed comparison changed only imported Fixed titles in prepared sections; published_loss rc=0. Follow-ups: #583."
 github_close_reason: ""
 github_closed_at: ""
 github_created_at: "2026-12-17T11:59:45Z"
