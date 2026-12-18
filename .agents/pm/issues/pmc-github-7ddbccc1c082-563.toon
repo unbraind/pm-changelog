@@ -3,16 +3,20 @@ title: Use selected publication headings in JSON summary and unsplit override ro
 description: "GH issue #563: https://github.com/unbraind/pm-changelog/issues/563 · author @unbraind · created 2026-12-17T10:10:45Z · updated 2026-12-17T10:11:13Z"
 type: Issue
 pm_format_version: 4
-status: open
+status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#563","github_author:unbraind"
 created_at: "2026-12-17T10:10:45Z"
-updated_at: "2026-12-18T04:53:04.396Z"
+updated_at: "2026-12-18T05:16:54.320Z"
+deadline: "2026-12-18T00:00:00.000Z"
+closed_at: "2026-12-18T05:16:49.848Z"
+completed_at: "2026-12-18T05:15:38.000Z"
 author: pm-github
-deferred_fields[3]{field,reason}:
-  acceptance_criteria,Imported from GitHub issue #563. Required fields can be filled after triage.
-  deadline,Imported from GitHub issue #563. Required fields can be filled after triage.
-  estimated_minutes,Imported from GitHub issue #563. Required fields can be filled after triage.
+estimated_minutes: 300
+acceptance_criteria: The JSON summary and the full JSON document show the release date and heading of the published section that the Markdown selects (own-tag headingTag and whole-section overrides); tracker-derived items and other fields stay unchanged; Markdown output is byte-identical; revert proof fails on the earlier code.
+resolution: "Fixed by #576 (merged as 2440429): planStructuredPublication and structuredReleaseHeading feed both structured projections from the same publication plan as the Markdown; the orchestrator's review fix e4177b7 keeps the plain-text --summary on the tracker-only path."
+expected_result: "pm-jev's JSON summary and full JSON document show 2026.11.29, 2026.11.26, 2026.11.19 and 2026.11.16 with their published dates."
+actual_result: "Packed sweep: pm-jev summary changes exactly Dec 1/Nov 27/Nov 20/Nov 17 to Nov 29/26/19/16; across 25 consumers the full JSON changes only 22 override-release headings and the JSON summary only 52 entry headings, each matching the Markdown; Markdown unchanged."
 comments[10]{created_at,author,text}:
   "2026-12-18T00:21:19.789Z",codex-agent,Reproduce both structured heading discrepancies on current main with real tags and the native packed CLI on pm-jev. Reuse verified publication selection in both structured projections and compare the packed build with main and the registry artifact.
   "2026-12-18T00:22:52.520Z",codex-agent,"Both real-Git regression cases failed on unmodified main. With a selected 2026-11-16 heading and a tracker window dated 2026-11-17, the own-tag test failed in summary rows and the whole-section test failed in both summary and document rows. Both exact Markdown assertions passed before the JSON assertions."
@@ -33,6 +37,7 @@ tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   node --test --test-reporter=tap --test-concurrency=2 --test-name-pattern='#563' test/released-rendering.test.ts,project,codex-agent,"2026-12-18T00:31:14.866Z",local_mutation,fix/json-heading-dates-1218
 docs[1]{path,scope}:
   docs/usage.md,project
+close_reason: "Delivered by #576 \"Use selected publication headings in structured changelogs\" (merged as 2440429). Both structured projections now take release headings from the published-override plan the Markdown uses. The agent's round (3cb3947) added the shared plan; the orchestrator's review fix (e4177b7) answered the Greptile finding that plain-text --summary refused on a missing override source tag, by keeping plain text on main's tracker-only path. New #563 tests fail on main 32729cc. Orchestrator 25-consumer sweep: Markdown identical to the previous sweep; full JSON changes only 22 override-release headings in 12 consumers; JSON summaries only 52 entry headings; pm-jev shows the four corrected dates. Duplicate scans 0, duplication 0%, published_loss clean, test (22)/(26) and Greptile green."
 github_close_reason: ""
 github_closed_at: ""
 github_created_at: "2026-12-17T10:10:45Z"
