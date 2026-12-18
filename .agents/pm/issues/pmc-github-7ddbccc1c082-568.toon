@@ -3,16 +3,20 @@ title: Additive restore inserts restored entries as a loose list in a different 
 description: "GH issue #568: https://github.com/unbraind/pm-changelog/issues/568 · author @unbraind · created 2026-12-17T14:18:25Z · updated 2026-12-17T14:19:10Z"
 type: Issue
 pm_format_version: 4
-status: open
+status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#568","github_author:unbraind"
 created_at: "2026-12-17T14:18:25Z"
-updated_at: "2026-12-17T23:43:08.395Z"
+updated_at: "2026-12-18T00:38:50.332Z"
+deadline: "2026-12-18T00:00:00.000Z"
+closed_at: "2026-12-18T00:38:46.767Z"
+completed_at: "2026-12-18T00:37:41.000Z"
 author: pm-github
-deferred_fields[3]{field,reason}:
-  acceptance_criteria,Imported from GitHub issue #568. Required fields can be filled after triage.
-  deadline,Imported from GitHub issue #568. Required fields can be filled after triage.
-  estimated_minutes,Imported from GitHub issue #568. Required fields can be filled after triage.
+estimated_minutes: 480
+acceptance_criteria: A restore into a heading group with existing bullets produces a tight list; restored bullets keep their published order; changelogs without restore overrides regenerate byte-identically; revert proof fails on the earlier insertion code.
+resolution: "Fixed by #573 (merged as a864ad2): additive restores splice restored entries tightly and in source order into subsections whose entries are flush-left unordered bullets in one tight list (every list pm-changelog generates); other hand-edited shapes keep main's append layout byte for byte, tracked in #574."
+expected_result: "The pm-presets 2026.6.3 restore from v2026.12.12 renders the Added list tight and in the published order, with bullet bytes unchanged."
+actual_result: "Packed sweep on 020a234: pm-presets 2026.6.3 Added block matches the published tag byte for byte; 22 of 25 consumers unchanged, pm-http 99 and pm-ado 184 recoveries only, pm-budget skipped (no remote); duplication 0%; published_loss clean."
 comments[16]{created_at,author,text}:
   "2026-12-17T20:25:39.648Z",codex-agent,Reproduce the loose list and reversed bullet order with tagged Git history first. Then compare a packed candidate with npm latest across the fleet consumer corpus. Publication-evidence cases stay tracked in #571.
   "2026-12-17T20:27:47.514Z",codex-agent,"Main 6aee28f failed both real Git regressions. It left retained bullets first, appended the restored bullets with blank lines, and appended after trailing prose when the retained neighbours were reversed. Both fixtures pass with list-item placement."
@@ -38,6 +42,7 @@ tests[2]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   node --test --test-concurrency=2 --test-name-pattern=#568 test/released-rendering.test.ts,project,codex-agent,"2026-12-17T22:16:01.265Z",local_mutation,fix/restore-tight-order-1217
 docs[1]{path,scope}:
   docs/usage.md,project
+close_reason: "Delivered by #573 \"Keep additive changelog restores tight and ordered\" (merged as a864ad2). Round 2 (020a234) gates the tight join per subsection: flush-left unordered bullets in one tight list, no nesting or intervening prose, restored entries in source order, and an exact post-render check of every entry; any other subsection keeps main's append layout byte for byte. The five round-1 review fixtures pass on 020a234 and on main 6aee28f and fail on a1e9320 (re-run by the orchestrator). The orchestrator's 25-consumer packed sweep matched round 1: no new refusals or cross-section repeats; CHANGELOG duplicate scans 0, duplication gate 0%, published_loss clean, test (22)/(26) green. Hand-edited ordered, indented and prose-interrupted subsections are carried by #574."
 github_close_reason: ""
 github_closed_at: ""
 github_created_at: "2026-12-17T14:18:25Z"
