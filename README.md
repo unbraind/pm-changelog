@@ -269,14 +269,20 @@ be a repair. The selected field supplies prose in every category, markdown, summ
 structured JSON, and breaking change entry, except neutral Closed entries always use
 the title across all output formats, including with `--entry-from close_reason`.
 Markdown escaping and single-line normalization apply to the resolution too.
-The supported flag values are `title` (the default) and `close_reason`. Missing, blank or
-non-string resolutions fall back to the title. In Unreleased and newly prepared
-releases, a GitHub-imported bug report under Fixed automatically uses an authored
-`close_reason` or the importer's recorded closing PR title. If neither is
-available, it uses the report title. An explicit `--entry-from title` also
-uses the report title. After tagging, release-note output uses the automatic
-wording when the tag's changelog records the same Fixed bullet. Closure
-evidence rules still apply.
+The supported flag values are `title` and `close_reason`. Missing, blank or
+non-string resolutions fall back to the title. With the flag omitted,
+Unreleased and newly prepared releases select the first available source in
+this order for a done, GitHub-imported bug report under Fixed.
+
+1. The closing PR title recorded by the importer in `github_close_reason`.
+2. The quoted PR title in a `close_reason` starting with
+   `Delivered by #<number> "<title>" (merged as <7–40 hex digits>)`.
+3. The item title.
+
+Automatic rendering uses only these sources. pm has no changelog summary field,
+so no summary is used. An explicit `--entry-from title` selects the item title.
+After tagging, release-note output uses the automatic wording when the tag's
+changelog records the same Fixed bullet. Closure evidence rules still apply.
 The standalone `--json` receipt and structured document record an explicit source as
 `entry_from`; SDK callers use `entryFrom: "close_reason"`.
 

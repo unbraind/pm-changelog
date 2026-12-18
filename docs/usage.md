@@ -1147,8 +1147,9 @@ pm changelog generate --entry-from close_reason
 pm changelog export --entry-from close_reason
 ```
 
-Persist the flag in generation, check, and release-notes scripts together. The default is
-`title`; absent, empty, whitespace-only, or non-string resolutions fall back to title.
+Persist the flag in generation, check, and release-notes scripts together. With
+`--entry-from close_reason`, absent, empty, whitespace-only, or non-string
+resolutions fall back to the item title.
 The choice affects prose across all entry formats, while category, ordering, selection,
 and semver continue to use tracker metadata and the original title. Explicit choices are
 recorded as `entry_from` in standalone JSON receipts and structured documents; SDK callers
@@ -1157,12 +1158,14 @@ recognized English defect title and no resolution, and prints the update command
 Warnings are advisory and keep the drift exit status unchanged. See the
 [full source and warning contract](../README.md#resolution-prose-for-release-notes).
 
-For a closed issue imported from GitHub that appears under **Fixed**, Unreleased
-and newly prepared release notes automatically use authored `close_reason` prose
-first. When the importer filled the field with a closure receipt, the generator
-uses the closing PR title recorded in that receipt or in `github_close_reason`.
-If the tracker has no recorded closing PR title or authored summary, the issue
-title is used. An explicit `--entry-from title` selects the report title.
+With the flag omitted, Unreleased and newly prepared release notes for a done,
+GitHub-imported bug report under **Fixed** use the closing PR title from
+`github_close_reason` first. The next source is the quoted title in a
+`close_reason` that starts with
+`Delivered by #<number> "<title>" (merged as <7–40 hex digits>)`.
+The item title is the fallback. Automatic rendering uses only these sources.
+pm has no changelog summary field, so no summary is used.
+An explicit `--entry-from title` selects the item title.
 Tagged release-note output uses the automatic wording when the tag's changelog
 records the same Fixed bullet. The selection retains the original item title for sorting
 and classification. Published sections keep their original wording.

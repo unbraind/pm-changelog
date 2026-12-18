@@ -15,6 +15,8 @@ const prTitle = 'Open saved files with "quoted" paths (including spaces)';
 const date = "2026-12-02T00:00:00Z";
 const generatedReason = `Closed on GitHub as completed on ${date}`;
 const closingReason = `${generatedReason}; closing PR https://github.com/example/project/pull/42 (${JSON.stringify(prTitle)})`;
+const fleetTitle = "Use own-tag headings for published changelog sections";
+const fleetReason = `Delivered by #201 "${fleetTitle}" (merged as affad7f). Checks successful at the PR head fa67d67: CodeQL, codeql, test (22), test (26).`;
 
 /** Store the same issue locator and lifecycle fields as the GitHub importer. */
 async function fixedReport(t: TestContext, closeReason: string, githubCloseReason: string, withGit = true) {
@@ -46,9 +48,9 @@ async function fixedReport(t: TestContext, closeReason: string, githubCloseReaso
 }
 
 for (const scenario of [
-  { name: "authored summary", closeReason: "Fixed saved-file loading", githubCloseReason: closingReason, title: "Fixed saved-file loading" },
-  { name: "recorded closing PR", closeReason: closingReason, githubCloseReason: closingReason, title: prTitle },
-  { name: "item fallback", closeReason: generatedReason, githubCloseReason: generatedReason, title: report },
+  { name: "recorded closing PR ahead of fleet closure evidence", closeReason: fleetReason, githubCloseReason: closingReason, title: prTitle },
+  { name: "fleet closing PR from the pm-jev #199 receipt", closeReason: fleetReason, githubCloseReason: generatedReason, title: fleetTitle },
+  { name: "item title when close_reason is free-form", closeReason: "Verified the repair on all supported runtimes", githubCloseReason: generatedReason, title: report },
 ] as const) {
   test(`Fixed entry title uses ${scenario.name}`, async t => {
     const { cwd, items } = await fixedReport(t, scenario.closeReason, scenario.githubCloseReason);
@@ -57,9 +59,19 @@ for (const scenario of [
     assert.equal(createChangelog(options).markdown, expected);
     assert.equal(buildChangelogDocument(options).releases[0]?.sections[0]?.items[0]?.title, scenario.title);
     assert.equal(createChangelogSummary(options)[0]?.title, scenario.title);
-    assert.equal(createChangelog({ ...options, entryFrom: "close_reason" }).markdown, expected);
   });
 }
+
+test("explicit --entry-from close_reason keeps the original closure bytes", async t => {
+  const reason = closingReason.replace(JSON.stringify(prTitle), '"Repair saved-file loading"');
+  const { cwd, items } = await fixedReport(t, reason, reason, false);
+  const input = join(cwd, "items.json");
+  writeFileSync(input, JSON.stringify(items));
+  const output = execFileSync(process.execPath, [resolve("dist/cli.js"), "--input", input,
+    "--stdout", "--entry-from", "close_reason", "--no-dependency-updates",
+  ], { cwd, env: childEnvironment(fixtureEnvironment()) });
+  assert.deepEqual(output, Buffer.from(`# Changelog\n\n## Unreleased\n\n### Fixed\n\n- ${reason} (example-issue)\n`));
+});
 
 test("a plain tracker can render a closing PR title from importer evidence", async t => {
   const { cwd, items } = await fixedReport(t, closingReason, closingReason, false);
@@ -105,10 +117,22 @@ test("a plain tracker can render a closing PR title from importer evidence", asy
   }
   const missing = { ...item, github_close_reason: undefined, close_reason: undefined };
   assert.equal(createChangelogSummary({ ...options, items: [missing] })[0]?.title, report);
-  const legacy = { ...missing, close_reason: closingReason };
-  assert.equal(createChangelogSummary({ ...options, items: [legacy] })[0]?.title, prTitle);
-  const oldImport = { ...legacy, close_reason: "GitHub issue #17 closed" };
-  assert.equal(createChangelogSummary({ ...options, items: [oldImport] })[0]?.title, report);
+  for (const reason of [
+    closingReason,
+    "GitHub issue #17 closed",
+    `Verified. ${fleetReason}`,
+    ` ${fleetReason}`,
+    fleetReason.replace('" (merged', '". Then (merged'),
+    fleetReason.replace("affad7f", "affad7"),
+    fleetReason.replace("affad7f", "zffad7f"),
+    fleetReason.replace("affad7f", "a".repeat(41)),
+    fleetReason.replace(fleetTitle, "   "),
+  ]) {
+    const variant = { ...missing, close_reason: reason, resolution: fleetReason };
+    assert.equal(createChangelogSummary({ ...options, items: [variant] })[0]?.title, report, reason);
+  }
+  const nestedTitle = { ...missing, close_reason: `Delivered by #42 "${prTitle}" (merged as ${"AB".repeat(20)})` };
+  assert.equal(createChangelogSummary({ ...options, items: [nestedTitle] })[0]?.title, prTitle);
 });
 
 test("prepared Fixed entries can change while the tagged release keeps its exact bytes", async t => {

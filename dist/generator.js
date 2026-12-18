@@ -640,7 +640,7 @@ function sectionPresentation(section, sectionBy, options, renderingVersion = REN
     const pairedBreaking = new Set(breaking?.filter((item) => item[linkedMirror]));
     const regular = pairedBreaking.size ? section.items.filter(item => !pairedBreaking.has(item)) : section.items;
     const groups = groupSectionItems(regular, sectionBy, options, categoryVersionForSection(section.heading, renderingVersion));
-    if (renderingVersion === RENDERING_VERSION && options.entryFrom !== "title") {
+    if (renderingVersion === RENDERING_VERSION && options.entryFrom === undefined) {
         const fixed = groups.find(group => group.category === "Fixed");
         if (fixed) {
             const current = fixed.items.map(item => projectFixedEntryTitle(item, options));
@@ -4433,15 +4433,19 @@ function importedClosingPrTitle(reason) {
         return undefined;
     }
 }
-/** Prefer authored release prose, then the importer's recorded closer, then the report title. */
+/** Read the PR title at the start of a fleet delivery receipt. */
+function fleetClosingPrTitle(reason) {
+    if (typeof reason !== "string")
+        return undefined;
+    const title = reason.match(/^Delivered by #[1-9]\d* "(.+?)" \(merged as [0-9a-fA-F]{7,40}\)/u)?.[1];
+    return title ? toSingleLine(title) || undefined : undefined;
+}
+/** Prefer a recorded closing PR title and fall back to the original report title. */
 function projectFixedEntryTitle(item, options) {
     if (!BUG_LIKE_ITEM_TYPES.has(String(item.type).trim().toLowerCase()) || !isDoneStatus(item, options) || !isImportedIssue(item))
         return item;
-    const summary = resolveChangelogResolution(item);
     const source = typeof item.github_close_reason === "string" ? item.github_close_reason.trim() : undefined;
-    const authored = summary && summary !== toSingleLine(source ?? "")
-        && !/^(?:Closed on GitHub as [a-z_]+ on |GitHub issue #\d+ closed$)/u.test(summary) ? summary : undefined;
-    const title = authored ?? importedClosingPrTitle(source || summary) ?? toSingleLine(item.title);
+    const title = importedClosingPrTitle(source) ?? fleetClosingPrTitle(item.close_reason) ?? toSingleLine(item.title);
     const entry = { ...item, [fixedEntryTitle]: title };
     return entry;
 }
