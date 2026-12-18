@@ -28,6 +28,11 @@
 
 - Bump marked ([#580](https://github.com/unbraind/pm-changelog/pull/580))
 
+### Dependencies
+
+- Bump the pm-toolchain group across 1 directory with 2 updates
+- Bump marked ([#580](https://github.com/unbraind/pm-changelog/pull/580))
+
 ## 2026.12.17 - 2026-12-17
 
 ### Fixed
