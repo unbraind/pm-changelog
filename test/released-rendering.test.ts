@@ -1260,6 +1260,24 @@ for (const split of [true, false]) {
   });
 }
 
+test("#563 plain-text summaries keep the tracker path when an override source tag is missing", async t => {
+  const f = await headingTagHistory(t);
+  declareSources(f.cwd, {});
+  const tracker = f.run("--summary");
+  assert.equal(tracker.status, 0, tracker.stderr);
+  assert.ok(tracker.stdout.includes(`[${OLDEST_RELEASE}]`));
+
+  declareSources(f.cwd, { [OLDEST_RELEASE]: { tag: "v9999.1.1" } });
+  const plain = f.run("--summary");
+  assert.equal(plain.status, 0, plain.stderr);
+  assert.equal(plain.stdout, tracker.stdout);
+
+  const json = f.run("--summary", "--format", "json");
+  const document = f.run("--changelog-json");
+  assert.notEqual(document.status, 0);
+  assert.equal(json.status, document.status, json.stderr);
+});
+
 test("#536 randomized scoped check previews agree with the writer and keep excluded releases intact", async t => {
   const f = await headingTagHistory(t);
   const options = { ...f.options, mode: "prepend" as const };

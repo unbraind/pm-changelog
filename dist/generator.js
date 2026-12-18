@@ -732,10 +732,18 @@ export function buildChangelogDocument(options, projection = "entries") {
  * type (Feature/Issue/Task/...); with `sectionBy: "label"` an item may appear
  * once per tag. With `--dependency-updates`, each Dependabot commit follows as a
  * `Dependencies` entry whose id is its `#PR` number.
+ *
+ * Structured callers get the release heading selected by published section
+ * overrides, as in the Markdown. Pass `publishedHeadings: false` for a text
+ * summary: its lines print the version, not the heading, so it keeps the
+ * tracker-only path and needs no override source tag.
+ * @param options - Generation options shared with the Markdown renderer.
+ * @param publishedHeadings - Whether entry headings follow the selected published overrides.
+ * @returns The flat summary entries in release order.
  */
-export function createChangelogSummary(options) {
+export function createChangelogSummary(options, publishedHeadings = true) {
     const { visibleSections, sectionBy } = selectChangelogSections(options);
-    const published = planStructuredPublication(options);
+    const published = publishedHeadings ? planStructuredPublication(options) : undefined;
     const entries = [];
     for (const section of visibleSections) {
         const version = sectionVersionKey(section.heading);
