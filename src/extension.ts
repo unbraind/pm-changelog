@@ -527,7 +527,7 @@ export default defineExtension({
         // OPT-IN (`--summary`): compact one-line-per-change output for quick
         // agent scanning. Never writes a file.
         if (summaryOption) {
-          const entries = createChangelogSummary(generationOptions);
+          const entries = withTagHistoryDiagnostics(() => createChangelogSummary(generationOptions, wantsJsonFormat));
           if (wantsJsonFormat) {
             return renderedCommandResult({
               entries,

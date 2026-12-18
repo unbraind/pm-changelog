@@ -426,7 +426,7 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
   // `--format md` renders bracketed text lines (`[version] category: title (id)`).
   // Never writes a file.
   if (options.summary) {
-    const entries = createChangelogSummary(generationOptions);
+    const entries = createChangelogSummary(generationOptions, options.format === "json");
     if (options.format === "json") {
       const payload = {
         entries,

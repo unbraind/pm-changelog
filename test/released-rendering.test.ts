@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import test, { type TestContext } from "node:test";
 import { listAllComplete, PmCliError, runCreate, runInit, runUpdate, schemaAddField } from "@unbrained/pm-cli/sdk";
 import { runRegisteredCommandForTest } from "@unbrained/pm-cli/sdk/testing";
-import { buildChangelogDocument, ChangelogOmissionError, createChangelog, generateChangelog, resolveReleaseTagWindows, writeChangelog } from "../src/index.ts";
+import { buildChangelogDocument, ChangelogOmissionError, createChangelog, generateChangelog, resolveReleaseTagWindows, writeChangelog, type ChangelogDocument, type ChangelogSummaryEntry } from "../src/index.ts";
 import { describeCheckDrift } from "../src/check-diagnostics.ts";
 import { conflictingRestoredReference } from "../src/check-drift.ts";
 import { assertRequestedRelease, createChangelogExport, PREVIOUS_RENDERING_VERSION, publishedSectionReceipt, regenerationClearsCheck, restorePublishedEntries } from "../src/generator.ts";
@@ -1217,6 +1217,65 @@ test("#536 preserves every body byte and reports both sources through writes, ch
     assert.equal(result.changelog, expected);
     assert.deepEqual(result.published_section_overrides, receipt);
   }
+});
+
+for (const split of [true, false]) {
+  test(`#563 projects the ${split ? "own-tag" : "whole-section"} published heading into both JSON outputs`, async t => {
+    const own = OLDEST_HEADING.replace("2026-11-17", "2026-11-16");
+    const f = await headingTagHistory(t, own, OLDEST_HEADING);
+    /** Run and decode both native structured projections of the same tracker. */
+    const projections = () => {
+      const summary = f.run("--summary", "--format", "json");
+      const document = f.run("--changelog-json");
+      assert.equal(summary.status, 0, summary.stderr);
+      assert.equal(document.status, 0, document.stderr);
+      return {
+        summary: JSON.parse(summary.stdout) as { entries: ChangelogSummaryEntry[] },
+        document: JSON.parse(document.stdout) as ChangelogDocument,
+      };
+    };
+
+    declareSources(f.cwd, {});
+    const tracker = projections();
+    const archived = split ? f.corrected : FIRST.replace(OLDEST_HEADING, own);
+    declareSources(f.cwd, { [OLDEST_RELEASE]: split ? OWN_HEADING_SOURCE : OWN_HEADING_TAG });
+    const markdown = f.run("--stdout");
+    assert.equal(markdown.status, 0, markdown.stderr);
+    assert.equal(markdown.stdout, f.original.replace(f.body, archived));
+
+    const actual = projections();
+    const { published_section_overrides: receipts, ...document } = actual.document;
+    assert.equal(receipts?.[0]?.markdown, archived);
+    const heading = own.slice(3);
+    const previous = OLDEST_HEADING.slice(3);
+    for (const rows of [tracker.summary.entries, tracker.document.releases]) {
+      const selected = rows.filter(row => row.version === OLDEST_RELEASE);
+      assert.ok(selected.length > 0);
+      for (const row of selected) {
+        assert.equal(row.heading, previous);
+        row.heading = heading;
+      }
+    }
+    assert.deepEqual({ summary: actual.summary, document }, tracker);
+  });
+}
+
+test("#563 plain-text summaries keep the tracker path when an override source tag is missing", async t => {
+  const f = await headingTagHistory(t);
+  declareSources(f.cwd, {});
+  const tracker = f.run("--summary");
+  assert.equal(tracker.status, 0, tracker.stderr);
+  assert.ok(tracker.stdout.includes(`[${OLDEST_RELEASE}]`));
+
+  declareSources(f.cwd, { [OLDEST_RELEASE]: { tag: "v9999.1.1" } });
+  const plain = f.run("--summary");
+  assert.equal(plain.status, 0, plain.stderr);
+  assert.equal(plain.stdout, tracker.stdout);
+
+  const json = f.run("--summary", "--format", "json");
+  const document = f.run("--changelog-json");
+  assert.notEqual(document.status, 0);
+  assert.equal(json.status, document.status, json.stderr);
 });
 
 test("#536 randomized scoped check previews agree with the writer and keep excluded releases intact", async t => {
