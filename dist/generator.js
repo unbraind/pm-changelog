@@ -1617,12 +1617,16 @@ function withPublishedMarkdown(block, markdown, inserted) {
 /** Read the sequence of top-level subsection headings, including nested heading paths. */
 function publishedSubsections(markdown) {
     const { blocks, shift } = parseMarkdownBlocks(markdown);
-    const groups = [{ path: [], heading: "", end: markdown.length, subtreeEnd: markdown.length }];
+    const groups = [{ path: [], heading: "", end: markdown.length, subtreeEnd: markdown.length, listsOnly: true }];
     const parents = [];
     const occurrences = new Map();
     for (const node of blocks) {
-        if (node.type !== "heading" || node.depth < 3)
+        if (node.type !== "heading" || node.depth < 3) {
+            if (node.type !== "list" && !(node === blocks[0] && node.type === "heading" && node.depth === 2)) {
+                groups.at(-1).listsOnly = false;
+            }
             continue;
+        }
         const { start, end } = node.position;
         const index = start.offset + shift - start.column + 1;
         const heading = markdown.slice(index, end.offset + shift);
@@ -1634,7 +1638,7 @@ function publishedSubsections(markdown) {
         const occurrence = (occurrences.get(key) ?? 0) + 1;
         occurrences.set(key, occurrence);
         const group = { path: [...ancestry, `${node.depth}:${occurrence}:${label}`], heading,
-            end: markdown.length, subtreeEnd: markdown.length };
+            end: markdown.length, subtreeEnd: markdown.length, listsOnly: true };
         groups.at(-1).end = index;
         groups.push(group);
         parents.push({ depth: node.depth, group });
@@ -1655,8 +1659,7 @@ function subsectionFingerprint(entry) {
     return JSON.stringify([entry.path, additiveEntryFingerprint(entry)]);
 }
 /** Require both documents' bullet counts at their original heading paths after the splice. */
-function assertPublishedSubsections(version, markdown, current, source) {
-    const actual = subsectionEntries(markdown);
+function assertPublishedSubsections(version, actual, current, source) {
     for (const expected of [current, source]) {
         const [missing] = missingPublishedEntries(expected, actual, subsectionFingerprint);
         if (!missing)
@@ -1777,10 +1780,144 @@ function assertNoNewAdditiveDuplicates(version, markdown, missing, inherited) {
         }
     }
 }
+/** Group occurrences in document order by their subsection or exact match key. */
+function additiveOccurrences(entries, keyOf) {
+    const groups = new Map();
+    for (const entry of entries) {
+        const key = keyOf(entry);
+        const group = groups.get(key) ?? [];
+        group.push(entry);
+        groups.set(key, group);
+    }
+    return groups;
+}
+/** Find retained occurrences that can anchor insertions without guessing between repeated bullets. */
+function retainedAdditiveAnchors(source, current) {
+    const candidates = additiveOccurrences(current, subsectionFingerprint);
+    const occurrences = additiveOccurrences(source, subsectionFingerprint);
+    const anchors = new Map();
+    for (const [key, entries] of occurrences) {
+        const retained = candidates.get(key);
+        if (retained?.length !== entries.length)
+            continue;
+        entries.forEach((entry, index) => anchors.set(entry, retained[index]));
+    }
+    return anchors;
+}
+/** Locate each restored occurrence next to its nearest retained published neighbours. */
+function additiveListTargets(current, source, missing) {
+    const anchors = retainedAdditiveAnchors(source, current);
+    const following = new Map();
+    let next;
+    for (const entry of [...source].reverse()) {
+        following.set(entry, next);
+        next = anchors.get(entry) ?? next;
+    }
+    const additions = new Set(missing);
+    let previous;
+    return source.flatMap(entry => {
+        previous = anchors.get(entry) ?? previous;
+        if (!additions.has(entry))
+            return [];
+        const before = following.get(entry);
+        if (before && (!previous || previous.offset < before.offset)) {
+            return [{ entry, offset: before.offset, before: true }];
+        }
+        const after = previous && !before ? previous : current.at(-1);
+        return [{ entry, offset: after.offset + after.markdown.length, before: false }];
+    });
+}
+/** Index entries by their occurrence-specific heading path. */
+function additiveSubsectionKey(entry) {
+    return JSON.stringify(entry.path);
+}
+/** Compare exact item bytes together with their parsed structure and effective definitions. */
+function exactAdditiveEntry(entry) {
+    return JSON.stringify([entry.markdown, additiveEntryFingerprint(entry)]);
+}
+/** Apply non-overlapping edits while retaining the source bytes between them. */
+function spliceAdditiveMarkdown(current, splices, start = 0, end = current.length) {
+    let markdown = "";
+    let cursor = start;
+    for (const splice of splices.sort((a, b) => a.start - b.start)) {
+        markdown += current.slice(cursor, splice.start) + splice.markdown;
+        cursor = splice.end;
+    }
+    return markdown + current.slice(cursor, end);
+}
+/** Match a flush-left unordered item that contains no descendant list. */
+function plainAdditiveItem(entry) {
+    return /^[-*+](?:[ \t\r\n]|$)/u.test(entry.markdown) &&
+        ![...publishedMarkdownNodes(entry.item.children)].some(node => node.type === "list");
+}
+/** Plan a tight list only when the splice preserves every item and its expected rendering. */
+function tightAdditiveSplices(current, { currentGroups, sourceGroups, currentEntries, sourceEntries, missing }, ending) {
+    const currentByPath = additiveOccurrences(currentEntries, additiveSubsectionKey);
+    const sourceByPath = additiveOccurrences(sourceEntries, additiveSubsectionKey);
+    /** Record subsections whose surrounding blocks cannot interact with a splice. */
+    const listOnlyPaths = (groups) => new Set(groups.filter(({ listsOnly }) => listsOnly)
+        .map(({ path }) => JSON.stringify(path)));
+    const currentLists = listOnlyPaths(currentGroups);
+    const sourceLists = listOnlyPaths(sourceGroups);
+    const splices = new Map();
+    for (const [key, additions] of additiveOccurrences(missing, additiveSubsectionKey)) {
+        const retained = currentByPath.get(key);
+        if (!retained || !currentLists.has(key) || !sourceLists.has(key))
+            continue;
+        const source = sourceByPath.get(key);
+        if (!retained.every(plainAdditiveItem) || !source.every(plainAdditiveItem))
+            continue;
+        const splice = tightAdditiveSplice(current, retained, source, additions, ending);
+        if (splice)
+            splices.set(key, splice);
+    }
+    return splices;
+}
+/** Check source order and list tightness before validating occurrences in the assembled release. */
+function tightAdditiveSplice(current, retained, source, additions, ending) {
+    const targets = additiveListTargets(retained, source, additions);
+    if (targets.some(({ offset }, index) => index > 0 && offset < targets[index - 1].offset))
+        return undefined;
+    const start = retained[0].offset;
+    const last = retained.at(-1);
+    const end = last.offset + last.markdown.length;
+    const edits = targets.map(({ entry, offset, before }) => ({
+        start: offset, end: offset, markdown: before ? entry.markdown + ending : ending + entry.markdown,
+    }));
+    const markdown = spliceAdditiveMarkdown(current, edits, start, end);
+    const { blocks } = parseMarkdownBlocks(markdown);
+    const [list] = blocks;
+    if (blocks.length !== 1 || list?.type !== "list" || list.spread || list.children.some(item => item.spread))
+        return undefined;
+    const expected = [...targets, ...retained.map(entry => ({ entry, offset: entry.offset }))]
+        .sort((a, b) => a.offset - b.offset).map(({ entry }) => exactAdditiveEntry(entry));
+    return { start, end, markdown, expected };
+}
 /** Apply the checked plan using original source slices. */
-function applyAdditiveRestore(version, current, { currentGroups, sourceGroups, currentEntries, sourceEntries, missing }) {
+function applyAdditiveRestore(version, current, plan) {
+    const { currentEntries, sourceEntries, missing } = plan;
     if (!missing.length)
         return { markdown: current, missing };
+    const ending = current.match(/\r\n|[\r\n]/u)?.[0] ?? "\n";
+    const tight = tightAdditiveSplices(current, plan, ending);
+    while (true) {
+        const markdown = renderAdditiveRestore(current, plan, ending, tight);
+        const actual = subsectionEntries(markdown);
+        const byPath = additiveOccurrences(actual, additiveSubsectionKey);
+        const count = tight.size;
+        for (const [key, { expected }] of tight) {
+            if (!isDeepStrictEqual(byPath.get(key)?.map(exactAdditiveEntry), expected))
+                tight.delete(key);
+        }
+        // Dropped splices take the original append layout on the next pass.
+        if (tight.size !== count)
+            continue;
+        assertPublishedSubsections(version, actual, currentEntries, sourceEntries);
+        return { markdown, missing };
+    }
+}
+/** Render the legacy append plan with validated list replacements at their original offsets. */
+function renderAdditiveRestore(current, { currentGroups, sourceGroups, currentEntries, sourceEntries, missing }, ending, tight) {
     const existing = new Map(currentGroups.map(group => [JSON.stringify(group.path), group]));
     const sourceByPath = new Map(sourceGroups.map(group => [JSON.stringify(group.path), group.heading]));
     const created = new Map();
@@ -1809,7 +1946,10 @@ function applyAdditiveRestore(version, current, { currentGroups, sourceGroups, c
         return parts;
     };
     for (const entry of missing) {
-        const destination = existing.get(JSON.stringify(entry.path));
+        const key = JSON.stringify(entry.path);
+        if (tight.has(key))
+            continue;
+        const destination = existing.get(key);
         // At a shared boundary, finish the existing subsection before opening any new heading.
         const parts = destination ? partsAt(destination.end, Infinity) : newSubsection(entry.path);
         if (entry.markdown.startsWith(" "))
@@ -1828,18 +1968,16 @@ function applyAdditiveRestore(version, current, { currentGroups, sourceGroups, c
         definitions.add(key);
         partsAt(current.length, -1).push(definition);
     }
-    const ending = current.match(/\r\n|[\r\n]/u)?.[0] ?? "\n";
-    let markdown = "";
-    let cursor = 0;
+    const splices = [...tight.values()];
+    let previousAppend = 0;
     for (const [offset, groups] of [...insertions].sort(([a], [b]) => a - b)) {
-        const before = current.slice(cursor, offset);
+        const before = current.slice(previousAppend, offset);
         const parts = [...groups].sort(([a], [b]) => b - a).flatMap(([, entries]) => entries);
-        markdown += before + separatorBeforeRelease(before, ending) + parts.join(ending.repeat(2)) + ending.repeat(2);
-        cursor = offset;
+        const markdown = separatorBeforeRelease(before, ending) + parts.join(ending.repeat(2)) + ending.repeat(2);
+        splices.push({ start: offset, end: offset, markdown });
+        previousAppend = offset;
     }
-    markdown += current.slice(cursor);
-    assertPublishedSubsections(version, markdown, currentEntries, sourceEntries);
-    return { markdown, missing };
+    return spliceAdditiveMarkdown(current, splices);
 }
 /** Identify the source entry that would be lost if the selected override were written. */
 function missingRelocationTarget(source, entry, target) {
