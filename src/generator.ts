@@ -762,9 +762,13 @@ function sectionPresentation(section: ChangelogSection, sectionBy: ChangelogSect
   const pairedBreaking = new Set(breaking?.filter((item: DeliveryEntry) => item[linkedMirror]));
   const regular = pairedBreaking.size ? section.items.filter(item => !pairedBreaking.has(item)) : section.items;
   const groups = groupSectionItems(regular, sectionBy, options, categoryVersionForSection(section.heading, renderingVersion));
-  if (renderingVersion === RENDERING_VERSION && mutableEntrySection(section.heading, options)) {
+  if (renderingVersion === RENDERING_VERSION && options.entryFrom !== "title") {
     const fixed = groups.find(group => group.category === "Fixed");
-    if (fixed) fixed.items = fixed.items.map(item => projectFixedEntryTitle(item, options));
+    if (fixed) {
+      const current = fixed.items.map(item => projectFixedEntryTitle(item, options));
+      const tag = publishedEntryTag(section.heading, options);
+      fixed.items = tag === undefined ? current : replayPublishedFixedTitles(section.heading, fixed.items, current, tag, options);
+    }
   }
   return { breaking, pairedBreaking, groups };
 }
@@ -4673,13 +4677,48 @@ export function parseChangelogEntryFrom(value: string): ChangelogEntryFrom {
   throw new Error("--entry-from must be 'title' or 'close_reason'");
 }
 
-/** A tagged or frozen release window keeps its historical rendering rules. */
-function mutableEntrySection(heading: string, options: GenerateChangelogOptions): boolean {
+/** Return the selected publication tag, or an empty marker for frozen sections. */
+function publishedEntryTag(heading: string, options: GenerateChangelogOptions): string | undefined {
   if (isInReleaseWindowMode(options)) {
     const window = options.releaseWindows!.find(candidate => candidate.heading === heading);
-    return window !== undefined && !window.trackerMilestone && (!window.releaseTag || window.pending === true);
+    if (!window || window.trackerMilestone) return "";
+    return window.pending || window.until === undefined ? undefined : window.releaseTag;
   }
-  return sectionVersionKey(heading) === undefined || Boolean(options.version && !options.dependencyUntilRef);
+  if (sectionVersionKey(heading) === undefined) return undefined;
+  return options.version ? options.dependencyUntilRef : "";
+}
+
+/** Read the actual Fixed bullets from the release's own committed changelog section. */
+function publishedFixedBullets(heading: string, tag: string, options: GenerateChangelogOptions): Set<string> {
+  const key = normalizeReleaseHeadingKey(heading);
+  const document = readCommittedBlocks(options.gitCwd!, `refs/tags/${shortTag(tag)}`,
+    options.changelogPath, RENDERING_VERSION, options.title, new Set([key]));
+  const release = document?.blocks.find(block => block.key === key);
+  const rows = new Set<string>();
+  if (!release) return rows;
+  const { blocks, shift } = parseMarkdownBlocks(release.markdown);
+  let fixed = false;
+  for (const node of blocks) {
+    if (node.type === "heading" && node.depth <= 3) {
+      const label = node.children[0];
+      fixed = node.depth === 3 && node.children.length === 1 && label?.type === "text"
+        && /^(?:🐛 )?(?:Fixed|Bug Fixes)$/u.test(label.value);
+    }
+    if (fixed && node.type === "list") {
+      for (const row of node.children) {
+        rows.add(release.markdown.slice(row.position!.start.offset! + shift, row.position!.end.offset! + shift));
+      }
+    }
+  }
+  return rows;
+}
+
+/** Replay new wording after tagging only when the tag proves that exact entry shipped. */
+function replayPublishedFixedTitles(heading: string, original: PmItem[], current: PmItem[], tag: string,
+  options: GenerateChangelogOptions): PmItem[] {
+  if (!tag || !options.gitCwd || !current.some((item, index) => item.id && item !== original[index])) return original;
+  const rows = publishedFixedBullets(heading, tag, options);
+  return current.map((item, index) => item.id && rows.has(`- ${formatItem(item, options)}`) ? item : original[index]!);
 }
 
 /** Extract only the importer’s explicit closing PR title. Linked PRs and commits

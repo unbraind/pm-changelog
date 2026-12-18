@@ -1162,7 +1162,9 @@ and newly prepared release notes automatically use authored `close_reason` prose
 first. When the importer filled the field with a closure receipt, the generator
 uses the closing PR title recorded in that receipt or in `github_close_reason`.
 If the tracker has no recorded closing PR title or authored summary, the issue
-title is used. This works offline and retains the original item title for sorting
+title is used. An explicit `--entry-from title` selects the report title.
+Tagged release-note output uses the automatic wording when the tag's changelog
+records the same Fixed bullet. The selection retains the original item title for sorting
 and classification. Published sections keep their original wording.
 
 ### Registered item folders and link checks

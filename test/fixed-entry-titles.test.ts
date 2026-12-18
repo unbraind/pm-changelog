@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import test, { type TestContext } from "node:test";
 import { listAllComplete, runFiles, schemaAddField } from "@unbrained/pm-cli/sdk";
 import { buildChangelogDocument, createChangelog, createChangelogSummary, PREVIOUS_RENDERING_VERSION, writeChangelog } from "../src/generator.ts";
 import { resolveReleaseTagWindows } from "../src/release-context.ts";
 import { commitDatedFixture, fixtureEnvironment, fixtureGitIdentity, initGitFixture, textGitFixture } from "./git-fixture.ts";
+import { childEnvironment } from "./support/child-environment.ts";
 import { trackerFixture } from "./support/tracker-fixture.ts";
 
 const report = "The reader does not open a saved file";
@@ -30,11 +31,12 @@ async function fixedReport(t: TestContext, closeReason: string, githubCloseReaso
     git("checkout", "main");
     git("merge", "--no-ff", "-m", "Merge pull request #42 from example/repair", "-m", `${prTitle}\n\nFixes #17`, "repair");
   }
-  execFileSync("npx", ["--no-install", "pm", "--pm-path", root, "create", "--create-mode", "progressive",
+  const pm = resolve("node_modules/@unbrained/pm-cli/dist/cli.js");
+  execFileSync(process.execPath, [pm, "--pm-path", root, "create", "--create-mode", "progressive",
     "--id", id, "--title", report, "--type", "Issue", "--status", "closed", "--completed-at", date,
     "--close-reason", closeReason, "--github-url", "https://github.com/example/project/issues/17",
     "--github-close-reason", githubCloseReason,
-  ], { env: { ...fixtureEnvironment(), PM_AUTHOR: "pm-github", PM_GLOBAL_PATH: join(cwd, "global") }, stdio: "pipe" });
+  ], { env: childEnvironment({ ...fixtureEnvironment(), PM_AUTHOR: "pm-github", PM_GLOBAL_PATH: join(cwd, "global") }), stdio: "pipe" });
   await runFiles(id, { add: ["src/reader.ts"] }, { path: root, author: "fixture" });
   const { items } = await listAllComplete({}, { pmRoot: root });
   assert.equal(items[0]?.github_url, "https://github.com/example/project/issues/17", JSON.stringify(items[0]));
@@ -63,6 +65,15 @@ test("a plain tracker can render a closing PR title from importer evidence", asy
   const { cwd, items } = await fixedReport(t, closingReason, closingReason, false);
   const options = { items, gitCwd: cwd };
   assert.match(createChangelog(options).markdown, /Open saved files with "quoted" paths/);
+  await t.test("explicit title selection keeps the report title", () => {
+    const explicit = { ...options, entryFrom: "title" as const };
+    assert.equal(createChangelogSummary(explicit)[0]?.title, report);
+    assert.match(createChangelog(explicit).markdown, new RegExp(report));
+  });
+  await t.test("an SDK pending window can omit the cutoff and pending flag", () => {
+    const pending = { heading: "2.0.0", releaseTag: "v2.0.0" };
+    assert.equal(createChangelogSummary({ ...options, releaseWindows: [pending] })[0]?.title, prTitle);
+  });
   assert.match(createChangelog({ ...options, version: "2.0.0", conventional: true }).markdown,
     /### Bug Fixes\n\n- Open saved files/);
   assert.match(createChangelog({ ...options, version: "1.0.0", dependencyUntilRef: "v1.0.0" }).markdown, new RegExp(report));
@@ -118,4 +129,25 @@ test("prepared Fixed entries can change while the tagged release keeps its exact
   assert.match(written.markdown, /Open saved files with "quoted" paths .*\(example-new\)/);
   assert.equal(readFileSync(output, "utf8"), written.markdown);
   assert.equal(writeChangelog({ ...options, check: true }).changed, false);
+
+  git("add", "CHANGELOG.md");
+  commitDatedFixture(cwd, env, "2026-12-03T00:00:00Z", "Publish prepared notes");
+  git("tag", "v2026.12.3");
+  const input = join(cwd, "items.json");
+  writeFileSync(input, JSON.stringify(taggedItems));
+  const binary = resolve("dist/cli.js");
+  /** Replay the same published release with the standalone release-notes flags. */
+  const notes = (...format: string[]) => execFileSync(process.execPath, [binary, "--input", input,
+    "--version", "2026.12.3", "--respect-item-release", "--since-previous-tag", "--until-release-tag",
+    "--no-dependency-updates", ...format,
+  ], { cwd, env: childEnvironment(env), encoding: "utf8" });
+  for (const [format, expected] of [
+    ["--stdout", /Open saved files with "quoted" paths .*\(example-new\)/],
+    ["--changelog-json", /Open saved files with /],
+    ["--summary", /Open saved files with "quoted" paths/],
+  ] as const) {
+    await t.test(`tagged notes retain the prepared wording in ${format}`, () => {
+      assert.match(notes(format), expected);
+    });
+  }
 });
