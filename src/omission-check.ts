@@ -1,5 +1,5 @@
 import { EXIT_CODE } from "@unbrained/pm-cli/sdk";
-import type { ChangelogCheckOptions } from "./types.ts";
+import type { ChangelogCheckOptions, PublishedSectionOmittedItems } from "./types.ts";
 
 /** Failure details shared by the SDK and the command output encodings. */
 interface OmissionCheckReceipt {
@@ -7,6 +7,38 @@ interface OmissionCheckReceipt {
   exit_code: number;
   message: string;
   warnings?: readonly string[];
+  published_section_omitted_items?: readonly PublishedSectionOmittedItems[];
+}
+
+/** Machine-readable omission fields. A count replaces the warning list and its groups. */
+export interface ClosedItemOmissionDiagnostic {
+  warnings?: string[];
+  published_section_omitted_items?: { version: string; ids: string[] }[];
+  closed_item_omitted_count?: number;
+  hints?: string[];
+}
+
+/** Pair preserved-section omission groups with the warnings that name them.
+ * The hosted diagnostic budget uses the same switch as the warning strings:
+ * a compacted count drops the grouped list and any hint that traveled with it.
+ * @param warnings - Planner warnings, including `closed_item_omitted` rows.
+ * @param omitted - Grouped ids for preserved sections, absent when none were dropped.
+ * @param budget - `warnings` keeps the list; `count` replaces it.
+ * @param hints - Optional remedy hints included only while the warning list is kept.
+ * @returns The fields a receipt or drift diagnostic should spread. */
+export function closedItemOmissionDiagnostic(
+  warnings: readonly string[] | undefined,
+  omitted: readonly PublishedSectionOmittedItems[] | undefined,
+  budget: "warnings" | "count",
+  hints?: readonly string[],
+): ClosedItemOmissionDiagnostic {
+  if (!warnings?.length) return {};
+  if (budget === "count") return { closed_item_omitted_count: warnings.length };
+  return {
+    warnings: [...warnings],
+    ...(omitted?.length ? { published_section_omitted_items: omitted.map(group => ({ version: group.version, ids: [...group.ids] })) } : {}),
+    ...(hints?.length ? { hints: [...hints] } : {}),
+  };
 }
 
 /** A refused omission check or a failed check with the original planner warnings. */
@@ -36,14 +68,22 @@ export function assertOmissionCheckApplicable(options: ChangelogCheckOptions, su
   }
 }
 
-/** Promote the final publication planner's advisory without changing its selection. */
-export function assertNoChangelogOmissions(options: ChangelogCheckOptions, warnings: readonly string[] | undefined): void {
+/** Promote the final publication planner's advisory without changing its selection.
+ * The grouped ids travel with the warning list and never change the exit code.
+ * @param options - Check flags, including the omission failure policy.
+ * @param warnings - Planner warnings for selected closed items missing from the publication.
+ * @param omitted - Preserved-section groups for those warnings, when any exist. */
+export function assertNoChangelogOmissions(
+  options: ChangelogCheckOptions,
+  warnings: readonly string[] | undefined,
+  omitted?: readonly PublishedSectionOmittedItems[],
+): void {
   if (options.failOnOmitted && warnings?.length) {
     throw new ChangelogOmissionError({
       code: "closed_item_omitted",
       exit_code: EXIT_CODE.GENERIC_FAILURE,
       message: warnings.join("\n"),
-      warnings,
+      ...closedItemOmissionDiagnostic(warnings, omitted, "warnings"),
     });
   }
 }

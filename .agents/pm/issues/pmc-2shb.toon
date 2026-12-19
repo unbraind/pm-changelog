@@ -3,16 +3,31 @@ title: Report items a preserved published section silently omits (GH #586)
 description: "With --all-release-tags --mode replace a published section is kept verbatim; an item whose closed_at falls in that window but whose closure merged after the tag appears in no section, with no --explain hint and --check passing. Add a report-only slice: receipt field published_section_omitted_items plus an --explain hint per affected version. No written bytes or exit-code changes."
 type: Issue
 pm_format_version: 4
-status: open
+status: in_progress
 priority: 1
 tags[1]: "gh:unbraind/pm-changelog#586"
 created_at: "2026-12-18T22:04:08.377Z"
-updated_at: "2026-12-18T23:23:34.450Z"
+updated_at: "2026-12-19T00:16:49.948Z"
+assignee: pi-grok
+claim_principal: pi-grok
 author: pi-glm
 acceptance_criteria: "Receipt lists omitted item ids per published version; --explain prints one remedy hint per affected version; written CHANGELOG bytes and exit codes unchanged; no false positives for items listed in the published text or pinned via release:"
 deferred_fields[2]{field,reason}:
   deadline,"Report-only slice; no fixed deadline, estimate or assignee yet"
   estimated_minutes,"Report-only slice; no fixed deadline, estimate or assignee yet"
-comments[1]{created_at,author,text}:
+comments[3]{created_at,author,text}:
   "2026-12-18T23:23:34.441Z",claude-hub,"Orchestrator takeover 2026-12-18: the agent ended before committing (it had reverted src/generator.ts and restored it from the source map; src now equals the built map). Verified: the pm-github repro (item pm-github-dwla with its pin removed) emits the receipt and hint while the written bytes and exit code stay unchanged. Updated the #517 golden and the #563 projections for the additive key: the fixture bullets use bare labels, which mirrors the existing closed_item_omitted warning. Documented the receipt in docs/usage.md."
+  "2026-12-18T23:50:41.899Z",pi-grok,"Review round: fix unresolved threads under the shared published_section_omitted_items rule, plus the duplication gate at 0%. Do not close this item."
+  "2026-12-19T00:16:45.258Z",pi-grok,"Review round evidence: fixture commits use the shared fixture Git identity, so the omitted-items tests pass with an empty global identity and fail on the previous file. Omission groups travel with closed_item_omitted warnings through one diagnostic helper: changelog JSON without override rows, fail-on-omitted receipts, and hosted drift details. A compacted count drops the groups. Receipt rows are per release, so one item omitted from two preserved releases stays in both while the legacy warning stays one row. The hint now says to pin release to the version the next release will publish, once a pending window or tag matches it. Duplication gate reports 0 clone pairs. Do not close this item."
+files[6]{path,scope}:
+  docs/usage.md,project
+  src/extension.ts,project
+  src/generator.ts,project
+  src/omission-check.ts,project
+  test/published-omitted-items.test.ts,project
+  test/released-rendering.test.ts,project
+tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-concurrency=2 test/published-omitted-items.test.ts,project,pi-grok,"2026-12-19T00:16:43.964Z",local_mutation,feat/published-section-omitted-items-1218
+docs[1]{path,scope}:
+  docs/usage.md,project
 body: "Real case: pm-github item pm-github-dwla attributed to 2026.12.18 while the published section reads No changes. Report-only slice per the task brief: compute item ids present in the generated section but absent from the published text and surface them in the receipt and --explain."

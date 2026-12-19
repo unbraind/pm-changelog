@@ -137,7 +137,8 @@ test("#517 omission checks keep the default bytes and report the same refusal on
   const warnings = advisory.warnings!;
   assert.deepEqual(warnings.map(warning => warning.split('"')[1]).sort(), ["released-late-pin", "released-next-pin"]);
   assert.ok(warnings.every(warning => warning.includes('release "2026.11.19"')));
-  const expected = { code: "closed_item_omitted", exit_code: 1, message: warnings.join("\n"), warnings };
+  const expected = { code: "closed_item_omitted", exit_code: 1, message: warnings.join("\n"), warnings,
+    published_section_omitted_items: advisory.publishedSectionOmittedItems };
   installBuiltExtension(f.pmRoot);
 
   for (const [name, generate] of [
@@ -1588,6 +1589,7 @@ test("#476 review keeps selected overrides when JSON drift diagnostics compact",
   assert.equal(error.details.closed_item_omitted_count, 3);
   assert.deepEqual((error.details.warnings as string[]).map(w => w.split('"')[1]).sort(),
     ["released-first-shipped", "released-second-shipped", "released-third-shipped"]);
+  assert.ok(Array.isArray(error.details.published_section_omitted_items));
   assert.equal(error.details.regeneration_argv, undefined);
   const { commands } = await activateChangelog();
   /** Check that the source handler preserves the same bounded diagnostic. */
@@ -1597,6 +1599,7 @@ test("#476 review keeps selected overrides when JSON drift diagnostics compact",
     assert.ok(failure instanceof PmCliError);
     assert.equal(failure.context.details?.closed_item_omitted_count, count);
     assert.equal(Array.isArray(failure.context.details?.warnings), includesWarnings);
+    assert.equal(Array.isArray(failure.context.details?.published_section_omitted_items), includesWarnings);
     assert.deepEqual(failure.context.details?.published_section_overrides, error.details.published_section_overrides);
     return true;
   });
@@ -1609,6 +1612,8 @@ test("#476 review keeps selected overrides when JSON drift diagnostics compact",
   const compact = JSON.parse(bounded.stdout || bounded.stderr);
   assert.equal(compact.details.closed_item_omitted_count, 39);
   assert.equal(compact.details.warnings, undefined);
+  assert.equal(compact.details.published_section_omitted_items, undefined);
+  assert.equal(compact.details.hints, undefined);
   assert.deepEqual(compact.details.published_section_overrides, error.details.published_section_overrides);
   await assertSource(39, false);
   const strict = runNodeFixture([...argv, "--fail-on-omitted"], f.cwd, fixtureEnvironment());

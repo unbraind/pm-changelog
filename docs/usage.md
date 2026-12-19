@@ -866,8 +866,11 @@ selected close matches no window. The diagnostic applies to file generation,
 checks, file previews and `pm changelog export`. The CLI writes it to stderr.
 Standalone `--json`, hosted JSON and TOON receipts, and the SDK writer
 also expose it in the optional `warnings` array. A failed hosted check
-includes the warnings in its structured error details when they fit and
-reports `closed_item_omitted_count` if the details need to be compacted.
+includes the warnings, and `published_section_omitted_items` when a preserved
+section dropped those ids, in its structured error details when they fit.
+It reports `closed_item_omitted_count` and drops that grouped list if the
+details need to be compacted. `--explain-selection` adds the same remedy hint
+to those details only while the warning list itself fits.
 By default the warning leaves the changelog and the check's exit status unchanged.
 Add `--fail-on-omitted` to make that advisory fail a check.
 
@@ -878,9 +881,10 @@ release in `published_section_omitted_items` (`[{ version, ids }]`). These are
 the standalone `--json` receipt, hosted JSON and TOON receipts, `pm changelog
 export`, the `--changelog-json` document and the SDK result's
 `publishedSectionOmittedItems`. `--explain` and `--explain-selection` add one
-hint per release that names up to three ids and the remedy: pin `release:` on
-the item to a later unpublished version. The key is absent when nothing is
-omitted. Like the warning, it never changes the written changelog or an exit
+hint per release that names up to three ids and the remedy: pin `release:` to
+the version the next release will publish, which takes effect once that version
+is prepared (a pending window or tag matches it). The key is absent when nothing
+is omitted. Like the warning, it never changes the written changelog or an exit
 status.
 
 ```sh
@@ -889,8 +893,9 @@ pm changelog generate --all-release-tags --check --fail-on-omitted
 ```
 
 The flag works with `--check`, `--check-pending`, and `--check-preview`.
-A failure reports `code: closed_item_omitted`, `exit_code: 1`, and the
-original `warnings` with each omitted item and its reason. The standalone
+A failure reports `code: closed_item_omitted`, `exit_code: 1`, the
+original `warnings`, and `published_section_omitted_items` when a preserved
+section dropped those ids. The standalone
 CLI writes the failure receipt to stderr. The installed `pm` command
 renders it in the selected output format, including JSON and TOON. Checks
 leave the changelog file untouched.

@@ -1,5 +1,5 @@
 import { PublishedSectionRelocationError } from "./published-relocations.js";
-import { assertOmissionCheckApplicable, ChangelogOmissionError } from "./omission-check.js";
+import { assertOmissionCheckApplicable, ChangelogOmissionError, closedItemOmissionDiagnostic } from "./omission-check.js";
 import { stringifyUnicodeOutput } from "./output-unicode.js";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -554,8 +554,9 @@ export default defineExtension({
                         reportOmissions(result);
                     }
                     const warnings = result.warnings;
-                    const warningCount = warnings && { closed_item_omitted_count: warnings.length };
-                    const fullDetails = structured ? { ...hostedDriftReceiptDetails(details, guidance), ...warningCount,
+                    const omittedItems = result.publishedSectionOmittedItems;
+                    const omissionCount = closedItemOmissionDiagnostic(warnings, omittedItems, "count");
+                    const fullDetails = structured ? { ...hostedDriftReceiptDetails(details, guidance), ...omissionCount,
                         ...(selection && { published_section_overrides: [...selection] }) } : undefined;
                     const payload = { title, detail, required: guidance?.command, verification_errors: verificationErrors, details: fullDetails };
                     const fits = hostedDriftPayloadFits(payload, json) && (!structured || !selection || hostedDriftPayloadFits(payload, true));
@@ -570,7 +571,7 @@ export default defineExtension({
                     const compactRemedy = compactManual ? "\nRemedy: Manual repair required. Review a read-only check preview."
                         : rerunOriginal ? "" : remedy;
                     const compactTitle = "Changelog is out of date.";
-                    const compactDetails = { ...warningCount, drift: details.drift,
+                    const compactDetails = { ...omissionCount, drift: details.drift,
                         rendering_version: details.rendering_version, previous_rendering_version: details.previous_rendering_version,
                         ...(details.rendering_changed_in ? { rendering_changed_in: details.rendering_changed_in, compared_rendering_version: details.compared_rendering_version } : {}) };
                     const receiptDetails = fits ? fullDetails : structured && selection
@@ -579,7 +580,8 @@ export default defineExtension({
                         : compactDetails;
                     const message = fits ? detail : compactHostedDriftDetail(title, `${driftExplanation}${compactRemedy}`, { ...action, details: receiptDetails }, json);
                     // A structured failure must remain a single parseable host diagnostic.
-                    const withWarnings = structured && warnings && { ...receiptDetails, warnings: [...warnings] };
+                    const listedOmissions = closedItemOmissionDiagnostic(warnings, omittedItems, "warnings", selectionReport ? publishedSectionOmissionHints(omittedItems) : undefined);
+                    const withWarnings = structured && warnings ? { ...receiptDetails, ...listedOmissions } : undefined;
                     const finalDetails = withWarnings && hostedDriftPayloadFits({ ...action, title, detail: message, details: withWarnings }, true)
                         ? withWarnings : receiptDetails;
                     // The default text diagnostic stays compact; the structured details
