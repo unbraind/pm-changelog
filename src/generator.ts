@@ -1397,57 +1397,96 @@ function assertRestoredReferences(markdown: string, options: WriteChangelogOptio
   }
 }
 
-/** Report selected closed items missing from the final release bullets, and
- * the item ids each preserved published section silently drops. A later
- * published correction can name the item in a different section, so presence
- * is measured across the whole merged document, not one section.
- * Legacy warnings stay one row per item id, decided by the id's last visited
- * record. Receipt rows group exactly the warned ids by preserved release, so the
- * two always agree and two occurrences of the same id can name two versions. */
+/** One id's accumulated omission evidence across every selected record. */
+interface OmissionCandidate {
+  /** Distinct per-record reasons, sorted and joined into the warning text. */
+  readonly reasons: Set<string>;
+  /** Every visited record of the id; any record's reference can list it. */
+  readonly items: Set<PmItem>;
+}
+
+/** Accumulate one selected record's references and its omission reason, if any.
+ * A record in a mutable section can list an id without creating an omission
+ * candidate of its own. */
+function recordOmissionCandidate(
+  candidates: Map<string, OmissionCandidate>, id: string, item: PmItem, reason: string | undefined,
+): void {
+  const candidate = candidates.get(id) ?? { reasons: new Set<string>(), items: new Set<PmItem>() };
+  if (reason !== undefined) candidate.reasons.add(reason);
+  candidate.items.add(item);
+  candidates.set(id, candidate);
+}
+
+/** Report selected closed items missing from the final release bullets.
+ * A reference from any selected record lists its id anywhere in the merged
+ * document. An omitted id gets one warning with all distinct candidate reasons
+ * sorted lexicographically and joined with "; ". When a candidate id occurs
+ * more than once in the source records returned by filterItems, warning ids
+ * and ids within each receipt row are sorted lexicographically. Otherwise
+ * they retain their visit order. Receipt rows group exactly the warned ids
+ * by preserved release. */
 function changelogOmittedItems(markdown: string, sections: ChangelogSection[], options: GenerateChangelogOptions,
   releases: TaggedReleasePlan): { warnings: string[]; published: PublishedSectionOmittedItems[] } {
-  // The last visited record of an id decides its legacy warning, as before.
-  const warningCandidates = new Map<string, { item: PmItem; reason: string }>();
+  // Every record of an id contributes its references and its reason.
+  const selectedRecords = new Map<string, OmissionCandidate>();
   const receiptCandidates = new Map<string, Set<string>>();
   const windowed = isInReleaseWindowMode(options);
   for (const section of limitSections(selectCandidateSections(sections, options), options)) {
     const key = normalizeReleaseHeadingKey(section.heading);
-    if (!releases.published.has(key)) continue;
+    const preserved = releases.published.has(key);
     for (const entry of section.items as DeliveryEntry[]) {
       for (const item of [entry, entry[linkedMirror]]) {
-        if (!item?.id || !isDoneStatus(item, options)) continue;
+        if (!item?.id) continue;
         // A bare single-version export can read the entire tracker.
-        if (!windowed && !options.since && !options.until
+        if (preserved && !windowed && !options.since && !options.until
           && normalizeReleaseKey(getStringField(item, "release") ?? "") !== key) continue;
-        warningCandidates.set(item.id, { item, reason: `release ${JSON.stringify(key)} keeps its published section` });
-        receiptCandidates.set(key, (receiptCandidates.get(key) ?? new Set<string>()).add(item.id));
+        const reason = preserved && isDoneStatus(item, options) ? `release ${JSON.stringify(key)} keeps its published section` : undefined;
+        recordOmissionCandidate(selectedRecords, item.id, item, reason);
+        if (reason !== undefined) receiptCandidates.set(key, (receiptCandidates.get(key) ?? new Set<string>()).add(item.id));
       }
     }
   }
+  const sourceItems = filterItems(options);
   if (windowed && !options.limit && !options.sinceVersion) {
-    const assigned = new Set(sections.flatMap(section => (section.items as DeliveryEntry[])
-      .flatMap(entry => [entry.id, entry[linkedMirror]?.id])));
-    for (const item of filterItems(options)) {
-      if (item.id && isDoneStatus(item, options) && !assigned.has(item.id)) {
-        warningCandidates.set(item.id, { item, reason: "no release window matched" });
+    // Use source occurrences because a projected delivery may be a copy.
+    const assigned = new Set(buildSections(sourceItems, options).flatMap(section => section.items));
+    const assignedIds = new Set([...assigned].map(item => item.id));
+    for (const item of sourceItems) {
+      if (!item.id || !isDoneStatus(item, options) || assigned.has(item)) continue;
+      // An unassigned occurrence contributes to an existing candidate. It
+      // starts a warning only when the id has no assignment in any window.
+      if (selectedRecords.get(item.id)?.reasons.size || !assignedIds.has(item.id)) {
+        recordOmissionCandidate(selectedRecords, item.id, item, "no release window matched");
       }
     }
   }
-  if (!warningCandidates.size) return { warnings: [], published: [] };
+  const candidateIds = [...selectedRecords].filter(([, candidate]) => candidate.reasons.size).map(([id]) => id);
+  if (!candidateIds.length) return { warnings: [], published: [] };
   const blocks = changelogBlocks(markdown, RENDERING_VERSION, configuredTitleEnd(markdown, options.title, RENDERING_VERSION),
     new Set(releases.headings.keys())).filter(block => block.key);
   const emitted = new Set([...emittedItemReferences(markdown, blocks).values()].flatMap(references => [...references]));
   const warnings: string[] = [];
   const warned = new Set<string>();
-  for (const [id, { item, reason }] of warningCandidates) {
-    if (itemReferences(item).some(ref => emitted.has(ref))) continue;
+  const seenSourceIds = new Set<PmItem["id"]>();
+  const duplicateSourceIds = new Set<PmItem["id"]>();
+  for (const { id } of sourceItems) {
+    if (seenSourceIds.has(id)) duplicateSourceIds.add(id);
+    seenSourceIds.add(id);
+  }
+  const hasDuplicateRecords = candidateIds.some(id => duplicateSourceIds.has(id));
+  if (hasDuplicateRecords) candidateIds.sort();
+  for (const id of candidateIds) {
+    const { items, reasons } = selectedRecords.get(id)!;
+    // Paired delivery copies retain the same id references and can strip
+    // provenance tags. Rechecking a copy cannot add a new reference match.
+    if ([...items].some(item => itemReferences(item).some(ref => emitted.has(ref)))) continue;
     warned.add(id);
-    warnings.push(`closed_item_omitted: ${JSON.stringify(id)} appears in no section because ${reason}. Check its release assignment.`);
+    warnings.push(`closed_item_omitted: ${JSON.stringify(id)} appears in no section because ${[...reasons].sort().join("; ")}. Check its release assignment.`);
   }
   const published: PublishedSectionOmittedItems[] = [];
   for (const [version, candidates] of receiptCandidates) {
     const ids = [...candidates].filter(id => warned.has(id));
-    if (ids.length) published.push({ version, ids });
+    if (ids.length) published.push({ version, ids: hasDuplicateRecords ? ids.sort() : ids });
   }
   return { warnings, published };
 }
