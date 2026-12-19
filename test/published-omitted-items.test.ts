@@ -10,9 +10,14 @@ import test, { type TestContext } from "node:test";
 import { PmClient, commitImportedItem, readSettings, runInit } from "@unbrained/pm-cli/sdk";
 import { childEnvironment } from "./support/child-environment.ts";
 import { decodeReport, runNodeFixture } from "./support/cli-fixture.ts";
-import { commitDatedFixture, fixtureEnvironment, gitFixtureDirectory, initGitFixture, textGitFixture } from "./git-fixture.ts";
+import { commitDatedFixture, fixtureEnvironment, fixtureGitIdentity, gitFixtureDirectory, initGitFixture, textGitFixture } from "./git-fixture.ts";
 import { installBuiltExtension } from "./support/installed-extension.ts";
 import type { ChangelogSelectionReport } from "../src/types.ts";
+
+/** Fixture commits carry an identity so CI runners without a global Git user can create them. */
+function omissionFixtureEnvironment(): NodeJS.ProcessEnv {
+  return { ...fixtureEnvironment(), ...fixtureGitIdentity };
+}
 
 const createdTime = "2021-11-30T10:00:00Z";
 const listedClose = "2021-12-01T09:00:00Z";
@@ -46,17 +51,18 @@ function inputItem(id: string, title: string, completedAt: string, release?: str
 /** Tag two releases whose published sections list only some of the window's
  * items, so a full regeneration keeps the published bytes verbatim. */
 function tagPublishedFixture(t: TestContext, cwd: string): void {
-  const git = textGitFixture(cwd, fixtureEnvironment());
+  const env = omissionFixtureEnvironment();
+  const git = textGitFixture(cwd, env);
   initGitFixture(cwd, ["-b", "main"]);
   writeFileSync(join(cwd, "CHANGELOG.md"), firstPublished);
   git("add", "CHANGELOG.md");
-  commitDatedFixture(cwd, fixtureEnvironment(), firstTagTime, "Release 2021.12.2");
+  commitDatedFixture(cwd, env, firstTagTime, "Release 2021.12.2");
   git("tag", "v2021.12.2");
   git("update-ref", "refs/remotes/origin/main", "HEAD");
   git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
   writeFileSync(join(cwd, "CHANGELOG.md"), secondPublished);
   git("add", "CHANGELOG.md");
-  commitDatedFixture(cwd, fixtureEnvironment(), secondTagTime, "Release 2021.12.4");
+  commitDatedFixture(cwd, env, secondTagTime, "Release 2021.12.4");
   git("tag", "v2021.12.4");
 }
 
@@ -188,7 +194,7 @@ async function importItem(pmRoot: string, id: string, title: string, closed: boo
 async function trackerOmissionFixture(t: TestContext) {
   const cwd = gitFixtureDirectory(t, "pm-omitted-tracker-");
   const pmRoot = join(cwd, ".agents/pm");
-  const env = fixtureEnvironment();
+  const env = omissionFixtureEnvironment();
   const git = textGitFixture(cwd, env);
   initGitFixture(cwd, ["-b", "main"]);
   await runInit("omitted", { path: pmRoot }, { defaults: true, agentGuidance: "skip" });
