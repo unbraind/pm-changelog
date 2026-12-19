@@ -20,6 +20,7 @@
 
 ### Fixed
 
+- Review pm-changelog published-section advisories ([pmc-published-section-advisories](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-published-section-advisories.toon))
 - Give the CI test job a measured time limit with headroom for the Node 26 release gate ([pmc-xsyq](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-xsyq.toon))
 - First restoration can duplicate an already published late closure under Unreleased ([pmc-first-restoration-535](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-first-restoration-535.toon))
 - List a merged pull request once when main has two commits for it (GH \#537) ([pmc-gscl](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-gscl.toon))
