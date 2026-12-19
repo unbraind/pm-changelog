@@ -20,6 +20,7 @@
 
 ### Fixed
 
+- Make the omission warning for duplicate item records independent of record order (GH \#588) ([pmc-6pup](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-6pup.toon))
 - Apply tag-tree release membership to tracker items supplied on stdin or input (GH \#586 slice 2) ([pmc-ol1g](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-ol1g.toon))
 - Report items a preserved published section silently omits (GH \#586) ([pmc-2shb](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-2shb.toon))
 - Render imported Fixed entries from the closing change ([pmc-github-7ddbccc1c082-564](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-564.toon))

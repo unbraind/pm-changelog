@@ -3,16 +3,21 @@ title: Make the omission warning for duplicate item records independent of recor
 description: "closed_item_omitted (and therefore --fail-on-omitted) depends on the order of duplicate tracker records that share one item id, because changelogOmittedItems keeps one warning candidate per id (the record visited last) and checks only that record's references against the emitted text. Fix: an id counts as listed when ANY of its selected records has a reference in the emitted document; choose the reason order-independently (distinct reasons sorted and joined)."
 type: Issue
 pm_format_version: 4
-status: open
+status: closed
 priority: 1
 tags[1]: "gh:unbraind/pm-changelog#588"
 created_at: "2026-12-19T05:02:17.584Z"
-updated_at: "2026-12-19T06:15:54.329Z"
+updated_at: "2026-12-19T07:17:46.553Z"
+closed_at: "2026-12-19T07:17:46.515Z"
+completed_at: "2026-12-19T07:15:47.000Z"
 author: pi-glm
 acceptance_criteria: The warning verdict for an id no longer depends on record order; The receipt and the warning still agree; The changelog entry states which strict checks change their verdict
 deferred_fields[2]{field,reason}:
   deadline,"fix task, no planning values"
   estimated_minutes,"fix task, no planning values"
+resolution: Implemented and merged in #592 (7677475).
+expected_result: The change described by this item is on main.
+actual_result: "Merged in #592 as 7677475; checks successful at head db54b80: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
 comments[9]:
   - created_at: "2026-12-19T05:24:43.694Z"
     author: codex-sol
@@ -51,4 +56,5 @@ tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
 docs[2]{path,scope}:
   CHANGELOG.md,project
   docs/usage.md,project
+close_reason: "Delivered by #592 \"Treat a duplicate item id as listed when any of its records is published\" (merged as 7677475). Checks successful at the PR head db54b80: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
 body: ""
