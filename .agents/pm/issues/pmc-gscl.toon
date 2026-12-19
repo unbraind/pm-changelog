@@ -1,0 +1,29 @@
+id: pmc-gscl
+title: List a merged pull request once when main has two commits for it (GH #537)
+description: "Squash-merged PRs can leave two commits with the same subject on main (one empty). pm-changelog renders one dependency entry per commit, duplicating the PR entry in regenerated sections. Deduplicate commit-derived pull-request entries by (repository, PR number) within one generated section."
+type: Issue
+pm_format_version: 4
+status: in_progress
+priority: 1
+tags[1]: "gh:unbraind/pm-changelog#537"
+created_at: "2026-12-19T07:46:47.278Z"
+updated_at: "2026-12-19T08:59:44.254Z"
+assignee: pi-glm
+claim_principal: pi-glm
+author: pi-glm
+acceptance_criteria: "One merged PR renders exactly one entry per generated section; keep the entry of the commit that carries the change, else oldest in first-parent order; published sections stay verbatim; revert-proof tests fail on revert"
+deferred_fields[2]{field,reason}:
+  deadline,not known at creation
+  estimated_minutes,not known at creation
+comments[3]{created_at,author,text}:
+  "2026-12-19T07:46:54.978Z",pi-glm,"Starting: dedupe commit-derived PR entries by (repository, PR number) within a generated section. Reading generator.ts now."
+  "2026-12-19T07:52:07.097Z",pi-glm,"Design: bump the rendering contract to 2026.12.19 with a new profile flag dependencyDedupe (true only from 2026.12.19; all retained profiles render duplicates as before, so committed files stay drift-classifiable). readDependencyCommits reads %T/%P/%s under the dedupe profile, resolves first-parent trees in one batched rev-parse, marks a commit empty when its tree equals its first parent's tree, and collapses same-PR records within the one section it serves. Winner: the unique carrying commit, else the oldest in first-parent order (the last record of the newest-first read), so history-read direction or the empty duplicate's position never changes output. Commits without a PR number and cross-section duplicates stay; published preserved sections are untouched bytes. New test file test/dependency-pr-dedupe.test.ts (in-process, real git fixtures with the shared fixture identity), plus a CLI-level test that a published section listing the duplicate twice stays verbatim."
+  "2026-12-19T08:59:44.229Z",pi-glm,"Implementation and tests complete. readDependencyCommits now reads %T/%P/%s under the new 2026.12.19 rendering profile (dependencyDedupe), resolves first-parent trees in one batched git rev-parse, marks a commit empty when its tree equals its first parent's tree, and collapses same-PR records within the one section it serves; the winner is the unique carrying commit, otherwise the oldest in first-parent order (the last record of the newest-first read). Rendering contract bumped to 2026.12.19 with the previous profile retained (dependencyDedupe false), so published sections stay verbatim and committed duplicate files remain drift-classifiable as a one-time regeneration. In-process coverage of the diff ranges in src/generator.ts: every DA and BRDA row hit (node --test --experimental-test-coverage, lcov, 0 uncovered rows and 0 uncovered new functions), the new test file also passes under an isolated HOME with GIT_CONFIG_NOSYSTEM=1 and GIT_CONFIG_GLOBAL=/dev/null. Gates so far: typecheck, lint, duplication (0 clone pairs), docstring, build (dist rebuilt), build:test pass; targeted suites (dependency-updates, dependabot-squash-check, fixed-entry-titles, cli-coverage, check-generator-drift, released-rendering, published-section-stability, markdown-retention, generator, empty-unreleased, include-empty-tracker, itemless-pending, check-diagnostics, check-line-endings, check-pending, check-tagged-release, claim-audit, stable-itemless-check, extension, milestones, published-omitted-items, release-workflow, remote-release-tags, staged-history, project-published-restoration, generator-coverage) all green."
+files[2]{path,scope}:
+  src/generator.ts,project
+  test/dependency-pr-dedupe.test.ts,project
+tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  TZ=UTC node --test --test-concurrency=2 test/dependency-pr-dedupe.test.ts,project,pi-glm,"2026-12-19T08:59:27.561Z",local_mutation,fix/dedupe-dependency-pr-entries-1219
+docs[1]{path,scope}:
+  docs/usage.md,project
+body: "On pm-web main, Dependabot PR #444 was squash-merged and main ended up with two commits with subject 'chore(deps-dev): bump tsx (#444)': one holds the change, the other is an empty commit whose parent is the first. pm-changelog renders one dependency entry per commit, so the regenerated Unreleased section lists the Bump tsx entry twice."
