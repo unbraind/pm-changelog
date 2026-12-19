@@ -7,12 +7,14 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import test, { type TestContext } from "node:test";
-import { PmClient, commitImportedItem, readSettings, runInit, runUpdate } from "@unbrained/pm-cli/sdk";
+import { PmCliError, PmClient, commitImportedItem, readSettings, runInit, runUpdate } from "@unbrained/pm-cli/sdk";
+import { runRegisteredCommandForTest } from "@unbrained/pm-cli/sdk/testing";
 import { childEnvironment } from "./support/child-environment.ts";
 import { decodeReport, runNodeFixture } from "./support/cli-fixture.ts";
 import { buildChangelogDocument, ChangelogOmissionError, createChangelog, createChangelogSummary, resolveReleaseTagWindows, writeChangelog } from "../src/index.ts";
 import { commitDatedFixture, fixtureEnvironment, fixtureGitIdentity, gitFixtureDirectory, initGitFixture, textGitFixture } from "./git-fixture.ts";
 import { installBuiltExtension } from "./support/installed-extension.ts";
+import { activateChangelog } from "./support/manifest-activation.ts";
 import { closedItemOmissionDiagnostic, closedItemOmissionTiers } from "../src/omission-check.ts";
 import type { ChangelogSelectionReport, PmItem } from "../src/types.ts";
 
@@ -439,6 +441,19 @@ test("hosted drift and fail-on-omitted diagnostics carry the grouped ids", async
   // The JSON encoding is the surface that keeps the warning list, so the groups travel with it.
   const textDrift = host("toon", "--check", "--explain-selection");
   assert.equal(textDrift.status, 1, textDrift.stdout || textDrift.stderr);
+  // The registered handler builds the same structured drift details in process.
+  const { commands } = await activateChangelog();
+  await assert.rejects(() => runRegisteredCommandForTest(commands, {
+    command: "changelog generate", pmRoot,
+    options: { output, check: true, "explain-selection": true, "release-version": "2021.12.2", "until-release-tag": "v2021.12.2",
+      date: "2021-12-02", "respect-item-release": true, "no-dependency-updates": true, "no-verify-remote-release-tags": true },
+  }), (failure: unknown) => {
+    assert.ok(failure instanceof PmCliError);
+    const details = failure.context.details as { hints?: string[]; published_section_omitted_items?: unknown } | undefined;
+    assert.deepEqual(details?.published_section_omitted_items, omissionGroups);
+    assert.ok(details?.hints?.some(hint => hint.includes(omissionRemedy)));
+    return true;
+  });
   assert.equal(readFileSync(output, "utf8"), before.replace("Listed entry", "Listed entry edited"));
 });
 
@@ -488,7 +503,7 @@ test("the structured advisory never refuses output that a Markdown write would r
   assert.equal(readFileSync(output, "utf8"), regenerated);
 });
 
-test("an id counts as listed when any of its records is linked from the published section", async t => {
+test("a duplicate id's receipt follows its legacy warning in both record orders", async t => {
   const cwd = gitFixtureDirectory(t, "pm-omitted-duplicates-");
   const env = omissionFixtureEnvironment();
   const git = textGitFixture(cwd, env);
@@ -499,14 +514,17 @@ test("an id counts as listed when any of its records is linked from the publishe
   commitDatedFixture(cwd, env, firstTagTime, "Release 2021.12.2");
   git("tag", "v2021.12.2");
   const output = join(cwd, "CHANGELOG.md");
-  for (const order of [["#1", "#2"], ["#2", "#1"]]) {
+  // The later close is visited first, so the earlier record decides the legacy warning.
+  for (const [order, warns] of [[["#1", "#2"], true], [["#2", "#1"], false]] as const) {
     writeFileSync(join(cwd, "items.json"), JSON.stringify(order.map((issue, index) => ({
       ...inputItem("shared-item", "Shared fix", `2021-12-01T1${index}:00:00Z`), tags: [`gh:example/project${issue}`],
     }))));
-    const result = writeChangelog({ ...fixtureOptions(cwd, output), check: true });
-    assert.equal(result.warnings, undefined, order.join(" then "));
-    assert.equal(result.publishedSectionOmittedItems, undefined, order.join(" then "));
-    assert.equal(buildChangelogDocument(fixtureOptions(cwd, output)).published_section_omitted_items, undefined);
+    const options = { ...fixtureOptions(cwd, output), check: true };
+    const result = writeChangelog(options);
+    assert.equal(result.warnings?.length ?? 0, warns ? 1 : 0, order.join(" then "));
+    assert.deepEqual(result.publishedSectionOmittedItems, warns ? [{ version: "2021.12.2", ids: ["shared-item"] }] : undefined);
+    if (warns) assert.throws(() => writeChangelog({ ...options, failOnOmitted: true }), ChangelogOmissionError);
+    else assert.equal(writeChangelog({ ...options, failOnOmitted: true }).changed, false);
   }
   assert.equal(readFileSync(output, "utf8"), linked);
 });

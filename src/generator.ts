@@ -1401,19 +1401,14 @@ function assertRestoredReferences(markdown: string, options: WriteChangelogOptio
  * the item ids each preserved published section silently drops. A later
  * published correction can name the item in a different section, so presence
  * is measured across the whole merged document, not one section.
- * Legacy warnings stay one row per item id. Receipt rows are one group per
- * preserved release, so two occurrences of the same id can name two versions. */
+ * Legacy warnings stay one row per item id, decided by the id's last visited
+ * record. Receipt rows group exactly the warned ids by preserved release, so the
+ * two always agree and two occurrences of the same id can name two versions. */
 function changelogOmittedItems(markdown: string, sections: ChangelogSection[], options: GenerateChangelogOptions,
   releases: TaggedReleasePlan): { warnings: string[]; published: PublishedSectionOmittedItems[] } {
-  const warningCandidates = new Map<string, string>();
+  // The last visited record of an id decides its legacy warning, as before.
+  const warningCandidates = new Map<string, { item: PmItem; reason: string }>();
   const receiptCandidates = new Map<string, Set<string>>();
-  const referencesById = new Map<string, Set<string>>();
-  /** Every record of an id contributes its references to one listed decision. */
-  const remember = (id: string, item: PmItem): void => {
-    const references = referencesById.get(id) ?? new Set<string>();
-    for (const reference of itemReferences(item)) references.add(reference);
-    referencesById.set(id, references);
-  };
   const windowed = isInReleaseWindowMode(options);
   for (const section of limitSections(selectCandidateSections(sections, options), options)) {
     const key = normalizeReleaseHeadingKey(section.heading);
@@ -1424,8 +1419,7 @@ function changelogOmittedItems(markdown: string, sections: ChangelogSection[], o
         // A bare single-version export can read the entire tracker.
         if (!windowed && !options.since && !options.until
           && normalizeReleaseKey(getStringField(item, "release") ?? "") !== key) continue;
-        warningCandidates.set(item.id, `release ${JSON.stringify(key)} keeps its published section`);
-        remember(item.id, item);
+        warningCandidates.set(item.id, { item, reason: `release ${JSON.stringify(key)} keeps its published section` });
         receiptCandidates.set(key, (receiptCandidates.get(key) ?? new Set<string>()).add(item.id));
       }
     }
@@ -1435,8 +1429,7 @@ function changelogOmittedItems(markdown: string, sections: ChangelogSection[], o
       .flatMap(entry => [entry.id, entry[linkedMirror]?.id])));
     for (const item of filterItems(options)) {
       if (item.id && isDoneStatus(item, options) && !assigned.has(item.id)) {
-        warningCandidates.set(item.id, "no release window matched");
-        remember(item.id, item);
+        warningCandidates.set(item.id, { item, reason: "no release window matched" });
       }
     }
   }
@@ -1444,15 +1437,16 @@ function changelogOmittedItems(markdown: string, sections: ChangelogSection[], o
   const blocks = changelogBlocks(markdown, RENDERING_VERSION, configuredTitleEnd(markdown, options.title, RENDERING_VERSION),
     new Set(releases.headings.keys())).filter(block => block.key);
   const emitted = new Set([...emittedItemReferences(markdown, blocks).values()].flatMap(references => [...references]));
-  const listed = (id: string): boolean => [...referencesById.get(id)!].some(ref => emitted.has(ref));
   const warnings: string[] = [];
-  for (const [id, reason] of warningCandidates) {
-    if (listed(id)) continue;
+  const warned = new Set<string>();
+  for (const [id, { item, reason }] of warningCandidates) {
+    if (itemReferences(item).some(ref => emitted.has(ref))) continue;
+    warned.add(id);
     warnings.push(`closed_item_omitted: ${JSON.stringify(id)} appears in no section because ${reason}. Check its release assignment.`);
   }
   const published: PublishedSectionOmittedItems[] = [];
   for (const [version, candidates] of receiptCandidates) {
-    const ids = [...candidates].filter(id => !listed(id));
+    const ids = [...candidates].filter(id => warned.has(id));
     if (ids.length) published.push({ version, ids });
   }
   return { warnings, published };
