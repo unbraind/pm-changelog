@@ -1,4 +1,4 @@
-import { gitFixtureDirectory, fixtureEnvironment, initGitFixture, removeGitFixture, textGitFixture } from "./git-fixture.ts";
+import { commitDatedFixture, gitFixtureDirectory, fixtureEnvironment, fixtureGitIdentity, initGitFixture, removeGitFixture, textGitFixture } from "./git-fixture.ts";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -23,6 +23,97 @@ const latestNote = "2021-12-07T10:00:00Z";
 const releaseOne = "## 2021.12.2 - 2021-12-02\n\n### Other\n\n- First shipped entry (late-shipped)\n- Original shipped occurrence (late-reopened)\n- Restored shipped occurrence (late-restored)\n";
 const releaseTwo = "## 2021.12.4 - 2021-12-04\n\n### Other\n\n- Second shipped entry (late-second)  \n\n";
 const published = "# Changelog\n\n" + releaseTwo + releaseOne;
+
+for (const source of ["reviewed override", "newest tagged copy"] as const) {
+  test(`first restoration uses the ${source} to place late closures`, async t => {
+    const cwd = gitFixtureDirectory(t, "pm-first-restoration-");
+    const pmRoot = join(cwd, ".agents/pm");
+    const output = join(cwd, "CHANGELOG.md");
+    const env = { ...fixtureEnvironment(), ...fixtureGitIdentity };
+    const git = textGitFixture(cwd, env);
+    const prefix = "# Changelog\n\n";
+    const older = "## 2021.12.2 - 2021-12-02\n\n### Other\n\n- Original entry\n";
+    const restored = older + "- Published late closure (late-published)\n";
+    const reviewed = source === "reviewed override";
+    const later = "## 2021.12.5 - 2021-12-05\n\nNo changes.\n\n";
+    const recent = reviewed ? later + releaseTwo : releaseTwo;
+    const shortened = prefix + recent;
+    await startLateFixture(t, cwd, pmRoot);
+    writeFileSync(output, prefix + older);
+    git("add", "CHANGELOG.md");
+    commitDatedFixture(cwd, env, firstTag, "First release");
+    git("-c", "tag.gpgsign=false", "tag", "v2021.12.2");
+
+    t.mock.timers.setTime(Date.parse("2021-12-03T10:00:00Z"));
+    await importItem(pmRoot, "late-published", "Published late closure", true, "v2021.12.2");
+    writeFileSync(output, prefix + releaseTwo + restored);
+    git("add", ".agents/pm", "CHANGELOG.md");
+    commitDatedFixture(cwd, env, secondTag, "Publish the older entry in a later tag");
+    git("-c", "tag.gpgsign=false", "tag", "v2021.12.4");
+    if (reviewed) {
+      writeFileSync(output, shortened + older);
+      git("add", "CHANGELOG.md");
+      commitDatedFixture(cwd, env, "2021-12-05T12:00:00Z", "Publish a shortened copy of the oldest release");
+      git("-c", "tag.gpgsign=false", "tag", "v2021.12.5");
+    }
+
+    t.mock.timers.setTime(Date.parse(recordedAt));
+    await importItem(pmRoot, "late-unpublished", "Genuinely new late closure", true, "v2021.12.2");
+    t.mock.timers.reset();
+    writeFileSync(output, shortened);
+    const pmChangelog = reviewed ? {
+      publishedSectionOverrides: { "2021.12.2": { tag: "v2021.12.4", relocateDisplacedEntries: {} } },
+    } : {};
+    writeFileSync(join(cwd, "package.json"), JSON.stringify({ version: reviewed ? "2021.12.5" : "2021.12.4", pmChangelog }));
+    git("add", ".agents/pm", "CHANGELOG.md", "package.json");
+    commitDatedFixture(cwd, env, latestNote, "Commit a shortened changelog");
+
+    const args = [resolve("src/cli.ts"), "--pm-root=.agents/pm", "--respect-item-release", "--all-release-tags",
+      "--include-empty", "--release-version-from-package", "--date-from-version", "--mode=replace", "--output=CHANGELOG.md"];
+    const preview = runNodeFixture([...args, "--stdout"], cwd, env);
+    assert.equal(preview.status, 0, preview.stderr);
+    assert.equal(readFileSync(output, "utf8"), shortened);
+    const written = runNodeFixture(args, cwd, env);
+    assert.equal(written.status, 0, written.stderr);
+    const first = readFileSync(output, "utf8");
+    assert.equal(first.match(/\(late-published\)/gu)?.length, 1, first);
+    assert.match(first.slice(0, first.indexOf(recent)), /## Unreleased\n[\s\S]*\(late-unpublished\)/u);
+    assert.ok(first.endsWith(recent + restored), first);
+    assert.equal(preview.stdout, first);
+    const repeated = runNodeFixture(args, cwd, env);
+    assert.equal(repeated.status, 0, repeated.stderr);
+    assert.equal(readFileSync(output, "utf8"), first);
+
+    await t.test("the resolver and writer share the default changelog path", async () => {
+      writeFileSync(output, shortened);
+      const { items } = await readTrackerReleaseSnapshot(pmRoot);
+      const options = { items: [...items], gitCwd: cwd, output, releaseWindows: resolveReleaseTagWindows({ cwd }), includeEmpty: true };
+      const lateRecordedClosures = await resolveLateRecordedClosures(options, pmRoot);
+      const written = writeChangelog({ ...options, lateRecordedClosures });
+      assert.equal(written.markdown.match(/\(late-published\)/gu)?.length, 1, written.markdown);
+      assert.ok(written.markdown.endsWith(recent + restored), written.markdown);
+      assert.deepEqual([...lateRecordedClosures.keys()].map(item => item.id), ["late-unpublished"]);
+    });
+  });
+}
+
+test("late attribution without release tags preserves the generated bytes", async t => {
+  const cwd = gitFixtureDirectory(t, "pm-late-without-tags-");
+  const pmRoot = join(cwd, ".agents/pm");
+  await initTrackerFixture("late", pmRoot);
+  t.mock.timers.enable({ apis: ["Date"], now: new Date(recordedAt) });
+  await importItem(pmRoot, "late-unpublished", "Genuinely new late closure", true);
+  t.mock.timers.reset();
+  const { items } = await readTrackerReleaseSnapshot(pmRoot);
+  const options = { items: [...items], gitCwd: cwd, since: secondTag };
+  const expected = "# Changelog\n\n## Unreleased\n\n### Added\n\n- Genuinely new late closure (late-unpublished)\n";
+
+  for (const withGit of [false, true]) {
+    if (withGit) initGitFixture(cwd, ["-b", "main"]);
+    const lateRecordedClosures = await resolveLateRecordedClosures(options, pmRoot);
+    assert.equal(createChangelog({ ...options, lateRecordedClosures }).markdown, expected);
+  }
+});
 
 /** Commit the fixture exactly as the release workflow shipped it. */
 function commitAt(cwd: string, timestamp: string): void {

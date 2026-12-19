@@ -3497,13 +3497,15 @@ export function publishedChangelogItems(options: GenerateChangelogOptions,
 ): { items: ReadonlyMap<PmItem, number>; newestDate: string | undefined } {
   const items = new Map<PmItem, number>();
   const path = options.changelogPath && resolve(options.gitCwd ?? process.cwd(), options.changelogPath);
-  if (!path) return { items, newestDate: undefined };
-  const existing = localChangelog(path);
+  // The restoration planner can use the tag's default CHANGELOG.md even
+  // when the caller supplied no local history file.
+  if (!path && !verifyTagged) return { items, newestDate: undefined };
+  const existing = path && localChangelog(path);
   const output = destination && !stagedChangelogSource(options, destination)
     ? resolve(options.gitCwd ?? process.cwd(), destination) : undefined;
   const releases = windows.filter(window => window.releaseTag && !window.pending);
   const tagHistory = releases.some(window => !window.trackerMilestone) || options.dependencySinceRef || options.dependencyUntilRef;
-  const committed = options.gitCwd && tagHistory ? readCommittedChangelog(options.gitCwd, "HEAD", path) : undefined;
+  const committed = path && options.gitCwd && tagHistory ? readCommittedChangelog(options.gitCwd, "HEAD", path) : undefined;
   const sources = new Set([existing, committed, output && output !== path ? localChangelog(output) : undefined]
     .filter(markdown => markdown !== undefined));
   const pending = preparedReleaseHeading(options.releaseWindows)
@@ -3583,7 +3585,7 @@ export function publishedChangelogItems(options: GenerateChangelogOptions,
  * Reusing the same bullet and effective definitions in a later tag leaves
  * its publication clock unchanged. An additional occurrence of the same
  * bullet still uses the clock of the tag that first included that copy. */
-function publishedBulletOrigins(options: GenerateChangelogOptions, path: string, releases: readonly ChangelogReleaseWindow[],
+function publishedBulletOrigins(options: GenerateChangelogOptions, path: string | undefined, releases: readonly ChangelogReleaseWindow[],
   keys: ReadonlySet<string>,
 ): (key: string, tag: string, fingerprint: string, occurrence: number, cutoff: number) => number {
   const cwd = options.gitCwd!;

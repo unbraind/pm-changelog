@@ -3193,14 +3193,16 @@ function changelogBlocks(markdown, version, preamblePrefix = 0, knownKeys = new 
 export function publishedChangelogItems(options, windows = options.releaseWindows ?? [], verifyTagged = false, reopenedItems = new Set(), { destination } = {}) {
     const items = new Map();
     const path = options.changelogPath && resolve(options.gitCwd ?? process.cwd(), options.changelogPath);
-    if (!path)
+    // The restoration planner can use the tag's default CHANGELOG.md even
+    // when the caller supplied no local history file.
+    if (!path && !verifyTagged)
         return { items, newestDate: undefined };
-    const existing = localChangelog(path);
+    const existing = path && localChangelog(path);
     const output = destination && !stagedChangelogSource(options, destination)
         ? resolve(options.gitCwd ?? process.cwd(), destination) : undefined;
     const releases = windows.filter(window => window.releaseTag && !window.pending);
     const tagHistory = releases.some(window => !window.trackerMilestone) || options.dependencySinceRef || options.dependencyUntilRef;
-    const committed = options.gitCwd && tagHistory ? readCommittedChangelog(options.gitCwd, "HEAD", path) : undefined;
+    const committed = path && options.gitCwd && tagHistory ? readCommittedChangelog(options.gitCwd, "HEAD", path) : undefined;
     const sources = new Set([existing, committed, output && output !== path ? localChangelog(output) : undefined]
         .filter(markdown => markdown !== undefined));
     const pending = preparedReleaseHeading(options.releaseWindows)

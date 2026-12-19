@@ -25,6 +25,11 @@
 - Report items a preserved published section silently omits (GH \#586) ([pmc-2shb](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-2shb.toon))
 - Render imported Fixed entries from the closing change ([pmc-github-7ddbccc1c082-564](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-564.toon))
 
+### Dependencies
+
+- Bump the pm-github-workflows group with 2 updates ([#593](https://github.com/unbraind/pm-changelog/pull/593))
+- Bump unbraind/pm-ops/.github/workflows/daily-release.yml ([#594](https://github.com/unbraind/pm-changelog/pull/594))
+
 ## 2026.12.18 - 2026-12-18
 
 ### Fixed
