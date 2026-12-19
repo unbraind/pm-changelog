@@ -20,6 +20,7 @@
 
 ### Fixed
 
+- First restoration can duplicate an already published late closure under Unreleased ([pmc-first-restoration-535](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-first-restoration-535.toon))
 - List a merged pull request once when main has two commits for it (GH \#537) ([pmc-gscl](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-gscl.toon))
 - Accept inherited empty-release sections in the prepared changelog check ([pmc-prepared-include-empty](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-prepared-include-empty.toon))
 
