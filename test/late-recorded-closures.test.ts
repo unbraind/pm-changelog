@@ -13,7 +13,7 @@ import { childEnvironment } from "./support/child-environment.ts";
 import { decodeReport, runNodeFixture } from "./support/cli-fixture.ts";
 import { installBuiltExtension } from "./support/installed-extension.ts";
 import { initTrackerFixture } from "./support/tracker-fixture.ts";
-import type { ChangelogDocument, ChangelogReleaseWindow, PmItem } from "../src/types.ts";
+import type { ChangelogDocument, ChangelogReleaseWindow, PmItem, WriteChangelogOptions } from "../src/types.ts";
 
 const oldClose = "2021-12-01T10:00:00Z";
 const firstTag = "2021-12-02T10:00:00Z";
@@ -133,24 +133,40 @@ test("no-path verification follows the writer's selection for a destination draf
   const options = { items: [...items], output, gitCwd: cwd, releaseWindows: resolveReleaseTagWindows({ cwd }), includeEmpty: true };
 
   /** Classify and write from the same destination on each generation. */
-  const generate = async (selected: PmItem[]) => {
-    const request = { ...options, items: selected };
-    const lateRecordedClosures = await resolveLateRecordedClosures(request, pmRoot, output);
+  const generate = async (request: WriteChangelogOptions = options) => {
+    const lateRecordedClosures = await resolveLateRecordedClosures(request, pmRoot, request.output);
     return writeChangelog({ ...request, lateRecordedClosures });
   };
   await t.test("a closure in a replaced draft section survives the first and second writes", async () => {
     writeFileSync(output, draft);
-    const first = await generate(options.items);
+    const first = await generate();
     assert.equal(first.markdown.match(/\(late-draft\)/gu)?.length ?? 0, 1, first.markdown);
     assert.match(first.markdown.slice(0, first.markdown.indexOf(inherited)), /## Unreleased\n[\s\S]*\(late-draft\)/u);
     assert.ok(first.markdown.endsWith(inherited + releaseTwo + releaseOne), first.markdown);
     assert.equal(first.publishedSectionOverrides?.[0]?.redundant, false);
-    assert.equal((await generate(options.items)).markdown, first.markdown);
+    assert.equal((await generate()).markdown, first.markdown);
   });
   await t.test("a retained inherited section keeps its closure out of Unreleased", async () => {
     writeFileSync(output, title + inherited + releaseTwo + shorter);
-    const first = await generate(options.items.filter(item => item.id === "late-inherited"));
+    const first = await generate({ ...options, items: options.items.filter(item => item.id === "late-inherited") });
     assert.equal(first.markdown, title + inherited + releaseTwo + releaseOne);
+  });
+  await t.test("a scoped write keeps the closure only in its out-of-scope release", async context => {
+    const prior = readFileSync(history);
+    context.after(() => writeFileSync(history, prior));
+    context.mock.method(process, "cwd", () => cwd);
+    writeFileSync(history, draft);
+    const request = { ...options, output: undefined, sinceVersion: "2021.12.5" };
+    const first = await generate(request);
+    assert.equal(first.markdown, draft);
+    assert.equal((await generate(request)).markdown, first.markdown);
+  });
+  await t.test("a retained untagged release keeps its closure out of Unreleased", async () => {
+    const untagged = "## 2021.12.3 - 2021-12-03\n\n### Other\n\n- Draft-only closure (late-draft)\n\n";
+    writeFileSync(output, title + inherited + releaseTwo + untagged + shorter);
+    const first = await generate();
+    assert.equal(first.markdown, title + inherited + releaseTwo + untagged + releaseOne);
+    assert.equal((await generate()).markdown, first.markdown);
   });
   await t.test("an explicit history path keeps its existing local evidence rules", async () => {
     writeFileSync(output, draft);

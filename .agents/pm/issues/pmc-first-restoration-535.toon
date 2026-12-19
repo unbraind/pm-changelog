@@ -6,21 +6,26 @@ status: open
 priority: 2
 tags[1]: "gh:unbraind/pm-changelog#535"
 created_at: "2026-12-19T10:21:00.406Z"
-updated_at: "2026-12-19T11:34:01.428Z"
+updated_at: "2026-12-19T15:59:28.510Z"
 author: pi-glm
-comments[6]{created_at,author,text}:
+comments[9]{created_at,author,text}:
   "2026-12-19T10:21:16.645Z",pi-glm,"The first lookup reads working and committed files. This base also has a later verification pass that uses the restoration planner, so I will reproduce the report on this base and pin down where publication evidence is still missed before changing production code."
   "2026-12-19T10:24:29.704Z",pi-glm,Both CLI fixtures pass on the starting head because #561 added tagged verification. Both in-process fixtures reproduce two occurrences on their first write when the caller uses the default changelog path. The publication lookup exits before calling the restoration planner in that case. Keep the existing local-history pass and let tagged verification use the same default path as the writer.
   "2026-12-19T10:41:26.250Z",pi-glm,"Reverting src/generator.ts produces two published entry copies in both default-path cases (reviewed override and newest tagged copy). The no-tag byte control passes on revert. Restoring the fix passes the focused 7 tests with isolated Git configuration and all 209 targeted tests through pm test. In-process LCOV hit 6 of 6 changed DA rows, 9 of 9 changed BRDA rows, and both affected functions. Typecheck, lint, duplication (zero clone pairs), docstrings, build, and test compilation pass. All 136 tracked dist files match a clean build byte for byte."
   "2026-12-19T11:09:02.903Z",pi-glm,"Review round for PR #597. Reproduce the draft-only closure that is lost on replacement and verify the inherited-section control. In the no-path tagged pass, use the writer baseline for planning and count only selected publication evidence."
   "2026-12-19T11:33:19.246Z",pi-glm,The linked targeted run reached its 20-minute timeout after 208 passing tests and zero assertion failures. It was interrupted after the repeated-headings case near the end of released-rendering.test.ts. Run the six remaining cases using a name filter and retain both outputs.
   "2026-12-19T11:33:58.765Z",pi-glm,"All 214 targeted cases passed across the linked run and its six-case completion after the timeout. Reverting only this round loses the draft-only closure and skips verification of the additive draft baseline. The inherited and path-given controls pass on revert. With the fix, 12 tests passed under isolated Git configuration, and in-process LCOV hit 13 of 13 changed DA rows and 8 of 8 changed BRDA rows for this round. Typecheck, lint, duplication with zero clone pairs, docstrings, build, and test compilation passed. A clean build reproduced all 136 dist files."
-files[2]{path,scope}:
+  "2026-12-19T15:37:58.270Z",pi-glm,"Final review on the merged head. Verify the scoped and untagged retained-block cases, then make the no-path closure check use the writer selection for kept and replaced released blocks. Preserve the explicit-history path."
+  "2026-12-19T15:42:38.902Z",pi-glm,Both final-review fixtures reproduce duplicates on the merged head. The no-path check now runs planChangelogMerge with the writer baseline and scope. It reads kept release blocks from the assembled document and uses selected tag provenance for surviving references. Provisional candidate placement keeps newly rendered late notes from certifying themselves.
+  "2026-12-19T15:59:24.973Z",pi-glm,"Final review verified 226 targeted tests with zero skips, including dependency-pr-dedupe.test.ts. Reverting only this round causes the scoped and untagged retained-block tests to duplicate the closure under Unreleased. The prior replaced-draft and inherited controls pass on revert. The isolated Git configuration run passed 13 tests. In-process LCOV hit all 55 changed DA rows and 33 changed BRDA rows. Typecheck, lint, duplication with zero clone pairs, docstrings, build, and test compilation passed. A clean build matched all 136 dist files."
+files[3]{path,scope}:
   src/generator.ts,project
+  src/release-membership.ts,project
   test/late-recorded-closures.test.ts,project
-tests[2]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+tests[3]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   nice -n 10 node --test --test-concurrency=2 test/late-recorded-closures.test.ts test/released-rendering.test.ts,project,pi-glm,"2026-12-19T10:24:42.320Z",local_mutation,fix/first-restoration-late-closure-1219
   nice -n 10 node --test --test-concurrency=2 --test-name-pattern='#541 (refuses before SDK plans|refuses definitions in freshly generated|allows escaped text|sees definitions carried|previews and dry-run writes agree|checks a committed fallback)' test/released-rendering.test.ts,project,pi-glm,"2026-12-19T11:33:20.611Z",local_mutation,fix/first-restoration-late-closure-1219
+  nice -n 10 node --test --test-concurrency=2 test/late-recorded-closures.test.ts test/released-rendering.test.ts test/dependency-pr-dedupe.test.ts,project,pi-glm,"2026-12-19T15:42:43.451Z",local_mutation,fix/first-restoration-late-closure-1219
 docs[1]{path,scope}:
   docs/release-corrections.md,project
 body: ""
