@@ -3,7 +3,7 @@ export { PublishedSectionRelocationError } from "./published-relocations.js";
 export { ChangelogOmissionError } from "./omission-check.js";
 export { describeChangelogDrift, formatChangelogDrift } from "./check-diagnostics.js";
 export { assertReleaseTagHistory, MISSING_TAG_HISTORY_ERROR_CODE, MissingTagHistoryError, RELEASE_TAGS_STALE, StaleReleaseTagsError, resolveGenerationReleaseWindows, resolveReleaseContext, resolveReleaseTagWindowResolution, resolveReleaseTagWindows, } from "./release-context.js";
-export { resolveGitReleaseHistory, resolveGitReleaseMembership } from "./release-membership.js";
+export { readTrackerDocumentIds, resolveGitReleaseHistory, resolveGitReleaseMembership } from "./release-membership.js";
 export { checkItemLinks } from "./item-links.js";
 export { CHANGE_AUDIENCES, AudienceContractError, parseChangeAudience, buildAudienceContracts, readAudienceContracts, formatAudienceContracts } from "./audience-contracts.js";
 export { ConsumerUpgradeError, parseUpgradeActions, buildConsumerUpgrades, readConsumerUpgrades, formatConsumerUpgrades } from "./consumer-upgrades.js";

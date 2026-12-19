@@ -3,7 +3,7 @@ import { PublishedSectionRelocationError } from "./published-relocations.js";
 import { assertOmissionCheckApplicable, ChangelogOmissionError } from "./omission-check.js";
 import { stringifyUnicodeOutput, UnicodeOutputError } from "./output-unicode.js";
 import { appendFileSync, existsSync, readFileSync, realpathSync } from "node:fs";
-import { basename, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { stdin } from "node:process";
 import { fileURLToPath } from "node:url";
 import { resolvePmRoot, readSettings, resolveRuntimeStatusRegistry, parseBootstrapGlobalOptions } from "@unbrained/pm-cli/sdk";
@@ -22,9 +22,9 @@ import { checkItemLinks } from "./item-links.js";
 import { createUnifiedDiff, DEFAULT_MAX_DIFF_LINES } from "./diff.js";
 import { PENDING_ONLY_MESSAGE, PENDING_ONLY_REMEDY } from "./check-drift.js";
 import { describeCheckDrift } from "./check-diagnostics.js";
-import { RENDERING_VERSION, PREVIOUS_RENDERING_VERSION, assertRequestedRelease, requestedReleaseSuppressed, MissingRequestedReleaseError, MissingChangelogHistoryError, InvalidSectionOverrideError, publishedSectionReceipt, publishedSectionOmissionHints, resolveChangelogHistory, buildChangelogDocument, buildPmListArgs, createChangelog, createChangelogSummary, explainChangelogSelection, formatInferredSources, formatSummaryLine, lintChangelogEntries, parseChangelogEntryFrom, mergeChangelog, parsePmItemsJson, readPmItems, suggestSemver, writeChangelog, } from "./generator.js";
+import { RENDERING_VERSION, PREVIOUS_RENDERING_VERSION, assertRequestedRelease, requestedReleaseSuppressed, MissingRequestedReleaseError, MissingChangelogHistoryError, InvalidSectionOverrideError, publishedSectionReceipt, publishedSectionOmissionHints, resolveChangelogHistory, buildChangelogDocument, buildPmListArgs, createChangelog, createChangelogSummary, explainChangelogSelection, formatInferredSources, formatSummaryLine, gitLines, lintChangelogEntries, parseChangelogEntryFrom, mergeChangelog, parsePmItemsJson, readPmItems, suggestSemver, writeChangelog, } from "./generator.js";
 import { resolveGenerationReleaseWindows, resolveReleaseContext, resolveReleaseTagWindowResolution, StaleReleaseTagsError, } from "./release-context.js";
-import { resolveGitReleaseHistory, resolveLateRecordedClosures } from "./release-membership.js";
+import { resolveGitReleaseHistory, resolveGitReleaseMembership, resolveLateRecordedClosures, readTrackerDocumentIds } from "./release-membership.js";
 // Compatibility aliases for value-taking options. Kept intentionally small and
 // explicit so default behavior remains stable.
 const OPTION_ALIASES = {
@@ -210,6 +210,21 @@ function cliRegenerationOptions(options) {
         result[options.dependencyUpdates ? "dependency-updates" : "no-dependency-updates"] = true;
     return result;
 }
+/** Whether a directory sits inside a Git work tree, without throwing: absent
+ * repositories and bare checkouts report `false` instead of failing the run. */
+function isGitWorkTree(directory) {
+    return gitLines(directory, ["rev-parse", "--is-inside-work-tree"])[0] === "true";
+}
+/** Whether caller-supplied items may borrow a tracker's tag-tree release
+ * membership: the caller named an explicit tracker root with `--pm-root`
+ * that holds a settings document inside a Git work tree. Forwarded producer
+ * arguments do not trigger this gate, so every gated run also loads the
+ * named tracker's status registry, exactly as before. Absent, uninitialised
+ * and non-Git roots keep pure timestamp placement, so piping items never
+ * grows a Git dependency. */
+function callerItemMembershipRoot(trackerRoot, explicitPmRoot) {
+    return explicitPmRoot !== undefined && existsSync(join(trackerRoot, "settings.json")) && isGitWorkTree(trackerRoot);
+}
 /** Run one CLI invocation end to end: parse flags, resolve the release context
  * from git, load items, generate, then write or compare. */
 async function main(args = process.argv.slice(2)) {
@@ -243,7 +258,8 @@ async function main(args = process.argv.slice(2)) {
         applyReleaseContext(options);
     // Resolve the exact argv used by the item producer through the SDK's global parser.
     // All dependent reads must follow that target, including forwarded path aliases.
-    const trackerRoot = resolvePmRoot(options.pmCwd ? resolve(options.pmCwd) : process.cwd(), parseBootstrapGlobalOptions(buildPmListArgs(options)).path);
+    const explicitTrackerPath = parseBootstrapGlobalOptions(buildPmListArgs(options)).path;
+    const trackerRoot = resolvePmRoot(options.pmCwd ? resolve(options.pmCwd) : process.cwd(), explicitTrackerPath);
     const milestoneRoot = options.milestones ? trackerRoot : undefined;
     const items = milestoneRoot ? [...(await readTrackerReleaseSnapshot(milestoneRoot)).items] : await loadItems(options);
     const outputPath = resolve(options.output);
@@ -268,6 +284,12 @@ async function main(args = process.argv.slice(2)) {
     }
     if (options.allReleaseTags && !options.input && !options.stdin) {
         Object.assign(generationOptions, await resolveGitReleaseHistory(generationOptions, trackerRoot));
+    }
+    else if (options.allReleaseTags && callerItemMembershipRoot(trackerRoot, options.pmRoot)) {
+        // Caller-supplied items borrow the named tracker's tag-tree placement only.
+        // Records the caller invented stay on their timestamps, and the resolver
+        // never appends the historical reopened-item copies the tracker path keeps.
+        generationOptions.releaseMembership = await resolveGitReleaseMembership(generationOptions, trackerRoot, readTrackerDocumentIds(trackerRoot));
     }
     // A full-file preview uses the same visibility contract as writing that file.
     const fullFileHistory = unboundedHistory && (!options.stdout || filePreview);
