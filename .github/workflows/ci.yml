@@ -18,7 +18,9 @@ jobs:
     runs-on: ubuntu-latest
     # Measured quick execution: Node 22 4m51s, Node 26 8m18s at introduction; by 2026-12-13 Node 22 took 9-14 min
     # (1,624 tests) and its old 15-minute limit cancelled passing runs. One shared limit; hung jobs still release slots.
-    timeout-minutes: 25
+    # 2026-12-19: successful Node 26 jobs since 12-17 took 16.2-24.9 min (median 19.8), almost all of it the quick
+    # npm release gate; #597's first attempt was cancelled at 25 min and passed on rerun. 40 min leaves 60% headroom.
+    timeout-minutes: 40
     env:
       PM_TEST_DEPTH: quick
       PM_TEST_REQUIRE_BUN: "1"
