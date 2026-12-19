@@ -18,6 +18,7 @@
 
 ### Fixed
 
+- Report items a preserved published section silently omits (GH \#586) ([pmc-2shb](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-2shb.toon))
 - Render imported Fixed entries from the closing change ([pmc-github-7ddbccc1c082-564](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-564.toon))
 
 ## 2026.12.18 - 2026-12-18
