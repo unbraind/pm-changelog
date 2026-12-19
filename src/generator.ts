@@ -1420,10 +1420,11 @@ function recordOmissionCandidate(
 /** Report selected closed items missing from the final release bullets.
  * A reference from any selected record lists its id anywhere in the merged
  * document. An omitted id gets one warning with all distinct candidate reasons
- * sorted lexicographically and joined with "; ". When candidates include
- * duplicate ids, warning ids and ids within each receipt row are sorted
- * lexicographically. Otherwise they retain their visit order. Receipt rows
- * group exactly the warned ids by preserved release. */
+ * sorted lexicographically and joined with "; ". When a candidate id occurs
+ * more than once in the source records returned by filterItems, warning ids
+ * and ids within each receipt row are sorted lexicographically. Otherwise
+ * they retain their visit order. Receipt rows group exactly the warned ids
+ * by preserved release. */
 function changelogOmittedItems(markdown: string, sections: ChangelogSection[], options: GenerateChangelogOptions,
   releases: TaggedReleasePlan): { warnings: string[]; published: PublishedSectionOmittedItems[] } {
   // Every record of an id contributes its references and its reason.
@@ -1435,22 +1436,22 @@ function changelogOmittedItems(markdown: string, sections: ChangelogSection[], o
     const preserved = releases.published.has(key);
     for (const entry of section.items as DeliveryEntry[]) {
       for (const item of [entry, entry[linkedMirror]]) {
-        if (!item?.id || !isDoneStatus(item, options)) continue;
+        if (!item?.id) continue;
         // A bare single-version export can read the entire tracker.
         if (preserved && !windowed && !options.since && !options.until
           && normalizeReleaseKey(getStringField(item, "release") ?? "") !== key) continue;
-        const reason = preserved ? `release ${JSON.stringify(key)} keeps its published section` : undefined;
+        const reason = preserved && isDoneStatus(item, options) ? `release ${JSON.stringify(key)} keeps its published section` : undefined;
         recordOmissionCandidate(selectedRecords, item.id, item, reason);
-        if (preserved) receiptCandidates.set(key, (receiptCandidates.get(key) ?? new Set<string>()).add(item.id));
+        if (reason !== undefined) receiptCandidates.set(key, (receiptCandidates.get(key) ?? new Set<string>()).add(item.id));
       }
     }
   }
+  const sourceItems = filterItems(options);
   if (windowed && !options.limit && !options.sinceVersion) {
-    const items = filterItems(options);
     // Use source occurrences because a projected delivery may be a copy.
-    const assigned = new Set(buildSections(items, options).flatMap(section => section.items));
+    const assigned = new Set(buildSections(sourceItems, options).flatMap(section => section.items));
     const assignedIds = new Set([...assigned].map(item => item.id));
-    for (const item of items) {
+    for (const item of sourceItems) {
       if (!item.id || !isDoneStatus(item, options) || assigned.has(item)) continue;
       // An unassigned occurrence contributes to an existing candidate. It
       // starts a warning only when the id has no assignment in any window.
@@ -1466,10 +1467,18 @@ function changelogOmittedItems(markdown: string, sections: ChangelogSection[], o
   const emitted = new Set([...emittedItemReferences(markdown, blocks).values()].flatMap(references => [...references]));
   const warnings: string[] = [];
   const warned = new Set<string>();
-  const hasDuplicateRecords = candidateIds.some(id => selectedRecords.get(id)!.items.size > 1);
+  const seenSourceIds = new Set<PmItem["id"]>();
+  const duplicateSourceIds = new Set<PmItem["id"]>();
+  for (const { id } of sourceItems) {
+    if (seenSourceIds.has(id)) duplicateSourceIds.add(id);
+    seenSourceIds.add(id);
+  }
+  const hasDuplicateRecords = candidateIds.some(id => duplicateSourceIds.has(id));
   if (hasDuplicateRecords) candidateIds.sort();
   for (const id of candidateIds) {
     const { items, reasons } = selectedRecords.get(id)!;
+    // Paired delivery copies retain the same id references and can strip
+    // provenance tags. Rechecking a copy cannot add a new reference match.
     if ([...items].some(item => itemReferences(item).some(ref => emitted.has(ref)))) continue;
     warned.add(id);
     warnings.push(`closed_item_omitted: ${JSON.stringify(id)} appears in no section because ${[...reasons].sort().join("; ")}. Check its release assignment.`);

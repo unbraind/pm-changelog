@@ -7,13 +7,13 @@ status: open
 priority: 1
 tags[1]: "gh:unbraind/pm-changelog#588"
 created_at: "2026-12-19T05:02:17.584Z"
-updated_at: "2026-12-19T05:49:35.510Z"
+updated_at: "2026-12-19T06:15:54.329Z"
 author: pi-glm
 acceptance_criteria: The warning verdict for an id no longer depends on record order; The receipt and the warning still agree; The changelog entry states which strict checks change their verdict
 deferred_fields[2]{field,reason}:
   deadline,"fix task, no planning values"
   estimated_minutes,"fix task, no planning values"
-comments[5]:
+comments[9]:
   - created_at: "2026-12-19T05:24:43.694Z"
     author: codex-sol
     text: "Continuing the existing fix. Verify deterministic warning and receipt order with interleaved records, compare fixed and reverted behavior in process, and certify the generated package before opening the PR."
@@ -30,6 +30,18 @@ comments[5]:
     author: codex-sol
     text: "All 244 targeted tests passed with no skips across check diagnostics, published omissions, released rendering, and stdin release membership. The in-process LCOV report hit all 53 DA and 35 BRDA rows in the changed generator ranges. A fresh Git HOME run passed all 19 omission tests. The final interleaved fixture fails with the last-record implementation and passes after restoring the fix. Changelog check passed with the issue 588 release note."
     edited_at: "2026-12-19T05:49:35.501Z"
+  - created_at: "2026-12-19T06:00:31.065Z"
+    author: codex-sol
+    text: Review round 1 covers references from selected open records and warning order when a single source delivery is projected in overlapping windows. Reusing the existing tracker item and branch.
+  - created_at: "2026-12-19T06:02:43.916Z"
+    author: codex-sol
+    text: Each review regression failed with only its production hunk reverted and passed with both fixes present. The overlapping-window fixture also passed against main with its literal delivery-before-mirror warning and receipt order.
+  - created_at: "2026-12-19T06:07:59.051Z"
+    author: codex-sol
+    text: "Review coverage hit 20 of 20 DA rows and 15 of 15 BRDA rows for this round, and 63 of 63 DA rows and 42 of 42 BRDA rows across the full PR source diff. The linked test passed all 20 cases with Git system and global config disabled. Typecheck, lint, duplication with zero clone pairs, docstrings, test compilation, and the fresh build passed. All 136 tracked dist files matched the fresh build."
+  - created_at: "2026-12-19T06:15:51.384Z"
+    author: codex-sol
+    text: "All 245 targeted tests passed with no skips across published omissions, released rendering, check diagnostics, and stdin release membership."
 files[3]{path,scope}:
   scripts/project-changelog.ts,project
   src/generator.ts,project

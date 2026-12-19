@@ -406,19 +406,44 @@ test("duplicate records that disagree on the reason warn identically in both rec
   assert.equal(readFileSync(output, "utf8"), regenerated);
 });
 
-test("a reference emitted in a mutable section lists a duplicate from a preserved release", t => {
+test("selected open and closed records can list a duplicate from a preserved release", t => {
+  const { cwd, output } = publishedOmissionFixture(t, []);
+  const preserved = { ...inputItem("shared-item", "Shared fix", "2021-12-01T18:00:00Z"), tags: ["gh:example/project#1"] };
+  const mutableDate = "2021-12-06T18:00:00Z";
+  const closed = { ...inputItem("shared-item", "Shared fix", mutableDate), tags: ["gh:example/project#2"] };
+  const open = { id: "shared-item", title: "Shared fix", status: "open", type: "Task",
+    created_at: mutableDate, updated_at: mutableDate, tags: closed.tags };
+  const preservedOpen = { ...open, id: "open-item", tags: [], release: "2021.12.2" };
+  for (const [status, record] of [["closed", closed], ["open", open]] as const) {
+    for (const order of [[preserved, record], [record, preserved]]) {
+      writeFileSync(join(cwd, "items.json"), JSON.stringify([...order, preservedOpen]));
+      const options = { ...fixtureOptions(cwd, output), includeStatuses: ["closed", "open"], itemRefStyle: "github" as const };
+      const written = writeChangelog(options);
+      assert.match(written.markdown, /## Unreleased[^]*https:\/\/github\.com\/example\/project\/issues\/2/u);
+      assert.equal(written.warnings, undefined, status);
+      assert.equal(written.publishedSectionOmittedItems, undefined, status);
+      assert.equal(writeChangelog({ ...options, check: true, failOnOmitted: true }).changed, false, status);
+    }
+  }
+});
+
+test("overlapping published windows keep warning order for a unique linked pair", t => {
   const { cwd, output } = publishedOmissionFixture(t, []);
   writeFileSync(join(cwd, "items.json"), JSON.stringify([
-    inputItem("listed-item", "Listed entry", listedClose),
-    { ...inputItem("shared-item", "Shared fix", "2021-12-01T18:00:00Z"), tags: ["gh:example/project#1"] },
-    { ...inputItem("shared-item", "Shared fix", "2021-12-06T18:00:00Z"), tags: ["gh:example/project#2"] },
-    inputItem("pinned-item", "Pinned entry", "2021-12-01T19:00:00Z", "2021.12.4"),
+    { ...inputItem("z-delivery", "Shipped change", listedClose), tags: ["gh:example/project#1"] },
+    { ...inputItem("a-mirror", "Imported issue", listedClose), author: "pm-github",
+      github_url: "https://github.com/example/project/issues/1", dependencies: [{ id: "z-delivery", kind: "related" }] },
   ]));
-  const options = { ...fixtureOptions(cwd, output), check: true, itemRefStyle: "github" as const };
-  const result = writeChangelog(options);
-  assert.match(result.markdown, /https:\/\/github\.com\/example\/project\/issues\/2/u);
-  assert.equal(result.warnings, undefined);
-  assert.equal(result.publishedSectionOmittedItems, undefined);
+  const options = fixtureOptions(cwd, output);
+  const releaseWindows = options.releaseWindows.filter(window => window.releaseTag)
+    .map(window => ({ ...window, since: createdTime }));
+  const result = writeChangelog({ ...options, releaseWindows, check: true });
+  // The legacy visit order emits the delivery before its mirror in each window.
+  assert.deepEqual(result.warnings?.map(warning => warning.split('"')[1]), ["z-delivery", "a-mirror"]);
+  assert.deepEqual(result.publishedSectionOmittedItems, [
+    { version: "2021.12.4", ids: ["z-delivery", "a-mirror"] },
+    { version: "2021.12.2", ids: ["z-delivery", "a-mirror"] },
+  ]);
 });
 
 test("a duplicate can have both a published section and no matching window", t => {
