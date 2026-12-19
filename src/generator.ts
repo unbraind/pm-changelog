@@ -2592,6 +2592,13 @@ function localChangelog(path: string): string | undefined {
   return existsSync(path) ? readFileSync(path, "utf-8") : undefined;
 }
 
+/** Read the destination and resolve the staged or in-place baseline for a write. */
+function readChangelogBaseline(options: WriteChangelogOptions, output: string) {
+  const destination = localChangelog(output);
+  const source = stagedChangelogSource(options, output);
+  return { destination, source, ...splitChangelogBom(source ? localChangelog(source) : destination) };
+}
+
 /** Test whether normal regeneration can produce the expected check output. */
 export function regenerationClearsCheck(existing: string, expected: string, options: WriteChangelogOptions): boolean {
   const generated = renderTrackerChangelog(options);
@@ -2655,10 +2662,7 @@ export function writeChangelog(options: WriteChangelogOptions, renderingVersion:
   assertOmissionCheckApplicable(options, renderingVersion === RENDERING_VERSION);
   const output = resolve(options.output ?? "CHANGELOG.md");
   const generated = renderTrackerChangelog(options, undefined, renderingVersion);
-  const destination = localChangelog(output);
-  const source = stagedChangelogSource(options, output);
-  const baseline = source ? localChangelog(source) : destination;
-  const { bom, markdown: existing } = splitChangelogBom(baseline);
+  const { destination, source, bom, markdown: existing } = readChangelogBaseline(options, output);
   const checking = Boolean(options.check || options.checkPending);
   const currentFile = RENDERING_PROFILES[renderingVersion].metadataFirst && existing !== undefined;
   const merged = planChangelogMerge(existing, generated, options, renderingVersion, checking);
@@ -3501,7 +3505,7 @@ export function publishedChangelogItems(options: GenerateChangelogOptions,
   // when the caller supplied no local history file.
   if (!path && !verifyTagged) return { items, newestDate: undefined };
   const existing = path && localChangelog(path);
-  const output = destination && !stagedChangelogSource(options, destination)
+  const output = path && destination && !stagedChangelogSource(options, destination)
     ? resolve(options.gitCwd ?? process.cwd(), destination) : undefined;
   const releases = windows.filter(window => window.releaseTag && !window.pending);
   const tagHistory = releases.some(window => !window.trackerMilestone) || options.dependencySinceRef || options.dependencyUntilRef;
@@ -3524,8 +3528,11 @@ export function publishedChangelogItems(options: GenerateChangelogOptions,
     // Use the writer's selection, including corrected and restored sections.
     // Preview limits do not narrow the evidence that an item already shipped.
     const history = { ...options, releaseWindows: releases, limit: undefined, sinceVersion: undefined };
+    // With no history path, the draft informs selection but only the selected
+    // released copies establish publication.
+    const baseline = !path && destination ? readChangelogBaseline(options, resolve(destination)).markdown : existing;
     const plan = planTaggedReleases(releases.map(({ heading }) => ({ heading, items: [] })),
-      history, RENDERING_VERSION, false, undefined, undefined, existing);
+      history, RENDERING_VERSION, false, undefined, undefined, baseline);
     for (const block of plan.published.values()) {
       for (const evidence of block.publicationEvidence) {
         const { markdown } = evidence;
