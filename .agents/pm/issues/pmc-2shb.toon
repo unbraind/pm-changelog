@@ -7,17 +7,18 @@ status: open
 priority: 1
 tags[1]: "gh:unbraind/pm-changelog#586"
 created_at: "2026-12-18T22:04:08.377Z"
-updated_at: "2026-12-19T00:59:07.615Z"
+updated_at: "2026-12-19T01:26:06.578Z"
 author: pi-glm
 acceptance_criteria: "Receipt lists omitted item ids per published version; --explain prints one remedy hint per affected version; written CHANGELOG bytes and exit codes unchanged; no false positives for items listed in the published text or pinned via release:"
 deferred_fields[2]{field,reason}:
   deadline,"Report-only slice; no fixed deadline, estimate or assignee yet"
   estimated_minutes,"Report-only slice; no fixed deadline, estimate or assignee yet"
-comments[4]{created_at,author,text}:
+comments[5]{created_at,author,text}:
   "2026-12-18T23:23:34.441Z",claude-hub,"Orchestrator takeover 2026-12-18: the agent ended before committing (it had reverted src/generator.ts and restored it from the source map; src now equals the built map). Verified: the pm-github repro (item pm-github-dwla with its pin removed) emits the receipt and hint while the written bytes and exit code stay unchanged. Updated the #517 golden and the #563 projections for the additive key: the fixture bullets use bare labels, which mirrors the existing closed_item_omitted warning. Documented the receipt in docs/usage.md."
   "2026-12-18T23:50:41.899Z",pi-grok,"Review round: fix unresolved threads under the shared published_section_omitted_items rule, plus the duplication gate at 0%. Do not close this item."
   "2026-12-19T00:16:45.258Z",pi-grok,"Review round evidence: fixture commits use the shared fixture Git identity, so the omitted-items tests pass with an empty global identity and fail on the previous file. Omission groups travel with closed_item_omitted warnings through one diagnostic helper: changelog JSON without override rows, fail-on-omitted receipts, and hosted drift details. A compacted count drops the groups. Receipt rows are per release, so one item omitted from two preserved releases stays in both while the legacy warning stays one row. The hint now says to pin release to the version the next release will publish, once a pending window or tag matches it. Duplication gate reports 0 clone pairs. Do not close this item."
   "2026-12-19T00:59:07.605Z",claude-hub,"Round 2 (orchestrator, 2026-12-19): fixed the CI type error in the fixture helper; added in-process tests for the shared diagnostic helper and the single-version export path (changed-range c8 fully hit). Revert proofs for f4122c9: all 5 fixes fail their named tests when reverted (Cow 0/2, ChQ 0/2, Ckw 0/1, Cig 0/1, Cqg 0/1). New greptile findings fixed: (1) the structured advisory plans ordinary tag preservation only for --changelog-json and never refuses output (a merge refusal leaves it absent; summaries no longer plan without overrides); (2) one listed decision per id from all records' references feeds both warnings and receipt; (3) hosted drift details shed the hint, then the groups, before the warning list becomes a count (closedItemOmissionTiers). Revert proofs 0/1 each. Gates: typecheck, lint, duplication 0 pairs, docstring, changelog:check rc 0; identity-less run 9/9."
+  "2026-12-19T01:26:06.567Z",claude-hub,"Correction (1319f7c): greptile showed that merging references per id changed the legacy warning, so --fail-on-omitted could pass where it used to fail. The warning is again decided by the id's last visited record, unchanged from main. The grouped receipt lists exactly the warned ids for each preserved release, so the two agree by construction. Test: a duplicate id's receipt follows its legacy warning in both record orders. Revert proofs: union rule 0/1, first-record receipt 0/1. File: 14/14 pass; lint, duplication, docstring and changelog:check rc 0."
 files[6]{path,scope}:
   docs/usage.md,project
   src/extension.ts,project
