@@ -124,7 +124,8 @@ test("#517 omission checks keep the default bytes and report the same refusal on
     const result = standalone("--check", "--json");
     const expected = { output: f.output, mode: "replace", action: "unchanged", changed: false,
       itemCount: 2, warnings: [warning], excluded_non_change_count: 0, bytes: 91, check: true,
-      rendering_version: "2026.12.18", previous_rendering_version: "2026.12.13-2" };
+      rendering_version: "2026.12.18", previous_rendering_version: "2026.12.13-2",
+      published_section_omitted_items: [{ version: "2026.11.19", ids: ["released-late-pin"] }] };
     assert.deepEqual([result.status, result.stdout, result.stderr],
       [0, JSON.stringify(expected) + "\n", `Warning: ${warning}\n`]);
   });
@@ -136,7 +137,8 @@ test("#517 omission checks keep the default bytes and report the same refusal on
   const warnings = advisory.warnings!;
   assert.deepEqual(warnings.map(warning => warning.split('"')[1]).sort(), ["released-late-pin", "released-next-pin"]);
   assert.ok(warnings.every(warning => warning.includes('release "2026.11.19"')));
-  const expected = { code: "closed_item_omitted", exit_code: 1, message: warnings.join("\n"), warnings };
+  const expected = { code: "closed_item_omitted", exit_code: 1, message: warnings.join("\n"), warnings,
+    published_section_omitted_items: advisory.publishedSectionOmittedItems };
   installBuiltExtension(f.pmRoot);
 
   for (const [name, generate] of [
@@ -1244,8 +1246,12 @@ for (const split of [true, false]) {
     assert.equal(markdown.stdout, f.original.replace(f.body, archived));
 
     const actual = projections();
-    const { published_section_overrides: receipts, ...document } = actual.document;
+    const { published_section_overrides: receipts, published_section_omitted_items: omitted, ...document } = actual.document;
     assert.equal(receipts?.[0]?.markdown, archived);
+    // The hand-written published bullets use bare labels such as "(first-shipped)", which the item reference
+    // matcher cannot see, so the receipt mirrors the closed_item_omitted warnings the write path already prints.
+    assert.deepEqual(omitted, [{ version: "2026.11.18", ids: ["released-second-shipped"] },
+      { version: "2026.11.17", ids: ["released-first-shipped"] }]);
     const heading = own.slice(3);
     const previous = OLDEST_HEADING.slice(3);
     for (const rows of [tracker.summary.entries, tracker.document.releases]) {
@@ -1256,7 +1262,10 @@ for (const split of [true, false]) {
         row.heading = heading;
       }
     }
-    assert.deepEqual({ summary: actual.summary, document }, tracker);
+    // Ordinary tag preservation now reports the same advisory without override rows.
+    const { published_section_omitted_items: trackerOmitted, ...trackerDocument } = tracker.document;
+    assert.deepEqual(trackerOmitted, omitted);
+    assert.deepEqual({ summary: actual.summary, document }, { ...tracker, document: trackerDocument });
   });
 }
 
@@ -1583,6 +1592,7 @@ test("#476 review keeps selected overrides when JSON drift diagnostics compact",
   assert.equal(error.details.closed_item_omitted_count, 3);
   assert.deepEqual((error.details.warnings as string[]).map(w => w.split('"')[1]).sort(),
     ["released-first-shipped", "released-second-shipped", "released-third-shipped"]);
+  assert.ok(Array.isArray(error.details.published_section_omitted_items));
   assert.equal(error.details.regeneration_argv, undefined);
   const { commands } = await activateChangelog();
   /** Check that the source handler preserves the same bounded diagnostic. */
@@ -1592,6 +1602,7 @@ test("#476 review keeps selected overrides when JSON drift diagnostics compact",
     assert.ok(failure instanceof PmCliError);
     assert.equal(failure.context.details?.closed_item_omitted_count, count);
     assert.equal(Array.isArray(failure.context.details?.warnings), includesWarnings);
+    assert.equal(Array.isArray(failure.context.details?.published_section_omitted_items), includesWarnings);
     assert.deepEqual(failure.context.details?.published_section_overrides, error.details.published_section_overrides);
     return true;
   });
@@ -1604,6 +1615,8 @@ test("#476 review keeps selected overrides when JSON drift diagnostics compact",
   const compact = JSON.parse(bounded.stdout || bounded.stderr);
   assert.equal(compact.details.closed_item_omitted_count, 39);
   assert.equal(compact.details.warnings, undefined);
+  assert.equal(compact.details.published_section_omitted_items, undefined);
+  assert.equal(compact.details.hints, undefined);
   assert.deepEqual(compact.details.published_section_overrides, error.details.published_section_overrides);
   await assertSource(39, false);
   const strict = runNodeFixture([...argv, "--fail-on-omitted"], f.cwd, fixtureEnvironment());

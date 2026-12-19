@@ -1,5 +1,5 @@
 import { PublishedSectionRelocationError } from "./published-relocations.ts";
-import { assertOmissionCheckApplicable, ChangelogOmissionError } from "./omission-check.ts";
+import { assertOmissionCheckApplicable, ChangelogOmissionError, closedItemOmissionDiagnostic, closedItemOmissionTiers } from "./omission-check.ts";
 import { stringifyUnicodeOutput } from "./output-unicode.ts";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -34,7 +34,7 @@ import { countNonChangeClosures } from "./closure-policy.ts";
 import { PENDING_ONLY_MESSAGE, PENDING_ONLY_REMEDY, canonicalRegenerationOptions, regenerationCommand, regenerationOptionsCarryCredentials } from "./check-drift.ts";
 import type { RegenerationGuidance, RegenerationOptions } from "./check-drift.ts";
 import { describeCheckDrift } from "./check-diagnostics.ts";
-import { InvalidSectionOverrideError, publishedSectionReceipt, RENDERING_VERSION, PREVIOUS_RENDERING_VERSION, assertRequestedRelease, requestedReleaseSuppressed, MissingRequestedReleaseError, MissingChangelogHistoryError, resolveChangelogHistory, buildChangelogDocument, createChangelog, createChangelogExport, createChangelogSummary, explainChangelogSelection, formatSummaryLine, lintChangelogEntries, parseChangelogEntryFrom, mergeChangelog, resolveInstalledPmCommand, suggestSemver, writeChangelog } from "./generator.ts";
+import { InvalidSectionOverrideError, publishedSectionReceipt, publishedSectionOmissionHints, RENDERING_VERSION, PREVIOUS_RENDERING_VERSION, assertRequestedRelease, requestedReleaseSuppressed, MissingRequestedReleaseError, MissingChangelogHistoryError, resolveChangelogHistory, buildChangelogDocument, createChangelog, createChangelogExport, createChangelogSummary, explainChangelogSelection, formatSummaryLine, lintChangelogEntries, parseChangelogEntryFrom, mergeChangelog, resolveInstalledPmCommand, suggestSemver, writeChangelog } from "./generator.ts";
 import {
   MissingTagHistoryError,
   StaleReleaseTagsError,
@@ -43,7 +43,7 @@ import {
   resolveReleaseTagWindowResolution,
 } from "./release-context.ts";
 import { resolveGitReleaseHistory, resolveLateRecordedClosures } from "./release-membership.ts";
-import type { ChangelogEntryFrom, ChangelogGroupBy, ChangelogItemRefStyle, ChangelogSectionBy, GenerateChangelogOptions, PmItem, PublishedSectionOverride } from "./types.ts";
+import type { ChangelogEntryFrom, ChangelogGroupBy, ChangelogItemRefStyle, ChangelogSectionBy, GenerateChangelogOptions, PmItem, PublishedSectionOmittedItems, PublishedSectionOverride } from "./types.ts";
 
 /** Flags with the same spelling and help in generate and export. */
 const releaseContextFlags = [
@@ -239,6 +239,13 @@ function renderCommandResult(context: { result?: unknown } | undefined): string 
 function reportOmissions(result: { warnings?: readonly string[] }) {
   for (const warning of result.warnings ?? []) console.error(`Warning: ${warning}`);
   return result.warnings ? { warnings: result.warnings } : {};
+}
+
+/** Extend an `--explain-selection` report with one hint per published section
+ * that silently drops items, mirroring the CLI's `--explain` output. */
+function appendPublishedSectionHints(report: { hints: string[] } | undefined,
+  omitted: readonly PublishedSectionOmittedItems[] | undefined): void {
+  if (report) report.hints.push(...publishedSectionOmissionHints(omitted));
 }
 
 export default defineExtension({
@@ -552,6 +559,7 @@ export default defineExtension({
         if (changelogJson) {
           const document = withTagHistoryDiagnostics(() => buildChangelogDocument(generationOptions));
           publishedSectionReceipt(document.published_section_overrides);
+          appendPublishedSectionHints(selectionReport, document.published_section_omitted_items);
           return renderedCommandResult({
             document,
             format: "json",
@@ -582,9 +590,10 @@ export default defineExtension({
           const merged = preview ?? (mode === "prepend" && !generated.publishedSectionOverrides
             ? mergeChangelog(undefined, generated.markdown, { title: titleOption })
             : { markdown: generated.markdown, action: mode === "prepend" ? "created" : "replaced", changed: true });
+          appendPublishedSectionHints(selectionReport, generated.publishedSectionOmittedItems);
           return {
             ...reportOmissions(generated),
-            ...publishedSectionReceipt(generated.publishedSectionOverrides),
+            ...publishedSectionReceipt(generated.publishedSectionOverrides, generated.publishedSectionOmittedItems),
             changelog: merged.markdown,
             action: merged.action,
             changed: merged.changed,
@@ -637,8 +646,9 @@ export default defineExtension({
             reportOmissions(result);
           }
           const warnings = result.warnings;
-          const warningCount = warnings && { closed_item_omitted_count: warnings.length };
-          const fullDetails = structured ? { ...hostedDriftReceiptDetails(details, guidance), ...warningCount,
+          const omittedItems = result.publishedSectionOmittedItems;
+          const omissionCount = closedItemOmissionDiagnostic(warnings, omittedItems, "count");
+          const fullDetails = structured ? { ...hostedDriftReceiptDetails(details, guidance), ...omissionCount,
             ...(selection && { published_section_overrides: [...selection] }) } : undefined;
           const payload = { title, detail, required: guidance?.command, verification_errors: verificationErrors, details: fullDetails };
           const fits = hostedDriftPayloadFits(payload, json) && (!structured || !selection || hostedDriftPayloadFits(payload, true));
@@ -653,7 +663,7 @@ export default defineExtension({
           const compactRemedy = compactManual ? "\nRemedy: Manual repair required. Review a read-only check preview."
             : rerunOriginal ? "" : remedy;
           const compactTitle = "Changelog is out of date.";
-          const compactDetails = { ...warningCount, drift: details.drift,
+          const compactDetails = { ...omissionCount, drift: details.drift,
             rendering_version: details.rendering_version, previous_rendering_version: details.previous_rendering_version,
             ...(details.rendering_changed_in ? { rendering_changed_in: details.rendering_changed_in, compared_rendering_version: details.compared_rendering_version } : {}) };
           const receiptDetails = fits ? fullDetails : structured && selection
@@ -663,9 +673,11 @@ export default defineExtension({
           const message = fits ? detail : compactHostedDriftDetail(title, `${driftExplanation}${compactRemedy}`,
             { ...action, details: receiptDetails }, json);
           // A structured failure must remain a single parseable host diagnostic.
-          const withWarnings = structured && warnings && { ...receiptDetails, warnings: [...warnings] };
-          const finalDetails = withWarnings && hostedDriftPayloadFits({ ...action, title, detail: message, details: withWarnings }, true)
-            ? withWarnings : receiptDetails;
+          // Shed the hint, then the groups, before the warning list itself becomes a count.
+          const tiers = structured && warnings ? closedItemOmissionTiers(warnings, omittedItems,
+            selectionReport ? publishedSectionOmissionHints(omittedItems) : undefined) : [];
+          const finalDetails = tiers.map(listed => ({ ...receiptDetails, ...listed }))
+            .find(listed => hostedDriftPayloadFits({ ...action, title, detail: message, details: listed }, true)) ?? receiptDetails;
           // The default text diagnostic stays compact; the structured details
           // travel only with an encoding the host renders within its own budget.
           throw new PmCliError(message, EXIT_CODE.GENERIC_FAILURE, {
@@ -675,8 +687,9 @@ export default defineExtension({
         }
         const pendingMessage = (result.message ?? PENDING_ONLY_MESSAGE) + "\n" + PENDING_ONLY_REMEDY;
         if (result.classification) console.error(pendingMessage);
+        appendPublishedSectionHints(selectionReport, result.publishedSectionOmittedItems);
         return {
-          ...publishedSectionReceipt(result.publishedSectionOverrides),
+          ...publishedSectionReceipt(result.publishedSectionOverrides, result.publishedSectionOmittedItems),
           ...(result.classification ? { classification: result.classification, message: pendingMessage, remedy: PENDING_ONLY_REMEDY } : {}),
           ...reportOmissions(result),
           file: result.output,
@@ -803,7 +816,7 @@ export default defineExtension({
       Object.assign(generationOptions, { lateRecordedClosures });
       withRequestedReleaseDiagnostics(() => assertRequestedRelease(generationOptions, true), "export");
       const generated = withTagHistoryDiagnostics(() => createChangelogExport(generationOptions));
-      const receipt = { ...reportOmissions(generated), ...publishedSectionReceipt(generated.publishedSectionOverrides) };
+      const receipt = { ...reportOmissions(generated), ...publishedSectionReceipt(generated.publishedSectionOverrides, generated.publishedSectionOmittedItems) };
 
       if (format === "json") {
         const payload = {
