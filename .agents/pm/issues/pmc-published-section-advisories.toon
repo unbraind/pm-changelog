@@ -1,0 +1,17 @@
+id: pmc-published-section-advisories
+title: Review pm-changelog published-section advisories
+description: "During the 2026.12.19 release-check repair, changelog regeneration reported redundant published-section overrides and four closed items omitted from preserved sections. The affected items were pmc-sdk-host-alignment-1122 and pmc-ie8u for 2026.11.24, and pmc-2h3f and pmc-wh9g for 2026.11.18."
+type: Issue
+status: open
+priority: 3
+tags[3]: changelog,follow-up,release
+created_at: "2026-12-19T11:56:05.123Z"
+updated_at: "2026-12-19T11:56:05.123Z"
+author: codex-agent
+acceptance_criteria: "Verify the four release assignments and their publication evidence, and remove redundant overrides only after confirming equivalent published bytes."
+files[2]{path,scope,note}:
+  package.json,project,Published section overrides
+  CHANGELOG.md,project,Published section evidence
+docs[1]{path,scope,note}:
+  docs/release.md,project,Release changelog validation
+body: ""

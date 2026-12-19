@@ -20,9 +20,9 @@ import { builtinItemFolder, encodeItemPathSegment, resolveItemFolder } from "./i
 import { assertNoChangelogOmissions, assertNoUnreleasedOmissions, assertOmissionCheckApplicable } from "./omission-check.js";
 /** Rendering contract revision. Bump on every output-affecting change and retain
  * the preceding rules in this shared pipeline for exact check diagnostics. */
-export const RENDERING_VERSION = "2026.12.18";
-/** Previous output contract rendered imported fixes from the issue title by default. */
-export const PREVIOUS_RENDERING_VERSION = "2026.12.13-2";
+export const RENDERING_VERSION = "2026.12.19";
+/** Previous output contract rendered every commit of a merged pull request. */
+export const PREVIOUS_RENDERING_VERSION = "2026.12.18";
 /** Dependabot's squash-merged subjects: a conventional-commit type, a `deps` or
  * `deps-dev` scope, and the `bump` verb (`build(deps-dev): bump jscpd from …`,
  * `chore(deps): bump the codeql-action group with 2 updates`). The type, scope
@@ -37,21 +37,26 @@ const LEGACY_DEPENDABOT_SUBJECT = /^[\w-]+\((?:deps|deps-dev)\): bump /;
  * comparisons when advancing the current/previous Markdown rendering revisions.
  * `releasedSections` names where a released section's bytes come from first:
  * the inherited committed file, the section's own tag, or the newest release
- * tag. `inheritedReferences` indexes inherited link destinations. */
+ * tag. `inheritedReferences` indexes inherited link destinations.
+ * `dependencyDedupe` collapses the extra commits one merged pull request can
+ * leave on main into a single section entry; only 2026.12.19 and later render
+ * each merged pull request once, and every retained profile still renders
+ * the duplicates its published sections carry. */
 export const RENDERING_PROFILES = {
-    "2026.12.18": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "newest-tag", inheritedReferences: true, changedIn: "2026.12.18" },
-    "2026.12.13-2": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "newest-tag", inheritedReferences: true, changedIn: "2026.12.18" },
-    "2026.12.13-1": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "newest-tag", inheritedReferences: true, changedIn: "2026.12.13-2" },
-    "2026.12.12-1": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "own-tag", inheritedReferences: true, changedIn: "2026.12.13-1" },
-    "2026.12.11-1": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "own-tag", inheritedReferences: false, changedIn: "2026.12.12-1" },
-    "2026.12.4": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "inherited", inheritedReferences: false, changedIn: "2026.12.11-1" },
-    "2026.11.29-1": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "inherited", inheritedReferences: false, changedIn: "2026.12.4" },
-    "2026.11.29": { metadataFirst: false, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "inherited", inheritedReferences: false, changedIn: "2026.11.29-1" },
-    "2026.11.12": { metadataFirst: false, linkedDeliveries: false, dependencySubject: DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "inherited", inheritedReferences: false, changedIn: "2026.11.29" },
-    "2026.11.11": { metadataFirst: false, linkedDeliveries: false, dependencySubject: LEGACY_DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "inherited", inheritedReferences: false, changedIn: "2026.11.12" },
-    "2026.11.10": { metadataFirst: false, linkedDeliveries: false, dependencySubject: LEGACY_DEPENDABOT_SUBJECT, contractFormatting: true, modernMarkdown: false, completionOrder: true, emptyUnreleased: false, releasedSections: "inherited", inheritedReferences: false, changedIn: "2026.11.11" },
-    "2026.11.7": { metadataFirst: false, linkedDeliveries: false, dependencySubject: LEGACY_DEPENDABOT_SUBJECT, contractFormatting: false, modernMarkdown: false, completionOrder: true, emptyUnreleased: true, releasedSections: "inherited", inheritedReferences: false, changedIn: "2026.11.10" },
-    "2026.11.6": { metadataFirst: false, linkedDeliveries: false, dependencySubject: LEGACY_DEPENDABOT_SUBJECT, contractFormatting: false, modernMarkdown: false, completionOrder: false, emptyUnreleased: true, releasedSections: "inherited", inheritedReferences: false, changedIn: "2026.11.7" },
+    "2026.12.19": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, dependencyDedupe: true, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "newest-tag", inheritedReferences: true, changedIn: "2026.12.19" },
+    "2026.12.18": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, dependencyDedupe: false, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "newest-tag", inheritedReferences: true, changedIn: "2026.12.19" },
+    "2026.12.13-2": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, dependencyDedupe: false, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "newest-tag", inheritedReferences: true, changedIn: "2026.12.18" },
+    "2026.12.13-1": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, dependencyDedupe: false, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "newest-tag", inheritedReferences: true, changedIn: "2026.12.13-2" },
+    "2026.12.12-1": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, dependencyDedupe: false, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "own-tag", inheritedReferences: true, changedIn: "2026.12.13-1" },
+    "2026.12.11-1": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, dependencyDedupe: false, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "own-tag", inheritedReferences: false, changedIn: "2026.12.12-1" },
+    "2026.12.4": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, dependencyDedupe: false, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "inherited", inheritedReferences: false, changedIn: "2026.12.11-1" },
+    "2026.11.29-1": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, dependencyDedupe: false, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "inherited", inheritedReferences: false, changedIn: "2026.12.4" },
+    "2026.11.29": { metadataFirst: false, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, dependencyDedupe: false, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "inherited", inheritedReferences: false, changedIn: "2026.11.29-1" },
+    "2026.11.12": { metadataFirst: false, linkedDeliveries: false, dependencySubject: DEPENDABOT_SUBJECT, dependencyDedupe: false, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "inherited", inheritedReferences: false, changedIn: "2026.11.29" },
+    "2026.11.11": { metadataFirst: false, linkedDeliveries: false, dependencySubject: LEGACY_DEPENDABOT_SUBJECT, dependencyDedupe: false, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "inherited", inheritedReferences: false, changedIn: "2026.11.12" },
+    "2026.11.10": { metadataFirst: false, linkedDeliveries: false, dependencySubject: LEGACY_DEPENDABOT_SUBJECT, dependencyDedupe: false, contractFormatting: true, modernMarkdown: false, completionOrder: true, emptyUnreleased: false, releasedSections: "inherited", inheritedReferences: false, changedIn: "2026.11.11" },
+    "2026.11.7": { metadataFirst: false, linkedDeliveries: false, dependencySubject: LEGACY_DEPENDABOT_SUBJECT, dependencyDedupe: false, contractFormatting: false, modernMarkdown: false, completionOrder: true, emptyUnreleased: true, releasedSections: "inherited", inheritedReferences: false, changedIn: "2026.11.10" },
+    "2026.11.6": { metadataFirst: false, linkedDeliveries: false, dependencySubject: LEGACY_DEPENDABOT_SUBJECT, dependencyDedupe: false, contractFormatting: false, modernMarkdown: false, completionOrder: false, emptyUnreleased: true, releasedSections: "inherited", inheritedReferences: false, changedIn: "2026.11.7" },
 };
 /** Older profiles survive subsequent current/previous rendering-version bumps. */
 export const HISTORICAL_RENDERING_VERSIONS = Object.keys(RENDERING_PROFILES)
@@ -85,6 +90,9 @@ const CATEGORY_ORDER = [
  * is present the quantifier backtracks one digit at a time (O(n), not
  * exponential) before the overall match fails. */
 const PR_NUMBER = /\(#(\d+)\)$/;
+/** Field separator of the deduplicating dependency `git log --format`, from the
+ * C0 control range a real commit subject cannot carry. */
+const DEPENDENCY_FIELD = "\x1f";
 /** Extract `owner`/`repo` from a GitHub `--item-url-base` URL. Linear-time:
  * negated character classes `[^/]+` cannot backtrack across `/`, and the
  * prefix is a chain of literals. */
@@ -145,12 +153,23 @@ function gitSucceeds(gitCwd, args) {
  * bounds there is then no safe window and nothing is read. A window with no
  * start at all (the oldest release, or a changelog with no since bound) reads
  * all history up to its end, as the item changelog does for items. Git
- * failures read as no commits, so generation never breaks on a missing window. */
+ * failures read as no commits, so generation never breaks on a missing window.
+ *
+ * Under a `dependencyDedupe` profile, the extra commits one squash-merged pull
+ * request can leave on main (an empty merge commit alongside the commit that
+ * carries the change) collapse into a single entry: the read also carries each
+ * commit's tree and first-parent hashes, a commit is empty when its tree
+ * matches its first parent's, and {@link dedupeDependencyRecords} keeps one
+ * entry per PR number within this one section's read. The link repository is
+ * fixed by `--item-url-base`, so the section-level key is the PR number.
+ * Published preserved sections are never re-read this way, so their bytes stay
+ * verbatim, duplicates included. */
 function readDependencyCommits(gitCwd, range, renderingVersion) {
+    const dedupe = RENDERING_PROFILES[renderingVersion].dependencyDedupe;
     const untilRef = range.untilRef !== undefined && gitSucceeds(gitCwd, ["rev-parse", "--verify", "--quiet", `${range.untilRef}^{commit}`])
         ? range.untilRef
         : "HEAD";
-    const args = ["log", "--format=%s", "--no-merges"];
+    const args = ["log", `--format=${dedupe ? `%T${DEPENDENCY_FIELD}%P${DEPENDENCY_FIELD}%s` : "%s"}`, "--no-merges"];
     if (range.sinceRef !== undefined && gitSucceeds(gitCwd, ["merge-base", "--is-ancestor", range.sinceRef, untilRef])) {
         args.push(`${range.sinceRef}..${untilRef}`);
         if (range.cutoff !== undefined)
@@ -168,18 +187,94 @@ function readDependencyCommits(gitCwd, range, renderingVersion) {
         if (upper !== undefined)
             args.push(`--until=${upper}`);
     }
-    const result = spawnSync("git", args, { cwd: gitCwd, encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"] });
+    const result = spawnSync("git", args, { cwd: gitCwd, encoding: "utf-8", maxBuffer: DEFAULT_PM_JSON_MAX_BUFFER, stdio: ["ignore", "pipe", "ignore"] });
     if (result.status !== 0)
         return [];
     const commits = [];
+    const trees = [];
+    const parents = [];
     for (const line of result.stdout.split("\n")) {
         if (!line.trim())
             continue;
-        const parsed = parseDependencyCommitForRendering(line.trim(), renderingVersion);
-        if (parsed)
-            commits.push(parsed);
+        // The tree and parent fields precede the subject; joining back keeps a
+        // separator inside a crafted subject from shifting any field.
+        const fields = line.split(DEPENDENCY_FIELD);
+        const subject = dedupe ? fields.slice(2).join(DEPENDENCY_FIELD) : line.trim();
+        const parsed = parseDependencyCommitForRendering(subject, renderingVersion);
+        if (!parsed)
+            continue;
+        commits.push(parsed);
+        if (dedupe) {
+            trees.push(fields[0]);
+            parents.push(fields[1]);
+        }
     }
-    return commits;
+    if (!dedupe)
+        return commits;
+    return dedupeDependencyRecords(commits, trees, parents, gitCwd);
+}
+/** Resolve one commit's tree hash. An unreadable repository resolves nothing
+ * (or rev-parse echoes the unresolved spec instead of a tree hash), so the
+ * caller compares against a real tree and keeps the commit as carrying the
+ * change; the oldest duplicate then still wins deterministically. */
+function resolveTree(gitCwd, revision) {
+    return spawnSync("git", ["rev-parse", `${revision}^{tree}`], {
+        cwd: gitCwd, encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"],
+    }).stdout.trim();
+}
+/** Collapse dependency commits that reference the same pull request into one
+ * entry, within the single generated section this read serves.
+ *
+ * One merged pull request renders exactly one entry, whatever extra commits
+ * (empty or not) reference it. The winning entry is the unique commit that
+ * carries the change; when several or none carry it, the oldest in
+ * first-parent order wins — the last commit of this newest-first read. The
+ * winner therefore never depends on how the history is read, and the output
+ * is identical whether an empty duplicate precedes or follows the carrying
+ * commit. Commits without a PR number never collapse, subjects under
+ * different PR numbers never merge, and the same PR in two different sections
+ * stays in both, because each section deduplicates its own read.
+ *
+ * @param commits - The parsed dependency commits of one section's window, newest first.
+ * @param trees - Per commit: its own tree hash, as read by {@link readDependencyCommits}.
+ * @param parents - Per commit: its first parent's hash (empty for a root commit).
+ * @param gitCwd - Repository the commits were read from.
+ * @returns The deduplicated commits, in the read's newest-first order. */
+function dedupeDependencyRecords(commits, trees, parents, gitCwd) {
+    const groups = new Map();
+    for (const [index, commit] of commits.entries()) {
+        const prNumber = commit.prNumber;
+        if (prNumber === undefined)
+            continue;
+        const existing = groups.get(prNumber);
+        if (existing)
+            existing.push(index);
+        else
+            groups.set(prNumber, [index]);
+    }
+    const winners = new Set();
+    for (const indices of groups.values()) {
+        // A pull request read once wins itself; only actual duplicates need the
+        // carrying commit's emptiness, and only their own parents are resolved.
+        winners.add(indices.length === 1 ? indices[0] : dedupeWinner(gitCwd, indices, trees, parents));
+    }
+    return commits.flatMap((commit, index) => commit.prNumber === undefined || winners.has(index) ? [commit] : []);
+}
+/** Pick the one entry a duplicated pull request keeps: the unique commit that
+ * carries the change (its tree differs from its first parent's), else the
+ * oldest in first-parent order — the last index of this newest-first read.
+ * Each duplicate's parent is resolved in its own bounded `git rev-parse` call,
+ * so the lookup never reaches a command-line limit however many parents a
+ * window reads; a root commit has no parent and always carries its change.
+ *
+ * @param gitCwd - Repository the commits were read from.
+ * @param indices - Positions of the duplicates in the read, newest first.
+ * @param trees - Per commit: its own tree hash.
+ * @param parents - Per commit: its first parent's hash (empty for a root commit).
+ * @returns The index of the one commit the merged pull request keeps. */
+function dedupeWinner(gitCwd, indices, trees, parents) {
+    const carrying = indices.filter((index) => parents[index] === "" || resolveTree(gitCwd, parents[index]) !== trees[index]);
+    return carrying.length === 1 ? carrying[0] : indices[indices.length - 1];
 }
 /** Format dependency commits as markdown bullets for the `### Dependencies`
  * section. Descriptions are escaped like item titles, so link or emphasis
@@ -633,6 +728,14 @@ function categoryVersionForSection(heading, version = RENDERING_VERSION) {
         ? "2026.11.29"
         : version;
 }
+/** Profiles that render imported Fixed entries from the closing change's PR
+ * title: every contract at or after 2026.12.18, the release that introduced
+ * the replay. Retained older profiles keep the issue-title rendering their
+ * published sections carry, so a committed changelog still matches exactly
+ * the contract that wrote it. */
+function usesClosingChangeEntryTitles(version) {
+    return compareVersionStrings(version, "2026.12.18") >= 0;
+}
 /** A paired breaking delivery owns its requested Breaking Changes slot. All formats
  * use this partition so the same delivery cannot also produce a regular entry. */
 function sectionPresentation(section, sectionBy, options, renderingVersion = RENDERING_VERSION) {
@@ -640,7 +743,7 @@ function sectionPresentation(section, sectionBy, options, renderingVersion = REN
     const pairedBreaking = new Set(breaking?.filter((item) => item[linkedMirror]));
     const regular = pairedBreaking.size ? section.items.filter(item => !pairedBreaking.has(item)) : section.items;
     const groups = groupSectionItems(regular, sectionBy, options, categoryVersionForSection(section.heading, renderingVersion));
-    if (renderingVersion === RENDERING_VERSION && options.entryFrom === undefined) {
+    if (usesClosingChangeEntryTitles(renderingVersion) && options.entryFrom === undefined) {
         const fixed = groups.find(group => group.category === "Fixed");
         if (fixed) {
             const current = fixed.items.map(item => projectFixedEntryTitle(item, options));
@@ -1433,7 +1536,7 @@ function relocationMap(value) {
 }
 /** Keep publication overrides available when replaying the preceding title policy. */
 function usesPublicationOverrides(version) {
-    return version === RENDERING_VERSION || version === PREVIOUS_RENDERING_VERSION;
+    return compareVersionStrings(version, "2026.12.13-2") >= 0;
 }
 /** Only the target repository's manifest may declare published section sources. */
 function sectionOverrides(options, version) {
