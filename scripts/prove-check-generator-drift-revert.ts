@@ -22,8 +22,8 @@ const previousProfileFrom = `const initial = !RENDERING_PROFILES[renderingVersio
     : ${call}`;
 
 /** Both historical profiles must be reverted, each with its own exact target. */
-const olderProfile = "\"2026.11.7\": { metadataFirst: false, linkedDeliveries: false, dependencySubject: LEGACY_DEPENDABOT_SUBJECT, contractFormatting: false, modernMarkdown: false, completionOrder: true, emptyUnreleased: true, releasedSections: \"inherited\", inheritedReferences: false, changedIn: \"2026.11.10\" },";
-const oldestProfile = "\"2026.11.6\": { metadataFirst: false, linkedDeliveries: false, dependencySubject: LEGACY_DEPENDABOT_SUBJECT, contractFormatting: false, modernMarkdown: false, completionOrder: false, emptyUnreleased: true, releasedSections: \"inherited\", inheritedReferences: false, changedIn: \"2026.11.7\" },";
+const olderProfile = "\"2026.11.7\": { metadataFirst: false, linkedDeliveries: false, dependencySubject: LEGACY_DEPENDABOT_SUBJECT, dependencyDedupe: false, contractFormatting: false, modernMarkdown: false, completionOrder: true, emptyUnreleased: true, releasedSections: \"inherited\", inheritedReferences: false, changedIn: \"2026.11.10\" },";
+const oldestProfile = "\"2026.11.6\": { metadataFirst: false, linkedDeliveries: false, dependencySubject: LEGACY_DEPENDABOT_SUBJECT, dependencyDedupe: false, contractFormatting: false, modernMarkdown: false, completionOrder: false, emptyUnreleased: true, releasedSections: \"inherited\", inheritedReferences: false, changedIn: \"2026.11.7\" },";
 
 /** Prepare two explicit edits instead of replacing every instance of a flag. */
 function legacyProfileEdits(from: string, to: string) {
