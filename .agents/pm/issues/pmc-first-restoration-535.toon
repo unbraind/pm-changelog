@@ -2,12 +2,17 @@ id: pmc-first-restoration-535
 title: First restoration can duplicate an already published late closure under Unreleased
 description: Use the same published section evidence for late closure attribution and the first restoration.
 type: Issue
-status: open
+status: closed
 priority: 2
 tags[1]: "gh:unbraind/pm-changelog#535"
 created_at: "2026-12-19T10:21:00.406Z"
-updated_at: "2026-12-19T16:37:08.283Z"
+updated_at: "2026-12-19T17:47:02.560Z"
+closed_at: "2026-12-19T17:47:02.549Z"
+completed_at: "2026-12-19T17:37:18.000Z"
 author: pi-glm
+resolution: Implemented and merged in #597 (55c25ad).
+expected_result: The change described by this item is on main.
+actual_result: "Merged in #597 as 55c25ad; checks successful at head 5a016a0: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
 comments[12]{created_at,author,text}:
   "2026-12-19T10:21:16.645Z",pi-glm,"The first lookup reads working and committed files. This base also has a later verification pass that uses the restoration planner, so I will reproduce the report on this base and pin down where publication evidence is still missed before changing production code."
   "2026-12-19T10:24:29.704Z",pi-glm,Both CLI fixtures pass on the starting head because #561 added tagged verification. Both in-process fixtures reproduce two occurrences on their first write when the caller uses the default changelog path. The publication lookup exits before calling the restoration planner in that case. Keep the existing local-history pass and let tagged verification use the same default path as the writer.
@@ -31,4 +36,5 @@ tests[3]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   nice -n 10 node --test --test-concurrency=2 test/late-recorded-closures.test.ts test/released-rendering.test.ts test/dependency-pr-dedupe.test.ts,project,pi-glm,"2026-12-19T15:42:43.451Z",local_mutation,fix/first-restoration-late-closure-1219
 docs[1]{path,scope}:
   docs/release-corrections.md,project
+close_reason: "Delivered by #597 \"Give the late-closure check the published evidence the restoration uses\" (merged as 55c25ad). Checks successful at the PR head 5a016a0: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
 body: ""
