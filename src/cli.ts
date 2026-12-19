@@ -341,12 +341,14 @@ function isGitWorkTree(directory: string): boolean {
 }
 
 /** Whether caller-supplied items may borrow a tracker's tag-tree release
- * membership: the caller named an explicit tracker root (`--pm-root` or an
- * equivalent forwarded path) that holds a settings document inside a Git
- * work tree. Absent, uninitialised and non-Git roots keep pure timestamp
- * placement exactly as before, so piping items never grows a Git dependency. */
-function callerItemMembershipRoot(trackerRoot: string, explicitTrackerPath: string | undefined): boolean {
-  return explicitTrackerPath !== undefined && existsSync(join(trackerRoot, "settings.json")) && isGitWorkTree(trackerRoot);
+ * membership: the caller named an explicit tracker root with `--pm-root`
+ * that holds a settings document inside a Git work tree. Forwarded producer
+ * arguments do not trigger this gate, so every gated run also loads the
+ * named tracker's status registry, exactly as before. Absent, uninitialised
+ * and non-Git roots keep pure timestamp placement, so piping items never
+ * grows a Git dependency. */
+function callerItemMembershipRoot(trackerRoot: string, explicitPmRoot: string | undefined): boolean {
+  return explicitPmRoot !== undefined && existsSync(join(trackerRoot, "settings.json")) && isGitWorkTree(trackerRoot);
 }
 
 /** Run one CLI invocation end to end: parse flags, resolve the release context
@@ -404,7 +406,7 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
     Object.assign(generationOptions, await resolveGitReleaseHistory(
       generationOptions, trackerRoot,
     ));
-  } else if (options.allReleaseTags && callerItemMembershipRoot(trackerRoot, explicitTrackerPath)) {
+  } else if (options.allReleaseTags && callerItemMembershipRoot(trackerRoot, options.pmRoot)) {
     // Caller-supplied items borrow the named tracker's tag-tree placement only.
     // Records the caller invented stay on their timestamps, and the resolver
     // never appends the historical reopened-item copies the tracker path keeps.

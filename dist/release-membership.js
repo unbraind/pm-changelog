@@ -197,7 +197,7 @@ async function resolveGitReleaseEvidence(options, pmRoot, preserveHistory, candi
     const seen = new Set(options.items.map((item) => `${item.id}\0${Date.parse(item.completed_at ?? item.closed_at ?? "")}`));
     const parsedBySchema = new Map();
     const currentItems = new Map(options.items.filter((item) => item.id
-        && !item.release?.trim() && !String(item.metadata?.release ?? "").trim()).map((item) => [item.id, item]));
+        && getStringField(item, "release") === undefined).map((item) => [item.id, item]));
     const result = { items: [...options.items], releaseMembership: assignments };
     const windows = options.releaseWindows;
     if (!windows?.length || !existsSync(resolve(pmRoot, "settings.json")))
@@ -220,8 +220,10 @@ async function resolveGitReleaseEvidence(options, pmRoot, preserveHistory, candi
         // A candidate filter keeps caller-supplied records that the tracker does
         // not document on their timestamp placement: only ids with a current
         // tracker document can borrow the tag tree's placement evidence.
+        // Release pins read through the generator's own projection so a non-text
+        // value in caller JSON is simply absent, never a crash or a phantom pin.
         const candidates = [...pending, ...original.filter((item) => item.id && (!candidateIds || candidateIds.has(item.id))
-                && !item.release?.trim() && !String(item.metadata?.release ?? "").trim())];
+                && getStringField(item, "release") === undefined)];
         if (candidates.length === 0 && (!preserveHistory || currentItems.size === 0))
             continue;
         if (!window.releaseTag || !window.until) {

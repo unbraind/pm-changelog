@@ -212,6 +212,27 @@ test("without --pm-root, a non-Git root, and a root without settings, piped item
     + listedSection);
 });
 
+test("non-text release values in caller JSON are absent pins, never crashes", async t => {
+  const { output, cli } = createMembershipFixture(t);
+  // A non-string release field would crash the resolver's pin check; the
+  // generator's own projection treats it as absent, so the piped corpus must
+  // keep exactly that reading: no pin, membership as usual.
+  const nonText = [{ ...callerItem("late-item", "Late closure entry", lateClose), release: false }, ...baseCorpus().slice(1)];
+  assert.equal(written(cli(nonText, "--pm-root", ".agents/pm"), output), regenerated);
+  const numericMetadata = [{ ...callerItem("late-item", "Late closure entry", lateClose), metadata: { release: 0 } }, ...baseCorpus().slice(1)];
+  assert.equal(written(cli(numericMetadata, "--pm-root", ".agents/pm"), output), regenerated);
+});
+
+test("a forwarded producer path does not trigger membership without the registry", async t => {
+  const { root, output, cli } = createMembershipFixture(t);
+  // --pm-arg --path names a tracker for the item producer, but without --pm-root
+  // the run loads no status registry, so the gate stays closed and the piped
+  // corpus keeps pure timestamp placement.
+  const forwarded = cli(baseCorpus(), "--pm-arg", "--path=.agents/pm");
+  assert.equal(written(forwarded, output), timestamped);
+  assert.match(forwarded.stderr, /closed_item_omitted: "late-item" appears in no section because release "2021\.12\.2" keeps its published section/u);
+});
+
 test("the CLI option surface applies the same gate in process", async t => {
   const { root, pmRoot, output } = createMembershipFixture(t);
   const inputFile = join(root, "items.json");
