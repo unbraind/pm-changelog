@@ -95,7 +95,10 @@ export async function resolveLateRecordedClosures(
     if (reopened) reopenedItems.add(item);
   }
   if (recorded.size && options.gitCwd && windows.some(window => window.releaseTag && !window.pending && !window.trackerMilestone)) {
-    const verified = publishedChangelogItems(options, windows, true, reopenedItems, { destination }).items;
+    // Keep candidate closures in their provisional placement while the writer
+    // plans the release blocks that can establish publication.
+    const publication = options.changelogPath ? options : { ...options, lateRecordedClosures: recorded };
+    const verified = publishedChangelogItems(publication, windows, true, reopenedItems, { destination }).items;
     for (const [item, timestamp] of recorded) {
       const cutoff = verified.get(item);
       if (cutoff !== undefined && (!reopenedItems.has(item) || Date.parse(timestamp) <= cutoff)) recorded.delete(item);

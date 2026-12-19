@@ -1428,7 +1428,7 @@ function planChangelogMerge(
   overrides = sectionOverrides(options, renderingVersion),
   releases = preservesPublishedBlocks(options, renderingVersion)
     ? planTaggedReleases(generated.sections, options, renderingVersion, checking, overrides, generated.markdown, existing) : undefined,
-): MergeChangelogResult & { warnings?: readonly string[] } {
+): RetainedChangelogMerge & { warnings?: readonly string[]; published?: TaggedReleasePlan["published"] } {
   if (releases && overrides.size) {
     const unscoped = unscopedPublicationOptions(options);
     if (unscoped) {
@@ -1438,7 +1438,7 @@ function planChangelogMerge(
     }
   }
   const mode = options.mode ?? "replace";
-  let result: MergeChangelogResult;
+  let result: RetainedChangelogMerge;
   if (releases && (existing !== undefined || releases.published.size)) {
     const namedDraft = options.pendingRelease && options.version?.trim() && !isInReleaseWindowMode(options);
     const heading = namedDraft ? buildVersionHeading(options.version, options.date) : preparedReleaseHeading(options.releaseWindows);
@@ -1477,9 +1477,9 @@ function planChangelogMerge(
   if (usesPublicationOverrides(renderingVersion) && releases?.headings.size) {
     const omissions = changelogOmittedItems(result.markdown, generated.sections, options, releases);
     if (omissions.published.length) result = { ...result, publishedSectionOmittedItems: omissions.published };
-    if (omissions.warnings.length) return { ...result, warnings: omissions.warnings };
+    if (omissions.warnings.length) return { ...result, warnings: omissions.warnings, published: releases.published };
   }
-  return result;
+  return { ...result, published: releases?.published };
 }
 
 /** Identify override blocks that were included in this merge. */
@@ -2696,6 +2696,13 @@ function localChangelog(path: string): string | undefined {
   return existsSync(path) ? readFileSync(path, "utf-8") : undefined;
 }
 
+/** Read the destination and resolve the staged or in-place baseline for a write. */
+function readChangelogBaseline(options: WriteChangelogOptions, output: string) {
+  const destination = localChangelog(output);
+  const source = stagedChangelogSource(options, output);
+  return { destination, source, ...splitChangelogBom(source ? localChangelog(source) : destination) };
+}
+
 /** Test whether normal regeneration can produce the expected check output. */
 export function regenerationClearsCheck(existing: string, expected: string, options: WriteChangelogOptions): boolean {
   const generated = renderTrackerChangelog(options);
@@ -2759,10 +2766,7 @@ export function writeChangelog(options: WriteChangelogOptions, renderingVersion:
   assertOmissionCheckApplicable(options, renderingVersion === RENDERING_VERSION);
   const output = resolve(options.output ?? "CHANGELOG.md");
   const generated = renderTrackerChangelog(options, undefined, renderingVersion);
-  const destination = localChangelog(output);
-  const source = stagedChangelogSource(options, output);
-  const baseline = source ? localChangelog(source) : destination;
-  const { bom, markdown: existing } = splitChangelogBom(baseline);
+  const { destination, source, bom, markdown: existing } = readChangelogBaseline(options, output);
   const checking = Boolean(options.check || options.checkPending);
   const currentFile = RENDERING_PROFILES[renderingVersion].metadataFirst && existing !== undefined;
   const merged = planChangelogMerge(existing, generated, options, renderingVersion, checking);
@@ -3591,9 +3595,47 @@ function changelogBlocks(markdown: string, version: RenderingVersion, preamblePr
   });
 }
 
+type PublicationSection = ChangelogBlock & {
+  evidence?: PublicationEvidence;
+  references?: ReadonlySet<string>;
+  unmatched?: Set<string>;
+};
+
+type PublicationDocument = { markdown: string; sections: PublicationSection[] };
+
+type RetainedChangelogMerge = MergeChangelogResult & { retainedBlocks?: ReadonlySet<string> };
+
+/** Match tagged provenance only to references that survive in the writer's output. */
+function writerPublicationDocuments(options: WriteChangelogOptions, destination: string | undefined,
+  releaseBlocks: (markdown: string) => PublicationSection[]): PublicationDocument[] {
+  const { markdown: baseline } = readChangelogBaseline(options, resolve(destination ?? options.output ?? "CHANGELOG.md"));
+  const generated = renderTrackerChangelog(options);
+  const checking = Boolean(options.check || options.checkPending);
+  const { markdown, published, retainedBlocks } = planChangelogMerge(baseline, generated, options, RENDERING_VERSION, checking);
+  const sections = releaseBlocks(markdown);
+  const emitted = emittedItemReferences(markdown, sections);
+  const documents: PublicationDocument[] = [];
+  for (const section of sections) {
+    const selected = published?.get(section.key!);
+    const references = emitted.get(section.index);
+    if (!selected || !references) continue;
+    const unmatched = new Set(references);
+    section.references = unmatched;
+    for (const evidence of selected.publicationEvidence) {
+      documents.push({ markdown: evidence.markdown,
+        sections: [{ ...selected, evidence, index: 0, end: evidence.markdown.length, references, unmatched }] });
+    }
+  }
+  // Only baseline blocks kept by the writer supply evidence apart from the
+  // selected publication. Allow the merge to add separator lines.
+  documents.push({ markdown, sections: sections.filter(section =>
+    retainedBlocks?.has(trimMarkdownBlankLinesAtEnd(section.markdown))) });
+  return documents;
+}
+
 /** Find the latest released occurrence of each item mentioned in release
  * bullets. Tag or milestone cutoffs take precedence over a display date. */
-export function publishedChangelogItems(options: GenerateChangelogOptions,
+export function publishedChangelogItems(options: WriteChangelogOptions,
   windows: readonly ChangelogReleaseWindow[] = options.releaseWindows ?? [],
   verifyTagged = false,
   reopenedItems: ReadonlySet<PmItem> = new Set(),
@@ -3601,13 +3643,15 @@ export function publishedChangelogItems(options: GenerateChangelogOptions,
 ): { items: ReadonlyMap<PmItem, number>; newestDate: string | undefined } {
   const items = new Map<PmItem, number>();
   const path = options.changelogPath && resolve(options.gitCwd ?? process.cwd(), options.changelogPath);
-  if (!path) return { items, newestDate: undefined };
-  const existing = localChangelog(path);
-  const output = destination && !stagedChangelogSource(options, destination)
+  // The restoration planner can use the tag's default CHANGELOG.md even
+  // when the caller supplied no local history file.
+  if (!path && !verifyTagged) return { items, newestDate: undefined };
+  const existing = path && localChangelog(path);
+  const output = path && destination && !stagedChangelogSource(options, destination)
     ? resolve(options.gitCwd ?? process.cwd(), destination) : undefined;
   const releases = windows.filter(window => window.releaseTag && !window.pending);
   const tagHistory = releases.some(window => !window.trackerMilestone) || options.dependencySinceRef || options.dependencyUntilRef;
-  const committed = options.gitCwd && tagHistory ? readCommittedChangelog(options.gitCwd, "HEAD", path) : undefined;
+  const committed = path && options.gitCwd && tagHistory ? readCommittedChangelog(options.gitCwd, "HEAD", path) : undefined;
   const sources = new Set([existing, committed, output && output !== path ? localChangelog(output) : undefined]
     .filter(markdown => markdown !== undefined));
   const pending = preparedReleaseHeading(options.releaseWindows)
@@ -3616,13 +3660,13 @@ export function publishedChangelogItems(options: GenerateChangelogOptions,
   const cutoffs = new Map(releases.map(window => [normalizeReleaseHeadingKey(window.heading), Date.parse(window.until ?? "")]));
   const tagTimes = new Map(releases.map(window => [normalizeReleaseKey(shortTag(window.releaseTag!)), Date.parse(window.until ?? "")]));
   const keys = new Set(cutoffs.keys());
-  const documents: { markdown: string; sections: (ChangelogBlock & { evidence?: PublicationEvidence })[] }[] = [...sources].map(markdown => ({
-    markdown,
-    sections: changelogBlocks(markdown, RENDERING_VERSION, configuredTitleEnd(markdown, options.title, RENDERING_VERSION), keys)
+  /** Use the same released-heading policy for local history and merged output. */
+  const releaseBlocks = (markdown: string): PublicationSection[] =>
+    changelogBlocks(markdown, RENDERING_VERSION, configuredTitleEnd(markdown, options.title, RENDERING_VERSION), keys)
       .filter(block => block.key && block.key !== pendingKey
-        && (keys.has(block.key) || /^\d+(?:\.\d+)+(?:[-+][\w.+-]+)?$/u.test(block.key))),
-  }));
-  if (verifyTagged) {
+        && (keys.has(block.key) || /^\d+(?:\.\d+)+(?:[-+][\w.+-]+)?$/u.test(block.key)));
+  const documents: PublicationDocument[] = [...sources].map(markdown => ({ markdown, sections: releaseBlocks(markdown) }));
+  if (verifyTagged && path) {
     // Use the writer's selection, including corrected and restored sections.
     // Preview limits do not narrow the evidence that an item already shipped.
     const history = { ...options, releaseWindows: releases, limit: undefined, sinceVersion: undefined };
@@ -3634,9 +3678,15 @@ export function publishedChangelogItems(options: GenerateChangelogOptions,
         documents.push({ markdown, sections: [{ ...block, evidence, index: 0, end: markdown.length }] });
       }
     }
-  }
+  } else if (verifyTagged) documents.push(...writerPublicationDocuments(options, destination, releaseBlocks));
   const dates: string[] = [];
   const references = new Map<string, number>();
+  const undatedReferences = new Set<string>();
+  /** Keep unknown publication times available for first closes only in the writer-based lookup. */
+  const recordReference = (reference: string, cutoff: number): void => {
+    if (!path && !Number.isFinite(cutoff)) undatedReferences.add(reference);
+    else references.set(reference, Math.max(references.get(reference) ?? -Infinity, cutoff));
+  };
   const reopenedRefs = new Set([...reopenedItems].flatMap(itemReferences));
   const occurrences = reopenedRefs.size ? publishedBulletOrigins(options, path, releases, keys) : undefined;
   for (const { markdown, sections } of documents) {
@@ -3653,31 +3703,30 @@ export function publishedChangelogItems(options: GenerateChangelogOptions,
       // published entry is still evidence, but cannot prove a later occurrence.
       const committedAt = bound !== undefined && Number.isFinite(bound) ? bound
         : Number.isFinite(endOfDay) ? endOfDay : Infinity;
-      const refs = emitted.get(block.index) ?? [];
+      const refs = [...emitted.get(block.index) ?? []].filter(ref => !block.references || block.references.has(ref));
       for (const reference of refs) {
+        block.unmatched?.delete(reference);
         if (occurrences && block.evidence?.tag && reopenedRefs.has(reference)) continue;
-        references.set(reference, Math.max(references.get(reference) ?? -Infinity, committedAt));
+        recordReference(reference, committedAt);
       }
-      if (!occurrences || !block.evidence?.tag || ![...refs].some(ref => reopenedRefs.has(ref))) continue;
+      if (!occurrences || !block.evidence?.tag || !refs.some(ref => reopenedRefs.has(ref))) continue;
       const copies = new Map<string, number>();
       for (const entry of readRelocationEntries(markdown)) {
-        const matching = [...entryRefs.get(entry.offset)!].filter(ref => reopenedRefs.has(ref));
+        const matching = [...entryRefs.get(entry.offset)!].filter(ref => reopenedRefs.has(ref) && refs.includes(ref));
         if (!matching.length) continue;
         const fingerprint = relocationFingerprint(entry);
         const occurrence = (copies.get(fingerprint) ?? 0) + 1;
         copies.set(fingerprint, occurrence);
         const origin = occurrences(block.evidence.sourceKey, block.evidence.tag, fingerprint, occurrence, committedAt);
-        for (const ref of matching) references.set(ref, Math.max(references.get(ref) ?? -Infinity, origin));
+        for (const ref of matching) recordReference(ref, origin);
       }
     }
   }
   for (const item of options.items) {
     if (!item.id) continue;
-    const source = parseGithubProvenance(item.tags);
-    const githubRef = source && `https://github.com/${source.owner}/${source.repo}/issues/${source.number}`;
-    const latest = Math.max(references.get(`label:${item.id}`) ?? -Infinity,
-      references.get(`toon:${encodeItemPathSegment(item.id)}`) ?? -Infinity,
-      references.get(githubRef ?? "") ?? -Infinity);
+    const refs = itemReferences(item);
+    const latest = !reopenedItems.has(item) && refs.some(ref => undatedReferences.has(ref))
+      ? Infinity : Math.max(...refs.map(ref => references.get(ref) ?? -Infinity));
     if (latest > -Infinity) items.set(item, latest);
   }
   return { items, newestDate: dates.sort().at(-1) };
@@ -3687,7 +3736,7 @@ export function publishedChangelogItems(options: GenerateChangelogOptions,
  * Reusing the same bullet and effective definitions in a later tag leaves
  * its publication clock unchanged. An additional occurrence of the same
  * bullet still uses the clock of the tag that first included that copy. */
-function publishedBulletOrigins(options: GenerateChangelogOptions, path: string, releases: readonly ChangelogReleaseWindow[],
+function publishedBulletOrigins(options: GenerateChangelogOptions, path: string | undefined, releases: readonly ChangelogReleaseWindow[],
   keys: ReadonlySet<string>,
 ): (key: string, tag: string, fingerprint: string, occurrence: number, cutoff: number) => number {
   const cwd = options.gitCwd!;
@@ -3792,7 +3841,7 @@ function updateChangelogBlocks(
   orderedWindows: readonly ChangelogReleaseWindow[] | undefined,
   releases: TaggedReleasePlan,
   checkUnpublishedPrepend: boolean,
-): MergeChangelogResult {
+): RetainedChangelogMerge {
   const { published: publishedBlocks, headings, omittedKeys } = releases;
   const overridden = appliedOverrideKeys(releases);
   const ending = existing.match(/\r\n|[\n\r]/u)?.[0] ?? "\n";
@@ -3870,6 +3919,7 @@ function updateChangelogBlocks(
   }
 
   const parts = [preamble];
+  const retainedBlocks = new Set<string>();
   const planned = new Map<number, { heading: string; offset: number }>();
   let action: MergeChangelogResult["action"] = mode === "prepend" && !omittedPending
     && retained.length === previous.length ? "inserted" : "replaced";
@@ -3907,6 +3957,7 @@ function updateChangelogBlocks(
     const tagged = section.key !== undefined && headings.has(section.key);
     if (!expected || !(tagged || checkUnpublishedPrepend)) {
       if (section.key !== undefined) planned.set(parts.length, { heading: section.heading, offset: 0 });
+      retainedBlocks.add(trimMarkdownBlankLinesAtEnd(section.markdown));
       parts.push(section.markdown);
       continue;
     }
@@ -3932,6 +3983,7 @@ function updateChangelogBlocks(
       // An explicit restoration also owns the original line endings and
       // trailing bytes, even if a normalized check would accept this edit.
       if (!overridden.has(section.key!) || section.markdown === taggedBytes) {
+        retainedBlocks.add(trimMarkdownBlankLinesAtEnd(section.markdown));
         parts.push(section.markdown);
         continue;
       }
@@ -3978,7 +4030,7 @@ function updateChangelogBlocks(
     }
   }
   const changed = markdown !== existing || referenceDrift.length > 0;
-  return { markdown, changed, action: changed ? action : "unchanged",
+  return { markdown, retainedBlocks, changed, action: changed ? action : "unchanged",
     ...(referenceDrift.length && { referenceDrift }) };
 }
 
