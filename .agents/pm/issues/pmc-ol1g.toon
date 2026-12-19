@@ -1,0 +1,82 @@
+id: pmc-ol1g
+title: Apply tag-tree release membership to tracker items supplied on stdin or input (GH #586 slice 2)
+description: "An item closed in the tracker before a release tag whose closure commit reached main only after that tag vanishes from CHANGELOG.md when consumers run the CLI with --stdin/--input (pm-github shape), because release-membership resolution only runs for the tracker path. Gate: when --all-release-tags combines with --stdin/--input and an explicit --pm-root containing settings.json inside a Git work tree, run resolveGitReleaseMembership (placement only, no historical reopened-item copies). Caller-supplied items whose id has no tracker document keep timestamp placement. Explicit release pins stay authoritative."
+type: Issue
+status: in_progress
+priority: 1
+tags[1]: "gh:unbraind/pm-changelog#586"
+created_at: "2026-12-19T02:30:51.721Z"
+updated_at: "2026-12-19T03:15:05.195Z"
+assignee: pi-glm
+claim_principal: pi-glm
+author: pi-glm
+acceptance_criteria: "1. --stdin/--input with --all-release-tags and explicit --pm-root (Git work tree with settings.json) applies tag-tree membership; item not done at tag moves to next window or Unreleased/pending; with no later window it appears in no section and closed_item_omitted warning names it. 2. Caller-supplied items without tracker documents keep timestamp placement. 3. Explicit release pins stay authoritative. 4. No behaviour change without --pm-root, for non-Git roots, or without --all-release-tags. 5. Published section bytes unchanged. 6. In-process coverage 100/100/100 on changed lines; revert proofs recorded."
+comments[2]{created_at,author,text}:
+  "2026-12-19T02:33:09.441Z",pi-glm,"Root cause confirmed: src/cli.ts gates tag-tree membership on the tracker path only (allReleaseTags && !input && !stdin around the resolveGitReleaseHistory call), so callers that pipe items (pm-github uses --stdin --pm-root .agents/pm --all-release-tags) never get membership resolution and a closure whose commit landed after the tag is placed by timestamp into the published section, whose preserved bytes omit it. Plan: (1) add a candidate-id filter option to resolveGitReleaseMembership plus an exported readTrackerDocumentIds scan of the current tracker (direct .toon/.md children of subdirectories, the same rule as the tag-tree scan); (2) CLI: when --all-release-tags meets --stdin/--input with an explicit --pm-root that has settings.json inside a Git work tree, run resolveGitReleaseMembership (placement only, no historical copies); non-Git or missing roots and runs without --pm-root or without --all-release-tags stay unchanged; (3) docs paragraph in docs/usage.md; (4) new test/stdin-release-membership.test.ts with subprocess CLI runs plus in-process resolver/CLI coverage; the hosted extension has no caller-supplied items path (items always come from the workspace tracker), so no change there."
+  "2026-12-19T02:38:12.112Z",pi-glm,"Revert proofs recorded (behavioral revert, tests rerun each time, fix restored after): (1) reverting only the CLI gate (membership condition restored to allReleaseTags && !input && !stdin) fails exactly 4 tests in test/stdin-release-membership.test.ts: 'piped tracker items borrow tag-tree membership and keep published bytes', 'a bumped pending package version receives the carried-forward closure', 'a caller-supplied item without a tracker document keeps timestamp placement', 'the CLI option surface applies the same gate in process' — the late closure falls back into the published 2021.12.2 section and the omission warning returns. (2) reverting only the resolver candidate filter (candidateIds ignored again) fails exactly 2 tests: 'a caller-supplied item without a tracker document keeps timestamp placement' and 'resolver-level membership: the candidate filter and the omission without a later window' — the synthetic caller-supplied record is carried to Unreleased by tag evidence that does not describe it. The unchanged-behavior test ('without --pm-root, a non-Git root...') passes under both reverts, proving the gate protects byte-identical legacy output."
+files[6]{path,scope}:
+  docs/usage.md,project
+  src/cli.ts,project
+  src/index.ts,project
+  src/release-membership.ts,project
+  test/stdin-release-membership.test.ts,project
+  test/support/caller-items.ts,project
+tests[7]:
+  - command: nice -n 10 node --test --test-concurrency=2 test/stdin-release-membership.test.ts
+    scope: project
+    provenance:
+      author: pi-glm
+      created_at: "2026-12-19T03:05:58.253Z"
+      source_kind: local_mutation
+      source_ref: feat/stdin-release-membership-1219
+  - command: nice -n 10 node --test --test-concurrency=2 test/release-membership.test.ts test/published-omitted-items.test.ts
+    scope: project
+    timeout_seconds: 600
+    provenance:
+      author: pi-glm
+      created_at: "2026-12-19T03:14:55.610Z"
+      source_kind: local_mutation
+      source_ref: feat/stdin-release-membership-1219
+  - command: nice -n 10 node --test --test-concurrency=2 test/late-recorded-closures.test.ts test/released-rendering.test.ts
+    scope: project
+    timeout_seconds: 1200
+    provenance:
+      author: pi-glm
+      created_at: "2026-12-19T03:14:57.117Z"
+      source_kind: local_mutation
+      source_ref: feat/stdin-release-membership-1219
+  - command: nice -n 10 node --test --test-concurrency=2 test/cli-coverage.test.ts test/cli-regression.test.ts test/input-completeness.test.ts
+    scope: project
+    timeout_seconds: 600
+    provenance:
+      author: pi-glm
+      created_at: "2026-12-19T03:14:58.917Z"
+      source_kind: local_mutation
+      source_ref: feat/stdin-release-membership-1219
+  - command: nice -n 10 node --test --test-concurrency=2 test/check-diagnostics.test.ts test/linked-deliveries.test.ts test/check-line-endings.test.ts
+    scope: project
+    timeout_seconds: 600
+    provenance:
+      author: pi-glm
+      created_at: "2026-12-19T03:15:00.949Z"
+      source_kind: local_mutation
+      source_ref: feat/stdin-release-membership-1219
+  - command: nice -n 10 node --test --test-concurrency=2 test/check-generator-drift.test.ts test/check-pending.test.ts
+    scope: project
+    timeout_seconds: 900
+    provenance:
+      author: pi-glm
+      created_at: "2026-12-19T03:15:03.032Z"
+      source_kind: local_mutation
+      source_ref: feat/stdin-release-membership-1219
+  - command: nice -n 10 node --test --test-concurrency=2 test/generator.test.ts test/closure-evidence.test.ts test/closure-status-roles.test.ts
+    scope: project
+    timeout_seconds: 900
+    provenance:
+      author: pi-glm
+      created_at: "2026-12-19T03:15:05.118Z"
+      source_kind: local_mutation
+      source_ref: feat/stdin-release-membership-1219
+docs[1]{path,scope}:
+  docs/usage.md,project
+body: "Real case: item closed in the tracker with closed_at before tag time, closure commit merged after the tag; time-window-only placement put it under the published section whose preserved bytes omit it, so it was dropped. PR #587 reports such omissions; this slice fixes the attribution for --stdin/--input runs."

@@ -1,6 +1,6 @@
 import { withTeardown } from "./teardown.js";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { getHistoryPath, parseItemDocument, readHistorySnapshot, readSettingsWithMetadata, SETTINGS_DEFAULTS } from "@unbrained/pm-cli/sdk";
@@ -130,6 +130,30 @@ function firstParentCloseTime(pmRoot, historyPath, tag, event, cutoff, reopened)
         return undefined;
     return new Date(Math.max(Number(firstCommit) * 1000, (cutoff + 1) * 1000)).toISOString();
 }
+/** List the item-document ids in the current tracker under a root: direct
+ * `.toon` or `.md` children of the tracker's direct subdirectories — the same
+ * document rule the tag-tree scan applies, so nested package trackers,
+ * extension documents and history files never count. Caller-supplied items
+ * whose ids are absent keep timestamp placement when a command borrows this
+ * tracker's tag-tree membership for a piped item corpus. */
+export function readTrackerDocumentIds(pmRoot) {
+    const ids = new Set();
+    if (!existsSync(pmRoot))
+        return ids;
+    for (const folder of readdirSync(pmRoot, { withFileTypes: true })) {
+        if (!folder.isDirectory())
+            continue;
+        for (const document of readdirSync(join(pmRoot, folder.name), { withFileTypes: true })) {
+            if (!document.isFile())
+                continue;
+            const extension = extname(document.name);
+            if (extension !== ".toon" && extension !== ".md")
+                continue;
+            ids.add(basename(document.name, extension));
+        }
+    }
+    return ids;
+}
 /**
  * Verify timestamp-derived release placement against the tracked item state
  * in each Git tag. A completion made on an unmerged branch can precede a
@@ -141,9 +165,14 @@ function firstParentCloseTime(pmRoot, historyPath, tag, event, cutoff, reopened)
  * prove whether imported historical work shipped. Caller-supplied JSON and
  * non-Git SDK generation can omit this resolver and retain pure generation.
  * The returned map records only corrections and never mutates tracker data.
+ *
+ * `candidateIds` restricts membership to items whose ids are passed in it:
+ * a caller-supplied corpus that describes a foreign or partial tracker keeps
+ * timestamp placement for every id the tracker does not currently document.
+ * Omit the filter to consider every supplied item, as the tracker path does.
  */
-export async function resolveGitReleaseMembership(options, pmRoot) {
-    return (await resolveGitReleaseEvidence(options, pmRoot, false)).releaseMembership;
+export async function resolveGitReleaseMembership(options, pmRoot, candidateIds) {
+    return (await resolveGitReleaseEvidence(options, pmRoot, false, candidateIds)).releaseMembership;
 }
 /** Preserve earlier shipped completions when a canonical item is reopened.
  * Historical copies carry their containing release tag, so ordinary pure
@@ -162,7 +191,7 @@ export async function resolveGitReleaseHistory(options, pmRoot) {
     return lateRecordedClosures?.size ? { ...evidence, lateRecordedClosures } : evidence;
 }
 /** Read tag evidence once for placement and optional prior occurrences. */
-async function resolveGitReleaseEvidence(options, pmRoot, preserveHistory) {
+async function resolveGitReleaseEvidence(options, pmRoot, preserveHistory, candidateIds) {
     const assignments = new Map();
     const historical = [];
     const seen = new Set(options.items.map((item) => `${item.id}\0${Date.parse(item.completed_at ?? item.closed_at ?? "")}`));
@@ -188,7 +217,11 @@ async function resolveGitReleaseEvidence(options, pmRoot, preserveHistory) {
     let pending = [];
     for (const window of [...windows].reverse()) {
         const original = sections.find((section) => section.heading === window.heading).items;
-        const candidates = [...pending, ...original.filter((item) => item.id && !item.release?.trim() && !String(item.metadata?.release ?? "").trim())];
+        // A candidate filter keeps caller-supplied records that the tracker does
+        // not document on their timestamp placement: only ids with a current
+        // tracker document can borrow the tag tree's placement evidence.
+        const candidates = [...pending, ...original.filter((item) => item.id && (!candidateIds || candidateIds.has(item.id))
+                && !item.release?.trim() && !String(item.metadata?.release ?? "").trim())];
         if (candidates.length === 0 && (!preserveHistory || currentItems.size === 0))
             continue;
         if (!window.releaseTag || !window.until) {

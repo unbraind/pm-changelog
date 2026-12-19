@@ -10,6 +10,7 @@ import test, { type TestContext } from "node:test";
 import { PmCliError, PmClient, commitImportedItem, readSettings, runInit, runUpdate } from "@unbrained/pm-cli/sdk";
 import { runRegisteredCommandForTest } from "@unbrained/pm-cli/sdk/testing";
 import { childEnvironment } from "./support/child-environment.ts";
+import { callerItemRecord } from "./support/caller-items.ts";
 import { decodeReport, runNodeFixture } from "./support/cli-fixture.ts";
 import { buildChangelogDocument, ChangelogOmissionError, createChangelog, createChangelogSummary, resolveReleaseTagWindows, writeChangelog } from "../src/index.ts";
 import { commitDatedFixture, fixtureEnvironment, fixtureGitIdentity, gitFixtureDirectory, initGitFixture, textGitFixture } from "./git-fixture.ts";
@@ -44,13 +45,8 @@ interface OmittedItem {
 }
 
 /** A closed item record in the caller-supplied JSON shape. */
-function inputItem(id: string, title: string, completedAt: string, release?: string): Record<string, unknown> {
-  return {
-    id, title, status: "closed", type: "Task", priority: "2",
-    created_at: createdTime, updated_at: completedAt, completed_at: completedAt,
-    closed_at: completedAt, close_reason: "Implemented", ...(release && { release }),
-  };
-}
+const inputItem = (id: string, title: string, completedAt: string, release?: string) =>
+  callerItemRecord(createdTime, id, title, completedAt, release);
 
 /** Tag two releases whose published sections list only some of the window's
  * items, so a full regeneration keeps the published bytes verbatim. */

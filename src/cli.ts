@@ -3,7 +3,7 @@ import { PublishedSectionRelocationError } from "./published-relocations.ts";
 import { assertOmissionCheckApplicable, ChangelogOmissionError } from "./omission-check.ts";
 import { stringifyUnicodeOutput, UnicodeOutputError } from "./output-unicode.ts";
 import { appendFileSync, existsSync, readFileSync, realpathSync } from "node:fs";
-import { basename, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { stdin } from "node:process";
 
 import type { RegenerationOptions } from "./check-drift.ts";
@@ -47,6 +47,7 @@ import {
   explainChangelogSelection,
   formatInferredSources,
   formatSummaryLine,
+  gitLines,
   lintChangelogEntries,
   parseChangelogEntryFrom,
   mergeChangelog,
@@ -61,7 +62,7 @@ import {
   resolveReleaseTagWindowResolution,
   StaleReleaseTagsError,
 } from "./release-context.ts";
-import { resolveGitReleaseHistory, resolveLateRecordedClosures } from "./release-membership.ts";
+import { resolveGitReleaseHistory, resolveGitReleaseMembership, resolveLateRecordedClosures, readTrackerDocumentIds } from "./release-membership.ts";
 import type {
   ChangelogEntryFrom,
   ChangelogGroupBy,
@@ -333,6 +334,21 @@ function cliRegenerationOptions(options: CliOptions): RegenerationOptions {
   return result;
 }
 
+/** Whether a directory sits inside a Git work tree, without throwing: absent
+ * repositories and bare checkouts report `false` instead of failing the run. */
+function isGitWorkTree(directory: string): boolean {
+  return gitLines(directory, ["rev-parse", "--is-inside-work-tree"])[0] === "true";
+}
+
+/** Whether caller-supplied items may borrow a tracker's tag-tree release
+ * membership: the caller named an explicit tracker root (`--pm-root` or an
+ * equivalent forwarded path) that holds a settings document inside a Git
+ * work tree. Absent, uninitialised and non-Git roots keep pure timestamp
+ * placement exactly as before, so piping items never grows a Git dependency. */
+function callerItemMembershipRoot(trackerRoot: string, explicitTrackerPath: string | undefined): boolean {
+  return explicitTrackerPath !== undefined && existsSync(join(trackerRoot, "settings.json")) && isGitWorkTree(trackerRoot);
+}
+
 /** Run one CLI invocation end to end: parse flags, resolve the release context
  * from git, load items, generate, then write or compare. */
 async function main(args: string[] = process.argv.slice(2)): Promise<void> {
@@ -360,7 +376,8 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
   else applyReleaseContext(options);
   // Resolve the exact argv used by the item producer through the SDK's global parser.
   // All dependent reads must follow that target, including forwarded path aliases.
-  const trackerRoot = resolvePmRoot(options.pmCwd ? resolve(options.pmCwd) : process.cwd(), parseBootstrapGlobalOptions(buildPmListArgs(options)).path);
+  const explicitTrackerPath = parseBootstrapGlobalOptions(buildPmListArgs(options)).path;
+  const trackerRoot = resolvePmRoot(options.pmCwd ? resolve(options.pmCwd) : process.cwd(), explicitTrackerPath);
   const milestoneRoot = options.milestones ? trackerRoot : undefined;
   const items = milestoneRoot ? [...(await readTrackerReleaseSnapshot(milestoneRoot)).items] : await loadItems(options);
   const outputPath = resolve(options.output);
@@ -387,6 +404,13 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
     Object.assign(generationOptions, await resolveGitReleaseHistory(
       generationOptions, trackerRoot,
     ));
+  } else if (options.allReleaseTags && callerItemMembershipRoot(trackerRoot, explicitTrackerPath)) {
+    // Caller-supplied items borrow the named tracker's tag-tree placement only.
+    // Records the caller invented stay on their timestamps, and the resolver
+    // never appends the historical reopened-item copies the tracker path keeps.
+    generationOptions.releaseMembership = await resolveGitReleaseMembership(
+      generationOptions, trackerRoot, readTrackerDocumentIds(trackerRoot),
+    );
   }
   // A full-file preview uses the same visibility contract as writing that file.
   const fullFileHistory = unboundedHistory && (!options.stdout || filePreview);

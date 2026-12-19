@@ -718,6 +718,19 @@ into the same verification by passing
 their existing `options` to `createChangelog` or `writeChangelog`. Import
 `resolveGitReleaseMembership` from `pm-changelog`. Selection diagnostics report
 corrected visible entries under `attribution_provenance.release_membership`.
+Pass the exported `readTrackerDocumentIds(pmRoot)` set as the resolver's third
+argument to restrict membership to ids the current tracker documents.
+
+When `--all-release-tags` meets `--stdin` or `--input` while an explicit
+`--pm-root` names a tracker that holds `settings.json` inside a Git work tree,
+the supplied items that the current tracker documents borrow that tag-tree
+membership too. An item not done in a tag's tracker tree moves to the next
+window whose tag shows it done, or to the pending/Unreleased window; with no
+later window it appears in no section and the existing `closed_item_omitted`
+"no release window matched" warning reports it. Supplied ids without a current
+tracker document keep timestamp placement, preserved published sections stay
+verbatim, and runs without `--pm-root`, non-Git roots, and runs without
+`--all-release-tags` behave exactly as before.
 
 Pair `--all-release-tags` with `--release-version-from-package` (or `--version v<x>`) to insert a section for the pending release before the tag is created — for example during CI when bumping `package.json` ahead of `git tag`.
 
