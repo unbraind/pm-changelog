@@ -168,6 +168,38 @@ test("no-path verification follows the writer's selection for a destination draf
     assert.equal(first.markdown, title + inherited + releaseTwo + untagged + releaseOne);
     assert.equal((await generate()).markdown, first.markdown);
   });
+  await t.test("a numbered draft cannot certify its own provisional closure", async () => {
+    const heading = "2021.12.6 - 2021-12-06";
+    writeFileSync(output, title + inherited + releaseTwo + shorter);
+    const request = { ...options, releaseWindows: [{ heading }, ...options.releaseWindows] };
+    const first = await generate(request);
+    assert.equal(first.markdown.match(/\(late-draft\)/gu)?.length ?? 0, 1, first.markdown);
+    assert.match(first.markdown.slice(0, first.markdown.indexOf(inherited)), /## 2021\.12\.6 - 2021-12-06\n[\s\S]*\(late-draft\)/u);
+    assert.equal((await generate(request)).markdown, first.markdown);
+  });
+  await t.test("an undated retained release cannot suppress a reclosure", async context => {
+    const id = "late-undated-reclosure";
+    context.mock.timers.enable({ apis: ["Date"], now: new Date(oldClose) });
+    await importItem(pmRoot, id, "Reclosed work", true, "v2021.12.2");
+    context.mock.timers.setTime(Date.parse(secondTag));
+    await runUpdate(id, { status: "open" }, { path: pmRoot, author: "fixture" });
+    context.mock.timers.setTime(Date.parse(recordedAt));
+    await new PmClient({ pmRoot, author: "fixture", noExtensions: true }).commitItemMutations({
+      transactionId: "undated-reclosure",
+      mutations: [{ op: "finalize", id, set: { status: "closed", closed_at: oldClose, completed_at: oldClose } }],
+    });
+    context.mock.timers.reset();
+    const undated = "## 2021.12.3\n\n### Other\n\n- Original close (late-undated-reclosure)\n- First closure (late-draft)\n\n";
+    writeFileSync(output, title + inherited + releaseTwo + undated + shorter);
+    const snapshot = await readTrackerReleaseSnapshot(pmRoot);
+    const request = { ...options, items: [...snapshot.items] };
+    const first = await generate(request);
+    assert.match(first.markdown.slice(0, first.markdown.indexOf(inherited)), /## Unreleased\n[\s\S]*- Reclosed work \(late-undated-reclosure\)/u);
+    assert.equal(first.markdown.match(/\(late-undated-reclosure\)/gu)?.length, 2, first.markdown);
+    assert.equal(first.markdown.match(/\(late-draft\)/gu)?.length, 1, first.markdown);
+    assert.ok(first.markdown.endsWith(inherited + releaseTwo + undated + releaseOne), first.markdown);
+    assert.equal((await generate(request)).markdown, first.markdown);
+  });
   await t.test("an explicit history path keeps its existing local evidence rules", async () => {
     writeFileSync(output, draft);
     const inPlace = await resolveLateRecordedClosures({ ...options, changelogPath: output }, pmRoot, output);

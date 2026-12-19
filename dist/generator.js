@@ -3299,7 +3299,7 @@ function writerPublicationDocuments(options, destination, releaseBlocks) {
     const { markdown: baseline } = readChangelogBaseline(options, resolve(destination ?? options.output ?? "CHANGELOG.md"));
     const generated = renderTrackerChangelog(options);
     const checking = Boolean(options.check || options.checkPending);
-    const { markdown, published } = planChangelogMerge(baseline, generated, options, RENDERING_VERSION, checking);
+    const { markdown, published, retainedBlocks } = planChangelogMerge(baseline, generated, options, RENDERING_VERSION, checking);
     const sections = releaseBlocks(markdown);
     const emitted = emittedItemReferences(markdown, sections);
     const documents = [];
@@ -3315,9 +3315,9 @@ function writerPublicationDocuments(options, destination, releaseBlocks) {
                 sections: [{ ...selected, evidence, index: 0, end: evidence.markdown.length, references, unmatched }] });
         }
     }
-    // The merged document also supplies kept blocks and any effective references
-    // that cannot be attributed to a tagged copy.
-    documents.push({ markdown, sections });
+    // Only baseline blocks kept by the writer supply evidence apart from the
+    // selected publication. Allow the merge to add separator lines.
+    documents.push({ markdown, sections: sections.filter(section => retainedBlocks?.has(trimMarkdownBlankLinesAtEnd(section.markdown))) });
     return documents;
 }
 /** Find the latest released occurrence of each item mentioned in release
@@ -3364,6 +3364,14 @@ export function publishedChangelogItems(options, windows = options.releaseWindow
         documents.push(...writerPublicationDocuments(options, destination, releaseBlocks));
     const dates = [];
     const references = new Map();
+    const undatedReferences = new Set();
+    /** Keep unknown publication times available for first closes only in the writer-based lookup. */
+    const recordReference = (reference, cutoff) => {
+        if (!path && !Number.isFinite(cutoff))
+            undatedReferences.add(reference);
+        else
+            references.set(reference, Math.max(references.get(reference) ?? -Infinity, cutoff));
+    };
     const reopenedRefs = new Set([...reopenedItems].flatMap(itemReferences));
     const occurrences = reopenedRefs.size ? publishedBulletOrigins(options, path, releases, keys) : undefined;
     for (const { markdown, sections } of documents) {
@@ -3386,7 +3394,7 @@ export function publishedChangelogItems(options, windows = options.releaseWindow
                 block.unmatched?.delete(reference);
                 if (occurrences && block.evidence?.tag && reopenedRefs.has(reference))
                     continue;
-                references.set(reference, Math.max(references.get(reference) ?? -Infinity, committedAt));
+                recordReference(reference, committedAt);
             }
             if (!occurrences || !block.evidence?.tag || !refs.some(ref => reopenedRefs.has(ref)))
                 continue;
@@ -3400,16 +3408,16 @@ export function publishedChangelogItems(options, windows = options.releaseWindow
                 copies.set(fingerprint, occurrence);
                 const origin = occurrences(block.evidence.sourceKey, block.evidence.tag, fingerprint, occurrence, committedAt);
                 for (const ref of matching)
-                    references.set(ref, Math.max(references.get(ref) ?? -Infinity, origin));
+                    recordReference(ref, origin);
             }
         }
     }
     for (const item of options.items) {
         if (!item.id)
             continue;
-        const source = parseGithubProvenance(item.tags);
-        const githubRef = source && `https://github.com/${source.owner}/${source.repo}/issues/${source.number}`;
-        const latest = Math.max(references.get(`label:${item.id}`) ?? -Infinity, references.get(`toon:${encodeItemPathSegment(item.id)}`) ?? -Infinity, references.get(githubRef ?? "") ?? -Infinity);
+        const refs = itemReferences(item);
+        const latest = !reopenedItems.has(item) && refs.some(ref => undatedReferences.has(ref))
+            ? Infinity : Math.max(...refs.map(ref => references.get(ref) ?? -Infinity));
         if (latest > -Infinity)
             items.set(item, latest);
     }
@@ -3602,6 +3610,7 @@ function updateChangelogBlocks(existing, generated, mode, title, version, prepar
         preamble = withFileEnding(`# ${title ?? DEFAULT_TITLE}\n\n`) + retainedPreamble;
     }
     const parts = [preamble];
+    const retainedBlocks = new Set();
     const planned = new Map();
     let action = mode === "prepend" && !omittedPending
         && retained.length === previous.length ? "inserted" : "replaced";
@@ -3643,6 +3652,7 @@ function updateChangelogBlocks(existing, generated, mode, title, version, prepar
         if (!expected || !(tagged || checkUnpublishedPrepend)) {
             if (section.key !== undefined)
                 planned.set(parts.length, { heading: section.heading, offset: 0 });
+            retainedBlocks.add(trimMarkdownBlankLinesAtEnd(section.markdown));
             parts.push(section.markdown);
             continue;
         }
@@ -3669,6 +3679,7 @@ function updateChangelogBlocks(existing, generated, mode, title, version, prepar
             // An explicit restoration also owns the original line endings and
             // trailing bytes, even if a normalized check would accept this edit.
             if (!overridden.has(section.key) || section.markdown === taggedBytes) {
+                retainedBlocks.add(trimMarkdownBlankLinesAtEnd(section.markdown));
                 parts.push(section.markdown);
                 continue;
             }
@@ -3717,7 +3728,7 @@ function updateChangelogBlocks(existing, generated, mode, title, version, prepar
         }
     }
     const changed = markdown !== existing || referenceDrift.length > 0;
-    return { markdown, changed, action: changed ? action : "unchanged",
+    return { markdown, retainedBlocks, changed, action: changed ? action : "unchanged",
         ...(referenceDrift.length && { referenceDrift }) };
 }
 /** Omit pending notes using the selected writer's heading boundaries.

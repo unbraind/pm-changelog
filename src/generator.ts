@@ -1428,7 +1428,7 @@ function planChangelogMerge(
   overrides = sectionOverrides(options, renderingVersion),
   releases = preservesPublishedBlocks(options, renderingVersion)
     ? planTaggedReleases(generated.sections, options, renderingVersion, checking, overrides, generated.markdown, existing) : undefined,
-): MergeChangelogResult & { warnings?: readonly string[]; published?: TaggedReleasePlan["published"] } {
+): RetainedChangelogMerge & { warnings?: readonly string[]; published?: TaggedReleasePlan["published"] } {
   if (releases && overrides.size) {
     const unscoped = unscopedPublicationOptions(options);
     if (unscoped) {
@@ -1438,7 +1438,7 @@ function planChangelogMerge(
     }
   }
   const mode = options.mode ?? "replace";
-  let result: MergeChangelogResult;
+  let result: RetainedChangelogMerge;
   if (releases && (existing !== undefined || releases.published.size)) {
     const namedDraft = options.pendingRelease && options.version?.trim() && !isInReleaseWindowMode(options);
     const heading = namedDraft ? buildVersionHeading(options.version, options.date) : preparedReleaseHeading(options.releaseWindows);
@@ -3603,13 +3603,15 @@ type PublicationSection = ChangelogBlock & {
 
 type PublicationDocument = { markdown: string; sections: PublicationSection[] };
 
+type RetainedChangelogMerge = MergeChangelogResult & { retainedBlocks?: ReadonlySet<string> };
+
 /** Match tagged provenance only to references that survive in the writer's output. */
 function writerPublicationDocuments(options: WriteChangelogOptions, destination: string | undefined,
   releaseBlocks: (markdown: string) => PublicationSection[]): PublicationDocument[] {
   const { markdown: baseline } = readChangelogBaseline(options, resolve(destination ?? options.output ?? "CHANGELOG.md"));
   const generated = renderTrackerChangelog(options);
   const checking = Boolean(options.check || options.checkPending);
-  const { markdown, published } = planChangelogMerge(baseline, generated, options, RENDERING_VERSION, checking);
+  const { markdown, published, retainedBlocks } = planChangelogMerge(baseline, generated, options, RENDERING_VERSION, checking);
   const sections = releaseBlocks(markdown);
   const emitted = emittedItemReferences(markdown, sections);
   const documents: PublicationDocument[] = [];
@@ -3624,9 +3626,10 @@ function writerPublicationDocuments(options: WriteChangelogOptions, destination:
         sections: [{ ...selected, evidence, index: 0, end: evidence.markdown.length, references, unmatched }] });
     }
   }
-  // The merged document also supplies kept blocks and any effective references
-  // that cannot be attributed to a tagged copy.
-  documents.push({ markdown, sections });
+  // Only baseline blocks kept by the writer supply evidence apart from the
+  // selected publication. Allow the merge to add separator lines.
+  documents.push({ markdown, sections: sections.filter(section =>
+    retainedBlocks?.has(trimMarkdownBlankLinesAtEnd(section.markdown))) });
   return documents;
 }
 
@@ -3678,6 +3681,12 @@ export function publishedChangelogItems(options: WriteChangelogOptions,
   } else if (verifyTagged) documents.push(...writerPublicationDocuments(options, destination, releaseBlocks));
   const dates: string[] = [];
   const references = new Map<string, number>();
+  const undatedReferences = new Set<string>();
+  /** Keep unknown publication times available for first closes only in the writer-based lookup. */
+  const recordReference = (reference: string, cutoff: number): void => {
+    if (!path && !Number.isFinite(cutoff)) undatedReferences.add(reference);
+    else references.set(reference, Math.max(references.get(reference) ?? -Infinity, cutoff));
+  };
   const reopenedRefs = new Set([...reopenedItems].flatMap(itemReferences));
   const occurrences = reopenedRefs.size ? publishedBulletOrigins(options, path, releases, keys) : undefined;
   for (const { markdown, sections } of documents) {
@@ -3698,7 +3707,7 @@ export function publishedChangelogItems(options: WriteChangelogOptions,
       for (const reference of refs) {
         block.unmatched?.delete(reference);
         if (occurrences && block.evidence?.tag && reopenedRefs.has(reference)) continue;
-        references.set(reference, Math.max(references.get(reference) ?? -Infinity, committedAt));
+        recordReference(reference, committedAt);
       }
       if (!occurrences || !block.evidence?.tag || !refs.some(ref => reopenedRefs.has(ref))) continue;
       const copies = new Map<string, number>();
@@ -3709,17 +3718,15 @@ export function publishedChangelogItems(options: WriteChangelogOptions,
         const occurrence = (copies.get(fingerprint) ?? 0) + 1;
         copies.set(fingerprint, occurrence);
         const origin = occurrences(block.evidence.sourceKey, block.evidence.tag, fingerprint, occurrence, committedAt);
-        for (const ref of matching) references.set(ref, Math.max(references.get(ref) ?? -Infinity, origin));
+        for (const ref of matching) recordReference(ref, origin);
       }
     }
   }
   for (const item of options.items) {
     if (!item.id) continue;
-    const source = parseGithubProvenance(item.tags);
-    const githubRef = source && `https://github.com/${source.owner}/${source.repo}/issues/${source.number}`;
-    const latest = Math.max(references.get(`label:${item.id}`) ?? -Infinity,
-      references.get(`toon:${encodeItemPathSegment(item.id)}`) ?? -Infinity,
-      references.get(githubRef ?? "") ?? -Infinity);
+    const refs = itemReferences(item);
+    const latest = !reopenedItems.has(item) && refs.some(ref => undatedReferences.has(ref))
+      ? Infinity : Math.max(...refs.map(ref => references.get(ref) ?? -Infinity));
     if (latest > -Infinity) items.set(item, latest);
   }
   return { items, newestDate: dates.sort().at(-1) };
@@ -3834,7 +3841,7 @@ function updateChangelogBlocks(
   orderedWindows: readonly ChangelogReleaseWindow[] | undefined,
   releases: TaggedReleasePlan,
   checkUnpublishedPrepend: boolean,
-): MergeChangelogResult {
+): RetainedChangelogMerge {
   const { published: publishedBlocks, headings, omittedKeys } = releases;
   const overridden = appliedOverrideKeys(releases);
   const ending = existing.match(/\r\n|[\n\r]/u)?.[0] ?? "\n";
@@ -3912,6 +3919,7 @@ function updateChangelogBlocks(
   }
 
   const parts = [preamble];
+  const retainedBlocks = new Set<string>();
   const planned = new Map<number, { heading: string; offset: number }>();
   let action: MergeChangelogResult["action"] = mode === "prepend" && !omittedPending
     && retained.length === previous.length ? "inserted" : "replaced";
@@ -3949,6 +3957,7 @@ function updateChangelogBlocks(
     const tagged = section.key !== undefined && headings.has(section.key);
     if (!expected || !(tagged || checkUnpublishedPrepend)) {
       if (section.key !== undefined) planned.set(parts.length, { heading: section.heading, offset: 0 });
+      retainedBlocks.add(trimMarkdownBlankLinesAtEnd(section.markdown));
       parts.push(section.markdown);
       continue;
     }
@@ -3974,6 +3983,7 @@ function updateChangelogBlocks(
       // An explicit restoration also owns the original line endings and
       // trailing bytes, even if a normalized check would accept this edit.
       if (!overridden.has(section.key!) || section.markdown === taggedBytes) {
+        retainedBlocks.add(trimMarkdownBlankLinesAtEnd(section.markdown));
         parts.push(section.markdown);
         continue;
       }
@@ -4020,7 +4030,7 @@ function updateChangelogBlocks(
     }
   }
   const changed = markdown !== existing || referenceDrift.length > 0;
-  return { markdown, changed, action: changed ? action : "unchanged",
+  return { markdown, retainedBlocks, changed, action: changed ? action : "unchanged",
     ...(referenceDrift.length && { referenceDrift }) };
 }
 

@@ -6,9 +6,9 @@ status: open
 priority: 2
 tags[1]: "gh:unbraind/pm-changelog#535"
 created_at: "2026-12-19T10:21:00.406Z"
-updated_at: "2026-12-19T15:59:28.510Z"
+updated_at: "2026-12-19T16:37:08.283Z"
 author: pi-glm
-comments[9]{created_at,author,text}:
+comments[12]{created_at,author,text}:
   "2026-12-19T10:21:16.645Z",pi-glm,"The first lookup reads working and committed files. This base also has a later verification pass that uses the restoration planner, so I will reproduce the report on this base and pin down where publication evidence is still missed before changing production code."
   "2026-12-19T10:24:29.704Z",pi-glm,Both CLI fixtures pass on the starting head because #561 added tagged verification. Both in-process fixtures reproduce two occurrences on their first write when the caller uses the default changelog path. The publication lookup exits before calling the restoration planner in that case. Keep the existing local-history pass and let tagged verification use the same default path as the writer.
   "2026-12-19T10:41:26.250Z",pi-glm,"Reverting src/generator.ts produces two published entry copies in both default-path cases (reviewed override and newest tagged copy). The no-tag byte control passes on revert. Restoring the fix passes the focused 7 tests with isolated Git configuration and all 209 targeted tests through pm test. In-process LCOV hit 6 of 6 changed DA rows, 9 of 9 changed BRDA rows, and both affected functions. Typecheck, lint, duplication (zero clone pairs), docstrings, build, and test compilation pass. All 136 tracked dist files match a clean build byte for byte."
@@ -18,6 +18,9 @@ comments[9]{created_at,author,text}:
   "2026-12-19T15:37:58.270Z",pi-glm,"Final review on the merged head. Verify the scoped and untagged retained-block cases, then make the no-path closure check use the writer selection for kept and replaced released blocks. Preserve the explicit-history path."
   "2026-12-19T15:42:38.902Z",pi-glm,Both final-review fixtures reproduce duplicates on the merged head. The no-path check now runs planChangelogMerge with the writer baseline and scope. It reads kept release blocks from the assembled document and uses selected tag provenance for surviving references. Provisional candidate placement keeps newly rendered late notes from certifying themselves.
   "2026-12-19T15:59:24.973Z",pi-glm,"Final review verified 226 targeted tests with zero skips, including dependency-pr-dedupe.test.ts. Reverting only this round causes the scoped and untagged retained-block tests to duplicate the closure under Unreleased. The prior replaced-draft and inherited controls pass on revert. The isolated Git configuration run passed 13 tests. In-process LCOV hit all 55 changed DA rows and 33 changed BRDA rows. Typecheck, lint, duplication with zero clone pairs, docstrings, build, and test compilation passed. A clean build matched all 136 dist files."
+  "2026-12-19T16:16:25.687Z",pi-glm,"Final review on d177143. Reproduce the numbered-draft first closure and the undated reclosure. Make the no-path evidence depend on the writer retaining a baseline block or choosing a published copy, and require a known later cutoff for reclosures."
+  "2026-12-19T16:20:38.718Z",pi-glm,"Both drop regressions fail on source revert to d177143. The numbered draft loses its first closure, and the undated release loses its reclosure. The prior replaced-draft, scoped and untagged cases still pass. The isolated Git configuration run passed 15 tests, and LCOV hit all 25 changed DA rows and 15 changed BRDA rows. The writer merge now records retained baseline blocks, and the no-path lookup is able to use an unknown cutoff only for first closures."
+  "2026-12-19T16:37:04.615Z",pi-glm,"All 228 targeted tests passed in one linked run with zero skips, including the numbered-draft and undated-reclosure regressions and all prior controls. Typecheck, lint, duplication with zero clone pairs, docstrings, build, and test compilation passed. A clean build reproduced all 136 dist files."
 files[3]{path,scope}:
   src/generator.ts,project
   src/release-membership.ts,project
