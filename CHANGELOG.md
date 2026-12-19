@@ -14,6 +14,8 @@
 
 > Release note (issue 476): if a later release published a shortened section, set `pmChangelog.publishedSectionOverrides` in the root `package.json` to select an earlier published copy. Regenerate and check the file. Remove each override once the newest release publishes identical bytes.
 
+> Release note (issue 588): an item id counts as listed when the changelog references any of its selected tracker records. Publication checks with `--fail-on-omitted`, including SDK write checks, now pass where the last-record rule falsely reported an omission.
+
 ## Unreleased
 
 ### Fixed

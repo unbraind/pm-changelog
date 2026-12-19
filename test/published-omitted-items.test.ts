@@ -199,27 +199,38 @@ test("an explicit override receipt pairs the omission with its override row", as
     "the structured document pairs the receipt with the hint");
 });
 
-test("the hint bounds long id lists while the receipt keeps every id", async t => {
+test("a corpus without duplicate ids keeps its warnings and receipt", async t => {
   const omitted = ["a", "b", "c", "d"].map((suffix, index) => ({
     id: `omitted-${suffix}`, title: `Omitted entry ${suffix}`, completedAt: `2021-12-01T1${index}:00:00Z`,
   }));
-  const { output, cli } = publishedOmissionFixture(t, omitted);
-  assertPreservedOmission(cli, ["omitted-d", "omitted-c", "omitted-b", "omitted-a"]);
+  const { cwd, output, cli } = publishedOmissionFixture(t, omitted);
+  // Distinct ids have one record each, so the duplicate-record rule (GH #588)
+  // must leave their warnings byte-identical; these are the exact rows the
+  // last-visited-record rule already produced.
+  const expectedWarnings = ["d", "c", "b", "a"].map(suffix =>
+    `closed_item_omitted: "omitted-${suffix}" appears in no section because release "2021.12.2" keeps its published section. Check its release assignment.`);
+  const ids = ["omitted-d", "omitted-c", "omitted-b", "omitted-a"];
+  const { summary } = assertPreservedOmission(cli, ids);
+  assert.deepEqual(summary.warnings, expectedWarnings);
   const explain = cli("--explain");
   assert.equal(explain.status, 0, explain.stderr);
   assert.match(explain.stderr, /Hint: Published section "2021\.12\.2" omits items "omitted-d", "omitted-c", "omitted-b", and 1 more the release window attributes to it/u);
+  const sdk = writeChangelog({ ...fixtureOptions(cwd, output), check: true });
+  assert.deepEqual(sdk.warnings, expectedWarnings);
+  assert.deepEqual(sdk.publishedSectionOmittedItems,
+    [{ version: "2021.12.2", ids }]);
   assert.equal(readFileSync(output, "utf8"), regenerated);
 });
 
 /** Store one tracker row, closing it only when a completion time is supplied. */
-async function storeTrackerRow(pmRoot: string, id: string, title: string, completedAt?: string): Promise<void> {
+async function storeTrackerRow(pmRoot: string, id: string, title: string, completedAt?: string, tags: string[] = []): Promise<void> {
   const settings = await readSettings(pmRoot);
   const completion = completedAt ? { closed_at: completedAt, completed_at: completedAt, close_reason: "Done" } : {};
   const outcome = await commitImportedItem({
     pmRoot, id, settings, author: "fixture", message: "Store omission row", conflictWarningPrefix: "omitted-row",
     itemPath: join(pmRoot, "tasks", `${id}.toon`),
     document: { body: "", metadata: {
-      id, title, description: "Omission fixture", type: "Task", priority: 2, tags: [],
+      id, title, description: "Omission fixture", type: "Task", priority: 2, tags,
       status: completedAt ? "closed" : "open",
       created_at: createdTime, updated_at: completedAt ?? createdTime, ...completion,
     } },
@@ -372,22 +383,91 @@ test("one item omitted from two preserved releases stays in both receipt rows", 
   assert.equal(readFileSync(join(cwd, "CHANGELOG.md"), "utf8"), regenerated);
 });
 
-test("tag history reports one reopened item omitted from both preserved releases", async t => {
+test("duplicate records that disagree on the reason warn identically in both record orders", async t => {
+  const { cwd, output } = publishedOmissionFixture(t, []);
+  // The two records are pinned to different preserved releases, so their
+  // reasons differ; the warning names every distinct reason sorted and
+  // joined, in both record orders (GH #588).
+  const expectedWarning = 'closed_item_omitted: "shared-item" appears in no section because release "2021.12.2" keeps its published section; release "2021.12.4" keeps its published section. Check its release assignment.';
+  const expectedGroups = [{ version: "2021.12.4", ids: ["shared-item"] }, { version: "2021.12.2", ids: ["shared-item"] }];
+  for (const order of [["2021.12.4", "2021.12.2"], ["2021.12.2", "2021.12.4"]] as const) {
+    writeFileSync(join(cwd, "items.json"), JSON.stringify([
+      inputItem("listed-item", "Listed entry", listedClose),
+      ...order.map((release, index) =>
+        inputItem("shared-item", `Shared fix ${index}`, `2021-12-01T1${index}:00:00Z`, release)),
+      inputItem("pinned-item", "Pinned entry", "2021-12-01T19:00:00Z", "2021.12.4"),
+    ]));
+    const options = { ...fixtureOptions(cwd, output), check: true };
+    const result = writeChangelog(options);
+    assert.deepEqual(result.warnings, [expectedWarning], order.join(" then "));
+    assert.deepEqual(result.publishedSectionOmittedItems, expectedGroups, order.join(" then "));
+    assert.throws(() => writeChangelog({ ...options, failOnOmitted: true }), ChangelogOmissionError);
+  }
+  assert.equal(readFileSync(output, "utf8"), regenerated);
+});
+
+test("a reference emitted in a mutable section lists a duplicate from a preserved release", t => {
+  const { cwd, output } = publishedOmissionFixture(t, []);
+  writeFileSync(join(cwd, "items.json"), JSON.stringify([
+    inputItem("listed-item", "Listed entry", listedClose),
+    { ...inputItem("shared-item", "Shared fix", "2021-12-01T18:00:00Z"), tags: ["gh:example/project#1"] },
+    { ...inputItem("shared-item", "Shared fix", "2021-12-06T18:00:00Z"), tags: ["gh:example/project#2"] },
+    inputItem("pinned-item", "Pinned entry", "2021-12-01T19:00:00Z", "2021.12.4"),
+  ]));
+  const options = { ...fixtureOptions(cwd, output), check: true, itemRefStyle: "github" as const };
+  const result = writeChangelog(options);
+  assert.match(result.markdown, /https:\/\/github\.com\/example\/project\/issues\/2/u);
+  assert.equal(result.warnings, undefined);
+  assert.equal(result.publishedSectionOmittedItems, undefined);
+});
+
+test("a duplicate can have both a published section and no matching window", t => {
+  const { cwd, output } = publishedOmissionFixture(t, []);
+  const inWindow = inputItem("shared-item", "Shared fix", "2021-12-01T18:00:00Z");
+  const outsideWindow = inputItem("shared-item", "Shared fix", "2021-12-06T18:00:00Z");
+  const expectedWarning = 'closed_item_omitted: "shared-item" appears in no section because no release window matched; release "2021.12.2" keeps its published section. Check its release assignment.';
+  for (const order of [[inWindow, outsideWindow], [outsideWindow, inWindow]]) {
+    writeFileSync(join(cwd, "items.json"), JSON.stringify([
+      inputItem("listed-item", "Listed entry", listedClose),
+      ...order,
+      inputItem("mutable-item", "Mutable entry", "2021-12-05T12:00:00Z"),
+      inputItem("mutable-item", "Unassigned occurrence", "2021-12-06T12:00:00Z"),
+      inputItem("pinned-item", "Pinned entry", "2021-12-01T19:00:00Z", "2021.12.4"),
+    ]));
+    const options = fixtureOptions(cwd, output);
+    const releaseWindows = [
+      { heading: "Unreleased", since: secondTagTime, until: "2021-12-05T23:59:59Z" },
+      ...options.releaseWindows.filter(window => window.releaseTag),
+    ];
+    const result = writeChangelog({ ...options, releaseWindows, check: true });
+    assert.match(result.markdown, /Mutable entry/);
+    assert.deepEqual(result.warnings, [expectedWarning]);
+    assert.deepEqual(result.publishedSectionOmittedItems, [{ version: "2021.12.2", ids: ["shared-item"] }]);
+  }
+});
+
+/** Create real tag history with two closed records of the same item. */
+async function reopenedOmissionFixture(t: TestContext, issues?: readonly [string, string]) {
   const cwd = gitFixtureDirectory(t, "pm-omitted-twice-");
   const pmRoot = join(cwd, ".agents/pm");
   const env = omissionFixtureEnvironment();
   const git = textGitFixture(cwd, env);
   const output = join(cwd, "CHANGELOG.md");
-  const firstNote = "# Changelog\n\n## 2021.12.2 - 2021-12-02\n\nNo changes.\n";
-  const bothNotes = "# Changelog\n\n## 2021.12.4 - 2021-12-04\n\nNo changes.\n\n## 2021.12.2 - 2021-12-02\n\nNo changes.\n";
+  const heading = "# Changelog\n\n";
+  const firstBody = issues ? "### Other\n\n- Twice omitted ([#2](https://github.com/example/project/issues/2))" : "No changes.";
+  const earlySection = `## 2021.12.2 - 2021-12-02\n\n${firstBody}\n`;
+  const firstNote = heading + earlySection;
+  const bothNotes = heading + "## 2021.12.4 - 2021-12-04\n\nNo changes.\n\n" + earlySection;
   initGitFixture(cwd, ["-b", "main"]);
   await runInit("omitted-twice", { path: pmRoot }, { defaults: true, agentGuidance: "skip" });
   t.mock.timers.enable({ apis: ["Date"], now: new Date(createdTime) });
-  await storeTrackerRow(pmRoot, "twice-item", "Twice omitted", "2021-12-01T09:00:00Z");
+  await storeTrackerRow(pmRoot, "twice-item", "Twice omitted", "2021-12-01T09:00:00Z",
+    issues ? [`gh:example/project${issues[0]}`] : []);
   writeFileSync(output, firstNote);
   seedOriginRelease(cwd, git, env, firstTagTime, "Release 2021.12.2", "v2021.12.2");
   t.mock.timers.setTime(Date.parse("2021-12-03T08:00:00Z"));
-  await runUpdate("twice-item", { status: "open" }, { path: pmRoot, author: "fixture" });
+  await runUpdate("twice-item", { status: "open", ...(issues && { tags: `gh:example/project${issues[1]}` }) },
+    { path: pmRoot, author: "fixture" });
   t.mock.timers.setTime(Date.parse("2021-12-03T09:00:00Z"));
   await new PmClient({ pmRoot, author: "fixture", noExtensions: true }).commitItemMutations({
     transactionId: "reclose-twice",
@@ -399,11 +479,37 @@ test("tag history reports one reopened item omitted from both preserved releases
   commitDatedFixture(cwd, env, secondTagTime, "Release 2021.12.4");
   git("tag", "v2021.12.4");
   t.mock.timers.reset();
+  return { cwd, pmRoot, env, output, bothNotes };
+}
+
+test("tag history reports one reopened item omitted from both preserved releases", async t => {
+  const { cwd, env, output, bothNotes } = await reopenedOmissionFixture(t);
   const cli = (...args: string[]) => spawnSync(process.execPath, [resolve("src/cli.ts"),
     "--pm-root=.agents/pm", "--all-release-tags", "--mode=replace", "--respect-item-release", ...args],
   { cwd, env: childEnvironment(env), encoding: "utf8" });
   assertCliOmitsBoth(cli, "twice-item");
   assert.equal(readFileSync(output, "utf8"), bothNotes);
+});
+
+test("hosted drift omits the duplicate warning when either historical record is linked", async t => {
+  const { commands } = await activateChangelog();
+  for (const issues of [["#1", "#2"], ["#2", "#1"]] as const) {
+    const { pmRoot, output, bothNotes } = await reopenedOmissionFixture(t, issues);
+    // Keep the #2 reference identical while reversing which tagged record has it.
+    writeFileSync(output, bothNotes.replace("No changes.", "No changes, edited."));
+    await assert.rejects(() => runRegisteredCommandForTest(commands, {
+      command: "changelog generate", pmRoot,
+      options: { output, check: true, "all-release-tags": true, "respect-item-release": true,
+        "no-dependency-updates": true, "no-verify-remote-release-tags": true, mode: "replace" },
+    }), (failure: unknown) => {
+      assert.ok(failure instanceof PmCliError);
+      const details = failure.context.details;
+      assert.ok(details?.drift, "the check must report release drift");
+      assert.equal(details.warnings, undefined, issues.join(" then "));
+      assert.equal(details.published_section_omitted_items, undefined);
+      return true;
+    });
+  }
 });
 
 test("hosted drift and fail-on-omitted diagnostics carry the grouped ids", async t => {
@@ -499,28 +605,70 @@ test("the structured advisory never refuses output that a Markdown write would r
   assert.equal(readFileSync(output, "utf8"), regenerated);
 });
 
-test("a duplicate id's receipt follows its legacy warning in both record orders", async t => {
-  const cwd = gitFixtureDirectory(t, "pm-omitted-duplicates-");
-  const env = omissionFixtureEnvironment();
-  const git = textGitFixture(cwd, env);
-  initGitFixture(cwd, ["-b", "main"]);
-  const linked = "# Changelog\n\n## 2021.12.2 - 2021-12-02\n\n### Other\n\n- Shared fix ([#2](https://github.com/example/project/issues/2))\n";
-  writeFileSync(join(cwd, "CHANGELOG.md"), linked);
-  git("add", "CHANGELOG.md");
-  commitDatedFixture(cwd, env, firstTagTime, "Release 2021.12.2");
-  git("tag", "v2021.12.2");
-  const output = join(cwd, "CHANGELOG.md");
-  // The later close is visited first, so the earlier record decides the legacy warning.
-  for (const [order, warns] of [[["#1", "#2"], true], [["#2", "#1"], false]] as const) {
-    writeFileSync(join(cwd, "items.json"), JSON.stringify(order.map((issue, index) => ({
-      ...inputItem("shared-item", "Shared fix", `2021-12-01T1${index}:00:00Z`), tags: [`gh:example/project${issue}`],
-    }))));
-    const options = { ...fixtureOptions(cwd, output), check: true };
-    const result = writeChangelog(options);
-    assert.equal(result.warnings?.length ?? 0, warns ? 1 : 0, order.join(" then "));
-    assert.deepEqual(result.publishedSectionOmittedItems, warns ? [{ version: "2021.12.2", ids: ["shared-item"] }] : undefined);
-    if (warns) assert.throws(() => writeChangelog({ ...options, failOnOmitted: true }), ChangelogOmissionError);
-    else assert.equal(writeChangelog({ ...options, failOnOmitted: true }).changed, false);
+test("interleaved duplicate records keep warning and receipt order", t => {
+  const { cwd, output } = publishedOmissionFixture(t, []);
+  const expectedWarnings = ["other-item", "shared-item"].map(id =>
+    `closed_item_omitted: "${id}" appears in no section because release "2021.12.2" keeps its published section. Check its release assignment.`);
+  const expectedGroups = [{ version: "2021.12.2", ids: ["other-item", "shared-item"] }];
+  for (const order of [
+    ["Shared #1", "Other #1", "Shared #2", "Other #2"],
+    ["Other #2", "Shared #2", "Other #1", "Shared #1"],
+  ]) {
+    // Recency controls visits inside this single published release.
+    const items = order.map((title, index) => inputItem(title.startsWith("Other") ? "other-item" : "shared-item",
+      title, `2021-12-01T1${8 - index}:00:00Z`));
+    writeFileSync(join(cwd, "items.json"), JSON.stringify([
+      inputItem("listed-item", "Listed entry", listedClose),
+      ...items,
+      inputItem("pinned-item", "Pinned entry", "2021-12-01T19:00:00Z", "2021.12.4"),
+    ]));
+    const result = writeChangelog({ ...fixtureOptions(cwd, output), check: true });
+    assert.deepEqual(result.warnings, expectedWarnings, order.join(" then "));
+    assert.deepEqual(result.publishedSectionOmittedItems, expectedGroups);
   }
-  assert.equal(readFileSync(output, "utf8"), linked);
+});
+
+test("a duplicate id's omission verdict is independent of record order", async t => {
+  const orders = [["#1", "#2"], ["#2", "#1"]] as const;
+  /** Tag one release whose preserved bullet links the given provenance issue. */
+  const linkedFixture = (issue: string | undefined) => {
+    const cwd = gitFixtureDirectory(t, "pm-omitted-duplicates-");
+    const env = omissionFixtureEnvironment();
+    const git = textGitFixture(cwd, env);
+    initGitFixture(cwd, ["-b", "main"]);
+    const bullet = issue
+      ? `- Shared fix ([${issue}](https://github.com/example/project/issues/${issue.slice(1)}))`
+      : "- Shared fix";
+    const published = `# Changelog\n\n## 2021.12.2 - 2021-12-02\n\n### Other\n\n${bullet}\n`;
+    writeFileSync(join(cwd, "CHANGELOG.md"), published);
+    git("add", "CHANGELOG.md");
+    commitDatedFixture(cwd, env, firstTagTime, "Release 2021.12.2");
+    git("tag", "v2021.12.2");
+    return { cwd, output: join(cwd, "CHANGELOG.md"), published };
+  };
+  /** Two records of one id whose GitHub provenance references differ; the
+   * completion time follows the input position, so each order flips which
+   * record the generator visits last. */
+  const duplicateItems = (order: readonly string[]) => JSON.stringify(order.map((issue, index) => ({
+    ...inputItem("shared-item", "Shared fix", `2021-12-01T1${index}:00:00Z`), tags: [`gh:example/project${issue}`],
+  })));
+  for (const issue of ["#2", undefined, "#1"]) {
+    const { cwd, output, published } = linkedFixture(issue);
+    const omitted = issue === undefined;
+    const expectedWarning = 'closed_item_omitted: "shared-item" appears in no section because release "2021.12.2" keeps its published section. Check its release assignment.';
+    for (const order of orders) {
+      writeFileSync(join(cwd, "items.json"), duplicateItems(order));
+      const options = { ...fixtureOptions(cwd, output), check: true };
+      const result = writeChangelog(options);
+      // Any record's published reference lists the id, whichever order the
+      // records are visited in (GH #588).
+      assert.deepEqual(result.warnings, omitted ? [expectedWarning] : undefined, `${issue} ${order.join(" then ")}`);
+      assert.deepEqual(result.publishedSectionOmittedItems,
+        omitted ? [{ version: "2021.12.2", ids: ["shared-item"] }] : undefined, order.join(" then "));
+      const strict = { ...options, failOnOmitted: true };
+      if (omitted) assert.throws(() => writeChangelog(strict), ChangelogOmissionError);
+      else assert.equal(writeChangelog(strict).changed, false);
+      assert.equal(readFileSync(output, "utf8"), published);
+    }
+  }
 });

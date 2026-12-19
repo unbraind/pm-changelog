@@ -885,7 +885,10 @@ It reports `closed_item_omitted_count` and drops that grouped list if the
 details need to be compacted. `--explain-selection` adds the same remedy hint
 to those details only while the warning list itself fits.
 By default the warning leaves the changelog and the check's exit status unchanged.
-Add `--fail-on-omitted` to make that advisory fail a check.
+Add `--fail-on-omitted` to make that advisory fail a publication check.
+When multiple selected records share an id, a reference to any of them anywhere
+in the resulting changelog clears both the warning and its
+`published_section_omitted_items` receipt entries.
 
 A preserved published section can also drop an item that its release window
 attributes to it. This happens, for example, when the tracker closure was
