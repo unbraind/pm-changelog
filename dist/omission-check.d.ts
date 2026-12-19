@@ -26,6 +26,14 @@ export interface ClosedItemOmissionDiagnostic {
  * @param hints - Optional remedy hints included only while the warning list is kept.
  * @returns The fields a receipt or drift diagnostic should spread. */
 export declare function closedItemOmissionDiagnostic(warnings: readonly string[] | undefined, omitted: readonly PublishedSectionOmittedItems[] | undefined, budget: "warnings" | "count", hints?: readonly string[]): ClosedItemOmissionDiagnostic;
+/** The listed omission fields from richest to leanest for a bounded diagnostic.
+ * The remedy hint goes first, then the grouped ids. Only after both does the
+ * caller fall back to the count that replaces the warning list.
+ * @param warnings - Planner warnings, including `closed_item_omitted` rows.
+ * @param omitted - Grouped ids for preserved sections, absent when none were dropped.
+ * @param hints - Optional remedy hints for the richest tier.
+ * @returns The candidate fields in the order a caller should try them. */
+export declare function closedItemOmissionTiers(warnings: readonly string[], omitted: readonly PublishedSectionOmittedItems[] | undefined, hints?: readonly string[]): ClosedItemOmissionDiagnostic[];
 /** A refused omission check or a failed check with the original planner warnings. */
 export declare class ChangelogOmissionError extends Error {
     /** Stable discriminator for callers handling a failed or inapplicable check. */

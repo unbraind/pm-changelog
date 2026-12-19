@@ -1,5 +1,5 @@
 import { PublishedSectionRelocationError } from "./published-relocations.ts";
-import { assertOmissionCheckApplicable, ChangelogOmissionError, closedItemOmissionDiagnostic } from "./omission-check.ts";
+import { assertOmissionCheckApplicable, ChangelogOmissionError, closedItemOmissionDiagnostic, closedItemOmissionTiers } from "./omission-check.ts";
 import { stringifyUnicodeOutput } from "./output-unicode.ts";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -673,11 +673,11 @@ export default defineExtension({
           const message = fits ? detail : compactHostedDriftDetail(title, `${driftExplanation}${compactRemedy}`,
             { ...action, details: receiptDetails }, json);
           // A structured failure must remain a single parseable host diagnostic.
-          const listedOmissions = closedItemOmissionDiagnostic(warnings, omittedItems, "warnings",
-            selectionReport ? publishedSectionOmissionHints(omittedItems) : undefined);
-          const withWarnings = structured && warnings ? { ...receiptDetails, ...listedOmissions } : undefined;
-          const finalDetails = withWarnings && hostedDriftPayloadFits({ ...action, title, detail: message, details: withWarnings }, true)
-            ? withWarnings : receiptDetails;
+          // Shed the hint, then the groups, before the warning list itself becomes a count.
+          const tiers = structured && warnings ? closedItemOmissionTiers(warnings, omittedItems,
+            selectionReport ? publishedSectionOmissionHints(omittedItems) : undefined) : [];
+          const finalDetails = tiers.map(listed => ({ ...receiptDetails, ...listed }))
+            .find(listed => hostedDriftPayloadFits({ ...action, title, detail: message, details: listed }, true)) ?? receiptDetails;
           // The default text diagnostic stays compact; the structured details
           // travel only with an encoding the host renders within its own budget.
           throw new PmCliError(message, EXIT_CODE.GENERIC_FAILURE, {

@@ -18,6 +18,20 @@ export function closedItemOmissionDiagnostic(warnings, omitted, budget, hints) {
         ...(hints?.length ? { hints: [...hints] } : {}),
     };
 }
+/** The listed omission fields from richest to leanest for a bounded diagnostic.
+ * The remedy hint goes first, then the grouped ids. Only after both does the
+ * caller fall back to the count that replaces the warning list.
+ * @param warnings - Planner warnings, including `closed_item_omitted` rows.
+ * @param omitted - Grouped ids for preserved sections, absent when none were dropped.
+ * @param hints - Optional remedy hints for the richest tier.
+ * @returns The candidate fields in the order a caller should try them. */
+export function closedItemOmissionTiers(warnings, omitted, hints) {
+    return [
+        closedItemOmissionDiagnostic(warnings, omitted, "warnings", hints),
+        closedItemOmissionDiagnostic(warnings, omitted, "warnings"),
+        closedItemOmissionDiagnostic(warnings, undefined, "warnings"),
+    ];
+}
 /** A refused omission check or a failed check with the original planner warnings. */
 export class ChangelogOmissionError extends Error {
     /** Stable discriminator for callers handling a failed or inapplicable check. */

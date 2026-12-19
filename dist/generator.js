@@ -673,20 +673,31 @@ function structuredTagPreservation(options) {
     return preservesPublishedBlocks(options) && Boolean(options.gitCwd)
         && Boolean(options.releaseWindows?.some(window => window.releaseTag) || (options.dependencyUntilRef && options.version));
 }
-/** Resolve overrides, and ordinary tag preservation, with the same publication plan used for Markdown.
- * A plan is returned only when override rows exist, so headings stay on the tracker path otherwise.
- * Omissions are still returned for that ordinary preservation. */
-function planStructuredPublication(options) {
-    const overrides = sectionOverrides(options, RENDERING_VERSION);
-    if (!overrides.size && !structuredTagPreservation(options))
-        return undefined;
+/** Plan the publication once for its override plan and its preserved-section omissions. */
+function planPublication(options, overrides) {
     const generated = renderTrackerChangelog(options);
-    const published = planTaggedReleases(generated.sections, options, RENDERING_VERSION, false, overrides, generated.markdown);
-    const merged = planChangelogMerge(undefined, generated, options, RENDERING_VERSION, false, overrides, published);
-    if (!overrides.size) {
-        return merged.publishedSectionOmittedItems?.length ? { omitted: merged.publishedSectionOmittedItems } : undefined;
+    const plan = planTaggedReleases(generated.sections, options, RENDERING_VERSION, false, overrides, generated.markdown);
+    const merged = planChangelogMerge(undefined, generated, options, RENDERING_VERSION, false, overrides, plan);
+    return { plan, omitted: merged.publishedSectionOmittedItems };
+}
+/** Resolve overrides with the same publication plan used for Markdown.
+ * Without override rows, headings stay on the tracker path. Only a caller that
+ * reports the omission advisory plans ordinary tag preservation, and that
+ * advisory never changes the structured output's status: a merge refusal that
+ * only a Markdown write would raise leaves it absent. */
+function planStructuredPublication(options, advisory = false) {
+    const overrides = sectionOverrides(options, RENDERING_VERSION);
+    if (overrides.size)
+        return planPublication(options, overrides);
+    if (!advisory || !structuredTagPreservation(options))
+        return undefined;
+    try {
+        const { omitted } = planPublication(options, overrides);
+        return omitted?.length ? { omitted } : undefined;
     }
-    return { plan: published, omitted: merged.publishedSectionOmittedItems };
+    catch {
+        return undefined;
+    }
 }
 /** Project the selected override heading while retaining the tracker heading for other releases. */
 function structuredReleaseHeading(section, published) {
@@ -705,7 +716,7 @@ function structuredReleaseHeading(section, published) {
  */
 export function buildChangelogDocument(options, projection = "entries") {
     const { visibleSections, sectionBy } = selectChangelogSections(options, RENDERING_VERSION, projection);
-    const publication = planStructuredPublication(options);
+    const publication = planStructuredPublication(options, true);
     const published = publication?.plan;
     const releases = visibleSections.map((section) => {
         const presentation = sectionPresentation(section, sectionBy, options);
@@ -1214,6 +1225,14 @@ function assertRestoredReferences(markdown, options, version, releases) {
 function changelogOmittedItems(markdown, sections, options, releases) {
     const warningCandidates = new Map();
     const receiptCandidates = new Map();
+    const referencesById = new Map();
+    /** Every record of an id contributes its references to one listed decision. */
+    const remember = (id, item) => {
+        const references = referencesById.get(id) ?? new Set();
+        for (const reference of itemReferences(item))
+            references.add(reference);
+        referencesById.set(id, references);
+    };
     const windowed = isInReleaseWindowMode(options);
     for (const section of limitSections(selectCandidateSections(sections, options), options)) {
         const key = normalizeReleaseHeadingKey(section.heading);
@@ -1227,11 +1246,9 @@ function changelogOmittedItems(markdown, sections, options, releases) {
                 if (!windowed && !options.since && !options.until
                     && normalizeReleaseKey(getStringField(item, "release") ?? "") !== key)
                     continue;
-                warningCandidates.set(item.id, { item, reason: `release ${JSON.stringify(key)} keeps its published section` });
-                const perRelease = receiptCandidates.get(key) ?? new Map();
-                if (!perRelease.has(item.id))
-                    perRelease.set(item.id, item);
-                receiptCandidates.set(key, perRelease);
+                warningCandidates.set(item.id, `release ${JSON.stringify(key)} keeps its published section`);
+                remember(item.id, item);
+                receiptCandidates.set(key, (receiptCandidates.get(key) ?? new Set()).add(item.id));
             }
         }
     }
@@ -1240,7 +1257,8 @@ function changelogOmittedItems(markdown, sections, options, releases) {
             .flatMap(entry => [entry.id, entry[linkedMirror]?.id])));
         for (const item of filterItems(options)) {
             if (item.id && isDoneStatus(item, options) && !assigned.has(item.id)) {
-                warningCandidates.set(item.id, { item, reason: "no release window matched" });
+                warningCandidates.set(item.id, "no release window matched");
+                remember(item.id, item);
             }
         }
     }
@@ -1248,16 +1266,16 @@ function changelogOmittedItems(markdown, sections, options, releases) {
         return { warnings: [], published: [] };
     const blocks = changelogBlocks(markdown, RENDERING_VERSION, configuredTitleEnd(markdown, options.title, RENDERING_VERSION), new Set(releases.headings.keys())).filter(block => block.key);
     const emitted = new Set([...emittedItemReferences(markdown, blocks).values()].flatMap(references => [...references]));
-    const listed = (item) => itemReferences(item).some(ref => emitted.has(ref));
+    const listed = (id) => [...referencesById.get(id)].some(ref => emitted.has(ref));
     const warnings = [];
-    for (const [id, { item, reason }] of warningCandidates) {
-        if (listed(item))
+    for (const [id, reason] of warningCandidates) {
+        if (listed(id))
             continue;
         warnings.push(`closed_item_omitted: ${JSON.stringify(id)} appears in no section because ${reason}. Check its release assignment.`);
     }
     const published = [];
-    for (const [version, items] of receiptCandidates) {
-        const ids = [...items].filter(([, item]) => !listed(item)).map(([id]) => id);
+    for (const [version, candidates] of receiptCandidates) {
+        const ids = [...candidates].filter(id => !listed(id));
         if (ids.length)
             published.push({ version, ids });
     }

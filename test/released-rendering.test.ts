@@ -1262,7 +1262,10 @@ for (const split of [true, false]) {
         row.heading = heading;
       }
     }
-    assert.deepEqual({ summary: actual.summary, document }, tracker);
+    // Ordinary tag preservation now reports the same advisory without override rows.
+    const { published_section_omitted_items: trackerOmitted, ...trackerDocument } = tracker.document;
+    assert.deepEqual(trackerOmitted, omitted);
+    assert.deepEqual({ summary: actual.summary, document }, { ...tracker, document: trackerDocument });
   });
 }
 

@@ -10,9 +10,10 @@ import test, { type TestContext } from "node:test";
 import { PmClient, commitImportedItem, readSettings, runInit, runUpdate } from "@unbrained/pm-cli/sdk";
 import { childEnvironment } from "./support/child-environment.ts";
 import { decodeReport, runNodeFixture } from "./support/cli-fixture.ts";
-import { buildChangelogDocument, ChangelogOmissionError, createChangelog, resolveReleaseTagWindows, writeChangelog } from "../src/index.ts";
+import { buildChangelogDocument, ChangelogOmissionError, createChangelog, createChangelogSummary, resolveReleaseTagWindows, writeChangelog } from "../src/index.ts";
 import { commitDatedFixture, fixtureEnvironment, fixtureGitIdentity, gitFixtureDirectory, initGitFixture, textGitFixture } from "./git-fixture.ts";
 import { installBuiltExtension } from "./support/installed-extension.ts";
+import { closedItemOmissionDiagnostic, closedItemOmissionTiers } from "../src/omission-check.ts";
 import type { ChangelogSelectionReport, PmItem } from "../src/types.ts";
 
 /** Fixture commits carry an identity so CI runners without a global Git user can create them. */
@@ -215,19 +216,15 @@ test("the hint bounds long id lists while the receipt keeps every id", async t =
 /** Store one tracker row, closing it only when a completion time is supplied. */
 async function storeTrackerRow(pmRoot: string, id: string, title: string, completedAt?: string): Promise<void> {
   const settings = await readSettings(pmRoot);
-  const metadata: Record<string, unknown> = {
-    id, title, description: "Omission fixture", type: "Task", priority: 2, tags: [],
-    status: completedAt ? "closed" : "open",
-    created_at: createdTime, updated_at: completedAt ?? createdTime,
-  };
-  if (completedAt) {
-    metadata.closed_at = completedAt;
-    metadata.completed_at = completedAt;
-    metadata.close_reason = "Done";
-  }
+  const completion = completedAt ? { closed_at: completedAt, completed_at: completedAt, close_reason: "Done" } : {};
   const outcome = await commitImportedItem({
     pmRoot, id, settings, author: "fixture", message: "Store omission row", conflictWarningPrefix: "omitted-row",
-    itemPath: join(pmRoot, "tasks", `${id}.toon`), document: { metadata, body: "" },
+    itemPath: join(pmRoot, "tasks", `${id}.toon`),
+    document: { body: "", metadata: {
+      id, title, description: "Omission fixture", type: "Task", priority: 2, tags: [],
+      status: completedAt ? "closed" : "open",
+      created_at: createdTime, updated_at: completedAt ?? createdTime, ...completion,
+    } },
   });
   assert.equal(outcome.committed, true, id);
 }
@@ -443,4 +440,73 @@ test("hosted drift and fail-on-omitted diagnostics carry the grouped ids", async
   const textDrift = host("toon", "--check", "--explain-selection");
   assert.equal(textDrift.status, 1, textDrift.stdout || textDrift.stderr);
   assert.equal(readFileSync(output, "utf8"), before.replace("Listed entry", "Listed entry edited"));
+});
+
+test("the omission diagnostic lists groups and hints only beside the warnings it explains", () => {
+  const warnings = ['closed_item_omitted: "late" appears in no section because no release window matched. Check its release assignment.'];
+  assert.deepEqual(closedItemOmissionDiagnostic(undefined, omissionGroups, "warnings", ["unused"]), {});
+  assert.deepEqual(closedItemOmissionDiagnostic(warnings, undefined, "warnings"), { warnings });
+  assert.deepEqual(closedItemOmissionDiagnostic(warnings, [], "warnings", ["remedy"]), { warnings, hints: ["remedy"] });
+  assert.deepEqual(closedItemOmissionDiagnostic(warnings, omissionGroups, "warnings"),
+    { warnings, published_section_omitted_items: omissionGroups });
+  assert.deepEqual(closedItemOmissionDiagnostic(warnings, omissionGroups, "count", ["remedy"]), { closed_item_omitted_count: 1 });
+});
+
+test("a single-version export reports a pinned item its tagged section omits", async t => {
+  const { cwd, output } = publishedOmissionFixture(t, []);
+  writeFileSync(join(cwd, "items.json"), JSON.stringify([
+    inputItem("listed-item", "Listed entry", listedClose),
+    inputItem("pinned-late", "Pinned late entry", "2021-12-01T18:00:00Z", "2021.12.2"),
+  ]));
+  const single = { ...fixtureOptions(cwd, output), releaseWindows: undefined, version: "2021.12.2", dependencyUntilRef: "v2021.12.2" };
+  assert.deepEqual(buildChangelogDocument(single).published_section_omitted_items, [{ version: "2021.12.2", ids: ["pinned-late"] }]);
+  const unpinned = { ...single, dependencyUntilRef: undefined };
+  assert.equal(buildChangelogDocument(unpinned).published_section_omitted_items, undefined);
+});
+
+test("the bounded diagnostic sheds the hint, then the groups, before the warnings", () => {
+  const warnings = ['closed_item_omitted: "omitted-item" appears in no section because release "2021.12.2" keeps its published section. Check its release assignment.'];
+  assert.deepEqual(closedItemOmissionTiers(warnings, omissionGroups, ["remedy"]), [
+    { warnings, published_section_omitted_items: omissionGroups, hints: ["remedy"] },
+    { warnings, published_section_omitted_items: omissionGroups },
+    { warnings },
+  ]);
+});
+
+test("the structured advisory never refuses output that a Markdown write would reject", async t => {
+  const { cwd, output, cli } = publishedOmissionFixture(t, singleOmission);
+  const title = "Changelog\n\n<!--";
+  const hidden = { ...fixtureOptions(cwd, output), title };
+  assert.throws(() => writeChangelog({ ...hidden, check: true }), /is not a top-level Markdown heading/u);
+  assert.equal(buildChangelogDocument(hidden).published_section_omitted_items, undefined);
+  assert.ok(createChangelogSummary(hidden).length > 0);
+  for (const flags of [["--changelog-json"], ["--summary", "--format", "json"]]) {
+    const run = cli(...flags, `--title=${title}`);
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal((JSON.parse(run.stdout) as Record<string, unknown>).published_section_omitted_items, undefined);
+  }
+  assert.equal(readFileSync(output, "utf8"), regenerated);
+});
+
+test("an id counts as listed when any of its records is linked from the published section", async t => {
+  const cwd = gitFixtureDirectory(t, "pm-omitted-duplicates-");
+  const env = omissionFixtureEnvironment();
+  const git = textGitFixture(cwd, env);
+  initGitFixture(cwd, ["-b", "main"]);
+  const linked = "# Changelog\n\n## 2021.12.2 - 2021-12-02\n\n### Other\n\n- Shared fix ([#2](https://github.com/example/project/issues/2))\n";
+  writeFileSync(join(cwd, "CHANGELOG.md"), linked);
+  git("add", "CHANGELOG.md");
+  commitDatedFixture(cwd, env, firstTagTime, "Release 2021.12.2");
+  git("tag", "v2021.12.2");
+  const output = join(cwd, "CHANGELOG.md");
+  for (const order of [["#1", "#2"], ["#2", "#1"]]) {
+    writeFileSync(join(cwd, "items.json"), JSON.stringify(order.map((issue, index) => ({
+      ...inputItem("shared-item", "Shared fix", `2021-12-01T1${index}:00:00Z`), tags: [`gh:example/project${issue}`],
+    }))));
+    const result = writeChangelog({ ...fixtureOptions(cwd, output), check: true });
+    assert.equal(result.warnings, undefined, order.join(" then "));
+    assert.equal(result.publishedSectionOmittedItems, undefined, order.join(" then "));
+    assert.equal(buildChangelogDocument(fixtureOptions(cwd, output)).published_section_omitted_items, undefined);
+  }
+  assert.equal(readFileSync(output, "utf8"), linked);
 });
