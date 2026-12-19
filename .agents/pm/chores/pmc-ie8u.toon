@@ -6,13 +6,13 @@ status: closed
 priority: 2
 tags[2]: changelog,maintenance
 created_at: "2026-11-24T05:51:19.511Z"
-updated_at: "2026-12-12T19:26:28.550Z"
+updated_at: "2026-12-19T19:46:48.238Z"
 closed_at: "2026-12-12T19:26:28.512Z"
 completed_at: "2026-11-24T07:19:16.000Z"
 author: codex-agent
 estimated_minutes: 30
 acceptance_criteria: Every changelog entry point uses dependency updates. Removing the flag from any entry point fails the regression.
-release: v2026.11.24
+release: v2026.12.20
 resolution: Implemented and merged in #374 (4b5c7ac).
 expected_result: "Every changelog entry point uses dependency updates, and a regression fails when the flag is removed from any entry point."
 actual_result: "Main's changelog:full passes --dependency-updates and changelog:check and the release hooks call it; #374 added the regression and shipped in v2026.11.24."

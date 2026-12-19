@@ -6,12 +6,12 @@ status: closed
 priority: 2
 tags[1]: sdk-migration
 created_at: "2026-11-24T18:59:29.656Z"
-updated_at: "2026-12-12T19:26:29.988Z"
+updated_at: "2026-12-19T19:46:46.028Z"
 closed_at: "2026-12-12T19:26:29.941Z"
 completed_at: "2026-11-24T21:31:32.000Z"
 author: codex-agent
 acceptance_criteria: Pin the latest released toolchain and verify SDK behaviour on real trackers; Preserve published dependency notes and guard the changelog entry points; Pass focused local gates and submit the migration for the CI matrix
-release: v2026.11.24
+release: v2026.12.20
 resolution: Implemented and merged in #376 (b469f74).
 expected_result: "Pin the latest released toolchain, verify SDK behaviour on real trackers, preserve published dependency notes and pass the CI matrix."
 actual_result: "#376 pinned pm-cli 2026.11.24 with the refreshed tooling, kept the dependency-update entry points guarded, passed CI and shipped in v2026.11.24; later toolchain bumps superseded the pin."
