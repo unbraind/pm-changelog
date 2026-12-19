@@ -165,8 +165,11 @@ describe("dependency PR dedupe", () => {
   });
 
   it("deduplicates a root dependency commit that has no parent tree to compare", () => {
+    // The repository's very first commit carries the bump, then an empty
+    // duplicate references the same PR: the root has no parent tree at all.
     const lines = renderBullets((commit) => {
       commit("chore(deps): bump root from 1.0.0 to 1.0.1 (#500)", "2026-12-16T02:46:07Z", false);
+      commit("chore(deps): bump root from 1.0.0 to 1.0.1 (#500)", "2026-12-16T02:46:08Z", true);
     });
     assert.deepEqual(lines, [bullet("Bump root from 1.0.0 to 1.0.1", 500)]);
   });

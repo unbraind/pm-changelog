@@ -1538,8 +1538,8 @@ test("#471 counts a declared override restoration and still warns for an absent 
 test("#476 restore the exact tag-two copy after tag three shortened it, including projected and staged output", async t => {
   const f = await shortenedHistory(t);
   const { options, output } = f;
-  // This fixture predates publication overrides, which the immediate previous profile now retains.
-  const legacyProfile = "2026.12.13-2";
+  // This fixture predates publication overrides, which the retained 2026.12.13-2 profile now keeps applying.
+  const legacyProfile = "2026.12.13-1";
   const legacy = writeChangelog({ ...options, check: true }, legacyProfile);
   assert.equal(legacy.markdown, SHORTENED);
   assert.equal(legacy.publishedSectionOverrides, undefined);

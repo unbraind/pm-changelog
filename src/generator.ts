@@ -263,7 +263,7 @@ function readDependencyCommits(gitCwd: string, range: DependencyRange, rendering
     const upper = range.cutoff ?? range.untilTimestamp;
     if (upper !== undefined) args.push(`--until=${upper}`);
   }
-  const result = spawnSync("git", args, { cwd: gitCwd, encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"] });
+  const result = spawnSync("git", args, { cwd: gitCwd, encoding: "utf-8", maxBuffer: DEFAULT_PM_JSON_MAX_BUFFER, stdio: ["ignore", "pipe", "ignore"] });
   if (result.status !== 0) return [];
   const commits: DependencyCommit[] = [];
   const trees: string[] = [];
@@ -283,30 +283,17 @@ function readDependencyCommits(gitCwd: string, range: DependencyRange, rendering
     }
   }
   if (!dedupe) return commits;
-  const parentTrees = firstParentTrees(gitCwd, parents);
-  return dedupeDependencyRecords(commits, commits.map((_, index) => parents[index] !== "" && parentTrees.get(parents[index]) === trees[index]));
+  return dedupeDependencyRecords(commits, trees, parents, gitCwd);
 }
 
-/** One read dependency commit with the provenance that picks the dedupe
- * winner: `empty` is true when the commit's own tree matches its first
- * parent's, so it carries no change of its own. */
-interface DependencyRecord {
-  readonly commit: DependencyCommit;
-  readonly empty: boolean;
-}
-
-/** Resolve each distinct first-parent commit's tree hash in one batched
- * `git rev-parse` pass. Root commits (no parent) and a failing read resolve
- * no parent tree at all, so every affected commit then compares as
- * non-empty and the oldest duplicate still wins deterministically. */
-function firstParentTrees(gitCwd: string, parents: readonly string[]): Map<string, string> {
-  const unique = [...new Set(parents)].filter((parent) => parent !== "");
-  if (unique.length === 0) return new Map();
-  const result = spawnSync("git", ["rev-parse", ...unique.map((parent) => `${parent}^{tree}`)], {
+/** Resolve one commit's tree hash. An unreadable repository resolves nothing
+ * (or rev-parse echoes the unresolved spec instead of a tree hash), so the
+ * caller compares against a real tree and keeps the commit as carrying the
+ * change; the oldest duplicate then still wins deterministically. */
+function resolveTree(gitCwd: string, revision: string): string {
+  return spawnSync("git", ["rev-parse", `${revision}^{tree}`], {
     cwd: gitCwd, encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"],
-  });
-  const trees = result.stdout.trim().split("\n");
-  return new Map(unique.map((parent, index) => [parent, trees[index]]));
+  }).stdout.trim();
 }
 
 /** Collapse dependency commits that reference the same pull request into one
@@ -314,33 +301,52 @@ function firstParentTrees(gitCwd: string, parents: readonly string[]): Map<strin
  *
  * One merged pull request renders exactly one entry, whatever extra commits
  * (empty or not) reference it. The winning entry is the unique commit that
- * carries the change (`empty` is false); when several or none carry it, the
- * oldest in first-parent order wins — the last record of this newest-first
- * read. The winner therefore never depends on how the history is read, and the
- * output is identical whether an empty duplicate precedes or follows the
- * carrying commit. Commits without a PR number never collapse, subjects under
+ * carries the change; when several or none carry it, the oldest in
+ * first-parent order wins — the last commit of this newest-first read. The
+ * winner therefore never depends on how the history is read, and the output
+ * is identical whether an empty duplicate precedes or follows the carrying
+ * commit. Commits without a PR number never collapse, subjects under
  * different PR numbers never merge, and the same PR in two different sections
  * stays in both, because each section deduplicates its own read.
  *
  * @param commits - The parsed dependency commits of one section's window, newest first.
- * @param empties - Per commit: true when its tree matches its first parent's tree.
+ * @param trees - Per commit: its own tree hash, as read by {@link readDependencyCommits}.
+ * @param parents - Per commit: its first parent's hash (empty for a root commit).
+ * @param gitCwd - Repository the commits were read from.
  * @returns The deduplicated commits, in the read's newest-first order. */
-function dedupeDependencyRecords(commits: readonly DependencyCommit[], empties: readonly boolean[]): DependencyCommit[] {
-  const records = commits.map((commit, index) => ({ commit, empty: Boolean(empties[index]) }));
-  const groups = new Map<number, DependencyRecord[]>();
-  for (const record of records) {
-    const prNumber = record.commit.prNumber;
+function dedupeDependencyRecords(commits: readonly DependencyCommit[], trees: readonly string[], parents: readonly string[], gitCwd: string): DependencyCommit[] {
+  const groups = new Map<number, number[]>();
+  for (const [index, commit] of commits.entries()) {
+    const prNumber = commit.prNumber;
     if (prNumber === undefined) continue;
     const existing = groups.get(prNumber);
-    if (existing) existing.push(record);
-    else groups.set(prNumber, [record]);
+    if (existing) existing.push(index);
+    else groups.set(prNumber, [index]);
   }
-  const winners = new Set<DependencyRecord>();
-  for (const group of groups.values()) {
-    const carrying = group.filter((record) => !record.empty);
-    winners.add(carrying.length === 1 ? carrying[0]! : group[group.length - 1]!);
+  const winners = new Set<number>();
+  for (const indices of groups.values()) {
+    // A pull request read once wins itself; only actual duplicates need the
+    // carrying commit's emptiness, and only their own parents are resolved.
+    winners.add(indices.length === 1 ? indices[0]! : dedupeWinner(gitCwd, indices, trees, parents));
   }
-  return records.filter((record) => record.commit.prNumber === undefined || winners.has(record)).map((record) => record.commit);
+  return commits.flatMap((commit, index) => commit.prNumber === undefined || winners.has(index) ? [commit] : []);
+}
+
+/** Pick the one entry a duplicated pull request keeps: the unique commit that
+ * carries the change (its tree differs from its first parent's), else the
+ * oldest in first-parent order — the last index of this newest-first read.
+ * Each duplicate's parent is resolved in its own bounded `git rev-parse` call,
+ * so the lookup never reaches a command-line limit however many parents a
+ * window reads; a root commit has no parent and always carries its change.
+ *
+ * @param gitCwd - Repository the commits were read from.
+ * @param indices - Positions of the duplicates in the read, newest first.
+ * @param trees - Per commit: its own tree hash.
+ * @param parents - Per commit: its first parent's hash (empty for a root commit).
+ * @returns The index of the one commit the merged pull request keeps. */
+function dedupeWinner(gitCwd: string, indices: readonly number[], trees: readonly string[], parents: readonly string[]): number {
+  const carrying = indices.filter((index) => parents[index] === "" || resolveTree(gitCwd, parents[index]!) !== trees[index]);
+  return carrying.length === 1 ? carrying[0]! : indices[indices.length - 1]!;
 }
 
 /** Format dependency commits as markdown bullets for the `### Dependencies`
@@ -845,6 +851,15 @@ function categoryVersionForSection(heading: string, version: RenderingVersion = 
     : version;
 }
 
+/** Profiles that render imported Fixed entries from the closing change's PR
+ * title: every contract at or after 2026.12.18, the release that introduced
+ * the replay. Retained older profiles keep the issue-title rendering their
+ * published sections carry, so a committed changelog still matches exactly
+ * the contract that wrote it. */
+function usesClosingChangeEntryTitles(version: RenderingVersion): boolean {
+  return compareVersionStrings(version, "2026.12.18") >= 0;
+}
+
 /** A paired breaking delivery owns its requested Breaking Changes slot. All formats
  * use this partition so the same delivery cannot also produce a regular entry. */
 function sectionPresentation(section: ChangelogSection, sectionBy: ChangelogSectionBy, options: GenerateChangelogOptions, renderingVersion: RenderingVersion = RENDERING_VERSION) {
@@ -852,7 +867,7 @@ function sectionPresentation(section: ChangelogSection, sectionBy: ChangelogSect
   const pairedBreaking = new Set(breaking?.filter((item: DeliveryEntry) => item[linkedMirror]));
   const regular = pairedBreaking.size ? section.items.filter(item => !pairedBreaking.has(item)) : section.items;
   const groups = groupSectionItems(regular, sectionBy, options, categoryVersionForSection(section.heading, renderingVersion));
-  if (renderingVersion === RENDERING_VERSION && options.entryFrom === undefined) {
+  if (usesClosingChangeEntryTitles(renderingVersion) && options.entryFrom === undefined) {
     const fixed = groups.find(group => group.category === "Fixed");
     if (fixed) {
       const current = fixed.items.map(item => projectFixedEntryTitle(item, options));
@@ -1732,7 +1747,7 @@ function relocationMap(value: unknown): ReadonlyMap<string, string> {
 
 /** Keep publication overrides available when replaying the preceding title policy. */
 function usesPublicationOverrides(version: RenderingVersion): boolean {
-  return version === RENDERING_VERSION || version === PREVIOUS_RENDERING_VERSION;
+  return compareVersionStrings(version, "2026.12.13-2") >= 0;
 }
 
 /** Only the target repository's manifest may declare published section sources. */

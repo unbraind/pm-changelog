@@ -89,7 +89,7 @@ test("a plain tracker can render a closing PR title from importer evidence", asy
   assert.match(createChangelog({ ...options, version: "2.0.0", conventional: true }).markdown,
     /### Bug Fixes\n\n- Open saved files/);
   assert.match(createChangelog({ ...options, version: "1.0.0", dependencyUntilRef: "v1.0.0" }).markdown, new RegExp(report));
-  assert.match(createChangelog(options, undefined, PREVIOUS_RENDERING_VERSION).markdown, new RegExp(report));
+  assert.match(createChangelog(options, undefined, "2026.12.13-2").markdown, new RegExp(report));
 
   const item = items[0]!;
   for (const fields of [
