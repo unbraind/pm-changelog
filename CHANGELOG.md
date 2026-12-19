@@ -16,6 +16,12 @@
 
 > Release note (issue 588): an item id counts as listed when the changelog references any of its selected tracker records. Publication checks with `--fail-on-omitted`, including SDK write checks, now pass where the last-record rule falsely reported an omission.
 
+## Unreleased
+
+### Fixed
+
+- Accept inherited empty-release sections in the prepared changelog check ([pmc-prepared-include-empty](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-prepared-include-empty.toon))
+
 ## 2026.12.19 - 2026-12-19
 
 ### Fixed
