@@ -6,7 +6,7 @@ status: closed
 priority: 2
 tags[1]: "gh:unbraind/pm-changelog#535"
 created_at: "2026-12-19T10:21:00.406Z"
-updated_at: "2026-12-19T17:47:02.560Z"
+updated_at: "2026-12-20T10:44:05.408Z"
 closed_at: "2026-12-19T17:47:02.549Z"
 completed_at: "2026-12-19T17:37:18.000Z"
 author: pi-glm
@@ -37,4 +37,6 @@ tests[3]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
 docs[1]{path,scope}:
   docs/release-corrections.md,project
 close_reason: "Delivered by #597 \"Give the late-closure check the published evidence the restoration uses\" (merged as 55c25ad). Checks successful at the PR head 5a016a0: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
+github_number: 535
+github_url: "https://github.com/unbraind/pm-changelog/issues/535"
 body: ""
