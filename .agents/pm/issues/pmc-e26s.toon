@@ -1,5 +1,5 @@
 id: pmc-e26s
-title: The watchdog writer-exit confirmation is load-sensitive and blocks any coverage concurrency above two
+title: The watchdog writer-exit confirmation is load-sensitive and made a concurrency-4 coverage run fail
 description: "src/teardown.ts confirms writer exit by polling a ps snapshot with a 100ms timeout inside a 750ms total grace (waitForWriters/posixWritersExited). Under CPU saturation on a 4-logical-CPU host, the poll is starved and the watchdog reports writers as unexited even though they exited and journaled their finish event. Isolated evidence: test/verification-teardown.test.ts passes alone, fails 6/6 runs with three CPU burners and 3/4 runs with two. This is the single blocker that made raising scripts/coverage-gate.ts's --test-concurrency from 2 to 4 fail the flakiness bar in pmc-g834; making the confirmation load-tolerant (or the affected tests so) is the prerequisite for any future gate speedup through concurrency."
 type: Issue
 pm_format_version: 4
@@ -7,7 +7,7 @@ status: open
 priority: 2
 tags[5]: coverage,performance,"related:pmc-g834",testing,watchdog
 created_at: "2026-12-20T02:43:40.729Z"
-updated_at: "2026-12-20T02:43:40.729Z"
+updated_at: "2026-12-20T04:04:03.578Z"
 author: pi-glm
 acceptance_criteria: The writer-exit confirmation tolerates a fully loaded 4-vCPU host without reporting a finished writer as unexited.; test/verification-teardown.test.ts passes 3 consecutive runs under 3-burner CPU saturation.
 deferred_fields[3]{field,reason}:
@@ -16,8 +16,9 @@ deferred_fields[3]{field,reason}:
   estimated_minutes,Fix design not yet scoped.
 dependencies[1]{id,kind,created_at,author,source_kind,author_source}:
   pmc-g834,related,"2026-12-20T02:43:40.729Z",pi-glm,"cli:create:dep",detected
-comments[1]{created_at,author,text}:
+comments[2]{created_at,author,text}:
   "2026-12-20T02:43:40.729Z",pi-glm,Follow-up discovered while measuring the Node 26 release gate for pmc-g834.
+  "2026-12-20T04:04:03.571Z",claude-orchestrator,"Scope correction (2026-12-20). Observed: one of three full-suite coverage runs at concurrency 4 failed this confirmation on the local 4-CPU host. The CPU-burner reproductions (6/6 failures with three burners, 3/4 with two) ran the teardown test in isolation on that host, not the full suite and not on a hosted runner. They show that the confirmation is load-sensitive; they do not measure the failure rate at concurrency 3, or on CI."
 notes[1]{created_at,author,text}:
   "2026-12-20T02:43:40.729Z",pi-glm,"The 100ms ps snapshot timeout and 750ms grace live in shipped source, so a fix is a product-behavior change and needs its own coverage and review cycle."
 learnings[1]{created_at,author,text}:

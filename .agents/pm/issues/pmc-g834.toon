@@ -7,7 +7,7 @@ status: blocked
 priority: 1
 tags[5]: ci,coverage,performance,"related:pmc-xsyq",release-gate
 created_at: "2026-12-19T22:04:30.498Z"
-updated_at: "2026-12-20T04:03:02.641Z"
+updated_at: "2026-12-20T04:04:00.897Z"
 assignee: pi-glm
 claim_principal: pi-glm
 author: pi-glm
@@ -16,11 +16,11 @@ acceptance_criteria: "Every release:check script still runs in the Node 26 gate 
 deferred_fields[1]{field,reason}:
   deadline,Local measurement runtime not yet known before the first baseline run.
 blocked_by: pmc-e26s
-blocked_reason: "Raising coverage concurrency above 2 is the only measured lever (median -18% at 4), and it makes the required gate flaky until the writer-exit confirmation in src/teardown.ts tolerates a loaded host (pmc-e26s)."
+blocked_reason: "Raising coverage concurrency to 4 is the only measured lever (median wall time 41m47s to 34m57s, -16.35%), and in one of three runs it made the required gate's teardown test fail. That waits for load-tolerant writer-exit confirmation in src/teardown.ts (pmc-e26s)."
 dependencies[2]{id,kind,created_at,author,source_kind,author_source}:
   pmc-xsyq,related,"2026-12-19T22:04:30.498Z",pi-glm,"cli:create:dep",detected
   pmc-e26s,blocked_by,"2026-12-20T04:03:01.163Z",claude-orchestrator,"cli:update:blocked_by",detected
-comments[10]{created_at,author,text}:
+comments[11]{created_at,author,text}:
   "2026-12-19T22:04:30.498Z",pi-glm,"Baseline taken from five successful Node 26 gate runs: coverage script share 96.9-97.5 percent of the step span."
   "2026-12-19T22:45:41.929Z",pi-glm,"Step 1 CI measurement. Per-script durations inside the Quick npm release gate step, derived from npm banner timestamps in raw job logs of five successful test (26) runs on 2026-12-19 (durations include the script plus its npm overhead; the release-gate action's own duration_ms gives the step span): run 50537782008 gate 19.32 min: check 0.4s, lint 3.4s, duplication 1.2s, docstring 0.4s, coverage 18.7 min, audit:prod 0.4s, pack:dry-run 0.3s, pack:scan 2.3s, changelog:check 22.4s, verify:release-changelog-date 2.6s, verify:release-publish-attestation 1.9s. run 50508485526 gate 15.69 min: coverage 15.3 min. run 50500966141 gate 24.42 min: coverage 23.8 min. run 50495784597 gate 19.73 min: coverage 19.2 min. run 50484865110 gate 16.02 min: coverage 15.6 min. The coverage script is 96.9-97.5 percent of every span; everything else combined is under a minute. Within the coverage script the two tsc builds take about a second; the node --test run with --experimental-test-coverage inside scripts/coverage-gate.ts is the entire dominant cost, and it pins --test-concurrency=2 on the 4-vCPU hosted runner."
   "2026-12-19T22:45:47.113Z",pi-glm,"Step 1 local measurement (PM_TEST_DEPTH=quick, PM_TEST_REQUIRE_BUN=1, nice -n 10, 4 logical CPUs). Cheap scripts once each: check 1.3s, lint 7.3s, duplication 2.6s, docstring 0.6s, audit:prod 1.1s, pack:dry-run 1.2s, pack:scan 4.6s, changelog:check 36.7s, verify:release-changelog-date 4.7s, verify:release-publish-attestation 2.3s; combined under one minute, matching the CI split. Coverage script baseline at the current --test-concurrency=2: first run 39m16s wall, 1989 tests pass, all-files coverage 100.00/100.00/100.00 lines/branches/functions. Three baseline runs will be recorded before any change."
@@ -31,14 +31,15 @@ comments[10]{created_at,author,text}:
   "2026-12-20T03:04:31.169Z",pi-glm,"The first pm-managed invocation of the linked test command hit the default 120s linked-test timeout and was terminated; that failure is the runner timeout, not the suite. Re-running through pm with a 3600s timeout to record a truthful result at the shipped concurrency-2 state."
   "2026-12-20T04:00:05.633Z",pi-glm,"Final verification at the shipped state: the pm-managed run of the linked test command (npm run coverage, 3600s timeout) passed - 3135s wall, thresholds met, all-files coverage 100.00/100.00/100.00, 39 source files reported. The worktree is byte-identical to main for every non-tracker file; scripts/coverage-gate.ts still pins --test-concurrency=2. No check changed."
   "2026-12-20T04:03:02.633Z",claude-orchestrator,"Orchestrator review 2026-12-20: verified the agent's numbers from its logs. Three baseline runs at concurrency 2 passed (1989/1989, 100/100/100). At concurrency 4, two passed and one failed verification-teardown's watchdog-exits case ('remove pm-correction-pack-' never journaled). The concurrency edit was reverted, and the branch carries tracker records only. This stays blocked until pmc-e26s makes writer-exit confirmation load-tolerant; then re-measure concurrency 4 on CI."
+  "2026-12-20T04:04:00.889Z",claude-orchestrator,"Corrections after review (2026-12-20). (1) The local non-coverage scripts sum to 62.4 s, just over a minute; only the CI subtotal is under a minute. (2) The median speedup at concurrency 4 is 16.35% (median 41m47s to median 34m57s); the earlier ~18% compared the baseline median with the fastest run. (3) The evidence rules out shipping concurrency 4 only. Concurrency 3 and restructuring the longest tests were not measured on the full suite, and the file-imbalance numbers do not prove a floor above the 20% target. (4) The linked coverage test now records timeout_seconds=3600; the default 120 s runner timeout cannot hold a 35-50 minute run."
 notes[1]{created_at,author,text}:
   "2026-12-19T22:04:30.498Z",pi-glm,"The dominant cost is the coverage-gate node --test run, not the tsc build or the other gate scripts (all under a minute combined)."
 learnings[1]{created_at,author,text}:
   "2026-12-19T22:04:30.498Z",pi-glm,npm script banner timestamps in raw GitHub Actions job logs are sufficient to derive per-script durations inside a composite action step.
 files[1]{path,scope}:
   scripts/coverage-gate.ts,project
-tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
-  npm run coverage,project,pi-glm,"2026-12-19T22:04:30.498Z",local_mutation,ci/faster-release-gate-1219
+tests[1]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
+  npm run coverage,project,3600,claude-orchestrator,"2026-12-20T04:03:57.648Z",local_mutation,ci/faster-release-gate-1219
 docs[1]{path,scope}:
   docs/development.md,project
 body: "## Problem\n\nThe required Node 26 CI leg runs the pinned release-gate action. Successful runs took 15.7-24.4 minutes for the Quick npm release gate step; the 40-minute job limit from pmc-xsyq is a stopgap, not a fix.\n\n## Measurement\n\nPer-script durations derived from npm banner timestamps in five recent successful Node 26 gate logs: check ~0.4s, lint ~4s, duplication ~1.5s, docstring ~0.5s, coverage 15.3-23.8 min, audit:prod ~0.5s, pack:dry-run ~0.6s, pack:scan ~2.4s, changelog:check ~15s, verify:release-changelog-date ~2.4s, verify:release-publish-attestation ~1.6s. The coverage script is 96.9-97.5 percent of the gate, and nearly all of it is node --test with --experimental-test-coverage pinned to --test-concurrency=2.\n\n## Direction tested\n\nRaise the coverage run's test concurrency from 2 to the hosted runner's 4 vCPUs, after measuring 2 vs 4 locally and requiring three consecutive passes at the new concurrency with identical coverage numbers.\n\n## Outcome: no-gain case, no change shipped\n\nThe raise cut the local median wall time by only about 18 percent (below the 20 percent bar) and failed the flakiness requirement: one of the three concurrency-4 runs failed a watchdog writer-exit confirmation, and isolated CPU-saturation runs show that confirmation (100ms ps snapshots inside a 750ms grace, src/teardown.ts) is load-sensitive by construction - above 2 concurrent test files on the 4-vCPU runner class it reports finished writers as unexited. The suite's top 20 tests carry 32 percent of the runtime with the longest at 213s, so no concurrency setting can reach 20 percent. The concurrency edit was reverted; every check, threshold, required job name, PM_TEST_DEPTH and seed setting is unchanged. Prerequisite follow-up for any future concurrency gain: pmc-e26s. Decision left to the orchestrator."
