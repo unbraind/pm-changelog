@@ -7,9 +7,7 @@ status: blocked
 priority: 1
 tags[5]: ci,coverage,performance,"related:pmc-xsyq",release-gate
 created_at: "2026-12-19T22:04:30.498Z"
-updated_at: "2026-12-20T04:04:00.897Z"
-assignee: pi-glm
-claim_principal: pi-glm
+updated_at: "2026-12-20T04:46:08.677Z"
 author: pi-glm
 estimated_minutes: 240
 acceptance_criteria: "Every release:check script still runs in the Node 26 gate with the same thresholds and scope.; Required check names test (22) and test (26) and the CI matrix stay unchanged; no check moves to another job.; The coverage script passes 3 consecutive local runs at the raised concurrency with identical coverage summary numbers.; PM_TEST_DEPTH and seed settings stay unchanged."
