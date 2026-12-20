@@ -16,7 +16,7 @@
 
 > Release note (issue 588): an item id counts as listed when the changelog references any of its selected tracker records. Publication checks with `--fail-on-omitted`, including SDK write checks, now pass where the last-record rule falsely reported an omission.
 
-## Unreleased
+## 2026.12.20 - 2026-12-20
 
 ### Fixed
 
@@ -25,6 +25,13 @@
 - First restoration can duplicate an already published late closure under Unreleased ([pmc-first-restoration-535](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-first-restoration-535.toon))
 - List a merged pull request once when main has two commits for it (GH \#537) ([pmc-gscl](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-gscl.toon))
 - Accept inherited empty-release sections in the prepared changelog check ([pmc-prepared-include-empty](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-prepared-include-empty.toon))
+- Agent contract drift revert proof omits the depth helper ([pmc-2h3f](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-2h3f.toon))
+- Descendant release tags must not retitle an older checkout ([pmc-wh9g](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-wh9g.toon))
+
+### Other
+
+- Adopt pm-cli 2026.11.24 and refresh pm-changelog tooling ([pmc-sdk-host-alignment-1122](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/chores/pmc-sdk-host-alignment-1122.toon))
+- Keep published dependency updates in the generated changelog ([pmc-ie8u](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/chores/pmc-ie8u.toon))
 
 ## 2026.12.19 - 2026-12-19
 
