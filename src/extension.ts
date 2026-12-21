@@ -250,7 +250,7 @@ function appendPublishedSectionHints(report: { hints: string[] } | undefined,
 
 export default defineExtension({
   name: "pm-changelog",
-  version: "2026.12.20",
+  version: "2026.12.21",
 
   activate(api) {
     api.registerItemFields([{ name: "change_facets", type: "array", optional: true }, { name: "contract_change", type: "object", optional: true }]);
