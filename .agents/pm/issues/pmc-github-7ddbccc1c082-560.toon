@@ -1,27 +1,31 @@
 id: pmc-github-7ddbccc1c082-560
 title: Recover dropped changelog entries in pm-gantt-chart and pm-http after #559
-description: "GH issue #560: https://github.com/unbraind/pm-changelog/issues/560 · author @unbraind · created 2026-12-17T07:36:21Z · updated 2026-12-17T07:36:46Z"
+description: "GH issue #560: https://github.com/unbraind/pm-changelog/issues/560 · author @unbraind · state reason completed · created 2026-12-17T07:36:21Z · updated 2026-12-19T15:55:24Z"
 type: Issue
 pm_format_version: 4
-status: open
+status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#560","github_author:unbraind"
 created_at: "2026-12-17T07:36:21Z"
-updated_at: "2026-12-17T07:36:58.812Z"
+updated_at: "2026-12-22T17:48:12.739Z"
+closed_at: "2026-12-19T15:55:24Z"
+completed_at: "2026-12-19T15:55:24Z"
 author: pm-github
 deferred_fields[4]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #560. Required fields can be filled after triage.
   assignee,Imported from GitHub issue #560. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #560. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #560. Required fields can be filled after triage.
-github_close_reason: ""
-github_closed_at: ""
+release: v2026.12.20
+close_reason: "Closed on GitHub as completed on 2026-12-19T15:55:24Z"
+github_close_reason: "Closed on GitHub as completed on 2026-12-19T15:55:24Z"
+github_closed_at: "2026-12-19T15:55:24Z"
 github_created_at: "2026-12-17T07:36:21Z"
 github_link_only: false
 github_number: 560
-github_release: ""
-github_state: open
-github_state_reason: unspecified
-github_updated_at: "2026-12-17T07:36:46Z"
+github_release: v2026.12.20
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-12-19T15:55:24Z"
 github_url: "https://github.com/unbraind/pm-changelog/issues/560"
-body: "The packed baseline for #559 reproduced dropped Unreleased bullets in two consumer release cuts. After a version containing the generator fix is available, adopt it in the affected consumers and verify the release output against the previous published sections.\n\n- unbraind/pm-gantt-chart#320 at `e81ddba` renders an empty 2026.12.17 section. The prepared section should account for `pm-gantt-chart-github-072477cd0a70-313`, which was visible under Unreleased at `ac714ae`.\n- unbraind/pm-http#110 published v2026.12.17 without `pm-http-github-3c83aae34e57-99`, which was visible under Unreleased at `f8cf86e`. Verify that the next release lists it once and keeps the tagged v2026.12.17 section byte-identical.\n\nThe packed fix restored both entries on the same historical inputs. The rollout and release checks belong in the consumer repositories."
+body: "The packed baseline for #559 reproduced dropped Unreleased bullets in two consumer release cuts. After a version containing the generator fix is available, adopt it in the affected consumers and verify the release output against the previous published sections.\n\n- unbraind/pm-gantt-chart#320 at `e81ddba` renders an empty 2026.12.17 section. The prepared section should account for `pm-gantt-chart-github-072477cd0a70-313`, which was visible under Unreleased at `ac714ae`.\n- unbraind/pm-http#110 published v2026.12.17 without `pm-http-github-3c83aae34e57-99`, which was visible under Unreleased at `f8cf86e`. Verify that the next release lists it once and keeps the tagged v2026.12.17 section byte-identical.\n\nThe packed fix restored both entries on the same historical inputs. The rollout and release checks belong in the consumer repositories.\n\n\n---\n\n### GitHub comments (4)\n\n> **@coderabbitai[bot]** (2026-12-17T07:36:46Z)\n>\n> <!-- coderabbit-ai-generated:v1 -->\n> \n> <!-- This is an auto-generated issue plan by CodeRabbit -->\n> <details>\n> <summary>🔗 Related PRs</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> unbraind/pm-changelog#515 - Relocate entries displaced by published section overrides [closed]\n> unbraind/pm-changelog#540 - Restore missing published changelog bullets additively [merged]\n> unbraind/pm-changelog#473 - Keep corrections that later release tags published for older sections (fixes `#472`) [merged]\n> </dd>\n> </dl>\n> </details>\n> \n> ---\n> <details>\n> <summary>📝 Issue Planner</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> <sub>Check the box below or use the `@coderabbitai plan` command to generate an implementation plan and prompts that you can use with your favorite coding assistant.</sub>\n> \n> - [ ] <!-- {\"checkboxId\":\"8d4f2b9c-3e1a-4f7c-a9b2-d5e8f1c4a7b9\"} --> Create Plan\n> </dd>\n> </dl>\n> </details>\n> \n> \n> ---\n> <details>\n> <summary> 🧪 Issue enrichment is currently in open beta.</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> \n> You can configure auto-planning by selecting labels in the issue_enrichment configuration.\n> \n> To disable automatic issue enrichment, add the following to your `.coderabbit.yaml`:\n> ```yaml\n> issue_enrichment:\n>   auto_enrich:\n>     enabled: false\n> ```\n> </dd>\n> </dl>\n> </details>\n> \n> 💬 Have feedback or questions? Drop into our [discord](https://discord.gg/coderabbit)!\n\n> **@unbraind** (2026-12-18T14:17:13Z)\n>\n> Consumer recovery status (2026-12-18). pm-changelog 2026.12.18 (with #559) is on npm, but bumping alone recovers none of the three entries. Each item is closed with a `release` field that names a tag already published without it:\n> \n> | Item | release | Published without it |\n> |---|---|---|\n> | pm-gantt-chart `…-313` | v2026.12.16 | 2026.12.16, .17, .18 |\n> | pm-http `…-99` | v2026.12.16 | 2026.12.16, .17, .18 |\n> | pm-ado `…-184` | v2026.12.14 | 2026.12.14 to .18 |\n> \n> With `--respect-item-release`, full-history generation then puts the entry in no section and says so: `closed_item_omitted: \"<id>\" appears in no section because release \"2026.12.16\" keeps its published section. Check its release assignment.`\n> \n> **Fix:** clear the release assignment (`pm update <id> --unset release`) together with the 2026.12.18 bump. In each repo, a simulated 2026.12.19 cut with the repo's own `changelog` script lists the entry exactly once in the new section, as a single top insertion; `changelog:check` reports `pending_only`.\n> - unbraind/pm-gantt-chart#323\n> - unbraind/pm-http#116\n> - unbraind/pm-ado#217\n> \n> **Side observation (pm-gantt-chart):** its `changelog` script (`--mode prepend --since-previous-tag --until-release-tag`) run outside a release cut, with the package version still at the published 2026.12.18, flips between runs. One run inserts the entry into the published `## 2026.12.18` section, the next removes it again. `changelog:check` correctly refuses the first state, so it does not reach a release, but the prepend mode could refuse to rewrite a section that a release tag has already published.\n> \n> This issue can close once the next releases of the three packages list each entry once.\n\n> **@unbraind** (2026-12-19T11:57:14Z)\n>\n> Progress, 2026-12-19:\n> - pm-gantt-chart 2026.12.19 on npm lists pm-gantt-chart-github-072477cd0a70-313 exactly once, in its 2026.12.19 section.\n> - @unbrained/pm-http 2026.12.19 lists pm-http-github-3c83aae34e57-99 exactly once, in its 2026.12.19 section.\n> - Still open: pm-ado's latest release (2026.12.18) does not list item 184 yet. This issue closes once pm-ado's next release lists it exactly once.\n\n> **@unbraind** (2026-12-19T15:55:23Z)\n>\n> All three dropped entries are recovered in published releases:\n> - pm-gantt-chart 2026.12.19: pm-gantt-chart-github-072477cd0a70-313 once, in 2026.12.19.\n> - @unbrained/pm-http 2026.12.19: pm-http-github-3c83aae34e57-99 once, in 2026.12.19.\n> - pm-ado 2026.12.19 (tag v2026.12.19, release PR unbraind/pm-ado#219, carry-forward unbraind/pm-ado#217): pm-ado-github-5532dc4b9a65-184 once, in 2026.12.19. All 24 sections in the npm tarball equal main's CHANGELOG.md."

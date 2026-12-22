@@ -1,19 +1,20 @@
 id: pmc-github-7ddbccc1c082-568
 title: Additive restore inserts restored entries as a loose list in a different order than the published section
-description: "GH issue #568: https://github.com/unbraind/pm-changelog/issues/568 · author @unbraind · created 2026-12-17T14:18:25Z · updated 2026-12-17T14:19:10Z"
+description: "GH issue #568: https://github.com/unbraind/pm-changelog/issues/568 · author @unbraind · state reason completed · created 2026-12-17T14:18:25Z · updated 2026-12-18T00:37:43Z"
 type: Issue
 pm_format_version: 4
 status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#568","github_author:unbraind"
 created_at: "2026-12-17T14:18:25Z"
-updated_at: "2026-12-18T00:38:50.332Z"
+updated_at: "2026-12-22T17:48:14.314Z"
 deadline: "2026-12-18T00:00:00.000Z"
-closed_at: "2026-12-18T00:38:46.767Z"
-completed_at: "2026-12-18T00:37:41.000Z"
+closed_at: "2026-12-18T00:37:43Z"
+completed_at: "2026-12-18T00:37:43Z"
 author: pm-github
 estimated_minutes: 480
 acceptance_criteria: A restore into a heading group with existing bullets produces a tight list; restored bullets keep their published order; changelogs without restore overrides regenerate byte-identically; revert proof fails on the earlier insertion code.
+release: v2026.12.18
 resolution: "Fixed by #573 (merged as a864ad2): additive restores splice restored entries tightly and in source order into subsections whose entries are flush-left unordered bullets in one tight list (every list pm-changelog generates); other hand-edited shapes keep main's append layout byte for byte, tracked in #574."
 expected_result: "The pm-presets 2026.6.3 restore from v2026.12.12 renders the Added list tight and in the published order, with bullet bytes unchanged."
 actual_result: "Packed sweep on 020a234: pm-presets 2026.6.3 Added block matches the published tag byte for byte; 22 of 25 consumers unchanged, pm-http 99 and pm-ado 184 recoveries only, pm-budget skipped (no remote); duplication 0%; published_loss clean."
@@ -42,15 +43,15 @@ tests[2]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   node --test --test-concurrency=2 --test-name-pattern=#568 test/released-rendering.test.ts,project,codex-agent,"2026-12-17T22:16:01.265Z",local_mutation,fix/restore-tight-order-1217
 docs[1]{path,scope}:
   docs/usage.md,project
-close_reason: "Delivered by #573 \"Keep additive changelog restores tight and ordered\" (merged as a864ad2). Round 2 (020a234) gates the tight join per subsection: flush-left unordered bullets in one tight list, no nesting or intervening prose, restored entries in source order, and an exact post-render check of every entry; any other subsection keeps main's append layout byte for byte. The five round-1 review fixtures pass on 020a234 and on main 6aee28f and fail on a1e9320 (re-run by the orchestrator). The orchestrator's 25-consumer packed sweep matched round 1: no new refusals or cross-section repeats; CHANGELOG duplicate scans 0, duplication gate 0%, published_loss clean, test (22)/(26) green. Hand-edited ordered, indented and prose-interrupted subsections are carried by #574."
-github_close_reason: ""
-github_closed_at: ""
+close_reason: "Closed on GitHub as completed on 2026-12-18T00:37:43Z; closing PR https://github.com/unbraind/pm-changelog/pull/573 (\"Keep additive changelog restores tight and ordered\")"
+github_close_reason: "Closed on GitHub as completed on 2026-12-18T00:37:43Z; closing PR https://github.com/unbraind/pm-changelog/pull/573 (\"Keep additive changelog restores tight and ordered\")"
+github_closed_at: "2026-12-18T00:37:43Z"
 github_created_at: "2026-12-17T14:18:25Z"
 github_link_only: false
 github_number: 568
-github_release: ""
-github_state: open
-github_state_reason: unspecified
-github_updated_at: "2026-12-17T14:19:10Z"
+github_release: v2026.12.18
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-12-18T00:37:43Z"
 github_url: "https://github.com/unbraind/pm-changelog/issues/568"
-body: "## Observed\n\nWith `publishedSectionOverrides[\"<version>\"].restoreMissingEntriesFrom`, the additive restore appends each restored bullet after the existing bullets of its heading group, separated by a blank line. The result is a loose Markdown list (each item rendered as its own paragraph) whose order differs from the published copy.\n\nReproduced on 2026-12-17 in pm-presets main with the packed build of #565 and the released 2026.12.17 build alike (so this predates #565). Override `\"2026.6.3\": {\"restoreMissingEntriesFrom\": \"v2026.12.12\"}`:\n\nPublished copy (`v2026.12.12`), `### Added` under `## 2026.6.3`:\n\n```markdown\n- Add unified presets list/apply + kanban preset + registerItemTypes ([pm-14it](…))\n- Enrich presets list output + add --json; document apply idempotency ([pm-g9oh](…))\n```\n\nGenerated after restore:\n\n```markdown\n- Enrich presets list output + add --json; document apply idempotency ([pm-g9oh](…))\n\n- Add unified presets list/apply + kanban preset + registerItemTypes ([pm-14it](…))\n```\n\n## Expected\n\nRestored entries join the existing list as a tight list (no blank line between bullets), in the position they had in the published copy where that position is determinable, otherwise appended without a blank line. The bullet bytes stay as published.\n\n## Acceptance\n\n- A restore into a heading group with existing bullets produces a tight list.\n- Where the published copy orders the restored bullet before existing ones, the generated section keeps that order.\n- Existing changelogs without restore overrides regenerate byte-identically (pm-changelog, pm-presets, pm-jev).\n- Revert proof: the new tests fail on the current insertion code."
+body: "## Observed\n\nWith `publishedSectionOverrides[\"<version>\"].restoreMissingEntriesFrom`, the additive restore appends each restored bullet after the existing bullets of its heading group, separated by a blank line. The result is a loose Markdown list (each item rendered as its own paragraph) whose order differs from the published copy.\n\nReproduced on 2026-12-17 in pm-presets main with the packed build of #565 and the released 2026.12.17 build alike (so this predates #565). Override `\"2026.6.3\": {\"restoreMissingEntriesFrom\": \"v2026.12.12\"}`:\n\nPublished copy (`v2026.12.12`), `### Added` under `## 2026.6.3`:\n\n```markdown\n- Add unified presets list/apply + kanban preset + registerItemTypes ([pm-14it](…))\n- Enrich presets list output + add --json; document apply idempotency ([pm-g9oh](…))\n```\n\nGenerated after restore:\n\n```markdown\n- Enrich presets list output + add --json; document apply idempotency ([pm-g9oh](…))\n\n- Add unified presets list/apply + kanban preset + registerItemTypes ([pm-14it](…))\n```\n\n## Expected\n\nRestored entries join the existing list as a tight list (no blank line between bullets), in the position they had in the published copy where that position is determinable, otherwise appended without a blank line. The bullet bytes stay as published.\n\n## Acceptance\n\n- A restore into a heading group with existing bullets produces a tight list.\n- Where the published copy orders the restored bullet before existing ones, the generated section keeps that order.\n- Existing changelogs without restore overrides regenerate byte-identically (pm-changelog, pm-presets, pm-jev).\n- Revert proof: the new tests fail on the current insertion code.\n\n---\n\n### GitHub comments (1)\n\n> **@coderabbitai[bot]** (2026-12-17T14:19:10Z)\n>\n> <!-- coderabbit-ai-generated:v1 -->\n> \n> <!-- This is an auto-generated issue plan by CodeRabbit -->\n> <details>\n> <summary>🔗 Related PRs</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> unbraind/pm-changelog#540 - Restore missing published changelog bullets additively [merged]\n> </dd>\n> </dl>\n> </details>\n> \n> ---\n> <details>\n> <summary>📝 Issue Planner</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> <sub>Check the box below or use the `@coderabbitai plan` command to generate an implementation plan and prompts that you can use with your favorite coding assistant.</sub>\n> \n> - [ ] <!-- {\"checkboxId\":\"8d4f2b9c-3e1a-4f7c-a9b2-d5e8f1c4a7b9\"} --> Create Plan\n> </dd>\n> </dl>\n> </details>\n> \n> \n> ---\n> <details>\n> <summary> 🧪 Issue enrichment is currently in open beta.</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> \n> You can configure auto-planning by selecting labels in the issue_enrichment configuration.\n> \n> To disable automatic issue enrichment, add the following to your `.coderabbit.yaml`:\n> ```yaml\n> issue_enrichment:\n>   auto_enrich:\n>     enabled: false\n> ```\n> </dd>\n> </dl>\n> </details>\n> \n> 💬 Have feedback or questions? Drop into our [discord](https://discord.gg/coderabbit)!"

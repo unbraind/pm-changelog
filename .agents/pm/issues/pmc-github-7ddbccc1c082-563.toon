@@ -1,19 +1,20 @@
 id: pmc-github-7ddbccc1c082-563
 title: Use selected publication headings in JSON summary and unsplit override rows
-description: "GH issue #563: https://github.com/unbraind/pm-changelog/issues/563 · author @unbraind · created 2026-12-17T10:10:45Z · updated 2026-12-17T10:11:13Z"
+description: "GH issue #563: https://github.com/unbraind/pm-changelog/issues/563 · author @unbraind · state reason completed · created 2026-12-17T10:10:45Z · updated 2026-12-18T05:15:39Z"
 type: Issue
 pm_format_version: 4
 status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#563","github_author:unbraind"
 created_at: "2026-12-17T10:10:45Z"
-updated_at: "2026-12-18T05:16:54.320Z"
+updated_at: "2026-12-22T17:48:13.349Z"
 deadline: "2026-12-18T00:00:00.000Z"
-closed_at: "2026-12-18T05:16:49.848Z"
-completed_at: "2026-12-18T05:15:38.000Z"
+closed_at: "2026-12-18T05:15:39Z"
+completed_at: "2026-12-18T05:15:39Z"
 author: pm-github
 estimated_minutes: 300
 acceptance_criteria: The JSON summary and the full JSON document show the release date and heading of the published section that the Markdown selects (own-tag headingTag and whole-section overrides); tracker-derived items and other fields stay unchanged; Markdown output is byte-identical; revert proof fails on the earlier code.
+release: v2026.12.18
 resolution: "Fixed by #576 (merged as 2440429): planStructuredPublication and structuredReleaseHeading feed both structured projections from the same publication plan as the Markdown; the orchestrator's review fix e4177b7 keeps the plain-text --summary on the tracker-only path."
 expected_result: "pm-jev's JSON summary and full JSON document show 2026.11.29, 2026.11.26, 2026.11.19 and 2026.11.16 with their published dates."
 actual_result: "Packed sweep: pm-jev summary changes exactly Dec 1/Nov 27/Nov 20/Nov 17 to Nov 29/26/19/16; across 25 consumers the full JSON changes only 22 override-release headings and the JSON summary only 52 entry headings, each matching the Markdown; Markdown unchanged."
@@ -37,15 +38,15 @@ tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   node --test --test-reporter=tap --test-concurrency=2 --test-name-pattern='#563' test/released-rendering.test.ts,project,codex-agent,"2026-12-18T00:31:14.866Z",local_mutation,fix/json-heading-dates-1218
 docs[1]{path,scope}:
   docs/usage.md,project
-close_reason: "Delivered by #576 \"Use selected publication headings in structured changelogs\" (merged as 2440429). Both structured projections now take release headings from the published-override plan the Markdown uses. The agent's round (3cb3947) added the shared plan; the orchestrator's review fix (e4177b7) answered the Greptile finding that plain-text --summary refused on a missing override source tag, by keeping plain text on main's tracker-only path. New #563 tests fail on main 32729cc. Orchestrator 25-consumer sweep: Markdown identical to the previous sweep; full JSON changes only 22 override-release headings in 12 consumers; JSON summaries only 52 entry headings; pm-jev shows the four corrected dates. Duplicate scans 0, duplication 0%, published_loss clean, test (22)/(26) and Greptile green."
-github_close_reason: ""
-github_closed_at: ""
+close_reason: "Closed on GitHub as completed on 2026-12-18T05:15:39Z; closing PR https://github.com/unbraind/pm-changelog/pull/576 (\"Use selected publication headings in structured changelogs\")"
+github_close_reason: "Closed on GitHub as completed on 2026-12-18T05:15:39Z; closing PR https://github.com/unbraind/pm-changelog/pull/576 (\"Use selected publication headings in structured changelogs\")"
+github_closed_at: "2026-12-18T05:15:39Z"
 github_created_at: "2026-12-17T10:10:45Z"
 github_link_only: false
 github_number: 563
-github_release: ""
-github_state: open
-github_state_reason: unspecified
-github_updated_at: "2026-12-17T10:11:13Z"
+github_release: v2026.12.18
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-12-18T05:15:39Z"
 github_url: "https://github.com/unbraind/pm-changelog/issues/563"
-body: "pm-changelog 2026.12.17 renders the selected published headings correctly in full Markdown, but two standalone structured projections can still show the tracker-window date.\n\nReproduced on pm-jev main e14bbe3 with the registry pm-changelog 2026.12.17. The existing November 26 replacement selects v2026.11.26 for the whole section. The full JSON document carries the correct 2026-11-26 in the selected override's Markdown and displays 2026-11-27 in its release row. This is the branch that uses the tracker-window heading when no separate headingTag is specified.\n\nWith the reviewed pm-jev configuration that selects v2026.12.14 for the bodies and own tags for the headings of 2026.11.29, 2026.11.19 and 2026.11.16, the full JSON document and Markdown show the own-tag dates. The JSON summary still displays the three tracker-window dates (December 1, November 20 and November 17) as well as November 27 for the November 26 release.\n\nThe structured dates should match the selected published release headings while retaining tracker-derived items and dependency attribution. The pm-jev launcher currently preserves its structured output compatibility for these cases. Context is in unbraind/pm-jev#199 and unbraind/pm-changelog#536."
+body: "pm-changelog 2026.12.17 renders the selected published headings correctly in full Markdown, but two standalone structured projections can still show the tracker-window date.\n\nReproduced on pm-jev main e14bbe3 with the registry pm-changelog 2026.12.17. The existing November 26 replacement selects v2026.11.26 for the whole section. The full JSON document carries the correct 2026-11-26 in the selected override's Markdown and displays 2026-11-27 in its release row. This is the branch that uses the tracker-window heading when no separate headingTag is specified.\n\nWith the reviewed pm-jev configuration that selects v2026.12.14 for the bodies and own tags for the headings of 2026.11.29, 2026.11.19 and 2026.11.16, the full JSON document and Markdown show the own-tag dates. The JSON summary still displays the three tracker-window dates (December 1, November 20 and November 17) as well as November 27 for the November 26 release.\n\nThe structured dates should match the selected published release headings while retaining tracker-derived items and dependency attribution. The pm-jev launcher currently preserves its structured output compatibility for these cases. Context is in unbraind/pm-jev#199 and unbraind/pm-changelog#536.\n\n\n---\n\n### GitHub comments (1)\n\n> **@coderabbitai[bot]** (2026-12-17T10:11:13Z)\n>\n> <!-- coderabbit-ai-generated:v1 -->\n> \n> <!-- This is an auto-generated issue plan by CodeRabbit -->\n> <details>\n> <summary>🔗 Related PRs</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> unbraind/pm-changelog#483 - Restore reviewed published changelog sections from eligible release tags [merged]\n> </dd>\n> </dl>\n> </details>\n> \n> ---\n> <details>\n> <summary>📝 Issue Planner</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> <sub>Check the box below or use the `@coderabbitai plan` command to generate an implementation plan and prompts that you can use with your favorite coding assistant.</sub>\n> \n> - [ ] <!-- {\"checkboxId\":\"8d4f2b9c-3e1a-4f7c-a9b2-d5e8f1c4a7b9\"} --> Create Plan\n> </dd>\n> </dl>\n> </details>\n> \n> \n> ---\n> <details>\n> <summary> 🧪 Issue enrichment is currently in open beta.</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> \n> You can configure auto-planning by selecting labels in the issue_enrichment configuration.\n> \n> To disable automatic issue enrichment, add the following to your `.coderabbit.yaml`:\n> ```yaml\n> issue_enrichment:\n>   auto_enrich:\n>     enabled: false\n> ```\n> </dd>\n> </dl>\n> </details>\n> \n> 💬 Have feedback or questions? Drop into our [discord](https://discord.gg/coderabbit)!"

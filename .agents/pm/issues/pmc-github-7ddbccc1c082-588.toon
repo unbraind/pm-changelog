@@ -1,0 +1,33 @@
+id: pmc-github-7ddbccc1c082-588
+title: Omission warning for duplicate item records depends on record order
+description: "GH issue #588: https://github.com/unbraind/pm-changelog/issues/588 · author @unbraind · state reason completed · created 2026-12-19T01:54:38Z · updated 2026-12-19T07:15:48Z"
+type: Issue
+pm_format_version: 4
+status: closed
+priority: 2
+tags[2]: "gh:unbraind/pm-changelog#588","github_author:unbraind"
+created_at: "2026-12-19T01:54:38Z"
+updated_at: "2026-12-22T17:48:18.787Z"
+closed_at: "2026-12-19T07:15:48Z"
+completed_at: "2026-12-19T07:15:48Z"
+author: pm-github
+deferred_fields[4]{field,reason}:
+  acceptance_criteria,Imported from GitHub issue #588. Required fields can be filled after triage.
+  assignee,Imported from GitHub issue #588. Required fields can be filled after triage.
+  deadline,Imported from GitHub issue #588. Required fields can be filled after triage.
+  estimated_minutes,Imported from GitHub issue #588. Required fields can be filled after triage.
+release: v2026.12.19
+dependencies[1]{id,kind,created_at,author,source_kind,author_source}:
+  pmc-6pup,related,"2026-12-22T17:48:18.732Z",pm-github,"cli:update:dep",detected
+close_reason: "Closed on GitHub as completed on 2026-12-19T07:15:48Z; closing PR https://github.com/unbraind/pm-changelog/pull/592 (\"Treat a duplicate item id as listed when any of its records is published\")"
+github_close_reason: "Closed on GitHub as completed on 2026-12-19T07:15:48Z; closing PR https://github.com/unbraind/pm-changelog/pull/592 (\"Treat a duplicate item id as listed when any of its records is published\")"
+github_closed_at: "2026-12-19T07:15:48Z"
+github_created_at: "2026-12-19T01:54:38Z"
+github_link_only: false
+github_number: 588
+github_release: v2026.12.19
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-12-19T07:15:48Z"
+github_url: "https://github.com/unbraind/pm-changelog/issues/588"
+body: "## Problem\n\n`closed_item_omitted` (and therefore `--fail-on-omitted`) depends on the order of duplicate tracker records that share one item id.\n\nThe warning keeps one candidate per id: the record visited last. It then checks only that record's references against the published text. Two records of the same id can carry different references, for example `gh:example/project#1` and `gh:example/project#2`. A published bullet that links only one of them then produces a warning in one record order and none in the other, even though the published text is identical.\n\nThe behaviour is on `main` today (`omittedClosedItems` in `src/generator.ts`, `selected.set(item.id, …)`).\n\n## Reproduction\n\nThe test `a duplicate id's receipt follows its legacy warning in both record orders` in `test/published-omitted-items.test.ts` (from #587) shows it:\n- Records `#1` then `#2`, with only `#2` linked: one warning, and `--fail-on-omitted` throws `ChangelogOmissionError`.\n- Records `#2` then `#1`, with the same published text: no warning, and the strict check passes.\n\n## Why it is separate from #587\n\n#587 (refs #586) only adds the advisory `published_section_omitted_items` receipt and must not change any check verdict. Its receipt therefore lists exactly the ids the warning reports, so it inherits this order dependence. Fixing the warning, for example by treating an id as listed when any of its records' references is emitted, changes `--fail-on-omitted` verdicts. That needs its own PR, a changelog entry naming the verdict change, and tests for both orders.\n\n## Acceptance\n\n- The warning verdict for an id no longer depends on record order.\n- The receipt and the warning still agree.\n- The changelog entry states which strict checks change their verdict."

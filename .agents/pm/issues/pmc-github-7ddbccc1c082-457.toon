@@ -1,20 +1,21 @@
 id: pmc-github-7ddbccc1c082-457
 title: "Reference-scope follow-ups after #453: notice wording, inherited-block reference expectations, replace-mode definitions"
-description: "GH issue #457: https://github.com/unbraind/pm-changelog/issues/457 · author @unbraind · created 2026-12-12T01:45:52Z · updated 2026-12-12T01:45:52Z"
+description: "GH issue #457: https://github.com/unbraind/pm-changelog/issues/457 · author @unbraind · state reason completed · created 2026-12-12T01:45:52Z · updated 2026-12-12T09:31:34Z"
 type: Issue
 pm_format_version: 4
 status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#457","github_author:unbraind"
 created_at: "2026-12-12T01:45:52Z"
-updated_at: "2026-12-12T09:33:40.198Z"
-closed_at: "2026-12-12T09:33:40.133Z"
-completed_at: "2026-12-12T09:33:40.133Z"
+updated_at: "2026-12-22T17:48:02.448Z"
+closed_at: "2026-12-12T09:31:34Z"
+completed_at: "2026-12-12T09:31:34Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #457. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #457. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #457. Required fields can be filled after triage.
+release: v2026.12.12
 resolution: Implemented and merged in #463 (278ced1).
 expected_result: The change described by this item is on main.
 actual_result: "Merged in #463 as 278ced1; checks successful at head 1846f95: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
@@ -32,15 +33,15 @@ tests[1]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,
 docs[2]{path,scope}:
   CHANGELOG.md,project
   docs/usage.md,project
-close_reason: "Delivered by #463 \"Fix release-tag preflight and retained changelog validation\" (merged as 278ced1). Checks successful at the PR head 1846f95: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
-github_close_reason: ""
-github_closed_at: ""
+close_reason: "Closed on GitHub as completed on 2026-12-12T09:31:34Z; closing PR https://github.com/unbraind/pm-changelog/pull/463 (\"Fix release-tag preflight and retained changelog validation\")"
+github_close_reason: "Closed on GitHub as completed on 2026-12-12T09:31:34Z; closing PR https://github.com/unbraind/pm-changelog/pull/463 (\"Fix release-tag preflight and retained changelog validation\")"
+github_closed_at: "2026-12-12T09:31:34Z"
 github_created_at: "2026-12-12T01:45:52Z"
 github_link_only: false
 github_number: 457
-github_release: ""
-github_state: open
-github_state_reason: unspecified
-github_updated_at: "2026-12-12T01:45:52Z"
+github_release: v2026.12.12
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-12-12T09:31:34Z"
 github_url: "https://github.com/unbraind/pm-changelog/issues/457"
 body: "Follow-up to #453. CodeRabbit raised three Minor findings on head 681f73e, all in the reference-definition class. No fleet changelog uses reference-style definitions (a scan found 0 of 40 repos), so #453 merged on its one structural rule: a tagged block is restored only when its reference labels resolve inside the block. These edge cases are deferred here.\n\n1. **Notice wording** (`scripts/project-changelog.ts`). The new notice says tagged sections take precedence. Limit that to tagged sections whose reference definitions resolve inside the section, as `docs/usage.md` states. A section that relies on a preamble definition falls back to the inherited block (`src/generator.ts` ~1178-1195).\n2. **Inherited-block reference expectations** (`src/generator.ts` ~2335). Committed preamble `[guide]: /published`, working preamble `/edited`, prepend check. The tag uses the external definition and falls back to the inherited block. Its target expectations are dropped, so the check returns `changed:false` although the published link moved. Keep the inherited block's committed targets as the expectation.\n3. **Replace mode can drop definitions inherited blocks still use.** When the planner falls back to an inherited committed block that uses a preamble definition, replace mode writes the generated preamble without it. Either keep the definitions the retained blocks use, or refuse that fallback the same way the tag path does.\n\nEach needs a real-Git regression test (write-then-check in both modes)."

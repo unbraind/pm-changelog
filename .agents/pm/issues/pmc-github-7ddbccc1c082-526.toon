@@ -1,13 +1,13 @@
 id: pmc-github-7ddbccc1c082-526
 title: Resolve pm-brief 2026.9.8 published dependency attribution
-description: "GH issue #526: https://github.com/unbraind/pm-changelog/issues/526 · author @unbraind · created 2026-12-15T12:37:49Z · updated 2026-12-15T12:37:49Z"
+description: "GH issue #526: https://github.com/unbraind/pm-changelog/issues/526 · author @unbraind · created 2026-12-15T12:37:49Z · updated 2026-12-15T12:38:09Z"
 type: Issue
 pm_format_version: 4
 status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#526","github_author:unbraind"
 created_at: "2026-12-15T12:37:49Z"
-updated_at: "2026-12-15T12:38:11.923Z"
+updated_at: "2026-12-22T17:48:08.804Z"
 author: pm-github
 deferred_fields[4]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #526. Required fields can be filled after triage.
@@ -22,6 +22,6 @@ github_number: 526
 github_release: ""
 github_state: open
 github_state_reason: unspecified
-github_updated_at: "2026-12-15T12:37:49Z"
+github_updated_at: "2026-12-15T12:38:09Z"
 github_url: "https://github.com/unbraind/pm-changelog/issues/526"
-body: "While reviewing batch 2 of #525, a full first-parent comparison found an additional affected section in pm-brief at `b56553952789e3be645a4e33589766536a975004`. The current heading is `## 2026.9.8 - 2026-09-08`. The original [v2026.09.08 section](https://github.com/unbraind/pm-brief/blob/v2026.09.08/CHANGELOG.md) is undated and carries neither of these dependency bullets.\n\n- Bump pm-ops from 2026.8.17 to 2026.9.2 ([#103](https://github.com/unbraind/pm-brief/pull/103))\n- Bump pm-changelog from 2026.8.30 to 2026.9.2 ([#104](https://github.com/unbraind/pm-brief/pull/104))\n\nBoth references occur once on main. Neither exact bullet occurs in the own release section of any of the 33 later first-parent calendar tags inspected. An object override with an empty map hit `PUBLISHED_SECTION_RELOCATION_NO_TARGET` on #103 in the pm-changelog 2026.12.15 read-only preview. Both dependency PRs merged before the September 8 release. Leave this section's current bytes in place until the original publication history can support a reviewed attribution for both entries."
+body: "While reviewing batch 2 of #525, a full first-parent comparison found an additional affected section in pm-brief at `b56553952789e3be645a4e33589766536a975004`. The current heading is `## 2026.9.8 - 2026-09-08`. The original [v2026.09.08 section](https://github.com/unbraind/pm-brief/blob/v2026.09.08/CHANGELOG.md) is undated and carries neither of these dependency bullets.\n\n- Bump pm-ops from 2026.8.17 to 2026.9.2 ([#103](https://github.com/unbraind/pm-brief/pull/103))\n- Bump pm-changelog from 2026.8.30 to 2026.9.2 ([#104](https://github.com/unbraind/pm-brief/pull/104))\n\nBoth references occur once on main. Neither exact bullet occurs in the own release section of any of the 33 later first-parent calendar tags inspected. An object override with an empty map hit `PUBLISHED_SECTION_RELOCATION_NO_TARGET` on #103 in the pm-changelog 2026.12.15 read-only preview. Both dependency PRs merged before the September 8 release. Leave this section's current bytes in place until the original publication history can support a reviewed attribution for both entries.\n\n\n---\n\n### GitHub comments (1)\n\n> **@coderabbitai[bot]** (2026-12-15T12:38:09Z)\n>\n> <!-- coderabbit-ai-generated:v1 -->\n> \n> <!-- This is an auto-generated issue plan by CodeRabbit -->\n> <details>\n> <summary>🔗 Related PRs</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> unbraind/pm-changelog#453 - Render released sections identically in write and check modes (fixes `#451`) [merged]\n> </dd>\n> </dl>\n> </details>\n> \n> ---\n> <details>\n> <summary>📝 Issue Planner</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> <sub>Check the box below or use the `@coderabbitai plan` command to generate an implementation plan and prompts that you can use with your favorite coding assistant.</sub>\n> \n> - [ ] <!-- {\"checkboxId\":\"8d4f2b9c-3e1a-4f7c-a9b2-d5e8f1c4a7b9\"} --> Create Plan\n> </dd>\n> </dl>\n> </details>\n> \n> \n> ---\n> <details>\n> <summary> 🧪 Issue enrichment is currently in open beta.</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> \n> You can configure auto-planning by selecting labels in the issue_enrichment configuration.\n> \n> To disable automatic issue enrichment, add the following to your `.coderabbit.yaml`:\n> ```yaml\n> issue_enrichment:\n>   auto_enrich:\n>     enabled: false\n> ```\n> </dd>\n> </dl>\n> </details>\n> \n> 💬 Have feedback or questions? Drop into our [discord](https://discord.gg/coderabbit)!"

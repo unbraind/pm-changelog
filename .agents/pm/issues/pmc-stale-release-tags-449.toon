@@ -6,14 +6,15 @@ status: closed
 priority: 2
 tags[1]: "gh:unbraind/pm-changelog#449"
 created_at: "2026-12-11T11:16:24.488Z"
-updated_at: "2026-12-11T22:17:56.019Z"
-closed_at: "2026-12-11T22:17:55.958Z"
+updated_at: "2026-12-22T17:48:25.022Z"
+closed_at: "2026-12-11T22:16:15Z"
 completed_at: "2026-12-11T22:17:55.958Z"
 author: codex-agent
 resolution: Implemented and merged in #452 (7711e3d).
 expected_result: The change described by this item is on main.
 actual_result: "Merged in #452 as 7711e3d; checks successful at head 9204998: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
-comments[12]{created_at,author,text}:
+comments[13]{created_at,author,text}:
+  "2026-12-11T07:29:13Z","coderabbitai[bot]","<!-- coderabbit-ai-generated:v1 -->\n\n<!-- This is an auto-generated issue plan by CodeRabbit -->\n<details>\n<summary>🔗 Related PRs</summary>\n<dl>\n<dd>\n<br>\n\nunbraind/pm-changelog#428 - Verify tagged release sections in changelog checks [merged]\nunbraind/pm-changelog#333 - Keep changelog checks stable after empty release tags [closed]\n</dd>\n</dl>\n</details>\n\n---\n<details>\n<summary>📝 Issue Planner</summary>\n<dl>\n<dd>\n<br>\n\n<sub>Check the box below or use the `@coderabbitai plan` command to generate an implementation plan and prompts that you can use with your favorite coding assistant.</sub>\n\n- [ ] <!-- {\"checkboxId\":\"8d4f2b9c-3e1a-4f7c-a9b2-d5e8f1c4a7b9\"} --> Create Plan\n</dd>\n</dl>\n</details>\n\n\n---\n<details>\n<summary> 🧪 Issue enrichment is currently in open beta.</summary>\n<dl>\n<dd>\n<br>\n\n\nYou can configure auto-planning by selecting labels in the issue_enrichment configuration.\n\nTo disable automatic issue enrichment, add the following to your `.coderabbit.yaml`:\n```yaml\nissue_enrichment:\n  auto_enrich:\n    enabled: false\n```\n</dd>\n</dl>\n</details>\n\n💬 Have feedback or questions? Drop into our [discord](https://discord.gg/coderabbit)!\n\n<!-- pm-github:comment:7613387769 -->"
   "2026-12-11T11:18:26.634Z",codex-agent,"Read the issue and its comment. Confirmed both missing and moved newest-tag fixtures are silently accepted on origin/main. The two command surfaces both resolve full history before reading items or checking output. Plan: insert a shared comparison at that resolver, keep existing Git history preflight and rendering, and expose the same flags and typed refusal on both surfaces."
   "2026-12-11T11:24:32.744Z",codex-agent,"Revert proof: removed only the verifier invocation in resolveReleaseTagWindowResolution and ran the two missing/moved-tag regressions. Both failed with Missing expected rejection, because generation silently accepted the stale refs. Restored the invocation and reran the focused file: 9 passed, 0 failed. With verification explicitly disabled, the missing-tag fixture puts the newest entries under Unreleased and its own check accepts those bytes; after a forced tag refresh, generation and check agree on the versioned heading."
   "2026-12-11T11:32:27.264Z",codex-agent,"Downstream reproduction: copied the three published December 10 pm-cli items, release dates, and their published section into a real bare-remote and clone fixture. The old local-only path duplicated all three across Unreleased and December 10, and its own check passed. The new check refused with release_tags_stale. After fetching, the reduced fixture classified the duplicated Unreleased notes as pending_only (not a strict CI drift failure), and regeneration produced only the December 10 copies. The full historical tracker run exceeded its local proof budget. Audited 35 package wrapper check workflows: all fetch full history, and 33 explicitly enable fetch-tags as well. The explicit pm-rust release workflow fetches both."
@@ -47,6 +48,14 @@ docs[3]{path,scope}:
   docs/release.md,project
   docs/usage.md,project
 close_reason: "Delivered by #452 \"Refuse --all-release-tags generation when local release tags are stale against the remote (fixes #449)\" (merged as 7711e3d). Checks successful at the PR head 9204998: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
+github_close_reason: "Closed on GitHub as completed on 2026-12-11T22:16:15Z; closing PR https://github.com/unbraind/pm-changelog/pull/452 (\"Refuse --all-release-tags generation when local release tags are stale against the remote (fixes #449)\")"
+github_closed_at: "2026-12-11T22:16:15Z"
+github_created_at: "2026-12-11T07:28:54Z"
+github_link_only: false
 github_number: 449
+github_release: v2026.12.12
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-12-11T22:16:15Z"
 github_url: "https://github.com/unbraind/pm-changelog/issues/449"
 body: ""

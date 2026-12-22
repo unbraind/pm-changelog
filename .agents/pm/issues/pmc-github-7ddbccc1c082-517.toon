@@ -1,20 +1,21 @@
 id: pmc-github-7ddbccc1c082-517
-title: Add an opt-in --fail-on-omitted check mode that fails when a closed item is missing from the changelog
-description: "GH issue #517: https://github.com/unbraind/pm-changelog/issues/517 · author @unbraind · created 2026-12-14T19:40:23Z · updated 2026-12-14T19:40:23Z"
+title: Offer a check mode that fails when a closed item is omitted from the changelog
+description: "GH issue #517: https://github.com/unbraind/pm-changelog/issues/517 · author @unbraind · state reason completed · created 2026-12-14T19:40:23Z · updated 2026-12-14T22:25:07Z"
 type: Issue
 pm_format_version: 4
 status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#517","github_author:unbraind"
 created_at: "2026-12-14T19:40:23Z"
-updated_at: "2026-12-14T22:26:39.190Z"
-closed_at: "2026-12-14T22:26:39.165Z"
-completed_at: "2026-12-14T22:26:39.165Z"
+updated_at: "2026-12-22T17:48:07.929Z"
+closed_at: "2026-12-14T22:25:07Z"
+completed_at: "2026-12-14T22:25:07Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #517. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #517. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #517. Required fields can be filled after triage.
+release: v2026.12.15
 resolution: Implemented and merged in #518 (2f01d2b).
 expected_result: The change described by this item is on main.
 actual_result: "Merged in #518 as 2f01d2b; checks successful at head b030a14: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
@@ -42,15 +43,15 @@ tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
 docs[2]{path,scope}:
   docs/usage.md,project
   README.md,project
-close_reason: "Delivered by #518 \"Fail changelog checks on omitted closed items when requested\" (merged as 2f01d2b). Checks successful at the PR head b030a14: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
-github_close_reason: ""
-github_closed_at: ""
+close_reason: "Closed on GitHub as completed on 2026-12-14T22:25:07Z; closing PR https://github.com/unbraind/pm-changelog/pull/518 (\"Fail changelog checks on omitted closed items when requested\")"
+github_close_reason: "Closed on GitHub as completed on 2026-12-14T22:25:07Z; closing PR https://github.com/unbraind/pm-changelog/pull/518 (\"Fail changelog checks on omitted closed items when requested\")"
+github_closed_at: "2026-12-14T22:25:07Z"
 github_created_at: "2026-12-14T19:40:23Z"
 github_link_only: false
 github_number: 517
-github_release: ""
-github_state: open
-github_state_reason: unspecified
-github_updated_at: "2026-12-14T19:40:23Z"
+github_release: v2026.12.15
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-12-14T22:25:07Z"
 github_url: "https://github.com/unbraind/pm-changelog/issues/517"
 body: "#485 added the `closed_item_omitted` advisory: a selected closed item that no release section lists is named with its id and pinned release. By design it kept the check's exit status, so `changelog generate --check` exits 0 on an omission and prints only a warning.\n\npm-cli runs that check in its hosted static gate (`changelog:pm:check`). A pinned omission therefore passes CI, and only someone reading the log sees the warning. pm-cli's record for GH-1856 now carries an explicit waiver for this gap instead of claiming a strengthened gate.\n\n### Request\n\nAdd an opt-in check mode that exits non-zero when `closed_item_omitted` is reported, for example a `--fail-on-omitted` flag beside `--check` and `--check-pending`. Leave the default unchanged so current consumers keep their exit status.\n\n### Acceptance criteria\n\n- With the new option, `--check` exits non-zero when a selected closed item is pinned to a released version but missing from every section. The refusal names each omitted id and its pinned release, as the advisory does today.\n- Without the option, the exit status and output are unchanged.\n- SDK writes, standalone JSON, hosted JSON and TOON all report the failure the same way.\n- A negative control is recorded: removing the exit-status change makes the new test fail.\n\nOnce a release carries this mode, pm-cli adds the option to `changelog:pm:check` and replaces GH-1856's waiver with the gate."

@@ -1,0 +1,27 @@
+id: pmc-github-7ddbccc1c082-583
+title: "Fixed-entry replay: legacy importer receipts, presentation-independent matching and publication-plan tags"
+description: "GH issue #583: https://github.com/unbraind/pm-changelog/issues/583 · author @unbraind · created 2026-12-18T10:50:38Z · updated 2026-12-18T10:50:38Z"
+type: Issue
+pm_format_version: 4
+status: open
+priority: 2
+tags[2]: "gh:unbraind/pm-changelog#583","github_author:unbraind"
+created_at: "2026-12-18T10:50:38Z"
+updated_at: "2026-12-22T17:48:15.420Z"
+author: pm-github
+deferred_fields[4]{field,reason}:
+  acceptance_criteria,Imported from GitHub issue #583. Required fields can be filled after triage.
+  assignee,Imported from GitHub issue #583. Required fields can be filled after triage.
+  deadline,Imported from GitHub issue #583. Required fields can be filled after triage.
+  estimated_minutes,Imported from GitHub issue #583. Required fields can be filled after triage.
+github_close_reason: ""
+github_closed_at: ""
+github_created_at: "2026-12-18T10:50:38Z"
+github_link_only: false
+github_number: 583
+github_release: ""
+github_state: open
+github_state_reason: unspecified
+github_updated_at: "2026-12-18T10:50:38Z"
+github_url: "https://github.com/unbraind/pm-changelog/issues/583"
+body: "## Context\n\n#578 renders Fixed entries for imported bug reports from the closing change. Its automatic order is the importer-recorded closing PR title, then the PR title quoted at the start of a `Delivered by #N \"<title>\" (merged as <sha>)` receipt, then the item title. Release replay keeps the new wording only when the tag contains that exact Fixed bullet.\n\nGreptile's review of 515dd1b found three gaps in the new path. None changes the output of any current consumer: a packed head-versus-main comparison across 25 consumers changed only eight Fixed titles, all in prepared sections. Without these fixes, the affected cases keep main's report title. They should still work before the wording becomes common in published releases.\n\n## Gaps\n\n1. **Legacy importer receipts in `close_reason`.** When `github_close_reason` is empty but `close_reason` holds the importer's own receipt (`Closed on GitHub as … ; closing PR https://…/pull/N (\"title\")`), the entry keeps the report title. Parse that strict, anchored importer form from `close_reason` too. Keep free-form close text excluded. The current test that expects the fallback for a full importer receipt should then expect the PR title.\n2. **Presentation-independent replay.** Replay compares the whole bullet bytes, so release notes generated with different presentation flags fall back to the report title while the Markdown keeps the PR title. Different flags include `--item-url-base` (linked against plain id), metadata and body previews, and `--summary` or `--changelog-json` against Markdown. Match the published title text and the stable item id separately, and test prepare and replay with different flags.\n3. **Publication-plan tag for replay.** Replay reads the release's own tag. When a newer tag corrects the section, or an override selects another tag, JSON and `--summary` can disagree with the Markdown. Reuse the publication plan from #576 (`planStructuredPublication`) to choose the tag whose Fixed bullets are compared.\n\n## Acceptance\n\n- One fixture per gap, each with a revert proof against the #578 head.\n- Published sections stay byte-identical for every consumer in the packed comparison."

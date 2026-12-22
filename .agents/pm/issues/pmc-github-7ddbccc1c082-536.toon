@@ -1,20 +1,21 @@
 id: pmc-github-7ddbccc1c082-536
 title: Allow published section overrides to retain an independently verified own-tag heading
-description: "GH issue #536: https://github.com/unbraind/pm-changelog/issues/536 · author @unbraind · created 2026-12-16T04:41:03Z · updated 2026-12-16T04:41:31Z"
+description: "GH issue #536: https://github.com/unbraind/pm-changelog/issues/536 · author @unbraind · state reason completed · created 2026-12-16T04:41:03Z · updated 2026-12-17T05:29:22Z"
 type: Issue
 pm_format_version: 4
 status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#536","github_author:unbraind"
 created_at: "2026-12-16T04:41:03Z"
-updated_at: "2026-12-17T05:30:41.812Z"
-closed_at: "2026-12-17T05:30:41.796Z"
-completed_at: "2026-12-17T05:29:20.000Z"
+updated_at: "2026-12-22T17:48:09.599Z"
+closed_at: "2026-12-17T05:29:22Z"
+completed_at: "2026-12-17T05:29:22Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #536. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #536. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #536. Required fields can be filled after triage.
+release: v2026.12.17
 resolution: Implemented and merged in #556 (bd95048).
 expected_result: The change described by this item is on main.
 actual_result: "Merged in #556 as bd95048; checks successful at head 58df355: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
@@ -36,15 +37,15 @@ tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
 docs[2]{path,scope}:
   docs/usage.md,project
   README.md,project
-close_reason: "Delivered by #556 \"Allow own-tag headings for published sections\" (merged as bd95048). Checks successful at the PR head 58df355: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
-github_close_reason: ""
-github_closed_at: ""
+close_reason: "Closed on GitHub as completed on 2026-12-17T05:29:22Z; closing PR https://github.com/unbraind/pm-changelog/pull/556 (\"Allow own-tag headings for published sections\")"
+github_close_reason: "Closed on GitHub as completed on 2026-12-17T05:29:22Z; closing PR https://github.com/unbraind/pm-changelog/pull/556 (\"Allow own-tag headings for published sections\")"
+github_closed_at: "2026-12-17T05:29:22Z"
 github_created_at: "2026-12-16T04:41:03Z"
 github_link_only: false
 github_number: 536
-github_release: ""
-github_state: open
-github_state_reason: unspecified
-github_updated_at: "2026-12-16T04:41:31Z"
+github_release: v2026.12.17
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-12-17T05:29:22Z"
 github_url: "https://github.com/unbraind/pm-changelog/issues/536"
-body: "pm-jev's registry artifact for 2026.12.14 and the Git file at v2026.12.14 are byte-identical. Three sections, 2026.11.29, 2026.11.19 and 2026.11.16, have later-published bullets under a date that differs from the original release heading. No eligible tag contains both the own-tag heading and the artifact's section body.\n\nWith pm-changelog 2026.12.16 on pm-jev main c911aa1, select v2026.12.14 for those three versions using `pmChangelog.publishedSectionOverrides`, then make a full-history Markdown or JSON preview. The selected bullets survive, but the dates read 2026-12-01, 2026-11-20 and 2026-11-17. Selecting each own tag restores dates 2026-11-29, 2026-11-19 and 2026-11-16 and drops published bullets or requires relocation. pm-jev#191 requires those bullets to remain in their published sections.\n\nPlease support a verified own-tag heading with a separately selected published body, including consistent file checks, previews and JSON/TOON receipts. The existing first-parent tag and reference validation should cover both sources. This is separate from the first-restoration duplicate in #535. The fleet heading audit #525 records the pm-jev cases."
+body: "pm-jev's registry artifact for 2026.12.14 and the Git file at v2026.12.14 are byte-identical. Three sections, 2026.11.29, 2026.11.19 and 2026.11.16, have later-published bullets under a date that differs from the original release heading. No eligible tag contains both the own-tag heading and the artifact's section body.\n\nWith pm-changelog 2026.12.16 on pm-jev main c911aa1, select v2026.12.14 for those three versions using `pmChangelog.publishedSectionOverrides`, then make a full-history Markdown or JSON preview. The selected bullets survive, but the dates read 2026-12-01, 2026-11-20 and 2026-11-17. Selecting each own tag restores dates 2026-11-29, 2026-11-19 and 2026-11-16 and drops published bullets or requires relocation. pm-jev#191 requires those bullets to remain in their published sections.\n\nPlease support a verified own-tag heading with a separately selected published body, including consistent file checks, previews and JSON/TOON receipts. The existing first-parent tag and reference validation should cover both sources. This is separate from the first-restoration duplicate in #535. The fleet heading audit #525 records the pm-jev cases.\n\n\n---\n\n### GitHub comments (1)\n\n> **@coderabbitai[bot]** (2026-12-16T04:41:31Z)\n>\n> <!-- coderabbit-ai-generated:v1 -->\n> \n> <!-- This is an auto-generated issue plan by CodeRabbit -->\n> <details>\n> <summary>🔗 Related PRs</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> unbraind/pm-changelog#483 - Restore reviewed published changelog sections from eligible release tags [merged]\n> </dd>\n> </dl>\n> </details>\n> \n> ---\n> <details>\n> <summary>📝 Issue Planner</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> <sub>Check the box below or use the `@coderabbitai plan` command to generate an implementation plan and prompts that you can use with your favorite coding assistant.</sub>\n> \n> - [ ] <!-- {\"checkboxId\":\"8d4f2b9c-3e1a-4f7c-a9b2-d5e8f1c4a7b9\"} --> Create Plan\n> </dd>\n> </dl>\n> </details>\n> \n> \n> ---\n> <details>\n> <summary> 🧪 Issue enrichment is currently in open beta.</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> \n> You can configure auto-planning by selecting labels in the issue_enrichment configuration.\n> \n> To disable automatic issue enrichment, add the following to your `.coderabbit.yaml`:\n> ```yaml\n> issue_enrichment:\n>   auto_enrich:\n>     enabled: false\n> ```\n> </dd>\n> </dl>\n> </details>\n> \n> 💬 Have feedback or questions? Drop into our [discord](https://discord.gg/coderabbit)!"

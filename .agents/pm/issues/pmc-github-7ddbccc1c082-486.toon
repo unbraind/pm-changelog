@@ -1,20 +1,21 @@
 id: pmc-github-7ddbccc1c082-486
-title: Plan published-section overrides from the emitted releases and refuse conflicting restored references
-description: "GH issue #486: https://github.com/unbraind/pm-changelog/issues/486 · author @unbraind · created 2026-12-13T13:46:09Z · updated 2026-12-13T13:46:34Z"
+title: "Published-section overrides: two edge cases from #483's second review"
+description: "GH issue #486: https://github.com/unbraind/pm-changelog/issues/486 · author @unbraind · state reason completed · created 2026-12-13T13:46:09Z · updated 2026-12-13T18:16:16Z"
 type: Issue
 pm_format_version: 4
 status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#486","github_author:unbraind"
 created_at: "2026-12-13T13:46:09Z"
-updated_at: "2026-12-13T18:17:46.738Z"
-closed_at: "2026-12-13T18:17:46.715Z"
-completed_at: "2026-12-13T18:17:46.715Z"
+updated_at: "2026-12-22T17:48:05.070Z"
+closed_at: "2026-12-13T18:16:16Z"
+completed_at: "2026-12-13T18:16:16Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #486. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #486. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #486. Required fields can be filled after triage.
+release: v2026.12.14
 resolution: Implemented and merged in #491 (c22d1f6).
 expected_result: The change described by this item is on main.
 actual_result: "Merged in #491 as c22d1f6; checks successful at head 2c6b951: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
@@ -32,15 +33,15 @@ tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
 docs[2]{path,scope}:
   docs/usage.md,project
   README.md,project
-close_reason: "Delivered by #491 \"Fix bounded published overrides and reference collisions\" (merged as c22d1f6). Checks successful at the PR head 2c6b951: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
-github_close_reason: ""
-github_closed_at: ""
+close_reason: "Closed on GitHub as completed on 2026-12-13T18:16:16Z; closing PR https://github.com/unbraind/pm-changelog/pull/491 (\"Fix bounded published overrides and reference collisions\")"
+github_close_reason: "Closed on GitHub as completed on 2026-12-13T18:16:16Z; closing PR https://github.com/unbraind/pm-changelog/pull/491 (\"Fix bounded published overrides and reference collisions\")"
+github_closed_at: "2026-12-13T18:16:16Z"
 github_created_at: "2026-12-13T13:46:09Z"
 github_link_only: false
 github_number: 486
-github_release: ""
-github_state: open
-github_state_reason: unspecified
-github_updated_at: "2026-12-13T13:46:34Z"
+github_release: v2026.12.14
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-12-13T18:16:16Z"
 github_url: "https://github.com/unbraind/pm-changelog/issues/486"
-body: "Follow-ups from CodeRabbit's second review of #483. Both are Minor edge cases outside the restoration path #483 was built for (declared overrides of whole released sections, regenerated with `--all-release-tags`, no `--limit`).\n\n1. **Override planning ignores the emitted release selection** (`src/generator.ts` near L1539). With an empty `Unreleased` window, two populated releases and `--limit 2`, rendering removes the empty `Unreleased` section before applying the limit, but override planning counts it. The second release is emitted with tracker notes and without its override receipt. Plan overrides from the sections that will actually be emitted.\n2. **Reference collisions between release blocks** (`src/generator.ts` near L2779). `preambleReferenceChanged` checks only the preamble. If two restored blocks define the same reference label with different destinations (e.g. `[guide]: /right` in one tag's section and `[guide]: /wrong` in a descendant's), the file renders one destination for both and passes strict checks. Detect conflicting definitions across emitted blocks and refuse or warn.\n\nAcceptance: a failing regression for each, then the fix, then a revert proof. Rendering and `--check` results stay unchanged for the restoration fixtures and the real pm-glossary and pm-changelog proofs in #483."
+body: "Follow-ups from CodeRabbit's second review of #483. Both are Minor edge cases outside the restoration path #483 was built for (declared overrides of whole released sections, regenerated with `--all-release-tags`, no `--limit`).\n\n1. **Override planning ignores the emitted release selection** (`src/generator.ts` near L1539). With an empty `Unreleased` window, two populated releases and `--limit 2`, rendering removes the empty `Unreleased` section before applying the limit, but override planning counts it. The second release is emitted with tracker notes and without its override receipt. Plan overrides from the sections that will actually be emitted.\n2. **Reference collisions between release blocks** (`src/generator.ts` near L2779). `preambleReferenceChanged` checks only the preamble. If two restored blocks define the same reference label with different destinations (e.g. `[guide]: /right` in one tag's section and `[guide]: /wrong` in a descendant's), the file renders one destination for both and passes strict checks. Detect conflicting definitions across emitted blocks and refuse or warn.\n\nAcceptance: a failing regression for each, then the fix, then a revert proof. Rendering and `--check` results stay unchanged for the restoration fixtures and the real pm-glossary and pm-changelog proofs in #483.\n\n---\n\n### GitHub comments (1)\n\n> **@coderabbitai[bot]** (2026-12-13T13:46:33Z)\n>\n> <!-- coderabbit-ai-generated:v1 -->\n> \n> <!-- This is an auto-generated issue plan by CodeRabbit -->\n> <details>\n> <summary>🔗 Related PRs</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> unbraind/pm-changelog#453 - Render released sections identically in write and check modes (fixes `#451`) [merged]\n> </dd>\n> </dl>\n> </details>\n> \n> ---\n> <details>\n> <summary>📝 Issue Planner</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> <sub>Check the box below or use the `@coderabbitai plan` command to generate an implementation plan and prompts that you can use with your favorite coding assistant.</sub>\n> \n> - [ ] <!-- {\"checkboxId\":\"8d4f2b9c-3e1a-4f7c-a9b2-d5e8f1c4a7b9\"} --> Create Plan\n> </dd>\n> </dl>\n> </details>\n> \n> \n> ---\n> <details>\n> <summary> 🧪 Issue enrichment is currently in open beta.</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> \n> You can configure auto-planning by selecting labels in the issue_enrichment configuration.\n> \n> To disable automatic issue enrichment, add the following to your `.coderabbit.yaml`:\n> ```yaml\n> issue_enrichment:\n>   auto_enrich:\n>     enabled: false\n> ```\n> </dd>\n> </dl>\n> </details>\n> \n> 💬 Have feedback or questions? Drop into our [discord](https://discord.gg/coderabbit)!"

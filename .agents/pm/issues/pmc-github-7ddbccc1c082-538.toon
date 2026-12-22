@@ -1,20 +1,21 @@
 id: pmc-github-7ddbccc1c082-538
 title: Restore missing published bullets into a section without replacing entries later releases added
-description: "GH issue #538: https://github.com/unbraind/pm-changelog/issues/538 · author @unbraind · created 2026-12-16T06:23:28Z · updated 2026-12-16T06:23:53Z"
+description: "GH issue #538: https://github.com/unbraind/pm-changelog/issues/538 · author @unbraind · state reason completed · created 2026-12-16T06:23:28Z · updated 2026-12-16T11:25:56Z"
 type: Issue
 pm_format_version: 4
 status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#538","github_author:unbraind"
 created_at: "2026-12-16T06:23:28Z"
-updated_at: "2026-12-16T11:27:38.959Z"
-closed_at: "2026-12-16T11:27:38.940Z"
-completed_at: "2026-12-16T11:27:38.940Z"
+updated_at: "2026-12-22T17:48:10.262Z"
+closed_at: "2026-12-16T11:25:56Z"
+completed_at: "2026-12-16T11:25:56Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #538. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #538. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #538. Required fields can be filled after triage.
+release: v2026.12.17
 resolution: Implemented and merged in #540 (cd6a495).
 expected_result: The change described by this item is on main.
 actual_result: "Merged in #540 as cd6a495; checks successful at head 92c71ef: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
@@ -39,15 +40,15 @@ tests[1]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,
 docs[2]{path,scope}:
   docs/usage.md,project
   README.md,project
-close_reason: "Delivered by #540 \"Restore missing published changelog bullets additively\" (merged as cd6a495). Checks successful at the PR head 92c71ef: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
-github_close_reason: ""
-github_closed_at: ""
+close_reason: "Closed on GitHub as completed on 2026-12-16T11:25:56Z; closing PR https://github.com/unbraind/pm-changelog/pull/540 (\"Restore missing published changelog bullets additively\")"
+github_close_reason: "Closed on GitHub as completed on 2026-12-16T11:25:56Z; closing PR https://github.com/unbraind/pm-changelog/pull/540 (\"Restore missing published changelog bullets additively\")"
+github_closed_at: "2026-12-16T11:25:56Z"
 github_created_at: "2026-12-16T06:23:28Z"
 github_link_only: false
 github_number: 538
-github_release: ""
-github_state: open
-github_state_reason: unspecified
-github_updated_at: "2026-12-16T06:23:53Z"
+github_release: v2026.12.17
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-12-16T11:25:56Z"
 github_url: "https://github.com/unbraind/pm-changelog/issues/538"
-body: "`publishedSectionOverrides` replaces a whole release section with its text from a source tag. That cannot repair a section where a published bullet was dropped *and* later releases legitimately added or reworded other entries.\n\n**Case:** unbraind/pm-presets#303. The `pm-presets@2026.12.12` artifact publishes 14 item bullets in older sections that the 2026.12.12 regeneration dropped (pmc#472). unbraind/pm-presets#304 restored 6 with whole-section overrides. The other 8, in `2026.8.31`, `2026.7.23`, `2026.6.3` (4), `2026.6.1` and `2026.5.28`, cannot be restored that way. Replacing those sections from `v2026.12.12` would remove 6 lines that `2026.12.15` publishes and 5 preset descriptions. For `2026.5.28` it would also change the heading (see #536).\n\n**Expected:** an override form that restores named bullets, or every bullet from a source tag that the section lacks, into a published section while keeping the section's current entries and heading, in a deterministic order (the source tag's order for restored bullets). `changelog:check` must accept the result, and a second regeneration must be byte-identical. Add a fixture with one dropped bullet and one later-added bullet in the same section."
+body: "`publishedSectionOverrides` replaces a whole release section with its text from a source tag. That cannot repair a section where a published bullet was dropped *and* later releases legitimately added or reworded other entries.\n\n**Case:** unbraind/pm-presets#303. The `pm-presets@2026.12.12` artifact publishes 14 item bullets in older sections that the 2026.12.12 regeneration dropped (pmc#472). unbraind/pm-presets#304 restored 6 with whole-section overrides. The other 8, in `2026.8.31`, `2026.7.23`, `2026.6.3` (4), `2026.6.1` and `2026.5.28`, cannot be restored that way. Replacing those sections from `v2026.12.12` would remove 6 lines that `2026.12.15` publishes and 5 preset descriptions. For `2026.5.28` it would also change the heading (see #536).\n\n**Expected:** an override form that restores named bullets, or every bullet from a source tag that the section lacks, into a published section while keeping the section's current entries and heading, in a deterministic order (the source tag's order for restored bullets). `changelog:check` must accept the result, and a second regeneration must be byte-identical. Add a fixture with one dropped bullet and one later-added bullet in the same section.\n\n---\n\n### GitHub comments (2)\n\n> **@coderabbitai[bot]** (2026-12-16T06:23:53Z)\n>\n> <!-- coderabbit-ai-generated:v1 -->\n> \n> <!-- This is an auto-generated issue plan by CodeRabbit -->\n> <details>\n> <summary>🔗 Related PRs</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> unbraind/pm-changelog#483 - Restore reviewed published changelog sections from eligible release tags [merged]\n> </dd>\n> </dl>\n> </details>\n> \n> ---\n> <details>\n> <summary>📝 Issue Planner</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> <sub>Check the box below or use the `@coderabbitai plan` command to generate an implementation plan and prompts that you can use with your favorite coding assistant.</sub>\n> \n> - [ ] <!-- {\"checkboxId\":\"8d4f2b9c-3e1a-4f7c-a9b2-d5e8f1c4a7b9\"} --> Create Plan\n> </dd>\n> </dl>\n> </details>\n> \n> \n> ---\n> <details>\n> <summary> 🧪 Issue enrichment is currently in open beta.</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> \n> You can configure auto-planning by selecting labels in the issue_enrichment configuration.\n> \n> To disable automatic issue enrichment, add the following to your `.coderabbit.yaml`:\n> ```yaml\n> issue_enrichment:\n>   auto_enrich:\n>     enabled: false\n> ```\n> </dd>\n> </dl>\n> </details>\n> \n> 💬 Have feedback or questions? Drop into our [discord](https://discord.gg/coderabbit)!\n\n> **@unbraind** (2026-12-16T09:33:01Z)\n>\n> Independent focused check of #540 at `0f3d18f29393a653d82dae00c9ccdf40d2a252d2`: typecheck and all five existing `#538` tests pass, but an added synthetic test confirms the subsection misplacement raised in review. Using the existing `additiveHistory` fixture, set the source body to `### Notes\\n\\n#### New\\n\\n- Missing under New\\n\\n#### Existing\\n\\n- Missing under Existing\\n`, and the current body (after the existing release heading) to `### Notes\\n\\n#### Existing\\n\\n- Retained under Existing\\n`. With `restoreMissingEntriesFrom`, `writeChangelog` succeeds, but the `Existing` block before the newly inserted `New` heading still contains only the retained bullet. Add a regression assertion that both restored bullets land under their own heading when a new subsection and an existing subsection share the same EOF insertion offset; preserve the current bullet and verify that a second render is unchanged. This tests an unreleased PR, not the npm artifact."

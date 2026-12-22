@@ -1,20 +1,21 @@
 id: pmc-github-7ddbccc1c082-507
-title: Preserve exact hosted regeneration argv across pm CLI hosts and screen raw credential spellings
-description: "GH issue #507: https://github.com/unbraind/pm-changelog/issues/507 · author @unbraind · created 2026-12-14T05:46:22Z · updated 2026-12-14T05:46:46Z"
+title: "Hosted refusal tests fail with @unbrained/pm-cli 2026.12.12: no regeneration argv in refusal details"
+description: "GH issue #507: https://github.com/unbraind/pm-changelog/issues/507 · author @unbraind · state reason completed · created 2026-12-14T05:46:22Z · updated 2026-12-14T09:35:30Z"
 type: Issue
 pm_format_version: 4
 status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#507","github_author:unbraind"
 created_at: "2026-12-14T05:46:22Z"
-updated_at: "2026-12-14T09:36:23.587Z"
-closed_at: "2026-12-14T09:36:23.572Z"
-completed_at: "2026-12-14T09:36:23.572Z"
+updated_at: "2026-12-22T17:48:06.979Z"
+closed_at: "2026-12-14T09:35:30Z"
+completed_at: "2026-12-14T09:35:30Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #507. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #507. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #507. Required fields can be filled after triage.
+release: v2026.12.15
 resolution: Implemented and merged in #508 (32486e5).
 expected_result: The change described by this item is on main.
 actual_result: "Merged in #508 as 32486e5; checks successful at head fef8496: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
@@ -42,15 +43,15 @@ tests[3]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,
   "node --test --test-concurrency=2 --test-name-pattern=\"original and decoded replay arguments|withhold replay for duplicate JSON credentials\" test/check-generator-drift.test.ts",project,300,codex-agent,"2026-12-14T06:56:19.424Z",local_mutation,fix/pm-cli-1212-refusal-details-1214
 docs[1]{path,scope}:
   docs/usage.md,project
-close_reason: "Delivered by #508 \"Preserve hosted changelog regeneration across PM CLI hosts\" (merged as 32486e5). Checks successful at the PR head fef8496: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
-github_close_reason: ""
-github_closed_at: ""
+close_reason: "Closed on GitHub as completed on 2026-12-14T09:35:30Z; closing PR https://github.com/unbraind/pm-changelog/pull/508 (\"Preserve hosted changelog regeneration across PM CLI hosts\")"
+github_close_reason: "Closed on GitHub as completed on 2026-12-14T09:35:30Z; closing PR https://github.com/unbraind/pm-changelog/pull/508 (\"Preserve hosted changelog regeneration across PM CLI hosts\")"
+github_closed_at: "2026-12-14T09:35:30Z"
 github_created_at: "2026-12-14T05:46:22Z"
 github_link_only: false
 github_number: 507
-github_release: ""
-github_state: open
-github_state_reason: unspecified
-github_updated_at: "2026-12-14T05:46:46Z"
+github_release: v2026.12.15
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-12-14T09:35:30Z"
 github_url: "https://github.com/unbraind/pm-changelog/issues/507"
-body: "The toolchain lift in #430 (pm-cli 2026.12.3 → 2026.12.12, pm-ops 2026.11.27 → 2026.12.13) turns CI red.\n\n- **test (22):** `test/check-generator-drift.test.ts` fails in `hostedReceiptArgv` (line 37, called from lines 1407 and 1421). The hosted refusal `details` from the pm CLI 2026.12.12 host carry neither `regeneration_argv_json` nor `regeneration_argv`, so `assert.ok(Array.isArray(argv))` fails.\n- **windows-portability:** `TypeError: Cannot read properties of undefined (reading 'slice')`, probably the same missing field.\n\n[CI run on 71837aa](https://github.com/unbraind/pm-changelog/actions/runs/49219997581)\n\nFind out what pm CLI 2026.12.12 changed in how it projects producer-owned refusal details (renamed field, stripped field, different redaction; see #474 and unbraind/pm-cli#1856). Then make pm-changelog's hosted replay work with both the currently locked host (2026.12.3) and 2026.12.12, without weakening the replay or redaction assertions. If the host now drops data that pm-changelog's users need for replay, file a pm-cli issue with a minimal reproduction instead of working around it silently.\n\nAcceptance: a fix PR in this repository (never a push to the Dependabot branch) that passes CI on the current lock. After it merges, #430 passes CI with main merged in as the first parent."
+body: "The toolchain lift in #430 (pm-cli 2026.12.3 → 2026.12.12, pm-ops 2026.11.27 → 2026.12.13) turns CI red.\n\n- **test (22):** `test/check-generator-drift.test.ts` fails in `hostedReceiptArgv` (line 37, called from lines 1407 and 1421). The hosted refusal `details` from the pm CLI 2026.12.12 host carry neither `regeneration_argv_json` nor `regeneration_argv`, so `assert.ok(Array.isArray(argv))` fails.\n- **windows-portability:** `TypeError: Cannot read properties of undefined (reading 'slice')`, probably the same missing field.\n\n[CI run on 71837aa](https://github.com/unbraind/pm-changelog/actions/runs/49219997581)\n\nFind out what pm CLI 2026.12.12 changed in how it projects producer-owned refusal details (renamed field, stripped field, different redaction; see #474 and unbraind/pm-cli#1856). Then make pm-changelog's hosted replay work with both the currently locked host (2026.12.3) and 2026.12.12, without weakening the replay or redaction assertions. If the host now drops data that pm-changelog's users need for replay, file a pm-cli issue with a minimal reproduction instead of working around it silently.\n\nAcceptance: a fix PR in this repository (never a push to the Dependabot branch) that passes CI on the current lock. After it merges, #430 passes CI with main merged in as the first parent.\n\n---\n\n### GitHub comments (1)\n\n> **@coderabbitai[bot]** (2026-12-14T05:46:46Z)\n>\n> <!-- coderabbit-ai-generated:v1 -->\n> \n> <!-- This is an auto-generated issue plan by CodeRabbit -->\n> \n> <details>\n> <summary>⚠️ Possible Duplicate Issue(s)</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> - https://github.com/unbraind/pm-changelog/issues/474\n> </dd>\n> </dl>\n> </details>\n> <details>\n> <summary>🔗 Related PRs</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> unbraind/pm-changelog#404 - Fix Windows regeneration and CRLF proof execution [merged]\n> </dd>\n> </dl>\n> </details>\n> \n> ---\n> <details>\n> <summary>📝 Issue Planner</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> <sub>Check the box below or use the `@coderabbitai plan` command to generate an implementation plan and prompts that you can use with your favorite coding assistant.</sub>\n> \n> - [ ] <!-- {\"checkboxId\":\"8d4f2b9c-3e1a-4f7c-a9b2-d5e8f1c4a7b9\"} --> Create Plan\n> </dd>\n> </dl>\n> </details>\n> \n> \n> ---\n> <details>\n> <summary> 🧪 Issue enrichment is currently in open beta.</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> \n> You can configure auto-planning by selecting labels in the issue_enrichment configuration.\n> \n> To disable automatic issue enrichment, add the following to your `.coderabbit.yaml`:\n> ```yaml\n> issue_enrichment:\n>   auto_enrich:\n>     enabled: false\n> ```\n> </dd>\n> </dl>\n> </details>\n> \n> 💬 Have feedback or questions? Drop into our [discord](https://discord.gg/coderabbit)!"

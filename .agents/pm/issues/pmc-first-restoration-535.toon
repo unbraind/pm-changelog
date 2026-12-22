@@ -6,14 +6,15 @@ status: closed
 priority: 2
 tags[1]: "gh:unbraind/pm-changelog#535"
 created_at: "2026-12-19T10:21:00.406Z"
-updated_at: "2026-12-20T10:44:05.408Z"
-closed_at: "2026-12-19T17:47:02.549Z"
+updated_at: "2026-12-22T17:48:24.418Z"
+closed_at: "2026-12-19T17:37:19Z"
 completed_at: "2026-12-19T17:37:18.000Z"
 author: pi-glm
 resolution: Implemented and merged in #597 (55c25ad).
 expected_result: The change described by this item is on main.
 actual_result: "Merged in #597 as 55c25ad; checks successful at head 5a016a0: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
-comments[12]{created_at,author,text}:
+comments[13]{created_at,author,text}:
+  "2026-12-16T03:07:53Z","coderabbitai[bot]","<!-- coderabbit-ai-generated:v1 -->\n\n<!-- This is an auto-generated issue plan by CodeRabbit -->\n<details>\n<summary>🔗 Related PRs</summary>\n<dl>\n<dd>\n<br>\n\nunbraind/pm-changelog#483 - Restore reviewed published changelog sections from eligible release tags [merged]\n</dd>\n</dl>\n</details>\n\n---\n<details>\n<summary>📝 Issue Planner</summary>\n<dl>\n<dd>\n<br>\n\n<sub>Check the box below or use the `@coderabbitai plan` command to generate an implementation plan and prompts that you can use with your favorite coding assistant.</sub>\n\n- [ ] <!-- {\"checkboxId\":\"8d4f2b9c-3e1a-4f7c-a9b2-d5e8f1c4a7b9\"} --> Create Plan\n</dd>\n</dl>\n</details>\n\n\n---\n<details>\n<summary> 🧪 Issue enrichment is currently in open beta.</summary>\n<dl>\n<dd>\n<br>\n\n\nYou can configure auto-planning by selecting labels in the issue_enrichment configuration.\n\nTo disable automatic issue enrichment, add the following to your `.coderabbit.yaml`:\n```yaml\nissue_enrichment:\n  auto_enrich:\n    enabled: false\n```\n</dd>\n</dl>\n</details>\n\n💬 Have feedback or questions? Drop into our [discord](https://discord.gg/coderabbit)!\n\n<!-- pm-github:comment:7757736407 -->"
   "2026-12-19T10:21:16.645Z",pi-glm,"The first lookup reads working and committed files. This base also has a later verification pass that uses the restoration planner, so I will reproduce the report on this base and pin down where publication evidence is still missed before changing production code."
   "2026-12-19T10:24:29.704Z",pi-glm,Both CLI fixtures pass on the starting head because #561 added tagged verification. Both in-process fixtures reproduce two occurrences on their first write when the caller uses the default changelog path. The publication lookup exits before calling the restoration planner in that case. Keep the existing local-history pass and let tagged verification use the same default path as the writer.
   "2026-12-19T10:41:26.250Z",pi-glm,"Reverting src/generator.ts produces two published entry copies in both default-path cases (reviewed override and newest tagged copy). The no-tag byte control passes on revert. Restoring the fix passes the focused 7 tests with isolated Git configuration and all 209 targeted tests through pm test. In-process LCOV hit 6 of 6 changed DA rows, 9 of 9 changed BRDA rows, and both affected functions. Typecheck, lint, duplication (zero clone pairs), docstrings, build, and test compilation pass. All 136 tracked dist files match a clean build byte for byte."
@@ -37,6 +38,14 @@ tests[3]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
 docs[1]{path,scope}:
   docs/release-corrections.md,project
 close_reason: "Delivered by #597 \"Give the late-closure check the published evidence the restoration uses\" (merged as 55c25ad). Checks successful at the PR head 5a016a0: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
+github_close_reason: "Closed on GitHub as completed on 2026-12-19T17:37:19Z; closing PR https://github.com/unbraind/pm-changelog/pull/597 (\"Give the late-closure check the published evidence the restoration uses\")"
+github_closed_at: "2026-12-19T17:37:19Z"
+github_created_at: "2026-12-16T03:07:31Z"
+github_link_only: false
 github_number: 535
+github_release: v2026.12.20
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-12-19T17:37:19Z"
 github_url: "https://github.com/unbraind/pm-changelog/issues/535"
 body: ""
