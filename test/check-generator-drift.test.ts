@@ -739,15 +739,18 @@ test("scoped Windows replay paths stay compact under JSON-aware host projection"
   const pmRoot = String.raw`C:\Temp\pm-drift\.agents\pm`;
   const title = String.raw`--title=C:\work\node_modules\@unbrained\pm-cli\notes.md`;
   const argv = [String.raw`C:\runtime\node.exe`, launcher, "--path", pmRoot, "changelog", "generate", title];
-  /** Model the newer host decoding JSON string values within a compact token. */
+  /** Model hosts that redact drive-qualified scoped words, whatever the installed host does. */
+  const projectWord = (word: string): string => redactUrlCredentialsInText(word).replace(/[A-Z]:\\.*@.*/u, "[redacted]");
+  /** Model a host decoding JSON string values within a compact token. */
   const project = (text: string): string => text.replace(/\S+/gu, (token) => {
-    if (!token.startsWith("[") || !token.endsWith("]")) return redactUrlCredentialsInText(token);
+    if (!token.startsWith("[") || !token.endsWith("]")) return projectWord(token);
     const words = JSON.parse(token) as string[];
-    const projected = words.map(redactUrlCredentialsInText);
+    const projected = words.map(projectWord);
     return projected.some((word, index) => word !== words[index]) ? JSON.stringify(projected) : token;
   });
   const guide = regenerationCommand({}, argv, "win32");
   const encoded = regenerationArgvJson(argv, true, project);
+  assert.ok(encoded.startsWith("[ "), "a changed compact vector needs the spaced form");
   assert.equal(project(encoded), encoded);
   assert.equal(project(`regeneration_argv=${encoded}`), `regeneration_argv=${encoded}`);
   assert.deepEqual(JSON.parse(encoded), argv);
@@ -1483,9 +1486,9 @@ test("registered generate checks preserve scoped Windows words through host reda
   });
   // Keep runtime replay arguments focused on the scoped title under the host budget.
   const outputFlag = "--output=CHANGELOG.md";
-  for (const [entry, requiresEscaping] of [[relative, false], [absolute, true]] as const) {
-    const label = requiresEscaping ? "absolute path" : "relative path";
-    assert.equal(redactUrlCredentialsInText(entry) !== entry, requiresEscaping);
+  for (const [label, entry] of [["relative path", relative], ["absolute path", absolute]] as const) {
+    // Older hosts projected the drive-qualified word; current hosts preserve it.
+    const requiresEscaping = redactUrlCredentialsInText(entry) !== entry;
     const options = { output: f.output, title: entry, "release-version": "1.2.0", date: "2026-11-01", mode: "prepend" };
     const flags = ["--path", f.pmRoot, "changelog", "generate", "--release-version=1.2.0", "--date=2026-11-01",
       "--mode=prepend", outputFlag, `--title=${entry}`];
@@ -1547,8 +1550,18 @@ test("registered generate checks preserve scoped Windows words through host reda
       const raw = result.stdout + result.stderr;
       assert.match(raw, /rendering_changed/u);
       const structured = /^Details:\r?\n((?:[ \t]+.*\r?\n)+)/mu.exec(raw);
+      if (!structured && /guidance was omitted to fit the diagnostic token ceiling/u.test(raw)) {
+        const json = run(host.bin, ["--output-format", "json"], ["--check-pending"]);
+        assert.equal(json.status, 1, json.stderr);
+        const { details } = JSON.parse(json.stdout || json.stderr);
+        const argv = hostedReceiptArgv(details);
+        const command = requiredCommand(raw);
+        assertCopiedCommand(command, argv, details.regeneration_shell);
+        assertReplay(() => runCopiedCommand(command, details.regeneration_shell, f.cwd, childEnv));
+        return;
+      }
       if (!structured && (requiresEscaping || process.platform === "win32")) {
-        assert.match(raw, /guidance was omitted to fit the diagnostic token ceiling|regeneration_replay=rerun_original/u);
+        assert.match(raw, /regeneration_replay=rerun_original/u);
         return;
       }
       assert.ok(structured, raw);

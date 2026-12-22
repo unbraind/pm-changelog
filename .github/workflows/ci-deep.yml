@@ -154,6 +154,8 @@ jobs:
           # scans, allow its omission while still rejecting any blocking finding
           # or any warning outside the same advisory list. Check the sampled
           # invalid values even when the CLI omits their aggregate warnings.
+          # Newer CLI releases scan the whole history with --full and report both
+          # limits as "unbounded". Such a scan can only be complete.
           health_status=0
           health_json="$(npx --no-install pm health --strict-exit --json --require-merge-drivers --full)" || health_status=$?
           test "$health_status" -le 1
@@ -167,11 +169,13 @@ jobs:
               startswith("provenance_resolver_zero_success:") or
               . == legacy_warning;
             def counter: type == "number" and . >= 0 and floor == .;
+            def limit: . == "unbounded" or (counter and . > 0);
+            def within($max): $max == "unbounded" or . <= $max;
             def valid_sample:
               type == "object" and .scope == "history_prefix" and
-              (.byte_limit | counter and . > 0) and (.event_limit | counter and . > 0) and
-              (.bytes_read | counter) and .bytes_read <= .byte_limit and
-              (.events_read | counter) and .events_read <= .event_limit and
+              (.byte_limit | limit) and (.event_limit | limit) and
+              (.byte_limit as $max | .bytes_read | counter and within($max)) and
+              (.event_limit as $max | .events_read | counter and within($max)) and
               .unreadable_sources == 0 and .malformed_events == 0 and
               ((.complete == true and .truncated == false) or
                 (.complete == false and .truncated == true and
