@@ -17,6 +17,14 @@ export declare class PublishedSectionRelocationError extends Error {
 }
 /** Read top-level entries and optionally record first definitions that shadow different text. */
 export declare function readRelocationEntries(markdown: string, shadowing?: Set<string>): RelocationEntry[];
+/** Text shared by the entry renderer and matchers for the optional suffix. */
+export declare const LATE_RELEASE_MARKER = " (recorded late, declared release ";
+/** Disregard a generated suffix when comparing list entries while preserving their original bytes. */
+export declare function withoutLateReleaseMarker(markdown: string): string;
+/** Remove the same suffix from a parsed text node after CommonMark unescapes it. */
+export declare function withoutLateReleaseText(text: string, markdown: string): string;
+/** Match a publication occurrence regardless of whether it carries the late declaration. */
+export declare function publicationEntryFingerprint(entry: RelocationEntry): string;
 /** Compare entry text and effective definitions without making line endings an identity. */
 export declare function relocationFingerprint(entry: RelocationEntry): string;
 /** Compare additive entries without treating equivalent CommonMark escapes as different bytes. */

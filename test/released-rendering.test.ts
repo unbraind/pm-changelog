@@ -124,7 +124,7 @@ test("#517 omission checks keep the default bytes and report the same refusal on
     const result = standalone("--check", "--json");
     const expected = { output: f.output, mode: "replace", action: "unchanged", changed: false,
       itemCount: 2, warnings: [warning], excluded_non_change_count: 0, bytes: 91, check: true,
-      rendering_version: "2026.12.19", previous_rendering_version: "2026.12.18",
+      rendering_version: "2026.12.22", previous_rendering_version: "2026.12.19",
       published_section_omitted_items: [{ version: "2026.11.19", ids: ["released-late-pin"] }] };
     assert.deepEqual([result.status, result.stdout, result.stderr],
       [0, JSON.stringify(expected) + "\n", `Warning: ${warning}\n`]);
@@ -3073,4 +3073,29 @@ test("#541 checks a committed fallback section during export", async t => {
     code: "INVALID_PUBLISHED_SECTION_OVERRIDE",
     message: /changelog contains a link reference definition/u,
   });
+});
+
+test("additive restoration matches marked and unmarked published notes", async t => {
+  const subsection = "### Fixed\n\n";
+  const nested = "- Keep this list\n  - Keep its child\n";
+  const plain = "- Keep (repair)\n- Keep [the inline link](https://example.invalid/repair)\n";
+  const marked = plain.replaceAll("\n", " (recorded late, declared release v2021.11.8)\n");
+  const addition = "- Restore this missing entry\n";
+  const f = await additiveHistory(t, subsection + nested + plain + addition, OLDEST_HEADING + "\n\n" + subsection + nested + marked);
+  declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
+
+  assert.equal(writeChangelog(f.options).markdown, f.current + "\n" + addition + "\n");
+  assert.equal(writeChangelog(f.options).changed, false);
+});
+
+test("relocation recognizes a target already published with the late declaration", async t => {
+  const marker = " (recorded late, declared release v2026.11.17)";
+  const f = await overrideEdgeHistory(t, FIRST, SECOND + "\n" + INLINE_DISPLACED + marker + "\n");
+  const options = publishWidenedHistory(f, TITLE + THIRD + "\n" + SECOND + "\n" + INLINE_DISPLACED + marker
+    + "\n\n" + SHIFTED_FIRST + "\n" + INLINE_DISPLACED + "\n");
+  declareRelocation(f.cwd, SOURCE_TAG, INLINE_DISPLACED);
+  const planned = writeChangelog({ ...options, check: true });
+  assert.equal(planned.publishedSectionOverrides?.[0]?.displacedEntries?.[0]?.action, "already_present");
+  assert.equal(planned.markdown.split(INLINE_DISPLACED).length - 1, 1);
+  assert.match(planned.markdown, /recorded late, declared release v2026\.11\.17/u);
 });

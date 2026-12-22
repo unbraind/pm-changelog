@@ -454,3 +454,22 @@ test("a native non-Git tracker renders the same pair through the CLI, extension,
   assert.equal(membership.get(mirror.id!), "Unreleased");
   assert.deepEqual(identities(items, { releaseWindows, releaseMembership: membership }), [["Unreleased", mirror.id, undefined], ["1.0.0", delivery.id, undefined]]);
 });
+
+test("paired late closures retain the delivery's declaration in every entry projection", () => {
+  const unrelated = { ...delivery, id: "demo-unrelated", release: undefined, late_declared_release: "forged" };
+  const time = "2026-12-09T12:00:00Z";
+  const options = {
+    items: [mirror, delivery, unrelated],
+    releaseWindows: [{ heading: "Unreleased" },
+      { heading: "1.0.0", releaseTag: "v1.0.0", until: "2026-12-08T12:00:00Z" }],
+    lateRecordedClosures: new Map([[mirror, time], [delivery, time], [unrelated, time]]),
+  };
+  const generated = createChangelog(options);
+  assert.match(generated.markdown, /\(demo-delivery\) \(demo-mirror\) \(recorded late, declared release 1\.0\.0\)$/mu);
+  const fields = createChangelogSummary(options).map(item => [item.id, item.late_declared_release]);
+  assert.deepEqual(fields, [[delivery.id, "1.0.0"], [unrelated.id, undefined]]);
+  assert.equal(Object.hasOwn(generated.sections[0]!.items[1]!, "late_declared_release"), false);
+  assert.equal(Object.hasOwn(createChangelog({ items: [unrelated] }).sections[0]!.items[0]!, "late_declared_release"), false);
+  assert.equal(buildChangelogDocument(options, "source-items").releases[0]?.sections
+    .flatMap(section => section.items).find(item => item.id === mirror.id)?.late_declared_release, "1.0.0");
+});

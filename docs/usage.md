@@ -774,6 +774,12 @@ Emit a structured changelog document (releases -> sections -> items) for downstr
 npx pm-changelog --all-release-tags --changelog-json > changelog.json
 ```
 
+A document item can include the optional string `late_declared_release` when
+its note qualifies for the [late-recorded closure marker](#late-recorded-closures).
+The field is also available on SDK section items and structured summary entries.
+Use `pm --output-format toon changelog generate --changelog-json` for the
+same document in TOON.
+
 Surface breaking changes in a dedicated section. An eligible item can signal a
 breaking change with a truthy `breaking` flag on the item or in its metadata,
 an explicit `breaking` or `breaking-change` tag, or the standalone word
@@ -865,6 +871,20 @@ it into that history. An explicit `--since` still limits notes by that time.
 A reopened item can have a new close while its first entry stays published.
 A later tag that copies the original bullet in the same section preserves the
 bullet's original publication time.
+
+A new note for a late-recorded close ends with a marker when its declared
+release matches a known published tag and differs from the note's section.
+
+```markdown
+- Restore saved-file loading (project-42) (recorded late, declared release v2026.12.07)
+```
+
+The suffix reports the tracker's declaration. The release tag alone does not
+establish where the fix shipped. Missing declarations, unknown tags and
+declarations that match the section leave the note plain. Published Markdown
+keeps its text and order, including any marker already present. Ordinary
+`--check` treats changes confined to pending notes as advisory. Use
+`--check-pending` to require the pending notes to match.
 
 When a release is being prepared, generation and file checks fail with
 `unreleased_item_omitted` if an eligible closed item would disappear from

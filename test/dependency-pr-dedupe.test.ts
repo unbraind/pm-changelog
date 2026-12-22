@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, it, test } from "node:test";
 
-import { buildChangelogDocument, createChangelog, createChangelogSummary, PREVIOUS_RENDERING_VERSION } from "../src/index.ts";
+import { buildChangelogDocument, createChangelog, createChangelogSummary } from "../src/index.ts";
 import { childEnvironment } from "./support/child-environment.ts";
 import { commitDatedFixture, fixtureEnvironment, fixtureGitIdentity, gitFixtureDirectory, initGitFixture, removeGitFixture, textGitFixture } from "./git-fixture.ts";
 import { runNodeFixture } from "./support/cli-fixture.ts";
@@ -205,10 +205,10 @@ describe("dependency PR dedupe", () => {
     }
   });
 
-  it("still renders both duplicates under the previous rendering profile, so committed files stay classifiable", () => {
+  it("still renders both duplicates under the pre-deduplication rendering profile, so committed files stay classifiable", () => {
     const { dir, options } = squashMergeFixture();
     try {
-      const previous = createChangelog(options, undefined, PREVIOUS_RENDERING_VERSION).markdown;
+      const previous = createChangelog(options, undefined, "2026.12.18").markdown;
       const duplicates = [bullet("Bump tsx from 4.19.2 to 4.19.3", 444), bullet("Bump tsx from 4.19.2 to 4.19.3", 444)];
       assert.deepEqual(previous.split("\n").filter((line) => line.includes("Bump tsx")), duplicates);
       assert.equal(createChangelog(options).markdown.split("\n").filter((line) => line.includes("Bump tsx")).length, 1);

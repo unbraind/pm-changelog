@@ -76,9 +76,12 @@ export interface PmItem {
   due_date?: string;
 }
 
-/** Tracker identity and an optional verified public URL for a paired delivery. */
+/** Optional facts attached to a projected changelog entry. */
 export interface ChangelogEntryReferences {
+  /** Tracker identity and an optional verified public URL for a paired delivery. */
   linked_issue?: { mirror_id: string; url?: string };
+  /** Earlier published release declared by a late-recorded closure in a fresh section. */
+  late_declared_release?: string;
 }
 
 /** OPT-IN (`--summary`): a compact one-line-per-change entry for quick agent

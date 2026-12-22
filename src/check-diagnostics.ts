@@ -3,6 +3,7 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 import { diagnoseCheckDrift, isEntryReorder, preparedReleaseHeading, regenerationCommand, retainedReferenceDefinitions, type RegenerationOptions } from "./check-drift.ts";
 import { findMarkdownHeadings, HISTORICAL_RENDERING_VERSIONS, normalizeReleaseHeadingKey, regenerationClearsCheck, PREVIOUS_RENDERING_VERSION, RENDERING_PROFILES, RENDERING_VERSION, writeChangelog } from "./generator.ts";
 import { normalizeLineEndings } from "./line-endings.ts";
+import { withoutLateReleaseMarker } from "./published-relocations.ts";
 import { normalizeUnicodeText } from "./output-unicode.ts";
 import type { ChangelogDriftOptions, ChangelogDriftPosition, ChangelogDriftResult, ChangelogDriftRow, WriteChangelogOptions } from "./types.ts";
 
@@ -162,11 +163,11 @@ function matchOccurrences(before: Row[], after: Row[], key: (row: Row) => string
   return matches;
 }
 
-/** Index every explicit ID or the exact anonymous bullet text in document order. */
+/** Index explicit IDs or anonymous bullet text without the late declaration. */
 function rowsByKey(rows: Row[]): Map<string, Row[]> {
   const grouped = new Map<string, Row[]>();
   for (const row of rows) {
-    const keys = row.ids.length ? row.ids.map((id) => JSON.stringify(id)) : [JSON.stringify([row.text])];
+    const keys = row.ids.length ? row.ids.map((id) => JSON.stringify(id)) : [JSON.stringify([withoutLateReleaseMarker(row.text)])];
     for (const key of keys) {
       const matches = grouped.get(key) ?? [];
       matches.push(row);

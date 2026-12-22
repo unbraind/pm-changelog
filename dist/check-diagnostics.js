@@ -2,6 +2,7 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 import { diagnoseCheckDrift, isEntryReorder, preparedReleaseHeading, regenerationCommand, retainedReferenceDefinitions } from "./check-drift.js";
 import { findMarkdownHeadings, HISTORICAL_RENDERING_VERSIONS, normalizeReleaseHeadingKey, regenerationClearsCheck, PREVIOUS_RENDERING_VERSION, RENDERING_PROFILES, RENDERING_VERSION, writeChangelog } from "./generator.js";
 import { normalizeLineEndings } from "./line-endings.js";
+import { withoutLateReleaseMarker } from "./published-relocations.js";
 import { normalizeUnicodeText } from "./output-unicode.js";
 /** Maximum number of sampled sections, moves and unidentified rows in the structured receipt. */
 const SAMPLE_LIMIT = 5;
@@ -160,11 +161,11 @@ function matchOccurrences(before, after, key) {
     }
     return matches;
 }
-/** Index every explicit ID or the exact anonymous bullet text in document order. */
+/** Index explicit IDs or anonymous bullet text without the late declaration. */
 function rowsByKey(rows) {
     const grouped = new Map();
     for (const row of rows) {
-        const keys = row.ids.length ? row.ids.map((id) => JSON.stringify(id)) : [JSON.stringify([row.text])];
+        const keys = row.ids.length ? row.ids.map((id) => JSON.stringify(id)) : [JSON.stringify([withoutLateReleaseMarker(row.text)])];
         for (const key of keys) {
             const matches = grouped.get(key) ?? [];
             matches.push(row);

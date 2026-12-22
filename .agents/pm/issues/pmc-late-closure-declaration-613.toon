@@ -1,0 +1,39 @@
+id: pmc-late-closure-declaration-613
+title: Mark late-recorded closures with the release they declare
+description: Show older published release declarations on late-recorded closures while preserving published Markdown and existing check behavior.
+type: Issue
+status: in_progress
+priority: 2
+tags[1]: "gh:unbraind/pm-changelog#613"
+created_at: "2026-12-22T22:49:32.357Z"
+updated_at: "2026-12-22T23:14:35.647Z"
+author: codex-sol
+comments[7]{created_at,author,text}:
+  "2026-12-22T22:49:34.863Z",codex-sol,"Add regression tests before implementation. Use the existing late-closure map and publication evidence, preserve tagged text, and match notes independently of the marker."
+  "2026-12-22T22:54:41.597Z",codex-sol,"Captured the compatibility fixture with pm-changelog 2026.12.22 from npm. Reproduced missing annotations, Fixed title replay drift, additive and relocation duplicates, and a shifted publication clock before the implementation."
+  "2026-12-22T22:57:14.356Z",codex-sol,"Read-only pm-swarm reproduction used v2026.12.21 and the tracker from the fleet checkout’s origin/main, which contains the v2026.12.22 import. The prepared section contains 12 notes, with 11 declaration markers and one unchanged note. All preceding release bytes matched the v2026.12.21 tag."
+  "2026-12-22T23:02:32.474Z",codex-sol,The npm fixture exposed a single-release check regression. The pending-only comparison now uses the same prepared heading as the omission check in both generation modes. A hostile declaration cannot carry a second tracker ID into publication evidence. Marker-only differences also compare equally after an inline link.
+  "2026-12-22T23:07:59.806Z",codex-sol,The combined eight-suite command reached the per-command limit on the shared runner. Linked the narrower regression command and ran the format suites separately. Tracker-only generation keeps its previous behavior when Git evidence is unavailable.
+  "2026-12-22T23:10:21.168Z",codex-sol,"The linked regression command passed 12 tests through pm test. The complete CLI coverage, dependency dedupe, Fixed title and linked-delivery suites passed 47 tests. Build, test typecheck, typecheck, lint and the project changelog check passed. The refreshed pm-swarm reproduction again preserved every tagged byte."
+  "2026-12-22T23:14:31.241Z",codex-sol,"An additional red/green check showed that anonymous diagnostic rows now match across a marker edit while the section still reports text drift. Both linked follow-up regressions passed, and the diagnostic subset passed four tests. Focused LCOV covered all 133 changed executable lines and exercised the changed branch cases, including the nested-list fallback. Full package coverage remains a CI check."
+files[14]{path,scope}:
+  src/check-diagnostics.ts,project
+  src/extension.ts,project
+  src/generator.ts,project
+  src/published-relocations.ts,project
+  src/release-context.ts,project
+  src/types.ts,project
+  test/check-generator-drift.test.ts,project
+  test/cli-coverage.test.ts,project
+  test/dependency-pr-dedupe.test.ts,project
+  test/fixed-entry-titles.test.ts,project
+  test/fixtures/changelog-2026.12.22-late-declaration.md,project
+  test/late-recorded-closures.test.ts,project
+  test/linked-deliveries.test.ts,project
+  test/released-rendering.test.ts,project
+tests[2]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-concurrency=2 --test-name-pattern='reach Markdown|escape untrusted|cannot supply a missing|marked and unmarked|corrected and additive sections|prepared Fixed entries|relocation recognizes|paired late closures|late attribution without release' test/late-recorded-closures.test.ts test/released-rendering.test.ts test/fixed-entry-titles.test.ts test/linked-deliveries.test.ts,project,codex-sol,"2026-12-22T23:05:20.048Z",local_mutation,feat/mark-late-recorded-closures
+  node --test --test-name-pattern='match an anonymous note|additive restoration matches marked' test/check-generator-drift.test.ts test/released-rendering.test.ts,project,codex-sol,"2026-12-22T23:13:36.399Z",local_mutation,feat/mark-late-recorded-closures
+docs[1]{path,scope}:
+  docs/usage.md,project
+body: ""

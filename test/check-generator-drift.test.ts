@@ -2082,3 +2082,12 @@ test("published legacy contract formatting reproduces its own grouping and entry
   assert.match(receipt.message, /matches rendering profile 2026\.11\.7/);
   assert.doesNotMatch(receipt.message, /committed rendering/);
 });
+
+test("check diagnostics match an anonymous note across a late-declaration change", () => {
+  const prior = "# Changelog\n\n## 2021.12.8\n\n- Backfilled fix (work-1)\n";
+  const marked = prior.replace("(work-1)", "(work-1) (recorded late, declared release v2021.12.2)");
+  const drift = observeCheckDrift(prior, marked);
+  assert.equal(drift.sections_changed, 1);
+  assert.equal(drift.membership_uncertain, undefined);
+  assert.equal(drift.unidentified_rows_count, undefined);
+});

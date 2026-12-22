@@ -75,15 +75,44 @@ export function readRelocationEntries(markdown, shadowing) {
         item,
     })) : []);
 }
+/** Text shared by the entry renderer and matchers for the optional suffix. */
+export const LATE_RELEASE_MARKER = " (recorded late, declared release ";
+const LATE_RELEASE_SUFFIX = / \(recorded late, declared release (?:\\[^\r\n]|[^\\()\r\n])+\)(?=[ \t]*$)/u;
+const COMMONMARK_ESCAPE = /\\([\x21-\x2f\x3a-\x40\x5b-\x60\x7b-\x7e])/gu;
+/** Disregard a generated suffix when comparing list entries while preserving their original bytes. */
+export function withoutLateReleaseMarker(markdown) {
+    return markdown.replace(LATE_RELEASE_SUFFIX, "");
+}
+/** Remove the same suffix from a parsed text node after CommonMark unescapes it. */
+export function withoutLateReleaseText(text, markdown) {
+    const marker = LATE_RELEASE_SUFFIX.exec(markdown)?.[0]?.replace(COMMONMARK_ESCAPE, "$1");
+    return marker && text.endsWith(marker) ? text.slice(0, -marker.length) : text;
+}
+/** Match a publication occurrence regardless of whether it carries the late declaration. */
+export function publicationEntryFingerprint(entry) {
+    return JSON.stringify([withoutLateReleaseMarker(entry.markdown), ...entry.definitions].map(normalizeLineEndings));
+}
 /** Compare entry text and effective definitions without making line endings an identity. */
 export function relocationFingerprint(entry) {
     return JSON.stringify([entry.markdown, ...entry.definitions].map(normalizeLineEndings));
 }
 /** Compare additive entries without treating equivalent CommonMark escapes as different bytes. */
 export function additiveEntryFingerprint(entry) {
-    const markdown = normalizeLineEndings(entry.markdown).replace(/\\([\x21-\x2f\x3a-\x40\x5b-\x60\x7b-\x7e])/gu, "$1");
+    const bare = withoutLateReleaseMarker(entry.markdown);
+    const markdown = normalizeLineEndings(bare).replace(COMMONMARK_ESCAPE, "$1");
     // An escape can also change the parse, for example inside code or before emphasis.
-    const parsed = JSON.stringify(entry.item.children, (key, value) => key === "position" ? undefined : typeof value === "string" ? normalizeLineEndings(value) : value);
+    const children = entry.item.children;
+    const paragraph = children.at(-1);
+    const text = paragraph?.type === "paragraph" ? paragraph.children.at(-1) : undefined;
+    let content = children;
+    if (bare !== entry.markdown && paragraph?.type === "paragraph" && text?.type === "text") {
+        const value = withoutLateReleaseText(text.value, entry.markdown);
+        const inlines = paragraph.children.slice(0, -1);
+        if (value)
+            inlines.push({ ...text, value });
+        content = [...children.slice(0, -1), { ...paragraph, children: inlines }];
+    }
+    const parsed = JSON.stringify(content, (key, value) => key === "position" ? undefined : typeof value === "string" ? normalizeLineEndings(value) : value);
     return JSON.stringify([markdown, parsed, ...entry.definitions.map(normalizeLineEndings)]);
 }
 /** Identify tracker-item links, falling back to linked GitHub issues or pull requests. */
@@ -123,8 +152,8 @@ export function missingPublishedEntries(source, current, fingerprint = relocatio
 /** Find entries removed by the restoration, counting repeated published bullets. */
 export function displacedEntries(previous, restored) {
     const displaced = new Map();
-    for (const entry of missingPublishedEntries(previous, restored)) {
-        const key = normalizeLineEndings(entry.markdown);
+    for (const entry of missingPublishedEntries(previous, restored, publicationEntryFingerprint)) {
+        const key = withoutLateReleaseMarker(normalizeLineEndings(entry.markdown));
         if (displaced.has(key)) {
             throw new PublishedSectionRelocationError("PUBLISHED_SECTION_RELOCATION_CONFLICT", `Indistinguishable published entries cannot be relocated individually: ${JSON.stringify(key)}.`);
         }

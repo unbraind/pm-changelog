@@ -4,9 +4,9 @@ import { gfmFootnote } from "micromark-extension-gfm-footnote";
 import { isImportedIssue, linkedMirror, linkedIssueFields, projectLinkedDeliveries } from "./linked-deliveries.js";
 import { comparePendingDrift, externallyDefinedReleaseBlocks, conflictingRestoredReference, preambleReferenceChanged, preparedReleaseHeading, releaseReferenceTargets, markdownDefinitionBlocks, retainedReferenceDefinitions } from "./check-drift.js";
 import { isLineTerminator, isMarkdownWhitespace, normalizeLineEndings, sameChangelogText, trimMarkdownBlankLinesAtEnd } from "./line-endings.js";
-import { formatPendingReleaseHeadingDate, resolveReleaseTagWindows, tryCalendarDateFromVersion } from "./release-context.js";
+import { formatPendingReleaseHeadingDate, listReleaseTags, resolveReleaseTagWindows, tryCalendarDateFromVersion } from "./release-context.js";
 import { normalizeUnicodeText } from "./output-unicode.js";
-import { additiveEntryFingerprint, additiveEntryItemIds, displacedEntries, PublishedSectionRelocationError, readRelocationEntries, relocationFingerprint, missingPublishedEntries } from "./published-relocations.js";
+import { additiveEntryFingerprint, additiveEntryItemIds, displacedEntries, PublishedSectionRelocationError, readRelocationEntries, publicationEntryFingerprint, relocationFingerprint, LATE_RELEASE_MARKER, withoutLateReleaseMarker, withoutLateReleaseText, missingPublishedEntries } from "./published-relocations.js";
 import { readContractChange } from "./contract-changes.js";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
@@ -20,9 +20,9 @@ import { builtinItemFolder, encodeItemPathSegment, resolveItemFolder } from "./i
 import { assertNoChangelogOmissions, assertNoUnreleasedOmissions, assertOmissionCheckApplicable } from "./omission-check.js";
 /** Rendering contract revision. Bump on every output-affecting change and retain
  * the preceding rules in this shared pipeline for exact check diagnostics. */
-export const RENDERING_VERSION = "2026.12.19";
-/** Previous output contract rendered every commit of a merged pull request. */
-export const PREVIOUS_RENDERING_VERSION = "2026.12.18";
+export const RENDERING_VERSION = "2026.12.22";
+/** Previous output contract rendered late closures without their declaration. */
+export const PREVIOUS_RENDERING_VERSION = "2026.12.19";
 /** Dependabot's squash-merged subjects: a conventional-commit type, a `deps` or
  * `deps-dev` scope, and the `bump` verb (`build(deps-dev): bump jscpd from …`,
  * `chore(deps): bump the codeql-action group with 2 updates`). The type, scope
@@ -43,7 +43,8 @@ const LEGACY_DEPENDABOT_SUBJECT = /^[\w-]+\((?:deps|deps-dev)\): bump /;
  * each merged pull request once, and every retained profile still renders
  * the duplicates its published sections carry. */
 export const RENDERING_PROFILES = {
-    "2026.12.19": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, dependencyDedupe: true, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "newest-tag", inheritedReferences: true, changedIn: "2026.12.19" },
+    "2026.12.22": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, dependencyDedupe: true, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "newest-tag", inheritedReferences: true, changedIn: "2026.12.22" },
+    "2026.12.19": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, dependencyDedupe: true, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "newest-tag", inheritedReferences: true, changedIn: "2026.12.22" },
     "2026.12.18": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, dependencyDedupe: false, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "newest-tag", inheritedReferences: true, changedIn: "2026.12.19" },
     "2026.12.13-2": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, dependencyDedupe: false, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "newest-tag", inheritedReferences: true, changedIn: "2026.12.18" },
     "2026.12.13-1": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, dependencyDedupe: false, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "newest-tag", inheritedReferences: true, changedIn: "2026.12.13-2" },
@@ -696,7 +697,8 @@ export function assertRequestedRelease(options, allowPublished = false) {
 function selectChangelogSections(options, renderingVersion = RENDERING_VERSION, projection = "entries") {
     const items = filterItems(options, renderingVersion);
     const sourceSections = buildEnrichedSections(items, options, renderingVersion);
-    const sections = projection === "entries" && RENDERING_PROFILES[renderingVersion].linkedDeliveries ? projectLinkedDeliveries(sourceSections, options.items, options) : sourceSections;
+    const projected = projection === "entries" && RENDERING_PROFILES[renderingVersion].linkedDeliveries ? projectLinkedDeliveries(sourceSections, options.items, options) : sourceSections;
+    const sections = annotateLateReleaseDeclarations(sourceSections, projected, options, renderingVersion);
     const candidateSections = selectCandidateSections(sections, options, renderingVersion);
     return {
         items,
@@ -704,6 +706,48 @@ function selectChangelogSections(options, renderingVersion = RENDERING_VERSION, 
         visibleSections: limitSections(candidateSections, options),
         sectionBy: options.sectionBy ?? "category",
     };
+}
+/** Find published release keys only when the current render has late closures to annotate. */
+function lateReleaseKeys(options, renderingVersion) {
+    if (!options.lateRecordedClosures?.size || compareVersionStrings(renderingVersion, "2026.12.22") < 0)
+        return new Set();
+    const windows = options.releaseWindows;
+    if (!windows)
+        return new Set(options.gitCwd ? listReleaseTags(options.gitCwd).map(tag => normalizeReleaseKey(tag.name)) : []);
+    return new Set(windows.flatMap(({ releaseTag, pending, trackerMilestone, until }) => releaseTag && !pending && !trackerMilestone && until !== undefined ? [normalizeReleaseKey(shortTag(releaseTag))] : []));
+}
+/** Project the declaration after placement and pairing. A native delivery keeps its own declaration. */
+function annotateLateReleaseDeclarations(source, projected, options, renderingVersion) {
+    const published = lateReleaseKeys(options, renderingVersion);
+    return projected.map((section, index) => {
+        const annotate = published.size > 0 && publishedEntryTag(section.heading, options) === undefined;
+        if (!annotate && !section.items.some(item => Object.hasOwn(item, "late_declared_release")))
+            return section;
+        const tag = options.releaseWindows?.find(candidate => candidate.heading === section.heading)?.releaseTag;
+        const ownRelease = tag ? normalizeReleaseKey(shortTag(tag)) : normalizeReleaseHeadingKey(section.heading);
+        const originalSection = source[index];
+        const originals = projected[index] === originalSection ? undefined : new Map(originalSection.items.map(item => [item.id, item]));
+        return { ...section, items: section.items.map((item) => {
+                const original = originals && item[linkedMirror] ? originals.get(item.id) : item;
+                if (annotate && options.lateRecordedClosures.has(original)) {
+                    const release = getStringField(original, "release");
+                    if (release !== undefined) {
+                        const key = normalizeReleaseKey(shortTag(release));
+                        if (published.has(key) && key !== ownRelease)
+                            return { ...item, late_declared_release: release };
+                    }
+                }
+                // A caller-supplied row may contain arbitrary fields. Only generation supplies this fact.
+                if (!Object.hasOwn(item, "late_declared_release"))
+                    return item;
+                const { late_declared_release: _declaration, ...trackerItem } = item;
+                return trackerItem;
+            }) };
+    });
+}
+/** Expose the declaration only when a fresh changelog entry carries it. */
+function lateReleaseFields(item) {
+    return item.late_declared_release === undefined ? {} : { late_declared_release: item.late_declared_release };
 }
 /** Build the same dependency-aware windows for rendering, item lists and diagnostics. */
 function buildEnrichedSections(items, options, renderingVersion = RENDERING_VERSION) {
@@ -930,6 +974,7 @@ export function formatSummaryLine(entry) {
 function toSummaryEntry(heading, version, category, item, options) {
     const entry = {
         ...linkedIssueFields(item),
+        ...lateReleaseFields(item),
         heading,
         version,
         category,
@@ -953,6 +998,7 @@ function toDocumentItem(item, options) {
     const contract = readContractChange(item);
     return {
         ...linkedIssueFields(item),
+        ...lateReleaseFields(item),
         ...(contract ? { contract_change: contract } : {}),
         id: item.id,
         title: resolveEntryTitle(item, options),
@@ -1435,7 +1481,7 @@ function emittedItemReferences(markdown, sections, entryReferences) {
         const emitted = references.get(section.index) ?? new Set();
         references.set(section.index, emitted);
         for (const entry of node.children) {
-            const refs = bulletItemReferences(entry, identifier => (targets ??= releaseReferenceTargets(markdown, sections)).get(section.index)?.get(identifier)?.url);
+            const refs = bulletItemReferences(entry, markdown, shift, identifier => (targets ??= releaseReferenceTargets(markdown, sections)).get(section.index)?.get(identifier)?.url);
             for (const ref of refs)
                 emitted.add(ref);
             entryReferences?.set(entry.position.start.offset + shift, refs);
@@ -1444,14 +1490,16 @@ function emittedItemReferences(markdown, sections, entryReferences) {
     return references;
 }
 /** Recognize tracker labels and resolve links inside an actual list entry. */
-function bulletItemReferences(entry, definitionUrl) {
+function bulletItemReferences(entry, markdown, shift, definitionUrl) {
     const refs = new Set();
     const paragraph = entry.children[0];
     if (paragraph?.type === "paragraph") {
         for (const part of paragraph.children) {
             if (part.type !== "text")
                 continue;
-            for (const [, id] of part.value.matchAll(/ \(([^()]+)\)/gu))
+            const { start, end } = part.position;
+            const text = withoutLateReleaseText(part.value, markdown.slice(start.offset + shift, end.offset + shift));
+            for (const [, id] of text.matchAll(/ \(([^()]+)\)/gu))
                 refs.add(`label:${id}`);
         }
     }
@@ -1526,7 +1574,7 @@ function relocationMap(value) {
     }
     const moves = new Map();
     for (const [markdown, target] of Object.entries(value)) {
-        const entry = normalizeLineEndings(markdown);
+        const entry = withoutLateReleaseMarker(normalizeLineEndings(markdown));
         if (!entry.trim() || moves.has(entry) || typeof target !== "string" || !target.trim()) {
             throw new InvalidSectionOverrideError(`Invalid or duplicate relocation for ${JSON.stringify(markdown)}.`);
         }
@@ -1798,10 +1846,11 @@ function newestTaggedBlocks(gitCwd, tags, keys, read, usable, overrides, receipt
             }
             const pending = corrected.get(targetVersion) ?? { entries: [], evidence: [] };
             const identicalText = [...readRelocationEntries(target.markdown), ...pending.entries]
-                .filter(candidate => normalizeLineEndings(candidate.markdown) === entry);
+                .filter(candidate => withoutLateReleaseMarker(normalizeLineEndings(candidate.markdown)) === entry);
             const original = displaced.get(entry);
-            const alreadyPresent = original ? identicalText.some(candidate => relocationFingerprint(candidate) === relocationFingerprint(original))
-                : source.bodyRedundant && identicalText.length > 0;
+            const alreadyPresent = original
+                ? identicalText.find(candidate => publicationEntryFingerprint(candidate) === publicationEntryFingerprint(original))
+                : source.bodyRedundant ? identicalText[0] : undefined;
             if (!original && !alreadyPresent) {
                 throw relocationConflict(sourceKey, entry, "the declared entry is absent from the displaced entries");
             }
@@ -1813,9 +1862,9 @@ function newestTaggedBlocks(gitCwd, tags, keys, read, usable, overrides, receipt
                 corrected.set(targetVersion, pending);
             }
             const evidence = relocations.get(targetVersion) ?? [];
-            evidence.push(original ?? identicalText[0]);
+            evidence.push(alreadyPresent ?? original);
             relocations.set(targetVersion, evidence);
-            receipt.push({ markdown: (original ?? identicalText[0]).markdown, targetVersion, targetTag,
+            receipt.push({ markdown: (original ?? alreadyPresent).markdown, targetVersion, targetTag,
                 targetHeading: target.heading, action: alreadyPresent ? "already_present" : "relocated" });
         }
         source.receipt.restoredHeading = { previous: source.before.heading, restored: source.restored.heading };
@@ -2432,10 +2481,15 @@ function verifyReleaseHeadingKeys(markdown, planned, title, version) {
 function hiddenReleaseHeading(heading) {
     return new Error(`Cannot update changelog: planned release ${JSON.stringify(heading)} is not a top-level Markdown heading in the output.`);
 }
+/** Find the prepared section in full-history and single-release generation. */
+function pendingChangelogHeading(options) {
+    return preparedReleaseHeading(options.releaseWindows)
+        ?? (options.pendingRelease && options.version ? buildVersionHeading(options.version, options.date) : undefined);
+}
 /** Apply the ordinary file check's pending-only allowance to a proposed merge. */
 function acceptedPendingDrift(existing, merged, options, renderingVersion) {
     const mode = options.mode ?? "replace";
-    const heading = preparedReleaseHeading(options.releaseWindows);
+    const heading = pendingChangelogHeading(options);
     return comparePendingDrift(existing, merged.markdown, (markdown) => withoutPendingNotes(markdown, mode, renderingVersion, heading, configuredTitleBounds(markdown, options.title, renderingVersion)));
 }
 /** Find the file whose worktree document supplies the staged merge baseline. */
@@ -2480,8 +2534,7 @@ export function regenerationClearsCheck(existing, expected, options) {
  * Read the working document, HEAD, and the inherited branch base so an
  * already prepared or committed draft cannot hide the pending entries. */
 function verifyUnreleasedEntries(existing, markdown, options, renderingVersion) {
-    const heading = preparedReleaseHeading(options.releaseWindows)
-        ?? (options.pendingRelease && options.version ? buildVersionHeading(options.version, options.date) : undefined);
+    const heading = pendingChangelogHeading(options);
     if (!heading)
         return;
     const target = normalizeReleaseHeadingKey(heading);
@@ -2553,7 +2606,7 @@ export function writeChangelog(options, renderingVersion = RENDERING_VERSION) {
         ...(merged.warnings && { warnings: merged.warnings }),
         ...(pendingOnly ? { classification: "pending_only" } : {}),
         ...(pendingOnly && pendingOnly.preparedChanged ? {
-            message: `Drift classification: pending_only. Ignored pending notes for untagged version ${releaseHeadingLabel(preparedReleaseHeading(options.releaseWindows))}.`,
+            message: `Drift classification: pending_only. Ignored pending notes for untagged version ${releaseHeadingLabel(pendingChangelogHeading(options))}.`,
         } : {}),
         itemCount: generated.itemCount,
         excludedNonChangeCount: generated.excludedNonChangeCount,
@@ -3403,7 +3456,7 @@ export function publishedChangelogItems(options, windows = options.releaseWindow
                 const matching = [...entryRefs.get(entry.offset)].filter(ref => reopenedRefs.has(ref) && refs.includes(ref));
                 if (!matching.length)
                     continue;
-                const fingerprint = relocationFingerprint(entry);
+                const fingerprint = publicationEntryFingerprint(entry);
                 const occurrence = (copies.get(fingerprint) ?? 0) + 1;
                 copies.set(fingerprint, occurrence);
                 const origin = occurrences(block.evidence.sourceKey, block.evidence.tag, fingerprint, occurrence, committedAt);
@@ -3453,7 +3506,7 @@ function publishedBulletOrigins(options, path, releases, keys) {
                         if (!section)
                             continue;
                         const entries = fingerprints.get(section.key) ?? new Map();
-                        const identity = relocationFingerprint(entry);
+                        const identity = publicationEntryFingerprint(entry);
                         entries.set(identity, (entries.get(identity) ?? 0) + 1);
                         fingerprints.set(section.key, entries);
                     }
@@ -4648,7 +4701,7 @@ function publishedFixedBullets(heading, tag, options) {
         }
         if (fixed && node.type === "list") {
             for (const row of node.children) {
-                rows.add(release.markdown.slice(row.position.start.offset + shift, row.position.end.offset + shift));
+                rows.add(withoutLateReleaseMarker(release.markdown.slice(row.position.start.offset + shift, row.position.end.offset + shift)));
             }
         }
     }
@@ -4757,7 +4810,10 @@ function formatItem(item, options, renderingVersion = RENDERING_VERSION) {
     const metadata = formatItemMetadata(item, options);
     const link = options.includeLinks ? formatLink(item.url) : "";
     const preview = formatBodyPreview(item, options);
-    return `${title}${id}${metadata}${link}${preview}`;
+    const declaration = item.late_declared_release;
+    const marker = declaration === undefined ? "" : LATE_RELEASE_MARKER
+        + escapeMarkdown(toSingleLine(declaration)).replace(/[<&~:]/gu, "\\$&") + ")";
+    return `${title}${id}${metadata}${link}${preview}${marker}`;
 }
 /** Render the italic `type; status; P1` trailer for `--include-metadata`,
  * emitting nothing when disabled or when the item carries none of the fields. */
