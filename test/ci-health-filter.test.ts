@@ -25,6 +25,8 @@ const TRUNCATED_SAMPLE = {
   complete: false,
 };
 
+const UNBOUNDED_SAMPLE = { ...COMPLETE_SAMPLE, byte_limit: 'unbounded', event_limit: 'unbounded', bytes_read: 9_462_021, events_read: 5_996 };
+
 /** Extract the actual Bash program for the tracker health step in a workflow file. */
 function healthStep(workflow: string): string {
   const source = readFileSync(new URL(`../.github/workflows/${workflow}`, import.meta.url), 'utf8');
@@ -133,6 +135,24 @@ for (const workflow of ['ci.yml', 'ci-deep.yml']) {
       [{ ...legacy, count: '32' }],
       null,
     ]) assert.equal(runFilter(filter, healthReport([], TRUNCATED_SAMPLE, sampled)).accepted, false, JSON.stringify(sampled));
+  });
+
+  test(`${workflow} accepts an unbounded scan only when it is complete and carries the frozen warning`, t => {
+    const filter = healthFilter(workflow);
+    if (!jqAvailable(t)) return;
+
+    assert.equal(runFilter(filter, healthReport([PROVENANCE], UNBOUNDED_SAMPLE, LEGACY_VALUES)).accepted, true);
+    for (const [reason, report] of [
+      ['missing frozen warning', healthReport([], UNBOUNDED_SAMPLE)],
+      ['changed frozen warning', healthReport([PROVENANCE.replace(/32$/u, '33')], UNBOUNDED_SAMPLE)],
+      ['truncated unbounded scan', healthReport([], { ...UNBOUNDED_SAMPLE, truncated: true, complete: false })],
+      ['unknown limit word', healthReport([PROVENANCE], { ...UNBOUNDED_SAMPLE, byte_limit: 'unlimited' })],
+      ['missing limit', healthReport([PROVENANCE], { ...UNBOUNDED_SAMPLE, event_limit: undefined })],
+      ['invalid bytes', healthReport([PROVENANCE], { ...UNBOUNDED_SAMPLE, bytes_read: -1 })],
+      ['non-numeric events', healthReport([PROVENANCE], { ...UNBOUNDED_SAMPLE, events_read: '5996' })],
+      ['bytes beyond a numeric limit', healthReport([PROVENANCE], { ...UNBOUNDED_SAMPLE, byte_limit: 9_000_000 })],
+      ['malformed events', healthReport([PROVENANCE], { ...UNBOUNDED_SAMPLE, malformed_events: 1 })],
+    ] as const) assert.equal(runFilter(filter, report).accepted, false, reason);
   });
 
   test(`${workflow} rejects warnings, blocking findings, and invalid receipts on truncated scans`, t => {
