@@ -1,0 +1,34 @@
+id: pmc-github-7ddbccc1c082-586
+title: "An item closed before a tag but merged after it is silently dropped: the time window attributes it to the frozen published section"
+description: "GH issue #586: https://github.com/unbraind/pm-changelog/issues/586 · author @unbraind · state reason completed · created 2026-12-18T21:17:04Z · updated 2026-12-19T04:59:03Z"
+type: Issue
+pm_format_version: 4
+status: closed
+priority: 2
+tags[2]: "gh:unbraind/pm-changelog#586","github_author:unbraind"
+created_at: "2026-12-18T21:17:04Z"
+updated_at: "2026-12-22T17:48:18.593Z"
+closed_at: "2026-12-19T04:59:03Z"
+completed_at: "2026-12-19T04:59:03Z"
+author: pm-github
+deferred_fields[4]{field,reason}:
+  acceptance_criteria,Imported from GitHub issue #586. Required fields can be filled after triage.
+  assignee,Imported from GitHub issue #586. Required fields can be filled after triage.
+  deadline,Imported from GitHub issue #586. Required fields can be filled after triage.
+  estimated_minutes,Imported from GitHub issue #586. Required fields can be filled after triage.
+release: v2026.12.19
+dependencies[2]{id,kind,created_at,author,source_kind,author_source}:
+  pmc-2shb,related,"2026-12-22T17:48:18.539Z",pm-github,"cli:update:dep",detected
+  pmc-ol1g,related,"2026-12-22T17:48:18.539Z",pm-github,"cli:update:dep",detected
+close_reason: "Closed on GitHub as completed on 2026-12-19T04:59:03Z"
+github_close_reason: "Closed on GitHub as completed on 2026-12-19T04:59:03Z"
+github_closed_at: "2026-12-19T04:59:03Z"
+github_created_at: "2026-12-18T21:17:04Z"
+github_link_only: false
+github_number: 586
+github_release: v2026.12.19
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-12-19T04:59:03Z"
+github_url: "https://github.com/unbraind/pm-changelog/issues/586"
+body: "## What happens\n\nAn item that is closed in the tracker *before* a release tag, but whose closing commit reaches main only *after* that tag, disappears from `CHANGELOG.md` entirely.\n\n## Real case: pm-github, 2026-12-18\n\n- The fix PR unbraind/pm-github#428 merged at about 18:1xZ. The orchestrator closed its item `pm-github-dwla` at 18:19Z (`closed_at`) in closure PR #429, but #429 was held while the 2026.12.18 release was in flight.\n- Tag `v2026.12.18` was cut at 20:57Z. The item was still open in that tagged tree, so the published section reads `No changes.`\n- After the release, #429 merged main, and `--all-release-tags --mode replace --respect-item-release` regenerated the file:\n  - The time window attributes the item to 2026.12.18, because `closed_at` falls between v2026.12.17 and v2026.12.18. `--stdout` shows it under `## 2026.12.18`.\n  - The written file keeps the published 2026.12.18 section verbatim (`No changes.`), which is correct, since published sections must not change.\n  - So the item lands in no section at all: not 2026.12.18 and not `Unreleased`. `--explain` reports no exclusion for it, and `--check` passes.\n\nThe workaround on #429 was to pin `release: 2026.12.19`. That depends on the next release really being 2026.12.19; if a day is skipped, the pin drops the item again.\n\n## Expected\n\nAn item cannot belong to a published release whose tagged tracker does not show it done. Attribution should use the item's state in the tagged tree: an item open, or absent, at tag R goes to the first window after R. At minimum, `--check` and `--explain` should report an item that a frozen published section silently drops (`published_section_omits_item`), so the loss is visible instead of silent.\n\n## Why it matters\n\nClosure PRs held behind a release gate are a routine path across the fleet; pm-github alone has 20 `No changes.` sections. Each closure that lands this way loses its changelog entry without any check failing.\n\n\n---\n\n### GitHub comments (2)\n\n> **@coderabbitai[bot]** (2026-12-18T21:17:38Z)\n>\n> <!-- coderabbit-ai-generated:v1 -->\n> \n> <!-- This is an auto-generated issue plan by CodeRabbit -->\n> \n> <details>\n> <summary>⚠️ Possible Duplicate Issue(s)</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> - https://github.com/unbraind/pm-changelog/issues/559\n> </dd>\n> </dl>\n> </details>\n> <details>\n> <summary>🔗 Related PRs</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> unbraind/pm-changelog#561 - Carry late-recorded closes into the next release [closed]\n> </dd>\n> </dl>\n> </details>\n> \n> ---\n> <details>\n> <summary>📝 Issue Planner</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> <sub>Check the box below or use the `@coderabbitai plan` command to generate an implementation plan and prompts that you can use with your favorite coding assistant.</sub>\n> \n> - [ ] <!-- {\"checkboxId\":\"8d4f2b9c-3e1a-4f7c-a9b2-d5e8f1c4a7b9\"} --> Create Plan\n> </dd>\n> </dl>\n> </details>\n> \n> \n> ---\n> <details>\n> <summary> 🧪 Issue enrichment is currently in open beta.</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> \n> You can configure auto-planning by selecting labels in the issue_enrichment configuration.\n> \n> To disable automatic issue enrichment, add the following to your `.coderabbit.yaml`:\n> ```yaml\n> issue_enrichment:\n>   auto_enrich:\n>     enabled: false\n> ```\n> </dd>\n> </dl>\n> </details>\n> \n> 💬 Have feedback or questions? Drop into our [discord](https://discord.gg/coderabbit)!\n\n> **@unbraind** (2026-12-19T04:59:02Z)\n>\n> Fixed in two merged slices.\n> \n> - **#587** (8739d0d): an item that a preserved published section omits is no longer lost silently. Strict writes refuse, and reports carry `published_section_omitted_items` with remedy hints.\n> - **#590** (38c3226), the root cause: `--all-release-tags` runs that receive items through `--stdin`/`--input` with an explicit `--pm-root` in a Git work tree now check tag-tree release membership, as tracker runs already did. An item that is not done in a tag's tracker tree moves to the next window, or to the pending/Unreleased window, instead of being placed by timestamp in the frozen section.\n> \n> Verified against pm-github, the repo where this happened: with `pm-github-dwla`'s manual `release:` pin removed, the 2026.12.18 generator drops it with `closed_item_omitted`. With #590 it lands under Unreleased, or under 2026.12.19 once that version is prepared. pm-github's full-history regeneration with #590 is byte-identical to its output before the change.\n> \n> pm-github picks up the fix through its next pm-changelog version bump."

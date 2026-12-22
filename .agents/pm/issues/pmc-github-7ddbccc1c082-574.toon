@@ -1,0 +1,27 @@
+id: pmc-github-7ddbccc1c082-574
+title: "Restore into ordered, indented or prose-interrupted subsections keeps the loose append layout"
+description: "GH issue #574: https://github.com/unbraind/pm-changelog/issues/574 · author @unbraind · created 2026-12-18T00:17:36Z · updated 2026-12-19T21:22:55Z"
+type: Issue
+pm_format_version: 4
+status: open
+priority: 2
+tags[2]: "gh:unbraind/pm-changelog#574","github_author:unbraind"
+created_at: "2026-12-18T00:17:36Z"
+updated_at: "2026-12-22T17:48:14.967Z"
+author: pm-github
+deferred_fields[4]{field,reason}:
+  acceptance_criteria,Imported from GitHub issue #574. Required fields can be filled after triage.
+  assignee,Imported from GitHub issue #574. Required fields can be filled after triage.
+  deadline,Imported from GitHub issue #574. Required fields can be filled after triage.
+  estimated_minutes,Imported from GitHub issue #574. Required fields can be filled after triage.
+github_close_reason: ""
+github_closed_at: ""
+github_created_at: "2026-12-18T00:17:36Z"
+github_link_only: false
+github_number: 574
+github_release: ""
+github_state: open
+github_state_reason: unspecified
+github_updated_at: "2026-12-19T21:22:55Z"
+github_url: "https://github.com/unbraind/pm-changelog/issues/574"
+body: "## What happens\n\n#573 (for #568) makes an additive restore (`publishedSectionOverrides[\"<version>\"].restoreMissingEntriesFrom`) join restored entries to the existing list tightly and in their published position. That applies only to a subsection whose entries are flush-left unordered bullets forming one tight list, with no nested lists and no prose between items. This covers every list pm-changelog itself generates.\n\nEvery other subsection keeps the earlier append layout byte for byte: restored entries go after the subsection's existing content, separated by a blank line. This affects hand-edited published sections that contain:\n\n- ordered lists;\n- indented bullets, or bullets with nested lists;\n- prose between or after the bullets.\n\nFor these subsections, a restore still renders a loose list and can lose the published position. The safe-join rule was chosen in #573 because joining these shapes changed retained entries elsewhere. Four cases were found in review:\n\n- an indented bullet became nested;\n- a kept ordered entry was renumbered;\n- two restored bullets switched order;\n- closing notes were absorbed into a restored bullet.\n\n## Expected\n\nFor these subsections, restored entries keep their published position where it is determinable, and join without a blank line wherever that cannot change how a retained entry renders. Every retained entry (number, nesting, attached prose) must render exactly as before. Where no safe join exists, the current append layout stays.\n\n## Acceptance\n\n- One real-Git fixture per shape (ordered list, indented bullet, nested list, prose between items, closing prose). Each shows the restored entry in its published position, and a tight join where a safe one exists.\n- The parsed entries of every retained bullet are unchanged, and the #573 fallback fixtures still pass.\n- Changelogs without restore overrides regenerate byte-identically (the packed consumer comparison).\n\nRaised by review on #573.\n\n\n---\n\n### GitHub comments (2)\n\n> **@coderabbitai[bot]** (2026-12-18T00:18:02Z)\n>\n> <!-- coderabbit-ai-generated:v1 -->\n> \n> <!-- This is an auto-generated issue plan by CodeRabbit -->\n> <details>\n> <summary>🔗 Related PRs</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> unbraind/pm-changelog#540 - Restore missing published changelog bullets additively [merged]\n> </dd>\n> </dl>\n> </details>\n> \n> ---\n> <details>\n> <summary>📝 Issue Planner</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> <sub>Check the box below or use the `@coderabbitai plan` command to generate an implementation plan and prompts that you can use with your favorite coding assistant.</sub>\n> \n> - [ ] <!-- {\"checkboxId\":\"8d4f2b9c-3e1a-4f7c-a9b2-d5e8f1c4a7b9\"} --> Create Plan\n> </dd>\n> </dl>\n> </details>\n> \n> \n> ---\n> <details>\n> <summary> 🧪 Issue enrichment is currently in open beta.</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> \n> You can configure auto-planning by selecting labels in the issue_enrichment configuration.\n> \n> To disable automatic issue enrichment, add the following to your `.coderabbit.yaml`:\n> ```yaml\n> issue_enrichment:\n>   auto_enrich:\n>     enabled: false\n> ```\n> </dd>\n> </dl>\n> </details>\n> \n> 💬 Have feedback or questions? Drop into our [discord](https://discord.gg/coderabbit)!\n\n> **@unbraind** (2026-12-19T21:22:55Z)\n>\n> Consumer check before scheduling this (2026-12-19): across every fleet repo, only pm-presets uses `restoreMissingEntriesFrom`, for 2026.5.28 and 2026.6.3, both restoring from v2026.12.12. Neither restored section has ordered lists or indented or nested bullets. 2026.5.28 has intro prose, and its current (append-layout) bytes are already published.\n> \n> So no consumer needs the improved join today, and implementing it could change pm-presets' published 2026.5.28 bytes on its next regeneration. Deferring this until a consumer has a restored ordered, nested or prose-interleaved subsection that renders wrongly. The safe append fallback from #573 stays in place."

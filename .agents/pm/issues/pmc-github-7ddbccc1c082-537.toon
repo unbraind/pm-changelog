@@ -1,0 +1,33 @@
+id: pmc-github-7ddbccc1c082-537
+title: List a pull request once when main has two commits for the same squash merge
+description: "GH issue #537: https://github.com/unbraind/pm-changelog/issues/537 · author @unbraind · state reason completed · created 2026-12-16T05:09:47Z · updated 2026-12-19T14:41:59Z"
+type: Issue
+pm_format_version: 4
+status: closed
+priority: 2
+tags[2]: "gh:unbraind/pm-changelog#537","github_author:unbraind"
+created_at: "2026-12-16T05:09:47Z"
+updated_at: "2026-12-22T17:48:18.403Z"
+closed_at: "2026-12-19T14:41:59Z"
+completed_at: "2026-12-19T14:41:59Z"
+author: pm-github
+deferred_fields[4]{field,reason}:
+  acceptance_criteria,Imported from GitHub issue #537. Required fields can be filled after triage.
+  assignee,Imported from GitHub issue #537. Required fields can be filled after triage.
+  deadline,Imported from GitHub issue #537. Required fields can be filled after triage.
+  estimated_minutes,Imported from GitHub issue #537. Required fields can be filled after triage.
+release: v2026.12.20
+dependencies[1]{id,kind,created_at,author,source_kind,author_source}:
+  pmc-gscl,related,"2026-12-22T17:48:18.350Z",pm-github,"cli:update:dep",detected
+close_reason: "Closed on GitHub as completed on 2026-12-19T14:41:59Z; closing PR https://github.com/unbraind/pm-changelog/pull/596 (\"List a merged pull request once when main has two commits for it\")"
+github_close_reason: "Closed on GitHub as completed on 2026-12-19T14:41:59Z; closing PR https://github.com/unbraind/pm-changelog/pull/596 (\"List a merged pull request once when main has two commits for it\")"
+github_closed_at: "2026-12-19T14:41:59Z"
+github_created_at: "2026-12-16T05:09:47Z"
+github_link_only: false
+github_number: 537
+github_release: v2026.12.20
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-12-19T14:41:59Z"
+github_url: "https://github.com/unbraind/pm-changelog/issues/537"
+body: "On unbraind/pm-web main, Dependabot PR #444 (a single commit, squash-merged by auto-merge at 2026-12-16T02:46:07Z) produced two commits with the same subject, `chore(deps-dev): bump tsx (#444)`:\n\n- `d8beade`: the actual change (package.json, package-lock.json)\n- `27dd830`: an empty commit whose parent is `d8beade`; GitHub reports it as the PR's merge commit\n\npm-changelog renders one entry per commit, so the regenerated Unreleased section lists `- Bump tsx ([#444](…/pull/444))` twice under Dependencies. Greptile flagged it on unbraind/pm-web#446. The next release would publish the duplicate.\n\n**Expected:** dependency and pull-request entries are deduplicated by repository and PR number within a section, so one merged PR renders exactly one entry, even when the history contains an extra (for example empty) commit for the same merge. Add a fixture with two commits referencing the same PR, one of them empty, and show the duplicate before the fix and a single entry after. Item-linked entries are unaffected."

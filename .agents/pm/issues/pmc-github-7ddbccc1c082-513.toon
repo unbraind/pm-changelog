@@ -1,20 +1,21 @@
 id: pmc-github-7ddbccc1c082-513
-title: Relocate entries displaced by a published section restoration through a reviewed override map
-description: "GH issue #513: https://github.com/unbraind/pm-changelog/issues/513 · author @unbraind · created 2026-12-14T11:39:16Z · updated 2026-12-14T11:39:36Z"
+title: "Restore published release headings that later releases re-dated, and relocate the entries the widened windows absorbed"
+description: "GH issue #513: https://github.com/unbraind/pm-changelog/issues/513 · author @unbraind · state reason completed · created 2026-12-14T11:39:16Z · updated 2026-12-14T16:33:07Z"
 type: Issue
 pm_format_version: 4
 status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#513","github_author:unbraind"
 created_at: "2026-12-14T11:39:16Z"
-updated_at: "2026-12-14T16:34:28.859Z"
-closed_at: "2026-12-14T16:34:28.836Z"
-completed_at: "2026-12-14T16:34:28.836Z"
+updated_at: "2026-12-22T17:48:07.319Z"
+closed_at: "2026-12-14T16:33:07Z"
+completed_at: "2026-12-14T16:33:07Z"
 author: pm-github
 deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #513. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #513. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #513. Required fields can be filled after triage.
+release: v2026.12.15
 resolution: Implemented and merged in #515 (87f5bdf).
 expected_result: The change described by this item is on main.
 actual_result: "Merged in #515 as 87f5bdf; checks successful at head 75c3ea5: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
@@ -51,15 +52,15 @@ tests[3]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
 docs[2]{path,scope}:
   docs/usage.md,project
   README.md,project
-close_reason: "Delivered by #515 \"Relocate entries displaced by published section overrides\" (merged as 87f5bdf). Checks successful at the PR head 75c3ea5: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
-github_close_reason: ""
-github_closed_at: ""
+close_reason: "Closed on GitHub as completed on 2026-12-14T16:33:07Z; closing PR https://github.com/unbraind/pm-changelog/pull/515 (\"Relocate entries displaced by published section overrides\")"
+github_close_reason: "Closed on GitHub as completed on 2026-12-14T16:33:07Z; closing PR https://github.com/unbraind/pm-changelog/pull/515 (\"Relocate entries displaced by published section overrides\")"
+github_closed_at: "2026-12-14T16:33:07Z"
 github_created_at: "2026-12-14T11:39:16Z"
 github_link_only: false
 github_number: 513
-github_release: ""
-github_state: open
-github_state_reason: unspecified
-github_updated_at: "2026-12-14T11:39:36Z"
+github_release: v2026.12.15
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-12-14T16:33:07Z"
 github_url: "https://github.com/unbraind/pm-changelog/issues/513"
-body: "## Fleet scan (2026-12-14)\n\n**Main against the newest tag.** Every fleet repository's `main` CHANGELOG.md was compared, section by section, with its newest release tag. It drops nothing: the only differences are three pending restorations, which add links (#476). Every repository PR or issue link ever published in a tag is either in the newest tag or back on `main`.\n\n**Published headings with a later date.** For the last 40 release tags of each repository, the heading of each release's own section was compared with `main`. About **50 published release headings in 25 repositories** now carry a later date than their own tag shipped with. All fall in the window from 2026-11-14 to 2026-12-04:\n\npm-ado 2026.11.29 (→ 12-02), pm-beads 2026.11.29, pm-brief 2026.9.11 and 2026.11.29, pm-case 2026.12.3, pm-changelog 2026.11.24, pm-context 2026.11.16 and 2026.11.30, pm-csv 2026.11.16 and 2026.12.1, pm-evidence ×4, pm-gantt-chart ×2, pm-github ×2, pm-graph ×2, pm-http ×4, pm-jev ×4, pm-jira ×2, pm-linear ×2, pm-memory 2026.11.14 (→ 11-18), pm-ops ×2, pm-rl ×3, pm-slack, pm-slack-standup ×2, pm-starter, pm-swarm ×2, pm-todos ×3, pm-ts-starter ×2, pm-web 2026.11.15 (→ 11-20) and 2026.11.29.\n\nThese are published state, not pending drift. Later tags republished the shifted copies, so today's generator correctly keeps them as the newest published sections. unbraind/pm-web#386 is one instance: the shifted 2026.11.29 section also credits the closure of pm-web#369, which shipped after v2026.11.29. unbraind/pm-beads#258 (closed) was another.\n\n## Why a plain override is not enough\n\n`publishedSectionOverrides` (2026.12.14) can return each section to its own tag, which restores the heading and the original entries. But closures credited into the widened window would then appear in no section: the following releases also keep their published sections, so `closed_item_omitted` fires and the entries leave the changelog. That is arguably worse than a wrong date.\n\n## Proposal\n\nSupport relocating an entry as part of a declared correction. When an override restores a section, its displaced entries are credited to the release that actually shipped them, as a correction to that later published section. This is the same model #472/#473 use for corrections that later releases publish. Alternatively, an explicit per-entry map. Either needs:\n- a dry-run report per repository listing restored headings, displaced entries and target sections, so the fleet can be fixed in one reviewed batch;\n- refusal when a displaced entry has no eligible target release;\n- the existing first-parent tag eligibility rules.\n\nUntil this exists, the 50 shifted headings stay as published; none loses an entry."
+body: "## Fleet scan (2026-12-14)\n\n**Main against the newest tag.** Every fleet repository's `main` CHANGELOG.md was compared, section by section, with its newest release tag. It drops nothing: the only differences are three pending restorations, which add links (#476). Every repository PR or issue link ever published in a tag is either in the newest tag or back on `main`.\n\n**Published headings with a later date.** For the last 40 release tags of each repository, the heading of each release's own section was compared with `main`. About **50 published release headings in 25 repositories** now carry a later date than their own tag shipped with. All fall in the window from 2026-11-14 to 2026-12-04:\n\npm-ado 2026.11.29 (→ 12-02), pm-beads 2026.11.29, pm-brief 2026.9.11 and 2026.11.29, pm-case 2026.12.3, pm-changelog 2026.11.24, pm-context 2026.11.16 and 2026.11.30, pm-csv 2026.11.16 and 2026.12.1, pm-evidence ×4, pm-gantt-chart ×2, pm-github ×2, pm-graph ×2, pm-http ×4, pm-jev ×4, pm-jira ×2, pm-linear ×2, pm-memory 2026.11.14 (→ 11-18), pm-ops ×2, pm-rl ×3, pm-slack, pm-slack-standup ×2, pm-starter, pm-swarm ×2, pm-todos ×3, pm-ts-starter ×2, pm-web 2026.11.15 (→ 11-20) and 2026.11.29.\n\nThese are published state, not pending drift. Later tags republished the shifted copies, so today's generator correctly keeps them as the newest published sections. unbraind/pm-web#386 is one instance: the shifted 2026.11.29 section also credits the closure of pm-web#369, which shipped after v2026.11.29. unbraind/pm-beads#258 (closed) was another.\n\n## Why a plain override is not enough\n\n`publishedSectionOverrides` (2026.12.14) can return each section to its own tag, which restores the heading and the original entries. But closures credited into the widened window would then appear in no section: the following releases also keep their published sections, so `closed_item_omitted` fires and the entries leave the changelog. That is arguably worse than a wrong date.\n\n## Proposal\n\nSupport relocating an entry as part of a declared correction. When an override restores a section, its displaced entries are credited to the release that actually shipped them, as a correction to that later published section. This is the same model #472/#473 use for corrections that later releases publish. Alternatively, an explicit per-entry map. Either needs:\n- a dry-run report per repository listing restored headings, displaced entries and target sections, so the fleet can be fixed in one reviewed batch;\n- refusal when a displaced entry has no eligible target release;\n- the existing first-parent tag eligibility rules.\n\nUntil this exists, the 50 shifted headings stay as published; none loses an entry.\n\n---\n\n### GitHub comments (1)\n\n> **@coderabbitai[bot]** (2026-12-14T11:39:36Z)\n>\n> <!-- coderabbit-ai-generated:v1 -->\n> \n> <!-- This is an auto-generated issue plan by CodeRabbit -->\n> <details>\n> <summary>🔗 Related PRs</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> unbraind/pm-changelog#483 - Restore reviewed published changelog sections from eligible release tags [merged]\n> </dd>\n> </dl>\n> </details>\n> \n> ---\n> <details>\n> <summary>📝 Issue Planner</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> <sub>Check the box below or use the `@coderabbitai plan` command to generate an implementation plan and prompts that you can use with your favorite coding assistant.</sub>\n> \n> - [ ] <!-- {\"checkboxId\":\"8d4f2b9c-3e1a-4f7c-a9b2-d5e8f1c4a7b9\"} --> Create Plan\n> </dd>\n> </dl>\n> </details>\n> \n> \n> ---\n> <details>\n> <summary> 🧪 Issue enrichment is currently in open beta.</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> \n> You can configure auto-planning by selecting labels in the issue_enrichment configuration.\n> \n> To disable automatic issue enrichment, add the following to your `.coderabbit.yaml`:\n> ```yaml\n> issue_enrichment:\n>   auto_enrich:\n>     enabled: false\n> ```\n> </dd>\n> </dl>\n> </details>\n> \n> 💬 Have feedback or questions? Drop into our [discord](https://discord.gg/coderabbit)!"
