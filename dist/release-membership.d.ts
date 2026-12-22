@@ -4,6 +4,13 @@ import type { GenerateChangelogOptions, PmItem } from "./types.ts";
  * comment, repair note or later import that leaves status unchanged is not a
  * new close. This read needs a tracker, not a Git repository. */
 export declare function resolveLateRecordedClosures(options: GenerateChangelogOptions, pmRoot: string, destination?: string): Promise<ReadonlyMap<PmItem, string>>;
+/** List the item-document ids in the current tracker under a root: direct
+ * `.toon` or `.md` children of the tracker's direct subdirectories — the same
+ * document rule the tag-tree scan applies, so nested package trackers,
+ * extension documents and history files never count. Caller-supplied items
+ * whose ids are absent keep timestamp placement when a command borrows this
+ * tracker's tag-tree membership for a piped item corpus. */
+export declare function readTrackerDocumentIds(pmRoot: string): Set<string>;
 /** Immutable Git blob identity and the SDK parser format selected by its path. */
 export interface ReleaseItemBlob {
     hash: string;
@@ -22,8 +29,13 @@ export interface ReleaseItemBlob {
  * prove whether imported historical work shipped. Caller-supplied JSON and
  * non-Git SDK generation can omit this resolver and retain pure generation.
  * The returned map records only corrections and never mutates tracker data.
+ *
+ * `candidateIds` restricts membership to items whose ids are passed in it:
+ * a caller-supplied corpus that describes a foreign or partial tracker keeps
+ * timestamp placement for every id the tracker does not currently document.
+ * Omit the filter to consider every supplied item, as the tracker path does.
  */
-export declare function resolveGitReleaseMembership(options: GenerateChangelogOptions, pmRoot: string): Promise<ReadonlyMap<string, string | null>>;
+export declare function resolveGitReleaseMembership(options: GenerateChangelogOptions, pmRoot: string, candidateIds?: ReadonlySet<string>): Promise<ReadonlyMap<string, string | null>>;
 /** Verified placement plus immutable prior completion occurrences. */
 export interface GitReleaseHistory {
     items: PmItem[];

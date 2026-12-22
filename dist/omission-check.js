@@ -1,4 +1,37 @@
 import { EXIT_CODE } from "@unbrained/pm-cli/sdk";
+/** Pair preserved-section omission groups with the warnings that name them.
+ * The hosted diagnostic budget uses the same switch as the warning strings:
+ * a compacted count drops the grouped list and any hint that traveled with it.
+ * @param warnings - Planner warnings, including `closed_item_omitted` rows.
+ * @param omitted - Grouped ids for preserved sections, absent when none were dropped.
+ * @param budget - `warnings` keeps the list; `count` replaces it.
+ * @param hints - Optional remedy hints included only while the warning list is kept.
+ * @returns The fields a receipt or drift diagnostic should spread. */
+export function closedItemOmissionDiagnostic(warnings, omitted, budget, hints) {
+    if (!warnings?.length)
+        return {};
+    if (budget === "count")
+        return { closed_item_omitted_count: warnings.length };
+    return {
+        warnings: [...warnings],
+        ...(omitted?.length ? { published_section_omitted_items: omitted.map(group => ({ version: group.version, ids: [...group.ids] })) } : {}),
+        ...(hints?.length ? { hints: [...hints] } : {}),
+    };
+}
+/** The listed omission fields from richest to leanest for a bounded diagnostic.
+ * The remedy hint goes first, then the grouped ids. Only after both does the
+ * caller fall back to the count that replaces the warning list.
+ * @param warnings - Planner warnings, including `closed_item_omitted` rows.
+ * @param omitted - Grouped ids for preserved sections, absent when none were dropped.
+ * @param hints - Optional remedy hints for the richest tier.
+ * @returns The candidate fields in the order a caller should try them. */
+export function closedItemOmissionTiers(warnings, omitted, hints) {
+    return [
+        closedItemOmissionDiagnostic(warnings, omitted, "warnings", hints),
+        closedItemOmissionDiagnostic(warnings, omitted, "warnings"),
+        closedItemOmissionDiagnostic(warnings, undefined, "warnings"),
+    ];
+}
 /** A refused omission check or a failed check with the original planner warnings. */
 export class ChangelogOmissionError extends Error {
     /** Stable discriminator for callers handling a failed or inapplicable check. */
@@ -23,14 +56,18 @@ export function assertOmissionCheckApplicable(options, supported) {
         });
     }
 }
-/** Promote the final publication planner's advisory without changing its selection. */
-export function assertNoChangelogOmissions(options, warnings) {
+/** Promote the final publication planner's advisory without changing its selection.
+ * The grouped ids travel with the warning list and never change the exit code.
+ * @param options - Check flags, including the omission failure policy.
+ * @param warnings - Planner warnings for selected closed items missing from the publication.
+ * @param omitted - Preserved-section groups for those warnings, when any exist. */
+export function assertNoChangelogOmissions(options, warnings, omitted) {
     if (options.failOnOmitted && warnings?.length) {
         throw new ChangelogOmissionError({
             code: "closed_item_omitted",
             exit_code: EXIT_CODE.GENERIC_FAILURE,
             message: warnings.join("\n"),
-            warnings,
+            ...closedItemOmissionDiagnostic(warnings, omitted, "warnings"),
         });
     }
 }

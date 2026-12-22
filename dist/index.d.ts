@@ -3,7 +3,7 @@ export { PublishedSectionRelocationError } from "./published-relocations.ts";
 export { ChangelogOmissionError } from "./omission-check.ts";
 export { describeChangelogDrift, formatChangelogDrift } from "./check-diagnostics.ts";
 export { assertReleaseTagHistory, MISSING_TAG_HISTORY_ERROR_CODE, MissingTagHistoryError, RELEASE_TAGS_STALE, StaleReleaseTagsError, resolveGenerationReleaseWindows, resolveReleaseContext, resolveReleaseTagWindowResolution, resolveReleaseTagWindows, } from "./release-context.ts";
-export { resolveGitReleaseHistory, resolveGitReleaseMembership } from "./release-membership.ts";
+export { readTrackerDocumentIds, resolveGitReleaseHistory, resolveGitReleaseMembership } from "./release-membership.ts";
 export type { AssertReleaseTagHistoryOptions, ReleaseTagWindowResolution, } from "./release-context.ts";
 export type { ChangelogCheckOptions, CreateChangelogOptions, ChangelogStatusContext, ChangelogAttributionProvenance, ChangelogClaimSource, ChangelogDocument, ChangelogEntryFrom, ChangelogDocumentDependency, ChangelogDocumentItem, ChangelogDocumentRelease, ChangelogDocumentSection, ChangelogDriftOptions, ChangelogDriftPosition, ChangelogDriftResult, ChangelogDriftRow, ChangelogDriftVerdict, ChangelogGroupBy, ChangelogReleaseWindow, ChangelogSelectionReport, ChangelogSection, ChangelogSectionBy, ChangelogSummaryEntry, ChangelogMergeAction, ChangelogOutputMode, DependencyCommit, GeneratedChangelog, GenerateChangelogOptions, MergeChangelogOptions, MergeChangelogResult, PmItem, PmItemStatus, PublishedSectionOverride, PublishedSectionRelocation, ReadPmItemsOptions, SemverBump, SemverSuggestion, WriteChangelogOptions, WriteChangelogResult, } from "./types.ts";
 export { checkItemLinks } from "./item-links.ts";

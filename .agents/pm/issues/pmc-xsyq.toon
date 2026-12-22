@@ -1,0 +1,28 @@
+id: pmc-xsyq
+title: Give the CI test job a measured time limit with headroom for the Node 26 release gate
+description: "The Node 26 leg of the CI test job runs the quick npm release gate (npm run release:check, including the coverage run of the whole suite) inside the shared 25-minute job limit. Successful Node 26 jobs since 2026-12-17 took 16.2 to 24.9 minutes (median 19.8; the gate step alone 15.7 to 24.4). PR #597's first attempt was cancelled at 25 minutes (run 50512368852) and passed on rerun, so any PR can fail on runtime alone."
+type: Issue
+pm_format_version: 4
+status: closed
+priority: 1
+tags[2]: ci,reliability
+created_at: "2026-12-19T18:07:23.613Z"
+updated_at: "2026-12-19T18:41:38.590Z"
+closed_at: "2026-12-19T18:41:38.568Z"
+completed_at: "2026-12-19T18:39:36.000Z"
+author: orchestrator
+acceptance_criteria: "The CI test job limit leaves at least 50% headroom over the slowest measured successful Node 26 job, and the workflow comment records the measurement and its date."
+deferred_fields[2]{field,reason}:
+  deadline,One-line workflow change; no deadline or estimate is tracked for it.
+  estimated_minutes,One-line workflow change; no deadline or estimate is tracked for it.
+resolution: Implemented and merged in #603 (14b6be5).
+expected_result: The change described by this item is on main.
+actual_result: "Merged in #603 as 14b6be5; checks successful at head 3f26bea: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
+comments[1]{created_at,author,text}:
+  "2026-12-19T18:07:52.333Z",orchestrator,"Measured with the Actions API over 14 Node 26 test runs created since 2026-12-17: 6 successful runs reached the gate (job 16.2-24.9 min, gate 15.7-24.4, everything else under 0.5 min). Of the 4 non-successful runs, 1 hit the 25-minute limit (run 50512368852, #597), 2 were superseded pushes and 1 was a real test failure. Raised the shared limit to 40 minutes (60% over the slowest successful job) and recorded the measurement in ci.yml and docs/ci-tiers.md."
+files[1]{path,scope,note}:
+  .github/workflows/ci.yml,project,CI test job timeout-minutes and its measurement comment
+docs[1]{path,scope,note}:
+  docs/ci-tiers.md,project,CI tier limits and their measurements
+close_reason: "Delivered by #603 \"Give the CI test job a measured 40-minute limit\" (merged as 14b6be5). Checks successful at the PR head 3f26bea: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
+body: ""

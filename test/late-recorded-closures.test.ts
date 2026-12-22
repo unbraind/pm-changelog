@@ -1,4 +1,4 @@
-import { gitFixtureDirectory, fixtureEnvironment, initGitFixture, removeGitFixture, textGitFixture } from "./git-fixture.ts";
+import { commitDatedFixture, gitFixtureDirectory, fixtureEnvironment, fixtureGitIdentity, initGitFixture, removeGitFixture, textGitFixture } from "./git-fixture.ts";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -13,7 +13,7 @@ import { childEnvironment } from "./support/child-environment.ts";
 import { decodeReport, runNodeFixture } from "./support/cli-fixture.ts";
 import { installBuiltExtension } from "./support/installed-extension.ts";
 import { initTrackerFixture } from "./support/tracker-fixture.ts";
-import type { ChangelogDocument, ChangelogReleaseWindow, PmItem } from "../src/types.ts";
+import type { ChangelogDocument, ChangelogReleaseWindow, PmItem, WriteChangelogOptions } from "../src/types.ts";
 
 const oldClose = "2021-12-01T10:00:00Z";
 const firstTag = "2021-12-02T10:00:00Z";
@@ -23,6 +23,223 @@ const latestNote = "2021-12-07T10:00:00Z";
 const releaseOne = "## 2021.12.2 - 2021-12-02\n\n### Other\n\n- First shipped entry (late-shipped)\n- Original shipped occurrence (late-reopened)\n- Restored shipped occurrence (late-restored)\n";
 const releaseTwo = "## 2021.12.4 - 2021-12-04\n\n### Other\n\n- Second shipped entry (late-second)  \n\n";
 const published = "# Changelog\n\n" + releaseTwo + releaseOne;
+
+for (const source of ["reviewed override", "newest tagged copy"] as const) {
+  test(`first restoration uses the ${source} to place late closures`, async t => {
+    const cwd = gitFixtureDirectory(t, "pm-first-restoration-");
+    const pmRoot = join(cwd, ".agents/pm");
+    const output = join(cwd, "CHANGELOG.md");
+    const env = { ...fixtureEnvironment(), ...fixtureGitIdentity };
+    const git = textGitFixture(cwd, env);
+    const prefix = "# Changelog\n\n";
+    const older = "## 2021.12.2 - 2021-12-02\n\n### Other\n\n- Original entry\n";
+    const restored = older + "- Published late closure (late-published)\n";
+    const reviewed = source === "reviewed override";
+    const later = "## 2021.12.5 - 2021-12-05\n\nNo changes.\n\n";
+    const recent = reviewed ? later + releaseTwo : releaseTwo;
+    const shortened = prefix + recent;
+    await startLateFixture(t, cwd, pmRoot);
+    writeFileSync(output, prefix + older);
+    git("add", "CHANGELOG.md");
+    commitDatedFixture(cwd, env, firstTag, "First release");
+    git("-c", "tag.gpgsign=false", "tag", "v2021.12.2");
+
+    t.mock.timers.setTime(Date.parse("2021-12-03T10:00:00Z"));
+    await importItem(pmRoot, "late-published", "Published late closure", true, "v2021.12.2");
+    writeFileSync(output, prefix + releaseTwo + restored);
+    git("add", ".agents/pm", "CHANGELOG.md");
+    commitDatedFixture(cwd, env, secondTag, "Publish the older entry in a later tag");
+    git("-c", "tag.gpgsign=false", "tag", "v2021.12.4");
+    if (reviewed) {
+      writeFileSync(output, shortened + older);
+      git("add", "CHANGELOG.md");
+      commitDatedFixture(cwd, env, "2021-12-05T12:00:00Z", "Publish a shortened copy of the oldest release");
+      git("-c", "tag.gpgsign=false", "tag", "v2021.12.5");
+    }
+
+    t.mock.timers.setTime(Date.parse(recordedAt));
+    await importItem(pmRoot, "late-unpublished", "Genuinely new late closure", true, "v2021.12.2");
+    t.mock.timers.reset();
+    writeFileSync(output, shortened);
+    const pmChangelog = reviewed ? {
+      publishedSectionOverrides: { "2021.12.2": { tag: "v2021.12.4", relocateDisplacedEntries: {} } },
+    } : {};
+    writeFileSync(join(cwd, "package.json"), JSON.stringify({ version: reviewed ? "2021.12.5" : "2021.12.4", pmChangelog }));
+    git("add", ".agents/pm", "CHANGELOG.md", "package.json");
+    commitDatedFixture(cwd, env, latestNote, "Commit a shortened changelog");
+
+    const args = [resolve("src/cli.ts"), "--pm-root=.agents/pm", "--respect-item-release", "--all-release-tags",
+      "--include-empty", "--release-version-from-package", "--date-from-version", "--mode=replace", "--output=CHANGELOG.md"];
+    const preview = runNodeFixture([...args, "--stdout"], cwd, env);
+    assert.equal(preview.status, 0, preview.stderr);
+    assert.equal(readFileSync(output, "utf8"), shortened);
+    const written = runNodeFixture(args, cwd, env);
+    assert.equal(written.status, 0, written.stderr);
+    const first = readFileSync(output, "utf8");
+    assert.equal(first.match(/\(late-published\)/gu)?.length, 1, first);
+    assert.match(first.slice(0, first.indexOf(recent)), /## Unreleased\n[\s\S]*\(late-unpublished\)/u);
+    assert.ok(first.endsWith(recent + restored), first);
+    assert.equal(preview.stdout, first);
+    const repeated = runNodeFixture(args, cwd, env);
+    assert.equal(repeated.status, 0, repeated.stderr);
+    assert.equal(readFileSync(output, "utf8"), first);
+
+    await t.test("the resolver and writer share the default changelog path", async () => {
+      writeFileSync(output, shortened);
+      const { items } = await readTrackerReleaseSnapshot(pmRoot);
+      const options = { items: [...items], gitCwd: cwd, output, releaseWindows: resolveReleaseTagWindows({ cwd }), includeEmpty: true };
+      const lateRecordedClosures = await resolveLateRecordedClosures(options, pmRoot);
+      const written = writeChangelog({ ...options, lateRecordedClosures });
+      assert.equal(written.markdown.match(/\(late-published\)/gu)?.length, 1, written.markdown);
+      assert.ok(written.markdown.endsWith(recent + restored), written.markdown);
+      assert.deepEqual([...lateRecordedClosures.keys()].map(item => item.id), ["late-unpublished"]);
+    });
+  });
+}
+
+test("no-path verification follows the writer's selection for a destination draft", async t => {
+  const cwd = gitFixtureDirectory(t, "pm-restoration-draft-");
+  const pmRoot = join(cwd, ".agents/pm");
+  const output = join(cwd, "draft.md");
+  const history = join(cwd, "CHANGELOG.md");
+  const env = { ...fixtureEnvironment(), ...fixtureGitIdentity };
+  const git = textGitFixture(cwd, env);
+  const title = "# Changelog\n\n";
+  const shorter = releaseOne.slice(0, releaseOne.indexOf("- Restored shipped occurrence"));
+  const inherited = "## 2021.12.5 - 2021-12-05\n\n### Other\n\n- Inherited closure (late-inherited)\n\n";
+  await startLateFixture(t, cwd, pmRoot);
+  for (const [tag, date, sections] of [
+    ["v2021.12.2", firstTag, releaseOne],
+    ["v2021.12.4", secondTag, releaseTwo + shorter],
+    ["v2021.12.5", "2021-12-05T12:00:00Z", releaseTwo + shorter],
+  ] as const) {
+    writeFileSync(history, title + sections);
+    git("add", "CHANGELOG.md");
+    commitDatedFixture(cwd, env, date, "Record fixture publication");
+    git("-c", "tag.gpgsign=false", "tag", tag);
+  }
+  t.mock.timers.setTime(Date.parse(recordedAt));
+  await importItem(pmRoot, "late-draft", "Draft-only closure", true, "v2021.12.2");
+  await importItem(pmRoot, "late-inherited", "Inherited closure", true, "v2021.12.5");
+  t.mock.timers.reset();
+  writeFileSync(history, title + inherited + releaseTwo + shorter);
+  writeFileSync(join(cwd, "package.json"), JSON.stringify({ pmChangelog: {
+    publishedSectionOverrides: { "2021.12.2": { tag: "v2021.12.2", relocateDisplacedEntries: {} } },
+  } }));
+  git("add", "CHANGELOG.md", "package.json", ".agents/pm");
+  commitDatedFixture(cwd, env, latestNote, "Commit the inherited section");
+  const draft = title + inherited + releaseTwo + shorter + "- Draft-only closure (late-draft)\n";
+  const { items } = await readTrackerReleaseSnapshot(pmRoot);
+  const options = { items: [...items], output, gitCwd: cwd, releaseWindows: resolveReleaseTagWindows({ cwd }), includeEmpty: true };
+
+  /** Classify and write from the same destination on each generation. */
+  const generate = async (request: WriteChangelogOptions = options) => {
+    const lateRecordedClosures = await resolveLateRecordedClosures(request, pmRoot, request.output);
+    return writeChangelog({ ...request, lateRecordedClosures });
+  };
+  await t.test("a closure in a replaced draft section survives the first and second writes", async () => {
+    writeFileSync(output, draft);
+    const first = await generate();
+    assert.equal(first.markdown.match(/\(late-draft\)/gu)?.length ?? 0, 1, first.markdown);
+    assert.match(first.markdown.slice(0, first.markdown.indexOf(inherited)), /## Unreleased\n[\s\S]*\(late-draft\)/u);
+    assert.ok(first.markdown.endsWith(inherited + releaseTwo + releaseOne), first.markdown);
+    assert.equal(first.publishedSectionOverrides?.[0]?.redundant, false);
+    assert.equal((await generate()).markdown, first.markdown);
+  });
+  await t.test("a retained inherited section keeps its closure out of Unreleased", async () => {
+    writeFileSync(output, title + inherited + releaseTwo + shorter);
+    const first = await generate({ ...options, items: options.items.filter(item => item.id === "late-inherited") });
+    assert.equal(first.markdown, title + inherited + releaseTwo + releaseOne);
+  });
+  await t.test("a scoped write keeps the closure only in its out-of-scope release", async context => {
+    const prior = readFileSync(history);
+    context.after(() => writeFileSync(history, prior));
+    context.mock.method(process, "cwd", () => cwd);
+    writeFileSync(history, draft);
+    const request = { ...options, output: undefined, sinceVersion: "2021.12.5" };
+    const first = await generate(request);
+    assert.equal(first.markdown, draft);
+    assert.equal((await generate(request)).markdown, first.markdown);
+  });
+  await t.test("a retained untagged release keeps its closure out of Unreleased", async () => {
+    const untagged = "## 2021.12.3 - 2021-12-03\n\n### Other\n\n- Draft-only closure (late-draft)\n\n";
+    writeFileSync(output, title + inherited + releaseTwo + untagged + shorter);
+    const first = await generate();
+    assert.equal(first.markdown, title + inherited + releaseTwo + untagged + releaseOne);
+    assert.equal((await generate()).markdown, first.markdown);
+  });
+  await t.test("a numbered draft cannot certify its own provisional closure", async () => {
+    const heading = "2021.12.6 - 2021-12-06";
+    writeFileSync(output, title + inherited + releaseTwo + shorter);
+    const request = { ...options, releaseWindows: [{ heading }, ...options.releaseWindows] };
+    const first = await generate(request);
+    assert.equal(first.markdown.match(/\(late-draft\)/gu)?.length ?? 0, 1, first.markdown);
+    assert.match(first.markdown.slice(0, first.markdown.indexOf(inherited)), /## 2021\.12\.6 - 2021-12-06\n[\s\S]*\(late-draft\)/u);
+    assert.equal((await generate(request)).markdown, first.markdown);
+  });
+  await t.test("an undated retained release cannot suppress a reclosure", async context => {
+    const id = "late-undated-reclosure";
+    context.mock.timers.enable({ apis: ["Date"], now: new Date(oldClose) });
+    await importItem(pmRoot, id, "Reclosed work", true, "v2021.12.2");
+    context.mock.timers.setTime(Date.parse(secondTag));
+    await runUpdate(id, { status: "open" }, { path: pmRoot, author: "fixture" });
+    context.mock.timers.setTime(Date.parse(recordedAt));
+    await new PmClient({ pmRoot, author: "fixture", noExtensions: true }).commitItemMutations({
+      transactionId: "undated-reclosure",
+      mutations: [{ op: "finalize", id, set: { status: "closed", closed_at: oldClose, completed_at: oldClose } }],
+    });
+    context.mock.timers.reset();
+    const undated = "## 2021.12.3\n\n### Other\n\n- Original close (late-undated-reclosure)\n- First closure (late-draft)\n\n";
+    writeFileSync(output, title + inherited + releaseTwo + undated + shorter);
+    const snapshot = await readTrackerReleaseSnapshot(pmRoot);
+    const request = { ...options, items: [...snapshot.items] };
+    const first = await generate(request);
+    assert.match(first.markdown.slice(0, first.markdown.indexOf(inherited)), /## Unreleased\n[\s\S]*- Reclosed work \(late-undated-reclosure\)/u);
+    assert.equal(first.markdown.match(/\(late-undated-reclosure\)/gu)?.length, 2, first.markdown);
+    assert.equal(first.markdown.match(/\(late-draft\)/gu)?.length, 1, first.markdown);
+    assert.ok(first.markdown.endsWith(inherited + releaseTwo + undated + releaseOne), first.markdown);
+    assert.equal((await generate(request)).markdown, first.markdown);
+  });
+  await t.test("an explicit history path keeps its existing local evidence rules", async () => {
+    writeFileSync(output, draft);
+    const inPlace = await resolveLateRecordedClosures({ ...options, changelogPath: output }, pmRoot, output);
+    assert.equal(inPlace.size, 0);
+    const staged = await resolveLateRecordedClosures({ ...options, changelogPath: history }, pmRoot, output);
+    assert.deepEqual([...staged.keys()].map(item => item.id), ["late-draft"]);
+  });
+  await t.test("an additive restore checks the same destination baseline during verification and write", async () => {
+    writeFileSync(join(cwd, "package.json"), JSON.stringify({ pmChangelog: {
+      publishedSectionOverrides: { "2021.12.2": { restoreMissingEntriesFrom: "v2021.12.2" } },
+    } }));
+    const withFootnote = draft.replace(title, title + "[^draft]: Draft footnote.\n\n");
+    writeFileSync(output, withFootnote);
+    const refusal = {
+      code: "INVALID_PUBLISHED_SECTION_OVERRIDE",
+      message: /the changelog contains a footnote definition/u,
+    };
+    assert.throws(() => writeChangelog(options), refusal);
+    await assert.rejects(resolveLateRecordedClosures(options, pmRoot, output), refusal);
+    assert.equal(readFileSync(output, "utf8"), withFootnote);
+  });
+});
+
+test("late attribution without release tags preserves the generated bytes", async t => {
+  const cwd = gitFixtureDirectory(t, "pm-late-without-tags-");
+  const pmRoot = join(cwd, ".agents/pm");
+  await initTrackerFixture("late", pmRoot);
+  t.mock.timers.enable({ apis: ["Date"], now: new Date(recordedAt) });
+  await importItem(pmRoot, "late-unpublished", "Genuinely new late closure", true);
+  t.mock.timers.reset();
+  const { items } = await readTrackerReleaseSnapshot(pmRoot);
+  const options = { items: [...items], gitCwd: cwd, since: secondTag };
+  const expected = "# Changelog\n\n## Unreleased\n\n### Added\n\n- Genuinely new late closure (late-unpublished)\n";
+
+  for (const withGit of [false, true]) {
+    if (withGit) initGitFixture(cwd, ["-b", "main"]);
+    const lateRecordedClosures = await resolveLateRecordedClosures(options, pmRoot);
+    assert.equal(createChangelog({ ...options, lateRecordedClosures }).markdown, expected);
+  }
+});
 
 /** Commit the fixture exactly as the release workflow shipped it. */
 function commitAt(cwd: string, timestamp: string): void {

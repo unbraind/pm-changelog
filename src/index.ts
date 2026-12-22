@@ -36,7 +36,7 @@ export {
   resolveReleaseTagWindowResolution,
   resolveReleaseTagWindows,
 } from "./release-context.ts";
-export { resolveGitReleaseHistory, resolveGitReleaseMembership } from "./release-membership.ts";
+export { readTrackerDocumentIds, resolveGitReleaseHistory, resolveGitReleaseMembership } from "./release-membership.ts";
 export type {
   AssertReleaseTagHistoryOptions,
   ReleaseTagWindowResolution,

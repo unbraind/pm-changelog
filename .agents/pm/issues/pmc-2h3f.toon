@@ -7,11 +7,11 @@ status: closed
 priority: 1
 tags[2]: ci,tests
 created_at: "2026-11-17T18:28:29.971Z"
-updated_at: "2026-12-12T19:25:24.542Z"
+updated_at: "2026-12-19T19:46:50.963Z"
 closed_at: "2026-12-12T19:25:24.500Z"
 completed_at: "2026-11-18T04:26:00.000Z"
 author: pi-glm
-release: v2026.11.18
+release: v2026.12.20
 repro_steps: Run node scripts/prove-agent-contract-drift-revert.ts with no arguments.
 resolution: Implemented and merged in #365 (ca0ca22).
 expected_result: The unmodified ten-releases test passes in the disposable copy. A failing fixed run prints child test names and no scratch paths or environment.

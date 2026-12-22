@@ -1,0 +1,29 @@
+id: pmc-prepared-include-empty
+title: Accept inherited empty-release sections in the prepared changelog check
+description: "The pm-ops 2026.12.16 workflow adopted by PR #594 removes a redundant flag from changelog:check during release preparation. The package release test still expects a literal --include-empty token in the wrapper, which blocks the 2026.12.19 release in run 50469303136."
+type: Issue
+status: closed
+priority: 1
+tags[3]: ci,pm-ops,release
+created_at: "2026-12-19T11:52:22.651Z"
+updated_at: "2026-12-19T14:49:22.908Z"
+closed_at: "2026-12-19T14:49:22.898Z"
+completed_at: "2026-12-19T12:27:55.000Z"
+author: codex-agent
+acceptance_criteria: "The prepared changelog:check form passes both the focused workflow test and the changelog check, and the original literal test fails on that same script."
+resolution: Implemented and merged in #598 (012d1be).
+expected_result: The change described by this item is on main.
+actual_result: "Merged in #598 as 012d1be; checks successful at head 54628ce: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
+comments[3]{created_at,author,text}:
+  "2026-12-19T11:52:26.733Z",codex-agent,"Port the effective npm argv helper and prepared-script regression from pm-github. Keep --check-links and the dependency-update contract. Reproduce the failure by running the original test with the prepared manifest, then rerun the same file with the helper."
+  "2026-12-19T11:53:08.391Z",codex-agent,"Behavioral revert proof: with the prepared changelog:check script, the original workflow test returned 6 passing and 1 failing with AssertionError: changelog:check. With the npm argv helper and prepared-form regression, the same test file returned 8 passing and 0 failing. The dependency-update test passed in both runs."
+  "2026-12-19T11:56:06.712Z",codex-agent,"Typecheck, lint, duplication with 0 clone pairs, docstring with 542 declarations, and the test build passed. The linked focused test passed all 8 tests. Regeneration refreshed Unreleased dependency entries from PRs #593 and #594. The existing published-section advisories are tracked separately in pmc-published-section-advisories."
+files[2]{path,scope,note}:
+  package.json,project,Use the prepared changelog check script
+  test/release-workflow.test.ts,project,Verify effective flags and the prepared form
+tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  nice -n 10 node --test test/release-workflow.test.ts,project,codex-agent,"2026-12-19T11:53:14.975Z",local_mutation,fix/release-check-inherited-include-empty-1219
+docs[1]{path,scope,note}:
+  docs/release.md,project,Release gate and changelog check contract
+close_reason: "Delivered by #598 \"Accept the inherited --include-empty that release preparation writes into changelog:check\" (merged as 012d1be). Checks successful at the PR head 54628ce: CodeQL, codeql, semgrep-cloud-platform/scan, test (22), test (26), windows-portability."
+body: ""

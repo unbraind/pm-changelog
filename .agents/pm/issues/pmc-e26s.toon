@@ -1,0 +1,32 @@
+id: pmc-e26s
+title: The watchdog writer-exit confirmation is load-sensitive and made a concurrency-4 coverage run fail
+description: "src/teardown.ts confirms writer exit by polling a ps snapshot with a 100ms timeout inside a 750ms total grace (waitForWriters/posixWritersExited). Under CPU saturation on a 4-logical-CPU host, the poll is starved and the watchdog reports writers as unexited even though they exited and journaled their finish event. Isolated evidence: test/verification-teardown.test.ts passes alone, fails 6/6 runs with three CPU burners and 3/4 runs with two. This is the single blocker that made raising scripts/coverage-gate.ts's --test-concurrency from 2 to 4 fail the flakiness bar in pmc-g834; making the confirmation load-tolerant (or the affected tests so) is the prerequisite for any future gate speedup through concurrency."
+type: Issue
+pm_format_version: 4
+status: open
+priority: 2
+tags[5]: coverage,performance,"related:pmc-g834",testing,watchdog
+created_at: "2026-12-20T02:43:40.729Z"
+updated_at: "2026-12-20T04:04:03.578Z"
+author: pi-glm
+acceptance_criteria: The writer-exit confirmation tolerates a fully loaded 4-vCPU host without reporting a finished writer as unexited.; test/verification-teardown.test.ts passes 3 consecutive runs under 3-burner CPU saturation.
+deferred_fields[3]{field,reason}:
+  assignee,Fix design not yet scoped.
+  deadline,Fix design not yet scoped.
+  estimated_minutes,Fix design not yet scoped.
+dependencies[1]{id,kind,created_at,author,source_kind,author_source}:
+  pmc-g834,related,"2026-12-20T02:43:40.729Z",pi-glm,"cli:create:dep",detected
+comments[2]{created_at,author,text}:
+  "2026-12-20T02:43:40.729Z",pi-glm,Follow-up discovered while measuring the Node 26 release gate for pmc-g834.
+  "2026-12-20T04:04:03.571Z",claude-orchestrator,"Scope correction (2026-12-20). Observed: one of three full-suite coverage runs at concurrency 4 failed this confirmation on the local 4-CPU host. The CPU-burner reproductions (6/6 failures with three burners, 3/4 with two) ran the teardown test in isolation on that host, not the full suite and not on a hosted runner. They show that the confirmation is load-sensitive; they do not measure the failure rate at concurrency 3, or on CI."
+notes[1]{created_at,author,text}:
+  "2026-12-20T02:43:40.729Z",pi-glm,"The 100ms ps snapshot timeout and 750ms grace live in shipped source, so a fix is a product-behavior change and needs its own coverage and review cycle."
+learnings[1]{created_at,author,text}:
+  "2026-12-20T02:43:40.729Z",pi-glm,"The watchdog confirmation races are reproducible in isolation by CPU saturation, without any coverage instrumentation or full-suite run."
+files[1]{path,scope}:
+  src/teardown.ts,project
+tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-concurrency=2 test/verification-teardown.test.ts,project,pi-glm,"2026-12-20T02:43:40.729Z",local_mutation,ci/faster-release-gate-1219
+docs[1]{path,scope}:
+  docs/development.md,project
+body: "## Symptom\n\nA concurrency-4 coverage run failed once in three attempts: the accept-release-corrections watchdog-exits case expected the journal event 'remove pm-correction-pack-' after 'writer finished', but the writer-exit confirmation never landed within its grace, so the teardown was skipped by design and the assertion failed.\n\n## Isolation\n\n- Single file, no load: passes repeatedly.\n- Three CPU burners on 4 logical CPUs (the steady state of a concurrency-4 gate): 6/6 runs failed, 1-5 tests each.\n- Two burners (approximate concurrency-3 profile): 3/4 runs failed.\n\n## Consequence\n\nAny raise of the coverage gate's --test-concurrency above 2 makes the required Node 26 gate flaky on the hosted 4-vCPU runner class. Fix this before attempting gate speedups through concurrency."

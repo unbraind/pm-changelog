@@ -1,8 +1,8 @@
 # Fleet CI v2
 
 The required contexts are exactly `test (22)` and `test (26)`. PRs and manual
-dispatch use GitHub-hosted Ubuntu with quick deterministic seed prefixes. Node 22 and Node 26 jobs share a 25-minute limit.
-The quick Node 22 job took 9 to 14 minutes on 2026-12-13, so the old 15-minute limit cancelled passing runs. Superseded PR runs cancel. There is no push trigger on
+dispatch use GitHub-hosted Ubuntu with quick deterministic seed prefixes. Node 22 and Node 26 jobs share a 40-minute limit.
+The quick Node 22 job took 9 to 14 minutes on 2026-12-13, so the old 15-minute limit cancelled passing runs. Successful Node 26 jobs, which run the quick npm release gate, took 16 to 25 minutes from 2026-12-17 to 2026-12-19, so the 25-minute limit cancelled a passing run too. Superseded PR runs cancel. There is no push trigger on
 this tier and no dependency on the exhaustive lifecycle job. CodeQL runs once
 in its separate workflow; its table row lists triggers, not a matrix step.
 

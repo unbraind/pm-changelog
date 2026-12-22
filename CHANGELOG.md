@@ -14,6 +14,50 @@
 
 > Release note (issue 476): if a later release published a shortened section, set `pmChangelog.publishedSectionOverrides` in the root `package.json` to select an earlier published copy. Regenerate and check the file. Remove each override once the newest release publishes identical bytes.
 
+> Release note (issue 588): an item id counts as listed when the changelog references any of its selected tracker records. Publication checks with `--fail-on-omitted`, including SDK write checks, now pass where the last-record rule falsely reported an omission.
+
+## Unreleased
+
+### Dependencies
+
+- Bump the codeql-action group across 1 directory with 2 updates ([#379](https://github.com/unbraind/pm-changelog/pull/379))
+- Bump the pm-toolchain group across 1 directory with 2 updates
+
+## 2026.12.21 - 2026-12-21
+
+No changes.
+
+## 2026.12.20 - 2026-12-20
+
+### Fixed
+
+- Review pm-changelog published-section advisories ([pmc-published-section-advisories](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-published-section-advisories.toon))
+- Give the CI test job a measured time limit with headroom for the Node 26 release gate ([pmc-xsyq](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-xsyq.toon))
+- First restoration can duplicate an already published late closure under Unreleased ([pmc-first-restoration-535](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-first-restoration-535.toon))
+- List a merged pull request once when main has two commits for it (GH \#537) ([pmc-gscl](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-gscl.toon))
+- Accept inherited empty-release sections in the prepared changelog check ([pmc-prepared-include-empty](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-prepared-include-empty.toon))
+- Agent contract drift revert proof omits the depth helper ([pmc-2h3f](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-2h3f.toon))
+- Descendant release tags must not retitle an older checkout ([pmc-wh9g](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-wh9g.toon))
+
+### Other
+
+- Adopt pm-cli 2026.11.24 and refresh pm-changelog tooling ([pmc-sdk-host-alignment-1122](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/chores/pmc-sdk-host-alignment-1122.toon))
+- Keep published dependency updates in the generated changelog ([pmc-ie8u](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/chores/pmc-ie8u.toon))
+
+## 2026.12.19 - 2026-12-19
+
+### Fixed
+
+- Make the omission warning for duplicate item records independent of record order (GH \#588) ([pmc-6pup](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-6pup.toon))
+- Apply tag-tree release membership to tracker items supplied on stdin or input (GH \#586 slice 2) ([pmc-ol1g](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-ol1g.toon))
+- Report items a preserved published section silently omits (GH \#586) ([pmc-2shb](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-2shb.toon))
+- Render imported Fixed entries from the closing change ([pmc-github-7ddbccc1c082-564](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-564.toon))
+
+### Dependencies
+
+- Bump the pm-github-workflows group with 2 updates ([#593](https://github.com/unbraind/pm-changelog/pull/593))
+- Bump unbraind/pm-ops/.github/workflows/daily-release.yml ([#594](https://github.com/unbraind/pm-changelog/pull/594))
+
 ## 2026.12.18 - 2026-12-18
 
 ### Fixed
@@ -26,7 +70,6 @@
 
 ### Dependencies
 
-- Bump the pm-toolchain group across 1 directory with 2 updates
 - Bump marked ([#580](https://github.com/unbraind/pm-changelog/pull/580))
 
 ## 2026.12.17 - 2026-12-17

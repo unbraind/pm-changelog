@@ -718,6 +718,19 @@ into the same verification by passing
 their existing `options` to `createChangelog` or `writeChangelog`. Import
 `resolveGitReleaseMembership` from `pm-changelog`. Selection diagnostics report
 corrected visible entries under `attribution_provenance.release_membership`.
+Pass the exported `readTrackerDocumentIds(pmRoot)` set as the resolver's third
+argument to restrict membership to ids the current tracker documents.
+
+When `--all-release-tags` meets `--stdin` or `--input` while an explicit
+`--pm-root` names a tracker that holds `settings.json` inside a Git work tree,
+the supplied items that the current tracker documents borrow that tag-tree
+membership too. An item not done in a tag's tracker tree moves to the next
+window whose tag shows it done, or to the pending/Unreleased window; with no
+later window it appears in no section and the existing `closed_item_omitted`
+"no release window matched" warning reports it. Supplied ids without a current
+tracker document keep timestamp placement, preserved published sections stay
+verbatim, and runs without `--pm-root`, non-Git roots, and runs without
+`--all-release-tags` behave exactly as before.
 
 Pair `--all-release-tags` with `--release-version-from-package` (or `--version v<x>`) to insert a section for the pending release before the tag is created — for example during CI when bumping `package.json` ahead of `git tag`.
 
@@ -866,10 +879,29 @@ selected close matches no window. The diagnostic applies to file generation,
 checks, file previews and `pm changelog export`. The CLI writes it to stderr.
 Standalone `--json`, hosted JSON and TOON receipts, and the SDK writer
 also expose it in the optional `warnings` array. A failed hosted check
-includes the warnings in its structured error details when they fit and
-reports `closed_item_omitted_count` if the details need to be compacted.
+includes the warnings, and `published_section_omitted_items` when a preserved
+section dropped those ids, in its structured error details when they fit.
+It reports `closed_item_omitted_count` and drops that grouped list if the
+details need to be compacted. `--explain-selection` adds the same remedy hint
+to those details only while the warning list itself fits.
 By default the warning leaves the changelog and the check's exit status unchanged.
-Add `--fail-on-omitted` to make that advisory fail a check.
+Add `--fail-on-omitted` to make that advisory fail a publication check.
+When multiple selected records share an id, a reference to any of them anywhere
+in the resulting changelog clears both the warning and its
+`published_section_omitted_items` receipt entries.
+
+A preserved published section can also drop an item that its release window
+attributes to it. This happens, for example, when the tracker closure was
+recorded before the tag but merged after it. Receipts then group those ids by
+release in `published_section_omitted_items` (`[{ version, ids }]`). These are
+the standalone `--json` receipt, hosted JSON and TOON receipts, `pm changelog
+export`, the `--changelog-json` document and the SDK result's
+`publishedSectionOmittedItems`. `--explain` and `--explain-selection` add one
+hint per release that names up to three ids and the remedy: pin `release:` to
+the version the next release will publish, which takes effect once that version
+is prepared (a pending window or tag matches it). The key is absent when nothing
+is omitted. Like the warning, it never changes the written changelog or an exit
+status.
 
 ```sh
 pm-changelog --all-release-tags --check --fail-on-omitted
@@ -877,8 +909,9 @@ pm changelog generate --all-release-tags --check --fail-on-omitted
 ```
 
 The flag works with `--check`, `--check-pending`, and `--check-preview`.
-A failure reports `code: closed_item_omitted`, `exit_code: 1`, and the
-original `warnings` with each omitted item and its reason. The standalone
+A failure reports `code: closed_item_omitted`, `exit_code: 1`, the
+original `warnings`, and `published_section_omitted_items` when a preserved
+section dropped those ids. The standalone
 CLI writes the failure receipt to stderr. The installed `pm` command
 renders it in the selected output format, including JSON and TOON. Checks
 leave the changelog file untouched.
@@ -949,7 +982,7 @@ and its history untouched in the tracker. Both flags are reported by `--explain`
 | `--changelog-json` | false | Print the full structured changelog document (releases -> sections -> items) as JSON to stdout. Distinct from `--json` (CI summary) |
 | `--explain` | false | Emit item-selection diagnostics (`selection_report`) showing stage counts, exclusion reasons, sample items, completion-timestamp attribution provenance (`attribution_provenance`: authoritative `completed_at` vs inferred fallback counts and sample ids), and actionable hints |
 | `--breaking-changes` | false | Show eligible breaking changes in a dedicated section per release. A linked delivery can qualify through either source record and appears once. SDK contract declarations keep their migration entry. |
-| `--dependency-updates` | false | Add a `### Dependencies` section (listed last) to each release, with one bullet per Dependabot commit (`<type>(deps\|deps-dev): bump …`) between the previous and current release tags; a pending release reads to `HEAD`, and a history-rewritten previous tag falls back to the window's time bounds. A release with no closed items but such commits still gets its version heading. Also emitted in `--changelog-json` and `--summary`, and accepted by `pm changelog export`. PR numbers link to GitHub only when `--item-url-base` is a `https://github.com/<owner>/<repo>/…` URL. Not combinable with `--group-by release` or `milestone` |
+| `--dependency-updates` | false | Add a `### Dependencies` section (listed last) to each release, with one bullet per Dependabot commit (`<type>(deps\|deps-dev): bump …`) between the previous and current release tags; a pending release reads to `HEAD`, and a history-rewritten previous tag falls back to the window's time bounds. A release with no closed items but such commits still gets its version heading. Multiple commits for one squash-merged PR (an extra, empty, commit) render a single entry: generated bullets deduplicate by PR number within the section, keeping the commit that carries the change, while published preserved sections keep their committed bytes. Also emitted in `--changelog-json` and `--summary`, and accepted by `pm changelog export`. PR numbers link to GitHub only when `--item-url-base` is a `https://github.com/<owner>/<repo>/…` URL. Not combinable with `--group-by release` or `milestone` |
 | `--suggest-semver` | false | Print a suggested semver bump (`major`/`minor`/`patch`/`none`) as JSON to stdout; never writes the changelog. Computed from the same visible release sections as the output (respects `--limit`/`--since-version`). Also embedded in `--changelog-json` output |
 | `--body-preview <n>` | - | Append the first N characters of each item's body to its entry (single-lined, truncated with an ellipsis when longer). Loads bodies via `--include-body`; falls back to the item `description` when the body is empty |
 | `--emoji-prefix` | false | Prefix section headings with conventional emoji (`Added 🎉`, `Fixed 🐛`, ...); unknown headings pass through unchanged |
@@ -1147,8 +1180,9 @@ pm changelog generate --entry-from close_reason
 pm changelog export --entry-from close_reason
 ```
 
-Persist the flag in generation, check, and release-notes scripts together. The default is
-`title`; absent, empty, whitespace-only, or non-string resolutions fall back to title.
+Persist the flag in generation, check, and release-notes scripts together. With
+`--entry-from close_reason`, absent, empty, whitespace-only, or non-string
+resolutions fall back to the item title.
 The choice affects prose across all entry formats, while category, ordering, selection,
 and semver continue to use tracker metadata and the original title. Explicit choices are
 recorded as `entry_from` in standalone JSON receipts and structured documents; SDK callers
@@ -1156,6 +1190,18 @@ set `entryFrom`. A check warning on stderr identifies visible closed Fixed entri
 recognized English defect title and no resolution, and prints the update command above.
 Warnings are advisory and keep the drift exit status unchanged. See the
 [full source and warning contract](../README.md#resolution-prose-for-release-notes).
+
+With the flag omitted, Unreleased and newly prepared release notes for a done,
+GitHub-imported bug report under **Fixed** use the closing PR title from
+`github_close_reason` first. The next source is the quoted title in a
+`close_reason` that starts with
+`Delivered by #<number> "<title>" (merged as <7–40 hex digits>)`.
+The item title is the fallback. Automatic rendering uses only these sources.
+pm has no changelog summary field, so no summary is used.
+An explicit `--entry-from title` selects the item title.
+Tagged release-note output uses the automatic wording when the tag's changelog
+records the same Fixed bullet. The selection retains the original item title for sorting
+and classification. Published sections keep their original wording.
 
 ### Registered item folders and link checks
 
