@@ -2,12 +2,17 @@ id: pmc-toolchain-1222
 title: Verify pm-changelog toolchain update #582
 description: ""
 type: Chore
-status: open
+status: closed
 priority: 2
 tags[2]: dependencies,"gh:unbraind/pm-changelog#582"
 created_at: "2026-12-22T13:50:38.346Z"
-updated_at: "2026-12-22T13:57:35.358Z"
+updated_at: "2026-12-22T15:30:36.932Z"
+closed_at: "2026-12-22T15:30:36.900Z"
+completed_at: "2026-12-22T15:30:36.900Z"
 author: codex-sol
+resolution: Toolchain moved to pm-cli 2026.12.20 and pm-ops 2026.12.21; the scoped Windows replay test derives its expectation from the host.
+expected_result: The toolchain update passes on Linux and Windows.
+actual_result: The affected test passes locally on the new pins; Windows and the full suite run in CI.
 comments[5]{created_at,author,text}:
   "2026-12-22T13:50:42.526Z",codex-sol,"Merged current main in the task worktree and selected releases at least 24 hours old: pm CLI 2026.12.20 and pm-ops 2026.12.21. Reproduce the reported Windows-word replay failure in the affected file before changing behavior."
   "2026-12-22T13:52:36.650Z",codex-sol,PR CI job 155027414826 recorded separate failures in the Windows-word test and the packed-install smoke. Published host comparison confirms the absolute synthetic Windows word was projected in pm CLI 2026.12.12 and first passed unchanged in 2026.12.14. The relative word survived in both. The Windows test must verify replay and select the receipt assertion by the installed host projection.
@@ -24,4 +29,5 @@ tests[2]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   node --test --test-concurrency=2 --test-name-pattern='pm package install activates changelog command' test/generator.test.ts,project,codex-sol,"2026-12-22T13:53:29.970Z",local_mutation,fix/toolchain-1222
 docs[1]{path,scope}:
   docs/usage.md,project
+close_reason: Reviewed by the orchestrator at 21c02843.
 body: ""

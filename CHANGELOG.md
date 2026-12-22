@@ -18,10 +18,15 @@
 
 ## Unreleased
 
+### Changed
+
+- Verify pm-changelog toolchain update \#582 ([pmc-toolchain-1222](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/chores/pmc-toolchain-1222.toon))
+
+## 2026.12.22 - 2026-12-22
+
 ### Dependencies
 
 - Bump the codeql-action group across 1 directory with 2 updates ([#379](https://github.com/unbraind/pm-changelog/pull/379))
-- Bump the pm-toolchain group across 1 directory with 2 updates
 
 ## 2026.12.21 - 2026-12-21
 
