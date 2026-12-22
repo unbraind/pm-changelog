@@ -739,15 +739,18 @@ test("scoped Windows replay paths stay compact under JSON-aware host projection"
   const pmRoot = String.raw`C:\Temp\pm-drift\.agents\pm`;
   const title = String.raw`--title=C:\work\node_modules\@unbrained\pm-cli\notes.md`;
   const argv = [String.raw`C:\runtime\node.exe`, launcher, "--path", pmRoot, "changelog", "generate", title];
-  /** Model the newer host decoding JSON string values within a compact token. */
+  /** Model hosts that redact drive-qualified scoped words, whatever the installed host does. */
+  const projectWord = (word: string): string => redactUrlCredentialsInText(word).replace(/[A-Z]:\\.*@.*/u, "[redacted]");
+  /** Model a host decoding JSON string values within a compact token. */
   const project = (text: string): string => text.replace(/\S+/gu, (token) => {
-    if (!token.startsWith("[") || !token.endsWith("]")) return redactUrlCredentialsInText(token);
+    if (!token.startsWith("[") || !token.endsWith("]")) return projectWord(token);
     const words = JSON.parse(token) as string[];
-    const projected = words.map(redactUrlCredentialsInText);
+    const projected = words.map(projectWord);
     return projected.some((word, index) => word !== words[index]) ? JSON.stringify(projected) : token;
   });
   const guide = regenerationCommand({}, argv, "win32");
   const encoded = regenerationArgvJson(argv, true, project);
+  assert.ok(encoded.startsWith("[ "), "a changed compact vector needs the spaced form");
   assert.equal(project(encoded), encoded);
   assert.equal(project(`regeneration_argv=${encoded}`), `regeneration_argv=${encoded}`);
   assert.deepEqual(JSON.parse(encoded), argv);

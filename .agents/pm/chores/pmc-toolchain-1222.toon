@@ -6,20 +6,21 @@ status: closed
 priority: 2
 tags[2]: dependencies,"gh:unbraind/pm-changelog#582"
 created_at: "2026-12-22T13:50:38.346Z"
-updated_at: "2026-12-22T15:37:48.030Z"
+updated_at: "2026-12-22T16:10:51.417Z"
 closed_at: "2026-12-22T15:30:36.900Z"
 completed_at: "2026-12-22T15:30:36.900Z"
 author: codex-sol
 resolution: Toolchain moved to pm-cli 2026.12.20 and pm-ops 2026.12.21; the scoped Windows replay test derives its expectation from the host.
 expected_result: The toolchain update passes on Linux and Windows.
 actual_result: The affected test passes locally on the new pins; Windows and the full suite run in CI.
-comments[6]{created_at,author,text}:
+comments[7]{created_at,author,text}:
   "2026-12-22T13:50:42.526Z",codex-sol,"Merged current main in the task worktree and selected releases at least 24 hours old: pm CLI 2026.12.20 and pm-ops 2026.12.21. Reproduce the reported Windows-word replay failure in the affected file before changing behavior."
   "2026-12-22T13:52:36.650Z",codex-sol,PR CI job 155027414826 recorded separate failures in the Windows-word test and the packed-install smoke. Published host comparison confirms the absolute synthetic Windows word was projected in pm CLI 2026.12.12 and first passed unchanged in 2026.12.14. The relative word survived in both. The Windows test must verify replay and select the receipt assertion by the installed host projection.
   "2026-12-22T13:54:01.186Z",codex-sol,"CI log clarification: the packed-install smoke (test 790) passed. The one-section drift message is the expected refusal after writing an intentionally stale changelog. The same packed smoke passed locally with pm CLI 2026.12.20. No smoke change is required."
   "2026-12-22T13:55:59.108Z",codex-sol,"With pm CLI 2026.12.20 and the original test, the scoped Windows case reproduces the hard-coded false versus true assertion. Applying only the host-sensitive assertion then passes the structured JSON cases but fails absolute-path TOON: the host reports its token ceiling and omits the Details block while retaining the copied command. The completed test verifies that retained command against structured JSON and executes it against the same drift fixture."
   "2026-12-22T13:57:30.675Z",codex-sol,"Both linked regressions passed: scoped Windows replay across typed, npm, Bun, JSON and TOON paths, and packed install with intentional stale-file refusal. The original expectation fails on the same host. Build, test typecheck, typecheck, lint, docstring (544 declarations) and duplication (0%) passed. Linux exercised both synthetic Windows words; native Windows verification remains with CI."
   "2026-12-22T15:37:47.036Z",claude-orchestrator,"CI on 8f33abb2 failed in the tracker health step: pm-cli 2026.12.20 reports both provenance limits as \"unbounded\" with --full, and the filter in ci.yml and ci-deep.yml accepted only numbers. The filters now accept \"unbounded\" for a complete scan and still require the frozen warning. Both filters accept the real 2026.12.20 report; test/ci-health-filter.test.ts covers nine rejected variants per workflow."
+  "2026-12-22T16:10:51.416Z",claude-orchestrator,"CI on fe0875dd passed every test but missed one branch in src/check-drift.ts (99.99%). The spaced argv fallback was reached only while the installed pm-cli redacted scoped Windows paths; 2026.12.20 preserves them. The test now models that projection itself and asserts the spaced form, so it checks the fallback on every host."
 files[7]{path,scope}:
   .github/workflows/ci-deep.yml,project
   .github/workflows/ci.yml,project
