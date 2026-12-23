@@ -1,0 +1,115 @@
+import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import test, { type TestContext } from "node:test";
+import { decode } from "@toon-format/toon";
+import {
+  buildChangelogDocument, createChangelog, createChangelogExport, createChangelogSummary,
+  lintChangelogEntries, suggestSemver, writeChangelog,
+} from "../src/generator.ts";
+import { encodeUnicodeOutput } from "../src/output-unicode.ts";
+import { resolveReleaseTagWindows } from "../src/release-context.ts";
+import type { ChangelogDocument, PmItem, WriteChangelogOptions } from "../src/types.ts";
+import { commitDatedFixture, fixtureEnvironment, fixtureGitIdentity, gitFixtureDirectory, initGitFixture, textGitFixture } from "./git-fixture.ts";
+
+const closed = "2026-12-02T00:00:00Z";
+const report = "The security guide fails to open";
+const repair = "Open all guides from the reader";
+const feature = "Preview deprecated commands";
+const refactor = "Refactor the quick fix lookup";
+const items: PmItem[] = [
+  { id: "reader", type: "Issue", status: "closed", completed_at: closed, title: report, author: "pm-github",
+    github_url: "https://github.com/example/project/issues/17", files: [{ path: "src/reader.ts" }],
+    github_close_reason: `Closed on GitHub as completed on ${closed}; closing PR https://github.com/example/project/pull/42 ("${repair}")` },
+  { id: "preview", type: "Feature", status: "closed", completed_at: closed, title: feature },
+  { id: "lookup", type: "Task", status: "closed", completed_at: closed, title: refactor, tags: ["refactor"] },
+];
+const current = [`Added: ${feature} (preview)`, `Changed: ${refactor} (lookup)`, `Fixed: ${repair} (reader)`];
+const retained = [`Deprecated: ${feature} (preview)`, `Fixed: ${refactor} (lookup)`, `Security: ${report} (reader)`];
+
+/** Project the category and title fields encoded by each structured and summary surface. */
+function entries(options: WriteChangelogOptions): string[][] {
+  const document = buildChangelogDocument(options);
+  return [
+    ...[JSON.parse(JSON.stringify(document)), (decode(encodeUnicodeOutput({ document })) as unknown as { document: ChangelogDocument }).document]
+      .map((copy: ChangelogDocument) => copy.releases.flatMap(release => release.sections.flatMap(section =>
+        section.items.map(item => `${section.heading}: ${item.title} (${item.id})`)))),
+    ...[false, true].map(headings => createChangelogSummary(options, headings)
+      .map(entry => `${entry.category}: ${entry.title} (${entry.id})`)),
+  ];
+}
+
+/** Create a release repository and publish literal fixture changelog bytes. */
+function releaseFixture(t: TestContext) {
+  const cwd = gitFixtureDirectory(t, "release-categories-");
+  initGitFixture(cwd, ["-b", "main"]);
+  const env = { ...fixtureEnvironment(), ...fixtureGitIdentity };
+  const git = textGitFixture(cwd, env);
+  commitDatedFixture(cwd, env, "2026-12-01T00:00:00Z", "Start project");
+  const output = join(cwd, "CHANGELOG.md");
+  const options = { items, output, changelogPath: "CHANGELOG.md", gitCwd: cwd, dependencyUpdates: false };
+  return {
+    cwd, options, git,
+    publish(markdown: string, version: string, date = "2026-12-03T00:00:00Z") {
+      writeFileSync(output, markdown);
+      git("add", "CHANGELOG.md");
+      commitDatedFixture(cwd, env, date, `Publish ${version}`);
+      git("tag", `v${version}`);
+    },
+  };
+}
+
+for (const version of ["2026.12.3", "2.3.4"]) {
+  test(`preparing and tagging ${version} preserve the Unreleased categories and titles`, t => {
+    const { cwd, options, publish } = releaseFixture(t);
+    const unreleased = createChangelog(options).markdown;
+    for (const result of entries(options)) assert.deepEqual(result, current);
+    const pending = { ...options, releaseWindows: resolveReleaseTagWindows({ cwd, pendingVersion: version }) };
+    const prepared = writeChangelog(pending).markdown;
+    assert.equal(prepared, unreleased.replace("## Unreleased", `## ${version}`));
+    assert.equal(writeChangelog({ ...pending, check: true, checkPending: true }).changed, false);
+    for (const result of entries(pending)) assert.deepEqual(result, current);
+    assert.deepEqual(suggestSemver(pending), suggestSemver(options));
+    assert.deepEqual(lintChangelogEntries(pending), lintChangelogEntries(options));
+    const claims = new Map<string | undefined, string | undefined>();
+    createChangelog(pending, source => claims.set(source.items[0]?.id, source.category));
+    assert.deepEqual([...claims], [["preview", "Added"], ["lookup", "Changed"], ["reader", "Fixed"]]);
+
+    publish(prepared, version);
+    const tagged = { ...options, releaseWindows: resolveReleaseTagWindows({ cwd }) };
+    assert.equal(writeChangelog({ ...tagged, check: true, checkPending: true }).changed, false);
+    assert.equal(createChangelogExport(tagged).markdown, prepared);
+    for (const result of entries(tagged)) assert.deepEqual(result, current);
+  });
+}
+
+test("all formats retain the categories from the selected published copy", t => {
+  const { cwd, options, publish } = releaseFixture(t);
+  const old = `## 2.3.4\n\n### Deprecated\n\n- ${feature} (preview)\n\n### Fixed\n\n- ${refactor} (lookup)\n\n### Security\n\n- ${report} (reader)\n`;
+  publish("# Changelog\n\n" + old, "2.3.4");
+  const corrected = createChangelog(options).markdown.split("## Unreleased")[1]!
+    .replace("### Added", "### 🎉 Features")
+    .replace("### Fixed", "### 🐛 Bug Fixes")
+    .replace("(preview)", "([preview](https://example.test/items/preview.toon))");
+  const later = "## 2.3.5\n\nNo changes.\n\n";
+  const latest = "# Changelog\n\n" + later + "## 2.3.4" + corrected;
+  publish(latest, "2.3.5", "2026-12-04T00:00:00Z");
+  const tagged = { ...options, releaseWindows: resolveReleaseTagWindows({ cwd }), includeEmpty: true };
+  assert.equal(createChangelogExport(tagged).markdown, latest);
+  for (const result of entries(tagged)) assert.deepEqual(result, current);
+  const withoutReceipts = { ...tagged, items: items.map(item => ({ ...item, github_close_reason: undefined })) };
+  assert.deepEqual(createChangelogSummary(withoutReceipts, false).map(entry => entry.category), ["Added", "Changed", "Fixed"]);
+  const restored = "# Changelog\n\n## 2.3.6\n\nNo changes.\n\n" + later + old;
+  publish(restored, "2.3.6", "2026-12-05T00:00:00Z");
+  tagged.releaseWindows = resolveReleaseTagWindows({ cwd });
+  assert.equal(createChangelogExport(tagged).markdown, restored);
+  for (const result of entries(tagged)) assert.deepEqual(result.sort(), retained);
+});
+
+test("a tagged section with no readable published copy retains historical reconstruction", t => {
+  const { cwd, options, git } = releaseFixture(t);
+  git("tag", "v2.3.4");
+  const tagged = { ...options, version: "2.3.4", dependencyUntilRef: "v2.3.4" };
+  assert.match(createChangelogExport(tagged).markdown, /### Security\n\n- The security guide fails to open \(reader\)/u);
+  for (const result of entries(tagged)) assert.deepEqual(result.sort(), retained);
+});

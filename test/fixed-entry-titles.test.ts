@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import test, { type TestContext } from "node:test";
 import { listAllComplete, runFiles, schemaAddField } from "@unbrained/pm-cli/sdk";
 import { buildChangelogDocument, createChangelog, createChangelogExport, createChangelogSummary, PREVIOUS_RENDERING_VERSION, writeChangelog } from "../src/generator.ts";
-import type { GenerateChangelogOptions, PmItem } from "../src/types.ts";
+import type { GenerateChangelogOptions, PmItem, WriteChangelogOptions } from "../src/types.ts";
 import { resolveReleaseTagWindows } from "../src/release-context.ts";
 import { commitDatedFixture, fixtureEnvironment, fixtureGitIdentity, initGitFixture, textGitFixture } from "./git-fixture.ts";
 import { childEnvironment } from "./support/child-environment.ts";
@@ -233,7 +233,7 @@ test("Fixed replay matches the published title and item id apart from presentati
   git("add", "CHANGELOG.md");
   commitDatedFixture(cwd, env, "2026-12-03T00:00:00Z", "Publish the prepared release");
   git("tag", "v2026.12.1");
-  const options: GenerateChangelogOptions = { items: fixtureItems, output, gitCwd: cwd,
+  const options: WriteChangelogOptions = { items: fixtureItems, output, gitCwd: cwd,
     releaseWindows: resolveReleaseTagWindows({ cwd }), dependencyUpdates: false };
   const expected = [`example-issue=${prTitle}`, `example-gh=${prTitle}`, `example-plain=${prTitle}`,
     `example-new=${report}`, `example-other=${quoting}`, `example-dup=${report}`];
@@ -268,7 +268,7 @@ test("Fixed replay compares the copy of the section that the publication plan se
   publish(later + corrected, "2026-12-03T00:00:00Z", "v2026.12.3");
   const released: PmItem[] = [{ ...item, release: "2026.12.1" },
     { ...item, id: "example-later", title: "Signed-off later release", author: "fixture", release: "2026.12.3", github_close_reason: undefined }];
-  const options: GenerateChangelogOptions = { items: released, output, gitCwd: cwd,
+  const options: WriteChangelogOptions = { items: released, output, gitCwd: cwd,
     releaseWindows: resolveReleaseTagWindows({ cwd }), dependencyUpdates: false };
   await t.test("a corrected section keeps its new wording in Markdown, JSON and both summaries", () => {
     assert.equal(createChangelogExport(options).markdown, "# Changelog\n\n" + later + corrected);

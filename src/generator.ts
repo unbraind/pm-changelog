@@ -584,7 +584,9 @@ export function createChangelog(
   renderingVersion: RenderingVersion = RENDERING_VERSION,
 ): GeneratedChangelog {
   assertOmissionCheckApplicable(options, !onClaim && renderingVersion === RENDERING_VERSION);
-  const generated = renderTrackerChangelog(options, onClaim, renderingVersion);
+  const selection = selectChangelogSections(options, renderingVersion);
+  const copies = renderingVersion === RENDERING_VERSION ? publishedCategoryCopies(selection.sections, options) : undefined;
+  const generated = renderTrackerChangelog(options, onClaim, renderingVersion, selection, copies);
   // Audited claims describe tracker lines. Opaque tag prose has no such provenance.
   if (onClaim) return generated;
   const overrides = sectionOverrides(options, renderingVersion);
@@ -599,6 +601,7 @@ function renderTrackerChangelog(
   options: GenerateChangelogOptions, onClaim?: (source: ChangelogClaimSource) => void,
   renderingVersion: RenderingVersion = RENDERING_VERSION,
   selection = selectChangelogSections(options, renderingVersion),
+  published?: ReadonlyMap<string, PublishedChangelogBlock>,
 ): GeneratedChangelog {
   const title = options.title ?? DEFAULT_TITLE;
   const { items, sections, visibleSections, sectionBy } = selection;
@@ -617,7 +620,7 @@ function renderTrackerChangelog(
       // The entry carries the only published declaration. The mirror still supplies ordinary evidence.
       return [item, { ...mirror, contract_change: undefined, metadata: { ...mirror.metadata, contract_change: undefined } }];
     });
-    onClaim({ ...source, items: claimItems, category: source.kind === "item" ? classifyItem(source.items[0]!, options, categoryVersionForSection(source.release, renderingVersion)) : undefined, line: physicalLines - source.claim.split("\n").length + 1 });
+    onClaim({ ...source, items: claimItems, line: physicalLines - source.claim.split("\n").length + 1 });
   };
 
   if (sections.length === 0) {
@@ -655,12 +658,12 @@ function renderTrackerChangelog(
       // OPT-IN (`--breaking-changes`): a dedicated heading listing breaking items
       // up front. Undeclared items also appear in their ordinary group below;
       // contract declarations retain a single migration-bearing entry.
-      const presentation = sectionPresentation(section, sectionBy, options, renderingVersion);
+      const presentation = sectionPresentation(section, sectionBy, options, renderingVersion, published);
       if (presentation.breaking?.length) {
         lines.push(`### ${maybeEmoji("Breaking Changes", options)}`, "");
         for (const item of presentation.breaking) {
           lines.push(`- ${formatItem(item, options, renderingVersion)}`);
-          emitClaim({ line: lines.length, release: section.heading, section: "Breaking Changes", claim: lines[lines.length - 1]!, kind: "item", items: [item] });
+          emitClaim({ line: lines.length, release: section.heading, section: "Breaking Changes", claim: lines[lines.length - 1]!, kind: "item", items: [item], category: onClaim ? presentation.classify(item) : undefined });
         }
         lines.push("");
       }
@@ -669,7 +672,7 @@ function renderTrackerChangelog(
         lines.push(`### ${maybeEmoji(group.heading, options)}`, "");
         for (const item of group.items) {
           lines.push(`- ${formatItem(item, options, renderingVersion)}`);
-          emitClaim({ line: lines.length, release: section.heading, section: group.heading, claim: lines[lines.length - 1]!, kind: "item", items: [item] });
+          emitClaim({ line: lines.length, release: section.heading, section: group.heading, claim: lines[lines.length - 1]!, kind: "item", items: [item], category: onClaim ? presentation.classify(item) : undefined });
         }
         lines.push("");
       }
@@ -889,12 +892,10 @@ function selectCandidateSections(
     || (options.includeEmpty && (RENDERING_PROFILES[renderingVersion].emptyUnreleased || sectionVersionKey(section.heading) !== undefined)));
 }
 
-/** Apply metadata-first classification to Unreleased. Named releases keep the
- * classifier in use before this change, independently of other rendering rules. */
-function categoryVersionForSection(heading: string, version: RenderingVersion = RENDERING_VERSION): RenderingVersion {
+/** Select the classifier for a fresh section or a historical reconstruction. */
+function categoryVersionForSection(heading: string, version: RenderingVersion, tag: string | undefined): RenderingVersion {
   return RENDERING_PROFILES[version].metadataFirst && sectionVersionKey(heading) !== undefined
-    ? "2026.11.29"
-    : version;
+    && (version !== RENDERING_VERSION || tag !== undefined) ? "2026.11.29" : version;
 }
 
 /** Profiles that render imported Fixed entries from the closing change's PR
@@ -915,17 +916,19 @@ function sectionPresentation(section: ChangelogSection, sectionBy: ChangelogSect
   const breaking = options.breakingChanges ? collectBreakingItems(section.items, options, renderingVersion) : undefined;
   const pairedBreaking = new Set(breaking?.filter((item: DeliveryEntry) => item[linkedMirror]));
   const regular = pairedBreaking.size ? section.items.filter(item => !pairedBreaking.has(item)) : section.items;
-  const groups = groupSectionItems(regular, sectionBy, options, categoryVersionForSection(section.heading, renderingVersion));
-  if (usesClosingChangeEntryTitles(renderingVersion) && options.entryFrom === undefined) {
-    const fixed = groups.find(group => group.category === "Fixed");
-    if (fixed) {
-      const current = fixed.items.map(item => projectFixedEntryTitle(item, options));
-      const tag = publishedEntryTag(section.heading, options);
-      fixed.items = tag === undefined && !published ? current
-        : replayPublishedFixedTitles(section.heading, fixed.items, current, tag, options, published);
-    }
+  const tag = publishedEntryTag(section.heading, options);
+  const titleReplay = usesClosingChangeEntryTitles(renderingVersion) && options.entryFrom === undefined;
+  const entries = renderingVersion === RENDERING_VERSION || titleReplay
+    ? publishedSectionEntries(section.heading, tag, options, published) : undefined;
+  const classify = releaseClassifier(section.heading, options, renderingVersion, tag, entries);
+  const groups = groupSectionItems(regular, sectionBy, options, renderingVersion, classify);
+  const fixed = titleReplay && groups.find(group => group.category === "Fixed");
+  if (fixed) {
+    const current = fixed.items.map(item => projectFixedEntryTitle(item, options));
+    fixed.items = tag === undefined && !entries ? current
+      : replayPublishedFixedTitles(fixed.items, current, entries?.get("Fixed") ?? [], options);
   }
-  return { breaking, pairedBreaking, groups };
+  return { breaking, pairedBreaking, groups, classify };
 }
 
 /** Build the canonical ordered groups for one visible release section. */
@@ -933,11 +936,12 @@ function groupSectionItems(
   items: PmItem[],
   sectionBy: ChangelogSectionBy,
   options: GenerateChangelogOptions,
-  renderingVersion: RenderingVersion = RENDERING_VERSION,
+  renderingVersion: RenderingVersion,
+  classify: (item: PmItem) => Category,
 ): ChangelogItemGroup[] {
   if (sectionBy !== "category") return groupByField(items, sectionBy, options, renderingVersion);
 
-  const grouped = groupByCategory(items, options, renderingVersion);
+  const grouped = groupByCategory(items, renderingVersion, classify);
   const result: ChangelogItemGroup[] = [];
   for (const category of CATEGORY_ORDER) {
     const categoryItems = grouped.get(category);
@@ -985,12 +989,12 @@ function planStructuredPublication(options: GenerateChangelogOptions, advisory =
   }
 }
 
-/** Plan the published copies a summary's Fixed replay compares against. Text lines
- * print versions, never override headings, so a refused plan only skips the replay. */
-function summaryPublication(options: GenerateChangelogOptions, publishedHeadings: boolean) {
-  if (publishedHeadings) return planStructuredPublication(options, true);
+/** Read the copies selected for release categories without merging a document
+ * or producing omission advisories. A refused plan leaves the direct tag lookup. */
+function publishedCategoryCopies(sections: ChangelogSection[], options: GenerateChangelogOptions) {
+  if (!structuredTagPreservation(options)) return undefined;
   try {
-    return planStructuredPublication(options, true);
+    return planTaggedReleases(sections, options, RENDERING_VERSION, false).published;
   } catch {
     return undefined;
   }
@@ -1053,7 +1057,7 @@ export function buildChangelogDocument(options: GenerateChangelogOptions, projec
     // Classify the same visible-section items emitted above, not the full
     // filtered set, so the bump matches the released sections (GH #28).
     suggested_semver: options.suggestSemver
-      ? suggestSemverForSections(visibleSections, options)
+      ? suggestSemverForSections(visibleSections, options, published?.published)
       : undefined,
   };
 }
@@ -1074,23 +1078,24 @@ export function buildChangelogDocument(options: GenerateChangelogOptions, projec
  *
  * Structured callers get the release heading selected by published section
  * overrides, as in the Markdown. Pass `publishedHeadings: false` for a text
- * summary: its lines print the version, not the heading, so it keeps the
- * tracker-only path and needs no override source tag.
+ * summary. Its lines print versions and only resolve the published copies
+ * needed for categories and titles.
  * @param options - Generation options shared with the Markdown renderer.
  * @param publishedHeadings - Whether entry headings follow the selected published overrides.
  * @returns The flat summary entries in release order.
  */
 export function createChangelogSummary(options: GenerateChangelogOptions, publishedHeadings = true): ChangelogSummaryEntry[] {
-  const { visibleSections, sectionBy } = selectChangelogSections(options);
+  const { sections, visibleSections, sectionBy } = selectChangelogSections(options);
 
-  const structured = summaryPublication(options, publishedHeadings);
-  const published = publishedHeadings ? structured?.plan : undefined;
+  const published = publishedHeadings ? planStructuredPublication(options, true)?.plan : undefined;
+  const copies = publishedHeadings ? published?.published
+    : sectionBy === "category" ? publishedCategoryCopies(sections, options) : undefined;
   const entries: ChangelogSummaryEntry[] = [];
   for (const section of visibleSections) {
     const version = sectionVersionKey(section.heading);
     const heading = structuredReleaseHeading(section, published);
     if (section.items.length > 0) {
-      const presentation = sectionPresentation(section, sectionBy, options, RENDERING_VERSION, structured?.plan?.published);
+      const presentation = sectionPresentation(section, sectionBy, options, RENDERING_VERSION, copies);
       for (const item of presentation.pairedBreaking) entries.push(toSummaryEntry(heading, version, "Breaking Changes", item, options));
       for (const group of presentation.groups) {
         for (const item of group.items) {
@@ -4439,10 +4444,10 @@ function pickContributor(value: unknown): string | undefined {
 
 /** Bucket items under their keep-a-changelog category, preserving the order
  * they arrived in within each bucket. */
-function groupByCategory(items: PmItem[], context: ChangelogStatusContext, renderingVersion: RenderingVersion = RENDERING_VERSION): Map<Category, PmItem[]> {
+function groupByCategory(items: PmItem[], renderingVersion: RenderingVersion, classify: (item: PmItem) => Category): Map<Category, PmItem[]> {
   const grouped = new Map<Category, PmItem[]>();
   for (const item of items) {
-    const category = RENDERING_PROFILES[renderingVersion].contractFormatting && readContractChange(item) ? "Changed (SDK contract)" : classifyItem(item, context, renderingVersion);
+    const category = RENDERING_PROFILES[renderingVersion].contractFormatting && readContractChange(item) ? "Changed (SDK contract)" : classify(item);
     const categoryItems = grouped.get(category) ?? [];
     categoryItems.push(item);
     grouped.set(category, categoryItems);
@@ -5032,42 +5037,81 @@ function publishedEntryTag(heading: string, options: GenerateChangelogOptions): 
   return options.version ? options.dependencyUntilRef : "";
 }
 
-/** The identity of a published Fixed bullet: its wording up to the item
- * reference, and the tracker or GitHub references it links. */
-interface PublishedFixedEntry {
+/** The published wording and tracker or GitHub references carried by one bullet. */
+interface PublishedEntry {
   text: string;
   ids: ReadonlySet<string>;
 }
 
-/** Read the Fixed bullets of one published release section with their late
- * markers omitted, through the relocation reader that parses published bullets. */
-function publishedFixedEntries(markdown: string): PublishedFixedEntry[] {
+/** Read category lists from the same copy used for Fixed wording replay. */
+function publishedSectionEntries(heading: string, tag: string | undefined, options: GenerateChangelogOptions,
+  published?: ReadonlyMap<string, PublishedChangelogBlock>): Map<Category, PublishedEntry[]> | undefined {
+  const key = normalizeReleaseHeadingKey(heading);
+  const markdown = published?.get(key)?.markdown ?? (tag && options.gitCwd
+    ? readCommittedBlocks(options.gitCwd, `refs/tags/${shortTag(tag)}`, options.changelogPath,
+      RENDERING_VERSION, options.title, new Set([key]))?.blocks.find(block => block.key === key)?.markdown
+    : undefined);
+  if (markdown === undefined) return undefined;
   const { blocks, shift } = parseMarkdownBlocks(markdown);
-  const entries: PublishedFixedEntry[] = [];
-  let fixed = false;
+  const byCategory = new Map<Category, PublishedEntry[]>();
+  let category: Category | undefined;
   for (const node of blocks) {
     if (node.type === "heading" && node.depth <= 3) {
       const label = node.children[0];
-      fixed = node.depth === 3 && node.children.length === 1 && label?.type === "text"
-        && /^(?:🐛 )?(?:Fixed|Bug Fixes)$/u.test(label.value);
+      const name = node.depth === 3 && node.children.length === 1 && label?.type === "text"
+        ? label.value.replace(/^[^\p{L}\p{N}]+/u, "") : undefined;
+      category = CATEGORY_ORDER.find(candidate => candidate === name || CONVENTIONAL_HEADINGS[candidate] === name);
     }
-    if (fixed && node.type === "list") {
-      const list = markdown.slice(node.position!.start.offset! + shift, node.position!.end.offset! + shift);
-      for (const entry of readRelocationEntries(list)) {
-        entries.push({ text: publicationEntryText(entry), ids: additiveEntryItemIds(entry) });
-      }
+    if (category === undefined || node.type !== "list") continue;
+    const list = markdown.slice(node.position!.start.offset! + shift, node.position!.end.offset! + shift);
+    const entries = byCategory.get(category) ?? [];
+    for (const entry of readRelocationEntries(list)) {
+      entries.push({ text: publicationEntryText(entry), ids: additiveEntryItemIds(entry) });
     }
+    byCategory.set(category, entries);
   }
-  return entries;
+  return byCategory;
 }
 
-/** Read the release section a committed tag published, or nothing without that copy. */
-function publishedFixedSection(heading: string, tag: string, options: GenerateChangelogOptions): string | undefined {
-  const key = normalizeReleaseHeadingKey(heading);
-  if (!options.gitCwd) return undefined;
-  const document = readCommittedBlocks(options.gitCwd, `refs/tags/${shortTag(tag)}`,
-    options.changelogPath, RENDERING_VERSION, options.title, new Set([key]));
-  return document?.blocks.find(block => block.key === key)?.markdown;
+/** Recognize the end of an item reference before the renderer's optional trailers. */
+const ITEM_REFERENCE_END = /^(?:$| (?:_|\[|\u2014))/u;
+
+/** Use a published bullet's category when the item has one unambiguous placement. */
+function retainedItemCategory(item: PmItem, entries: ReadonlyMap<Category, PublishedEntry[]>): Category | undefined {
+  if (!item.id) return undefined;
+  const keys = linkedReferenceKeys(item);
+  const label = ` (${escapeMarkdown(item.id)})`;
+  let retained: Category | undefined;
+  for (const [category, bullets] of entries) {
+    const listed = bullets.some(({ ids, text }) => {
+      if (keys.some(key => ids.has(key))) return true;
+      const line = text.split("\n", 1)[0]!;
+      const at = line.lastIndexOf(label);
+      return at >= 0 && (ITEM_REFERENCE_END.test(line.slice(at + label.length))
+        || line.startsWith(" (", at + label.length));
+    });
+    if (!listed) continue;
+    if (retained) return undefined;
+    retained = category;
+  }
+  return retained;
+}
+
+/** Share the release's category rule across rendering, lint, semver and claims. */
+function releaseClassifier(heading: string, options: GenerateChangelogOptions, version: RenderingVersion,
+  tag: string | undefined, entries: ReadonlyMap<Category, PublishedEntry[]> | undefined): (item: PmItem) => Category {
+  if (version === RENDERING_VERSION && entries) {
+    return item => retainedItemCategory(item, entries) ?? classifyItem(item, options, version);
+  }
+  const fallback = categoryVersionForSection(heading, version, tag);
+  return item => classifyItem(item, options, fallback);
+}
+
+/** Resolve the current release classifier for callers that render no entry titles. */
+function currentReleaseClassifier(heading: string, options: GenerateChangelogOptions,
+  published?: ReadonlyMap<string, PublishedChangelogBlock>): (item: PmItem) => Category {
+  const tag = publishedEntryTag(heading, options);
+  return releaseClassifier(heading, options, RENDERING_VERSION, tag, publishedSectionEntries(heading, tag, options, published));
 }
 
 /** The reference keys a published link can carry for an item: its tracker id in a
@@ -5084,27 +5128,20 @@ function linkedReferenceKeys(item: PmItem): string[] {
  * links, body previews and the late marker never decide the identity. A plain
  * `(id)` reference must end the entry's prose or precede a presentation trailer,
  * so a title quoting another item's id cannot stand in for that item. */
-function carriesFixedEntry(entry: PublishedFixedEntry, item: PmItem & ChangelogEntryReferences, options: GenerateChangelogOptions): boolean {
+function carriesFixedEntry(entry: PublishedEntry, item: PmItem & ChangelogEntryReferences, options: GenerateChangelogOptions): boolean {
   const prefix = `- ${formatItemTitle(item, options)} (`;
   if (!entry.text.startsWith(prefix)) return false;
   const rest = entry.text.slice(prefix.length);
   if (rest.startsWith("[")) return linkedReferenceKeys(item).some(key => entry.ids.has(key));
   const label = `${escapeMarkdown(item.id!)})`;
-  return rest.startsWith(label) && /^(?:$| (?:_|\[|\u2014))/u.test(rest.slice(label.length));
+  return rest.startsWith(label) && ITEM_REFERENCE_END.test(rest.slice(label.length));
 }
 
-/** Replay new wording only when the published section proves that exact entry
- * shipped. Structured output compares the copy the publication plan gives the
- * Markdown. Without one, the release's own tag decides as in the fresh render,
- * and a section that is still pending keeps its new wording. */
-function replayPublishedFixedTitles(heading: string, original: PmItem[], current: PmItem[], tag: string | undefined,
-  options: GenerateChangelogOptions, published?: ReadonlyMap<string, PublishedChangelogBlock>): PmItem[] {
-  if (!current.some((item, index) => item.id && item !== original[index])) return original;
-  const planned = published?.get(normalizeReleaseHeadingKey(heading))?.markdown;
-  const section = planned !== undefined ? planned : tag !== undefined && tag ? publishedFixedSection(heading, tag, options) : undefined;
-  if (section === undefined) return tag === undefined ? current : original;
-  const entries = publishedFixedEntries(section);
-  return current.map((item, index) => item.id && entries.some(entry => carriesFixedEntry(entry, item, options)) ? item : original[index]!);
+/** Replay new wording only when the selected published copy proves it shipped. */
+function replayPublishedFixedTitles(original: PmItem[], current: PmItem[], entries: PublishedEntry[],
+  options: GenerateChangelogOptions): PmItem[] {
+  return current.map((item, index) => item.id && item !== original[index]
+    && entries.some(entry => carriesFixedEntry(entry, item, options)) ? item : original[index]!);
 }
 
 /** Extract only the importer’s explicit closing PR title. Linked PRs and commits
@@ -5160,14 +5197,15 @@ export function resolveChangelogResolution(item: PmItem): string | undefined {
  * and broken states; it is not a grammar validator. Grouping by another field
  * has no Fixed heading and therefore emits no warning. */
 export function lintChangelogEntries(options: GenerateChangelogOptions): string[] {
-  const { visibleSections, sectionBy } = selectChangelogSections(options);
+  const { sections, visibleSections, sectionBy } = selectChangelogSections(options);
   if (sectionBy !== "category") return [];
+  const published = publishedCategoryCopies(sections, options);
   const warnings: string[] = [];
   const seen = new Set<PmItem>();
   for (const section of visibleSections) {
-    const version = categoryVersionForSection(section.heading);
+    const classify = currentReleaseClassifier(section.heading, options, published);
     for (const item of section.items) {
-      if (!isDoneStatus(item, options) || classifyItem(item, options, version) !== "Fixed") continue;
+      if (!isDoneStatus(item, options) || classify(item) !== "Fixed") continue;
       if (typeof item.close_reason === "string" && item.close_reason.trim()) continue;
       const title = toSingleLine(item.title);
       if (/^(?:fix(?:ed)?|correct(?:ed)?|repair(?:ed)?|resolve(?:d)?|prevent(?:ed)?|make|ensure)\b/i.test(title)) continue;
@@ -5352,7 +5390,8 @@ export function suggestSemver(options: GenerateChangelogOptions): SemverSuggesti
   // bump is never reported from releases hidden by visibility flags (GH #28).
   // With no narrowing flags this is exactly filterItems(options), so the
   // default suggestion is unchanged.
-  return suggestSemverForSections(selectChangelogSections(options).visibleSections, options);
+  const { sections, visibleSections } = selectChangelogSections(options);
+  return suggestSemverForSections(visibleSections, options, publishedCategoryCopies(sections, options));
 }
 
 /**
@@ -5517,26 +5556,27 @@ export function explainChangelogSelection(options: GenerateChangelogOptions): Ch
 /** Classify an explicit item set into a semver bump, excluding non-change and
  * neutral closures even when the caller has not applied option-driven filtering. */
 export function suggestSemverForItems(items: PmItem[], context: ChangelogStatusContext = {}): SemverSuggestion {
-  return suggestSemverForSections([{ heading: "Unreleased", items }], context);
+  return suggestSemverForSections([{ heading: "Unreleased", items }], { ...context, items });
 }
 
 /** Count each visible delivery using the classifier for its release section. */
-function suggestSemverForSections(sections: ChangelogSection[], context: ChangelogStatusContext): SemverSuggestion {
+function suggestSemverForSections(sections: ChangelogSection[], options: GenerateChangelogOptions,
+  published?: ReadonlyMap<string, PublishedChangelogBlock>): SemverSuggestion {
   let breaking = 0;
   let feature = 0;
   let fix = 0;
   let other = 0;
   for (const section of sections) {
-    const version = categoryVersionForSection(section.heading);
+    const classify = currentReleaseClassifier(section.heading, options, published);
     for (const item of section.items) {
-      if (isNonChangeClosure(item, context)) continue;
-      if (isBreakingItem(item, context)) {
+      if (isNonChangeClosure(item, options)) continue;
+      if (isBreakingItem(item, options)) {
         breaking++;
         continue;
       }
       const mirror = (item as DeliveryEntry)[linkedMirror];
       const sources = mirror ? [item, mirror] : [item];
-      const categories = sources.filter(source => !needsNeutralClosure(source, context)).map(source => classifyItem(source, context, version));
+      const categories = sources.filter(source => !needsNeutralClosure(source, options)).map(classify);
       if (categories.includes("Added")) feature++;
       else if (categories.includes("Fixed")) fix++;
       else if (categories.length) other++;
