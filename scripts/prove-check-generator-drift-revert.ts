@@ -120,7 +120,7 @@ function applyDriftSeam(source: string, mutation: typeof generatorDriftDerivedMu
 
 /** Every legacy formatting mutant removes only the profile condition used in its function. */
 const legacyContractMutations = [
-  { name: "formatItem", from: "RENDERING_PROFILES[renderingVersion].contractFormatting ? readContractChange(item) : undefined", to: "readContractChange(item)" },
+  { name: "formatItemTitle", from: "RENDERING_PROFILES[renderingVersion].contractFormatting ? readContractChange(item) : undefined", to: "readContractChange(item)" },
   { name: "resolveEntryTitle", from: "RENDERING_PROFILES[renderingVersion].contractFormatting && ", to: "" },
   { name: "groupByCategory", from: "RENDERING_PROFILES[renderingVersion].contractFormatting && ", to: "" },
   { name: "groupByField", from: "RENDERING_PROFILES[renderingVersion].contractFormatting && ", to: "" },

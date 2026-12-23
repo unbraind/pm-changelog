@@ -113,3 +113,66 @@ test("a tagged section with no readable published copy retains historical recons
   assert.match(createChangelogExport(tagged).markdown, /### Security\n\n- The security guide fails to open \(reader\)/u);
   for (const result of entries(tagged)) assert.deepEqual(result.sort(), retained);
 });
+
+test("published categories use the bullet reference slot, even when another title quotes the ID", t => {
+  const { cwd, options, publish } = releaseFixture(t);
+  const title = "Parser fails to open";
+  publish(`# Changelog\n\n## 2.3.4\n\n### Added\n\n- Read about the old parser (parser) (docs)\n\n### Security\n\n- ${title} (parser)\n`, "2.3.4");
+  const selected = [{ ...items[0]!, id: "parser", title }];
+  const tagged = { ...options, items: selected, releaseWindows: resolveReleaseTagWindows({ cwd }) };
+  for (const result of entries(tagged)) assert.deepEqual(result, [`Security: ${title} (parser)`]);
+});
+
+test("Fixed wording replay ignores an ID before an em dash in another title", t => {
+  const { cwd, options, publish } = releaseFixture(t);
+  const restore = items[0]!.github_close_reason as string;
+  publish(`# Changelog\n\n## 2.3.4\n\n### Fixed\n\n- ${report} (alpha)\n- Restore (alpha) — and keep the cursor (beta)\n`
+    + "- Restore ([beta](https://example.test/items/beta.toon)) — see [alpha](https://example.test/items/alpha.toon)\n", "2.3.4");
+  const selected = [{ ...items[0]!, id: "alpha", github_close_reason: restore.replace(repair, "Restore") }];
+  const tagged = { ...options, items: selected, releaseWindows: resolveReleaseTagWindows({ cwd }) };
+  for (const result of entries(tagged)) assert.deepEqual(result, [`Fixed: ${report} (alpha)`]);
+});
+
+test("reference links defined in the release supply published categories and Fixed wording", t => {
+  const { cwd, options, publish } = releaseFixture(t);
+  const restore = items[0]!.github_close_reason as string;
+  publish("# Changelog\n\n## 2.3.4\n\n### Fixed\n\n- Restore ([reader][r])\n\n### Deprecated\n\n"
+    + `- ${feature} ([preview][p])\n\n[r]: https://example.test/items/reader.toon\n[p]: https://example.test/items/preview.toon\n`, "2.3.4");
+  const selected = [{ ...items[0]!, github_close_reason: restore.replace(repair, "Restore") }, items[1]!];
+  const tagged = { ...options, items: selected, releaseWindows: resolveReleaseTagWindows({ cwd }) };
+  for (const result of entries(tagged)) assert.deepEqual(result.sort(), [`Deprecated: ${feature} (preview)`, "Fixed: Restore (reader)"]);
+});
+
+test("a section rejected for external definitions supplies no published categories", t => {
+  const { cwd, options, publish } = releaseFixture(t);
+  publish("# Changelog\n\n[external]: https://example.test/source\n\n## 2.3.4\n\n### Added\n\n"
+    + `- ${feature} (preview) [Source][external]\n`, "2.3.4");
+  const tagged = { ...options, items: [items[1]!], releaseWindows: resolveReleaseTagWindows({ cwd }) };
+  assert.match(createChangelogExport(tagged).markdown, /### Deprecated/u);
+  for (const result of entries(tagged)) assert.deepEqual(result, [`Deprecated: ${feature} (preview)`]);
+});
+
+test("a published Fixed heading cannot promote a closure without repair evidence", t => {
+  const { cwd, options, publish } = releaseFixture(t);
+  publish(`# Changelog\n\n## 2.3.4\n\n### Fixed\n\n- ${report} (reader)\n`, "2.3.4");
+  const selected = [{ ...items[0]!, files: undefined }];
+  const tagged = { ...options, items: selected, releaseWindows: resolveReleaseTagWindows({ cwd }) };
+  for (const result of entries(tagged)) assert.deepEqual(result, [`Closed: Closed: ${report} (reader)`]);
+});
+
+test("tagging an Issue delivery preserves the linked feature mirror’s minor bump", t => {
+  const { cwd, options, publish } = releaseFixture(t);
+  const selected = [
+    { ...items[0]!, id: "delivery", author: "maintainer", github_url: undefined, tags: ["gh:example/project#17"] },
+    { ...items[0]!, id: "mirror", tags: ["feature"], dependencies: [{ kind: "related", id: "delivery" }] },
+  ];
+  const pending = { ...options, items: selected, suggestSemver: true, releaseWindows: resolveReleaseTagWindows({ cwd, pendingVersion: "2.3.4" }) };
+  const draft = createChangelog(pending).markdown;
+  assert.match(draft, /### Fixed\n\n- .* \(delivery\) \(mirror\)/u);
+  const suggestion = suggestSemver(pending);
+  assert.equal(suggestion.bump, "minor");
+  publish(draft, "2.3.4");
+  const tagged = { ...pending, releaseWindows: resolveReleaseTagWindows({ cwd }) };
+  assert.deepEqual(suggestSemver(tagged), suggestion);
+  assert.deepEqual(buildChangelogDocument(tagged).suggested_semver, suggestion);
+});

@@ -7,7 +7,7 @@ status: closed
 priority: 2
 tags[1]: "gh:unbraind/pm-changelog#616"
 created_at: "2026-12-23T07:38:19.032Z"
-updated_at: "2026-12-23T08:42:36.552Z"
+updated_at: "2026-12-23T11:49:22.508Z"
 deadline: "2026-12-23T00:00:00.000Z"
 closed_at: "2026-12-23T08:42:36.503Z"
 completed_at: "2026-12-23T08:42:36.503Z"
@@ -18,13 +18,16 @@ repro_steps: "Close an Issue with security in its title and a closing PR title. 
 resolution: Choose the classifier from the published copy instead of from the heading being a version.
 expected_result: Entries keep their category and title when a release is prepared and tagged.
 actual_result: The prepared 2026.12.23 candidate lists the item under Fixed instead of Security; published sections stay byte-identical.
-comments[6]{created_at,author,text}:
+comments[9]{created_at,author,text}:
   "2026-12-23T07:48:20.751Z",codex-sol,"Taking over the authorized round 2 work. Add red release lifecycle, publication replay and unreadable-copy regressions, then share the publication evidence with summaries, semver, lint and claim audits."
   "2026-12-23T07:54:43.606Z",codex-sol,"The accepted baseline failed both release-cut fixtures and the selected published-copy regression. The fix shares one published entry lookup for category and Fixed wording, retains historical reconstruction when no copy can be read, and avoids the Markdown merge when resolving copies for a text summary. The full remote-tag check reports the missing v2026.12.23 tag, so the branch check also runs against local tags."
   "2026-12-23T08:03:51.755Z",codex-sol,"The quick run passed 26 tests through pm test with a 900-second run timeout. The first run ended at the 120-second default without an assertion failure. Build, source typecheck, test and script typecheck, lint, duplication and docstring gates passed. Read-only regeneration so far gives identical published bytes for pm-swarm (9 sections), pm-context (68) and pm-github (87), with no pending category changes in those checkouts."
   "2026-12-23T08:10:52.509Z",codex-sol,"The wider generator coverage run measured generator.ts at 79.78% lines, 85.81% branches and 76.68% functions. Only the two backfill subprocess cases hit the default watchdog. The same timeouts reproduced on d17e91f1, and both tests passed with PM_TEST_TIME_SCALE=4. Follow-up pmc-ak3i tracks the shared-runner watchdog. The worktree changelog:check passed with local tag verification."
   "2026-12-23T08:12:45.692Z",codex-sol,"Compared dist from origin/main at f0077764 with the rebuilt dist against read-only snapshots. Published Markdown is byte-identical for pm-swarm (9 sections), pm-context (68), pm-github (87), and pm-changelog (152). All 28 pm-changelog Unreleased records have the same categories. In the 28-record 2026.12.23 candidate, only pmc-github-7ddbccc1c082-340 moves, from Security to Fixed, retaining the Unreleased closing PR title. The candidate comparison used identical release membership and late-close inputs in both dist builds."
   "2026-12-23T08:16:57.210Z",codex-sol,"The isolated real-data v2026.12.23 candidate passed npm run changelog:check before tagging. After committing and tagging it in the isolated repository, npm run --silent changelog:check -- --check-preview --check-pending regenerated exactly the candidate bytes. Source and built dist are included in this branch commit. The PM item stays in progress for verification."
+  "2026-12-23T09:14:49.796Z",codex-sol,"Round 3 started from the merged review head. All six new regressions failed on that head, covering reference slots, same-section definitions, rejected copies, closure evidence, and mirror semver. The seventh thread updates the pending-release precedence expectation. Validation uses the installed dependencies."
+  "2026-12-23T09:35:30.371Z",codex-sol,"The review fixtures passed against the unified bullet reader, and the build, both typechecks, lint, duplication, docstring and default changelog check passed. Compared output from origin/main dist and rebuilt dist on the four read-only checkouts. All 317 published sections and both Unreleased item categories agree. The sequential test-file run is in progress."
+  "2026-12-23T11:49:22.488Z",codex-sol,"PR #617 review follow-up is verified. All 80 selected test files ran sequentially with PM_TEST_DEPTH=quick and PM_TEST_TIME_SCALE=4. Final results are 1,914 passed, zero failed or skipped. The proof-target failures reproduced on the starting commit. Updated the two proof scripts and verified the retry plus four behavioral mutation controls. All required checks passed. The four complete real-data outputs matched main dist byte for byte, including 317 published sections. The tracker item remains closed."
 files[3]{path,scope}:
   src/generator.ts,project
   test/fixed-entry-titles.test.ts,project

@@ -187,19 +187,89 @@ export function additiveEntryFingerprint(entry: RelocationEntry): string {
   return JSON.stringify([markdown, parsed, ...entry.definitions.map(normalizeLineEndings)]);
 }
 
+/** Recognize the tracker and GitHub destinations emitted in an item reference. */
+function itemLink(label: string, url: string): { id: string; tracker: boolean } | undefined {
+  const filename = url.split(/[?#]/u, 1)[0]!.split("/").at(-1);
+  if (filename === label + ".toon" || filename === encodeItemPathSegment(label) + ".toon") return { id: label, tracker: true };
+  const issue = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/(?:pull|issues)\/([1-9]\d*)\/?$/iu.exec(url);
+  if (issue && label === `#${issue[2]}`) return { id: `${issue[1]!.toLowerCase()}#${issue[2]}`, tracker: false };
+}
+
 /** Identify tracker-item links, falling back to linked GitHub issues or pull requests. */
 export function additiveEntryItemIds(entry: RelocationEntry): ReadonlySet<string> {
   const tracker = new Set<string>();
   const github = new Set<string>();
   for (const node of descendants([entry.item])) {
     if (node.type !== "link" || node.children.length !== 1 || node.children[0]?.type !== "text") continue;
-    const label = node.children[0].value;
-    const filename = node.url.split(/[?#]/u, 1)[0]!.split("/").at(-1);
-    if (filename === label + ".toon" || filename === encodeItemPathSegment(label) + ".toon") tracker.add(label);
-    const issue = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/(?:pull|issues)\/([1-9]\d*)\/?$/iu.exec(node.url);
-    if (issue && label === `#${issue[2]}`) github.add(`${issue[1]!.toLowerCase()}#${issue[2]}`);
+    const link = itemLink(node.children[0].value, node.url);
+    if (link) (link.tracker ? tracker : github).add(link.id);
   }
   return tracker.size ? tracker : github;
+}
+
+/** One published item's wording, its reference slot, and its category. */
+export interface PublishedEntry<Category> {
+  title: string;
+  ids: ReadonlySet<string>;
+  category: Category;
+}
+
+/** Resolve same-block link definitions once and read item slots from parsed bullets. */
+export function publishedBulletReader(markdown: string, blocks: readonly RootContent[], shift: number) {
+  const definitions = new Map<string, string>();
+  for (const node of descendants(blocks)) {
+    if (node.type === "definition" && !definitions.has(node.identifier)) definitions.set(node.identifier, node.url);
+  }
+
+  return function publishedBullet<Category>(item: ListItem, category: Category): PublishedEntry<Category> | undefined {
+    const paragraph = item.children[0];
+    if (paragraph?.type !== "paragraph") return undefined;
+    const start = paragraph.position!.start.offset! + shift;
+    const end = lateReleaseMarker(markdown, item, shift)?.start ?? paragraph.position!.end.offset! + shift;
+    const line = markdown.slice(start, end).split(/\r\n?|\n/u, 1)[0]!;
+    const links = new Map<number, { width: number; id: string }>();
+    // Keep source offsets while hiding inline syntax. A link can fill a slot
+    // only when it occupies the entire group between the outer parentheses.
+    const syntax = paragraph.children.map(node => {
+      const offset = node.position!.start.offset! + shift - start;
+      const raw = line.slice(offset, node.position!.end.offset! + shift - start);
+      if (node.type === "text") return raw;
+      if (node.type === "link" || node.type === "linkReference") {
+        const label = node.children.length === 1 && node.children[0]?.type === "text" ? node.children[0].value : undefined;
+        const url = node.type === "link" ? node.url : definitions.get(node.identifier);
+        const link = label !== undefined && url ? itemLink(label, url) : undefined;
+        if (link) links.set(offset, { width: raw.length, id: link.id });
+        else if (label === "link") return "\u0002".repeat(raw.length);
+      }
+      const metadata = node.type === "emphasis" && /^_(?:type:|status:|P\d|release:|milestone:)/u.test(raw);
+      return (metadata ? "\u0001" : "\0").repeat(raw.length);
+    }).join("");
+
+    let plain: PublishedEntry<Category> | undefined;
+    let withTrailers: PublishedEntry<Category> | undefined;
+    let ambiguous = false;
+    for (const match of syntax.matchAll(/ \(((?:\\.|[^\\()])+?)\)/gu)) {
+      const [, slot] = match;
+      const link = links.get(match.index + 2);
+      const id = link?.width === slot!.length ? link.id
+        : /[\u0000-\u0002]/u.test(slot!) ? undefined : slot!.replace(COMMONMARK_ESCAPE, "$1");
+      if (!id) continue;
+      const suffix = syntax.slice(match.index + match[0].length);
+      const trailers = /^(?: \u0001+)?(?: \u0002+)?/u.exec(suffix)![0];
+      if (!/^(?: — |\s*$)/u.test(suffix.slice(trailers.length))) continue;
+      const entry = { title: line.slice(0, match.index), ids: new Set([id]), category };
+      if (trailers) {
+        if (withTrailers) return undefined;
+        withTrailers = entry;
+      } else {
+        if (plain) ambiguous = true;
+        plain = entry;
+      }
+    }
+    // A bare dash after a group can belong to the title. Multiple plausible
+    // slots require an explicit metadata or link trailer to resolve them.
+    return withTrailers ?? (ambiguous ? undefined : plain);
+  };
 }
 
 /** Return occurrences in source order after accounting for exact matches, including duplicates. */

@@ -1,4 +1,4 @@
-import type { ListItem, Text } from "mdast";
+import type { ListItem, RootContent, Text } from "mdast";
 /** One top-level item and the definitions its Markdown resolves against. */
 export interface RelocationEntry {
     markdown: string;
@@ -43,6 +43,14 @@ export declare function relocationFingerprint(entry: RelocationEntry): string;
 export declare function additiveEntryFingerprint(entry: RelocationEntry): string;
 /** Identify tracker-item links, falling back to linked GitHub issues or pull requests. */
 export declare function additiveEntryItemIds(entry: RelocationEntry): ReadonlySet<string>;
+/** One published item's wording, its reference slot, and its category. */
+export interface PublishedEntry<Category> {
+    title: string;
+    ids: ReadonlySet<string>;
+    category: Category;
+}
+/** Resolve same-block link definitions once and read item slots from parsed bullets. */
+export declare function publishedBulletReader(markdown: string, blocks: readonly RootContent[], shift: number): <Category>(item: ListItem, category: Category) => PublishedEntry<Category> | undefined;
 /** Return occurrences in source order after accounting for exact matches, including duplicates. */
 export declare function missingPublishedEntries<T extends RelocationEntry>(source: T[], current: T[], fingerprint?: (entry: T) => string): T[];
 /** Find entries removed by the restoration, counting repeated published bullets. */

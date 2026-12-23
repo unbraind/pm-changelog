@@ -6,7 +6,7 @@ import { comparePendingDrift, externallyDefinedReleaseBlocks, conflictingRestore
 import { isLineTerminator, isMarkdownWhitespace, normalizeLineEndings, sameChangelogText, trimMarkdownBlankLinesAtEnd } from "./line-endings.js";
 import { formatPendingReleaseHeadingDate, listReleaseTags, resolveReleaseTagWindows, tryCalendarDateFromVersion } from "./release-context.js";
 import { normalizeUnicodeText } from "./output-unicode.js";
-import { additiveEntryFingerprint, additiveEntryItemIds, displacedEntries, PublishedSectionRelocationError, readRelocationEntries, publicationEntryFingerprint, publicationEntryText, relocationFingerprint, formatLateReleaseMarker, lateReleaseMarker, withoutLateReleaseMarkers, missingPublishedEntries } from "./published-relocations.js";
+import { additiveEntryFingerprint, additiveEntryItemIds, displacedEntries, PublishedSectionRelocationError, readRelocationEntries, publicationEntryFingerprint, publicationEntryText, relocationFingerprint, formatLateReleaseMarker, lateReleaseMarker, withoutLateReleaseMarkers, missingPublishedEntries, publishedBulletReader } from "./published-relocations.js";
 import { readContractChange } from "./contract-changes.js";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
@@ -495,7 +495,7 @@ export function createChangelog(options, onClaim, renderingVersion = RENDERING_V
     assertOmissionCheckApplicable(options, !onClaim && renderingVersion === RENDERING_VERSION);
     const selection = selectChangelogSections(options, renderingVersion);
     const copies = renderingVersion === RENDERING_VERSION ? publishedCategoryCopies(selection.sections, options) : undefined;
-    const generated = renderTrackerChangelog(options, onClaim, renderingVersion, selection, copies);
+    const generated = renderTrackerChangelog(options, onClaim, renderingVersion, selection, copies ?? null);
     // Audited claims describe tracker lines. Opaque tag prose has no such provenance.
     if (onClaim)
         return generated;
@@ -506,8 +506,9 @@ export function createChangelog(options, onClaim, renderingVersion = RENDERING_V
     assertNoChangelogOmissions(options, published.warnings, published.publishedSectionOmittedItems);
     return options.failOnOmitted || options.releaseWindows || published.publishedSectionOverrides ? published : generated;
 }
-/** Render fresh entries before the publication planner substitutes any released blocks. */
-function renderTrackerChangelog(options, onClaim, renderingVersion = RENDERING_VERSION, selection = selectChangelogSections(options, renderingVersion), published) {
+/** Render fresh entries before the publication planner substitutes released blocks.
+ * A caller rendering without a plan may request direct tag evidence. */
+function renderTrackerChangelog(options, onClaim, renderingVersion = RENDERING_VERSION, selection = selectChangelogSections(options, renderingVersion), published = new Map()) {
     const title = options.title ?? DEFAULT_TITLE;
     const { items, sections, visibleSections, sectionBy } = selection;
     const lines = [`# ${title}`, ""];
@@ -561,7 +562,7 @@ function renderTrackerChangelog(options, onClaim, renderingVersion = RENDERING_V
             // OPT-IN (`--breaking-changes`): a dedicated heading listing breaking items
             // up front. Undeclared items also appear in their ordinary group below;
             // contract declarations retain a single migration-bearing entry.
-            const presentation = sectionPresentation(section, sectionBy, options, renderingVersion, published);
+            const presentation = sectionPresentation(section, sectionBy, options, renderingVersion, published ?? undefined);
             if (presentation.breaking?.length) {
                 lines.push(`### ${maybeEmoji("Breaking Changes", options)}`, "");
                 for (const item of presentation.breaking) {
@@ -797,7 +798,10 @@ function sectionPresentation(section, sectionBy, options, renderingVersion = REN
     if (fixed) {
         const current = fixed.items.map(item => projectFixedEntryTitle(item, options));
         fixed.items = tag === undefined && !entries ? current
-            : replayPublishedFixedTitles(fixed.items, current, entries?.get("Fixed") ?? [], options);
+            : current.map((item, index) => {
+                const proof = publishedEntryForItem(item, entries);
+                return proof?.category === "Fixed" && proof.title === formatItemTitle(item, options) ? item : fixed.items[index];
+            });
     }
     return { breaking, pairedBreaking, groups, classify };
 }
@@ -4712,16 +4716,17 @@ function publishedEntryTag(heading, options) {
         return undefined;
     return options.version ? options.dependencyUntilRef : "";
 }
-/** Read category lists from the same copy used for Fixed wording replay. */
+/** Read each item slot from the selected copy. Only a caller without a plan
+ * can consult its own tag directly. */
 function publishedSectionEntries(heading, tag, options, published) {
     const key = normalizeReleaseHeadingKey(heading);
-    const markdown = published?.get(key)?.markdown ?? (tag && options.gitCwd
-        ? readCommittedBlocks(options.gitCwd, `refs/tags/${shortTag(tag)}`, options.changelogPath, RENDERING_VERSION, options.title, new Set([key]))?.blocks.find(block => block.key === key)?.markdown
-        : undefined);
+    const markdown = published ? published.get(key)?.markdown : tag && options.gitCwd
+        ? readCommittedBlocks(options.gitCwd, `refs/tags/${shortTag(tag)}`, options.changelogPath, RENDERING_VERSION, options.title, new Set([key]))?.blocks.find(block => block.key === key)?.markdown : undefined;
     if (markdown === undefined)
         return undefined;
     const { blocks, shift } = parseMarkdownBlocks(markdown);
-    const byCategory = new Map();
+    const readBullet = publishedBulletReader(markdown, blocks, shift);
+    const entries = [];
     let category;
     for (const node of blocks) {
         if (node.type === "heading" && node.depth <= 3) {
@@ -4732,45 +4737,34 @@ function publishedSectionEntries(heading, tag, options, published) {
         }
         if (category === undefined || node.type !== "list")
             continue;
-        const list = markdown.slice(node.position.start.offset + shift, node.position.end.offset + shift);
-        const entries = byCategory.get(category) ?? [];
-        for (const entry of readRelocationEntries(list)) {
-            entries.push({ text: publicationEntryText(entry), ids: additiveEntryItemIds(entry) });
+        for (const item of node.children) {
+            const entry = readBullet(item, category);
+            if (entry)
+                entries.push(entry);
         }
-        byCategory.set(category, entries);
     }
-    return byCategory;
+    return entries;
 }
-/** Recognize the end of an item reference before the renderer's optional trailers. */
-const ITEM_REFERENCE_END = /^(?:$| (?:_|\[|\u2014))/u;
-/** Use a published bullet's category when the item has one unambiguous placement. */
-function retainedItemCategory(item, entries) {
-    if (!item.id)
+/** A rendered pair can end in its mirror's reference. Prefer evidence that
+ * names the delivery itself when the publication lists the sources separately. */
+function publishedEntryForItem(item, entries) {
+    if (!item.id || !entries?.length)
         return undefined;
-    const keys = linkedReferenceKeys(item);
-    const label = ` (${escapeMarkdown(item.id)})`;
-    let retained;
-    for (const [category, bullets] of entries) {
-        const listed = bullets.some(({ ids, text }) => {
-            if (keys.some(key => ids.has(key)))
-                return true;
-            const line = text.split("\n", 1)[0];
-            const at = line.lastIndexOf(label);
-            return at >= 0 && (ITEM_REFERENCE_END.test(line.slice(at + label.length))
-                || line.startsWith(" (", at + label.length));
-        });
-        if (!listed)
+    for (const source of [item, item[linkedMirror]]) {
+        if (!source?.id)
             continue;
-        if (retained)
-            return undefined;
-        retained = category;
+        const provenance = parseGithubProvenance(source.tags);
+        const issue = provenance && `${provenance.owner.toLowerCase()}/${provenance.repo.toLowerCase()}#${provenance.number}`;
+        const matches = entries.filter(entry => entry.ids.has(source.id) || Boolean(issue && entry.ids.has(issue)));
+        if (matches.length)
+            return matches.length === 1 ? matches[0] : undefined;
     }
-    return retained;
 }
 /** Share the release's category rule across rendering, lint, semver and claims. */
 function releaseClassifier(heading, options, version, tag, entries) {
     if (version === RENDERING_VERSION && entries) {
-        return item => retainedItemCategory(item, entries) ?? classifyItem(item, options, version);
+        return item => needsNeutralClosure(item, options) ? "Closed"
+            : publishedEntryForItem(item, entries)?.category ?? classifyItem(item, options, version);
     }
     const fallback = categoryVersionForSection(heading, version, tag);
     return item => classifyItem(item, options, fallback);
@@ -4779,35 +4773,6 @@ function releaseClassifier(heading, options, version, tag, entries) {
 function currentReleaseClassifier(heading, options, published) {
     const tag = publishedEntryTag(heading, options);
     return releaseClassifier(heading, options, RENDERING_VERSION, tag, publishedSectionEntries(heading, tag, options, published));
-}
-/** The reference keys a published link can carry for an item: its tracker id in a
- * `.toon` link, or its GitHub provenance in an issue link. */
-function linkedReferenceKeys(item) {
-    const keys = [item.id];
-    const source = parseGithubProvenance(item.tags);
-    if (source)
-        keys.push(`${`${source.owner}/${source.repo}`.toLowerCase()}#${source.number}`);
-    return keys;
-}
-/** Whether a published bullet carries the item's wording. The title text and
- * the item reference are matched separately, so linked or plain ids, metadata,
- * links, body previews and the late marker never decide the identity. A plain
- * `(id)` reference must end the entry's prose or precede a presentation trailer,
- * so a title quoting another item's id cannot stand in for that item. */
-function carriesFixedEntry(entry, item, options) {
-    const prefix = `- ${formatItemTitle(item, options)} (`;
-    if (!entry.text.startsWith(prefix))
-        return false;
-    const rest = entry.text.slice(prefix.length);
-    if (rest.startsWith("["))
-        return linkedReferenceKeys(item).some(key => entry.ids.has(key));
-    const label = `${escapeMarkdown(item.id)})`;
-    return rest.startsWith(label) && ITEM_REFERENCE_END.test(rest.slice(label.length));
-}
-/** Replay new wording only when the selected published copy proves it shipped. */
-function replayPublishedFixedTitles(original, current, entries, options) {
-    return current.map((item, index) => item.id && item !== original[index]
-        && entries.some(entry => carriesFixedEntry(entry, item, options)) ? item : original[index]);
 }
 /** Extract only the importer’s explicit closing PR title. Linked PRs and commits
  * may describe related work, so their text cannot stand in for the fix. */
@@ -5235,8 +5200,10 @@ function suggestSemverForSections(sections, options, published) {
                 continue;
             }
             const mirror = item[linkedMirror];
-            const sources = mirror ? [item, mirror] : [item];
-            const categories = sources.filter(source => !needsNeutralClosure(source, options)).map(classify);
+            const categories = [
+                needsNeutralClosure(item, options) ? undefined : classify(item),
+                mirror && !needsNeutralClosure(mirror, options) ? classifyItem(mirror, options) : undefined,
+            ].filter(category => category !== undefined);
             if (categories.includes("Added"))
                 feature++;
             else if (categories.includes("Fixed"))
