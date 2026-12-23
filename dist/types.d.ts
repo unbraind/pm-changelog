@@ -443,6 +443,8 @@ export type CreateChangelogOptions = GenerateChangelogOptions & ChangelogCheckOp
 export interface WriteChangelogOptions extends CreateChangelogOptions {
     output?: string;
     mode?: ChangelogOutputMode;
+    /** Return the proposed Markdown even when the file is missing a recoverable pending entry. */
+    checkPreview?: boolean;
     /** Validate the final Markdown before writing it or returning the plan. */
     validateMarkdown?: (markdown: string) => void;
 }

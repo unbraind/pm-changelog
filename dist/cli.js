@@ -278,12 +278,15 @@ async function main(args = process.argv.slice(2)) {
         const history = resolveTrackerReleaseHistory(await readReleaseMilestones(new DirectoryReleaseMilestoneStore(milestoneRoot)), items, generationOptions.statusRegistry);
         Object.assign(generationOptions, history);
     }
+    const destinationClosures = new Set();
     if (!options.input && !options.stdin) {
-        const publicationDestination = !projectedOutput && options.mode === "prepend" && (!options.stdout || filePreview) ? outputPath : undefined;
-        generationOptions.lateRecordedClosures = await resolveLateRecordedClosures(generationOptions, trackerRoot, publicationDestination);
+        // The destination is publication evidence whenever the output keeps its
+        // sections: a file write, a file preview, or a prepend preview that merges it.
+        const publicationDestination = !projectedOutput && (!options.stdout || filePreview || options.mode === "prepend") ? outputPath : undefined;
+        generationOptions.lateRecordedClosures = await resolveLateRecordedClosures({ ...generationOptions, mode: !options.stdout || filePreview ? options.mode : undefined }, trackerRoot, publicationDestination, destinationClosures);
     }
     if (options.allReleaseTags && !options.input && !options.stdin) {
-        Object.assign(generationOptions, await resolveGitReleaseHistory(generationOptions, trackerRoot));
+        Object.assign(generationOptions, await resolveGitReleaseHistory(generationOptions, trackerRoot, destinationClosures));
     }
     else if (options.allReleaseTags && callerItemMembershipRoot(trackerRoot, options.pmRoot)) {
         // Caller-supplied items borrow the named tracker's tag-tree placement only.
@@ -436,11 +439,11 @@ async function main(args = process.argv.slice(2)) {
         return;
     }
     const preview = filePreview
-        ? writeChangelog({ ...generationOptions, output: outputPath, mode: options.mode, ...checkOptions, check: true })
+        ? writeChangelog({ ...generationOptions, output: outputPath, mode: options.mode, ...checkOptions, check: true, checkPreview: true })
         : undefined;
     const generated = preview ?? createChangelog(generationOptions);
     const planned = preview ?? (options.mode === "prepend" && generated.publishedSectionOverrides
-        ? writeChangelog({ ...generationOptions, output: outputPath, mode: options.mode, check: true })
+        ? writeChangelog({ ...generationOptions, output: outputPath, mode: options.mode, check: true, checkPreview: true })
         : undefined);
     const final = planned ?? generated;
     appendPublishedSectionHints(selectionReport, final.publishedSectionOmittedItems);

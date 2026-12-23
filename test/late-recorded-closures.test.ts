@@ -769,6 +769,51 @@ test("published references come from released list entries, not drafts or code",
   assert.equal(publishedChangelogItems({ items }).items.size, 0);
 });
 
+test("destination labels survive non-paragraph titles without a prepared version", t => {
+  const cwd = gitFixtureDirectory(t, "pm-destination-labels-");
+  const destination = join(cwd, "CHANGELOG.md");
+  const items = [{ id: "rule", title: "---" }, { id: "empty", title: "" }];
+  writeFileSync(destination, "# Changelog\n\n## 2021.12.2 - 2021-12-02\n\n- Old title (rule)\n- Former title (empty)\n");
+  const publication = publishedChangelogItems({ items, changelogPath: join(cwd, "HISTORY.md") },
+    [], false, new Set(), { destination });
+  assert.deepEqual([...publication.destinationItems], items);
+  assert.deepEqual([...publication.items], items.map(item => [item, Date.parse("2021-12-02T23:59:59.999Z")]));
+});
+
+test("same-second publication follows the release line across a tag without a changelog", t => {
+  const cwd = gitFixtureDirectory(t, "pm-same-second-publication-");
+  const git = textGitFixture(cwd, fixtureEnvironment());
+  const changelogPath = join(cwd, "CHANGELOG.md");
+  const item = { id: "original", title: "Original note" };
+  const notes = "# Changelog\n\n## 2021.12.1 - 2021-12-01\n\n- Original note (original)\n";
+  initGitFixture(cwd, ["-b", "main"]);
+  const publish = (version: string) => {
+    commitAt(cwd, firstTag);
+    git("-c", "tag.gpgsign=false", "tag", "v" + version);
+  };
+  writeFileSync(changelogPath, notes);
+  git("add", "CHANGELOG.md");
+  publish("2021.12.2");
+
+  git("switch", "-c", "off-release-line");
+  writeFileSync(join(cwd, "side"), "Side tag\n");
+  git("add", "side");
+  publish("2021.12.3-1");
+
+  git("switch", "main");
+  git("rm", "CHANGELOG.md");
+  publish("2021.12.3");
+  writeFileSync(changelogPath, notes);
+  git("add", "CHANGELOG.md");
+  publish("2021.12.4");
+
+  const windows = ["2021.12.4", "2021.12.3-1", "2021.12.3", "2021.12.2"]
+    .map(heading => ({ heading, releaseTag: "v" + heading, until: firstTag }));
+  const publication = publishedChangelogItems({ items: [item], changelogPath, gitCwd: cwd }, windows, false, new Set([item]));
+  assert.deepEqual([...publication.cutTags], [[item, new Set(["v2021.12.2"])]]);
+  assert.equal(publication.untaggedOrigins.get(item), Date.parse(firstTag));
+});
+
 test("late attribution respects callers that omit a mutable window", async (t) => {
   const cwd = gitFixtureDirectory(t, "pm-closures-no-pending-");
   const pmRoot = join(cwd, ".agents/pm");
@@ -1018,7 +1063,7 @@ test("release preparation preserves a reclosed entry in an untagged section afte
 });
 
 /** Record a close on one branch and land it after a tag cut on main. */
-async function reviewCloseFixture(t: TestContext, reclose = false, taggedHeading = false, declaredRelease?: string) {
+async function reviewCloseFixture(t: TestContext, reclose = false, taggedHeading = false, declaredRelease?: string, landingDate = latestNote) {
   const cwd = gitFixtureDirectory(t, "pm-review-close-");
   const pmRoot = join(cwd, ".agents/pm");
   const environment = fixtureEnvironment();
@@ -1052,7 +1097,7 @@ async function reviewCloseFixture(t: TestContext, reclose = false, taggedHeading
   git("add", "tag-marker");
   commitAt(cwd, secondTag);
   git("-c", "tag.gpgsign=false", "tag", "v2021.12.4");
-  const mergeEnv = { ...environment, GIT_COMMITTER_DATE: latestNote, GIT_AUTHOR_DATE: latestNote };
+  const mergeEnv = { ...environment, GIT_COMMITTER_DATE: landingDate, GIT_AUTHOR_DATE: landingDate };
   textGitFixture(cwd, mergeEnv)("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
     "-c", "commit.gpgsign=false", "merge", "--no-ff", "--no-edit", "record-close");
   writeFileSync(join(cwd, "package.json"), JSON.stringify({ version: "2021.12.8" }));
@@ -1145,6 +1190,11 @@ test("release cut retains eligible closed tracker notes in an SDK write without 
   assert.equal(readFileSync(output, "utf8"), notes);
   const written = writeChangelog({ ...options, items: [active, anonymous, { ...done, release: pending.releaseTag }] });
   assert.match(written.markdown, /## 2021\.12\.6[\s\S]*Pending close/u);
+
+  writeFileSync(output, notes);
+  const historical = writeChangelog({ ...options, items: [{ ...done, release: pending.releaseTag }] }, "2026.11.29");
+  assert.match(historical.markdown, /## 2021\.12\.6[\s\S]*Pending close \(late-cut\)/u);
+  assert.equal(readFileSync(output, "utf8"), historical.markdown);
 });
 
 test("late release declarations reach Markdown, the SDK and both host formats", async t => {
@@ -1353,4 +1403,486 @@ test("late closure rendering keeps note fields on one line", () => {
     assert.match(entry.markdown, /retry-item.*milestone:Retry plan.*\[link\].*Preview of the repair.*recorded late, declared release v2021\.12\.2\)$/u);
     if (itemUrlBase) assert.match(entry.markdown, /Give up → Try again\. Migrate: Retry uploads.*tracker.*retry-item\.toon/u);
   }
+});
+
+const attributionTitle = "# Changelog\n\n";
+const attributionFirst = "## 2021.12.2 - 2021-12-02\n\n### Other\n\n- First (late-first)\n";
+const attributionFull = ["--all-release-tags", "--include-empty", "--release-version-from-package", "--date-from-version"];
+
+/** Create a real tagged tracker and an invocation bound to its scratch worktree. */
+async function attributionFixture(t: TestContext, version = "2021.12.7") {
+  const cwd = gitFixtureDirectory(t, "pm-release-attribution-");
+  const pmRoot = join(cwd, ".agents/pm");
+  const env = fixtureEnvironment();
+  const git = textGitFixture(cwd, env);
+  await startLateFixture(t, cwd, pmRoot);
+  writeFileSync(join(cwd, "package.json"), JSON.stringify({ version }));
+  const cli = (...args: string[]) => runNodeFixture([resolve("src/cli.ts"),
+    "--pm-root=.agents/pm", "--respect-item-release", ...args], cwd, env);
+  const commit = (date: string) => {
+    git("add", ".agents/pm", "package.json", "CHANGELOG.md");
+    commitAt(cwd, date);
+  };
+  const publish = (tag: string, date: string) => {
+    commit(date);
+    git("-c", "tag.gpgsign=false", "tag", tag);
+  };
+  const close = async (id: string, recorded: string, completed = recorded) => {
+    t.mock.timers.setTime(Date.parse(recorded));
+    await new PmClient({ pmRoot, author: "fixture", noExtensions: true }).commitItemMutations({
+      transactionId: `attribution-${id}`,
+      mutations: [{ op: "finalize", id, set: { status: "closed", closed_at: recorded, completed_at: completed } }],
+    });
+  };
+  const output = join(cwd, "CHANGELOG.md");
+  return { cwd, pmRoot, output, cli, git, commit, publish, close };
+}
+
+test("#571 stale branch base cannot veto a note already in a published section", async t => {
+  const f = await attributionFixture(t);
+  await importItem(f.pmRoot, "late-first", "First", true, "v2021.12.2");
+  await importItem(f.pmRoot, "late-a", "Already published");
+  writeFileSync(f.output, attributionTitle + attributionFirst);
+  f.publish("v2021.12.2", firstTag);
+  const bullet = "- Already published (late-a)\n";
+  writeFileSync(f.output, attributionTitle + "## Unreleased\n\n" + bullet + "\n" + attributionFirst);
+  f.commit("2021-12-03T10:00:00Z");
+  f.git("update-ref", "refs/remotes/origin/main", "HEAD");
+  f.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+  await f.close("late-a", "2021-12-04T10:00:00Z");
+  const published = "## 2021.12.4 - 2021-12-04\n\n" + bullet + "\n" + attributionFirst;
+  writeFileSync(f.output, attributionTitle + published);
+  f.publish("v2021.12.4", secondTag);
+  t.mock.timers.reset();
+
+  const written = f.cli(...attributionFull, "--output=CHANGELOG.md");
+  assert.equal(written.status, 0, written.stderr);
+  assert.ok(readFileSync(f.output, "utf8").endsWith(published));
+});
+
+const attributionPending = "\n\n### Other\n\n- Early close (late-a)\n- Late close (late-b)\n\n" + attributionFirst;
+
+/** Publish one release, then record two notes in the next Unreleased section. */
+async function attributionPendingFixture(t: TestContext) {
+  const f = await attributionFixture(t);
+  await importItem(f.pmRoot, "late-first", "First", true, "v2021.12.2");
+  writeFileSync(f.output, attributionTitle + attributionFirst);
+  f.publish("v2021.12.2", firstTag);
+  await importItem(f.pmRoot, "late-a", "Early close");
+  await importItem(f.pmRoot, "late-b", "Late close");
+  await f.close("late-a", recordedAt);
+  await f.close("late-b", "2021-12-06T11:00:00Z");
+  t.mock.timers.reset();
+  writeFileSync(f.output, attributionTitle + "## Unreleased" + attributionPending);
+  f.commit("2021-12-06T12:00:00Z");
+  return f;
+}
+
+for (const bound of ["since", "until"] as const) {
+  test(`#571 an explicit --${bound} can exclude a previously pending note`, async t => {
+    const f = await attributionPendingFixture(t);
+    const written = f.cli("--since-previous-tag", "--release-version=2021.12.7", "--date=2021-12-07",
+      `--${bound}=2021-12-06T10:30:00Z`);
+    assert.equal(written.status, 0, written.stderr);
+    const prepared = readFileSync(f.output, "utf8").split("## 2021.12.2", 1)[0]!;
+    const [present, excluded] = bound === "since" ? ["late-b", "late-a"] : ["late-a", "late-b"];
+    assert.ok(prepared.includes(`(${present})`), prepared);
+    assert.ok(!prepared.includes(`(${excluded})`), prepared);
+  });
+}
+
+/** Capture an old-release assignment independently of the late-close resolver. */
+async function attributionOmissionFixture(t: TestContext, otherTitle?: string,
+  item: { id: string; title: string; release?: string } = { id: "late-cut", title: "Pending close", release: "v2021.12.2" },
+) {
+  const f = await attributionFixture(t);
+  await importItem(f.pmRoot, "late-first", "First", true, "v2021.12.2");
+  await importItem(f.pmRoot, item.id, item.title, true, item.release);
+  if (otherTitle) await importItem(f.pmRoot, "late-other", otherTitle, true, "v2021.12.7");
+  writeFileSync(f.output, attributionTitle + attributionFirst);
+  f.publish("v2021.12.2", firstTag);
+  t.mock.timers.reset();
+  const { items } = await readTrackerReleaseSnapshot(f.pmRoot);
+  writeFileSync(join(f.cwd, "items.json"), JSON.stringify(items));
+  const pending = attributionTitle + `## Unreleased\n\n- ${item.title} (${item.id})\n\n` + attributionFirst;
+  return { ...f, pending, items };
+}
+
+test("#571 since-version can exclude an older section with a previously pending item", async t => {
+  const f = await attributionOmissionFixture(t);
+  writeFileSync(f.output, f.pending);
+
+  const written = f.cli(...attributionFull, "--input=items.json", "--since-version=2021.12.7");
+  assert.equal(written.status, 0, written.stderr);
+  assert.doesNotMatch(readFileSync(f.output, "utf8"), /Pending close/u);
+});
+
+for (const separateHistory of [true, false]) {
+  const scenario = separateHistory ? "a staged write protects notes in the destination" : "parentheses in a title cannot stand in for a missing ID";
+  test(`#571 ${scenario}`, async t => {
+    const f = await attributionOmissionFixture(t, separateHistory ? "Other pending note" : "Fix display (late-cut)");
+    const output = separateHistory ? join(f.cwd, "draft.md") : f.output;
+    writeFileSync(output, f.pending);
+    const paths = separateHistory ? ["--history-path=CHANGELOG.md", "--output=draft.md"] : [];
+    const written = f.cli(...attributionFull, "--input=items.json", ...paths);
+    assert.equal(written.status, 1, written.stderr + readFileSync(output, "utf8"));
+    assert.match(written.stderr, /unreleased_item_omitted.*late-cut/u);
+    assert.equal(readFileSync(output, "utf8"), f.pending);
+  });
+}
+
+test("#571 plain check rejects a dropped note already visible at HEAD", async t => {
+  const f = await attributionPendingFixture(t);
+  const draft = attributionTitle + "## 2021.12.7 - 2021-12-07" + attributionPending.replace("- Early close (late-a)\n", "");
+  writeFileSync(f.output, draft);
+
+  const checked = f.cli(...attributionFull, "--check");
+  assert.equal(checked.status, 1, checked.stderr);
+  assert.match(checked.stderr, /unreleased_item_omitted.*late-a/u);
+  assert.equal(readFileSync(f.output, "utf8"), draft);
+  const preview = f.cli(...attributionFull, "--check-preview");
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.match(preview.stdout, /Early close \(late-a\)/u);
+});
+
+test("#571 an identical restored bullet starts a new publication occurrence", async t => {
+  const f = await attributionFixture(t, "2021.12.8");
+  await importItem(f.pmRoot, "late-first", "First", true);
+  writeFileSync(f.output, attributionTitle + attributionFirst);
+  f.publish("v2021.12.2", firstTag);
+  const next = "## 2021.12.4 - 2021-12-04\n\nNo changes.\n\n";
+  writeFileSync(f.output, attributionTitle + next + attributionFirst.replace("- First (late-first)", "No changes."));
+  f.publish("v2021.12.4", secondTag);
+  t.mock.timers.setTime(Date.parse("2021-12-05T12:00:00Z"));
+  await runUpdate("late-first", { status: "open" }, { path: f.pmRoot, author: "fixture" });
+  t.mock.timers.setTime(Date.parse("2021-12-05T13:00:00Z"));
+  await new PmClient({ pmRoot: f.pmRoot, author: "fixture", noExtensions: true }).commitItemMutations({
+    transactionId: "restored-reclose",
+    mutations: [{ op: "finalize", id: "late-first", set: { status: "closed", closed_at: oldClose, completed_at: oldClose } }],
+  });
+  f.commit("2021-12-05T14:00:00Z");
+  t.mock.timers.reset();
+  writeFileSync(f.output, attributionTitle + "## 2021.12.6 - 2021-12-06\n\nNo changes.\n\n" + next + attributionFirst);
+  f.publish("v2021.12.6", recordedAt);
+  const preview = f.cli(...attributionFull, "--stdout");
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.equal(preview.stdout.match(/\(late-first\)/gu)?.length, 1, preview.stdout);
+  assert.ok(preview.stdout.endsWith(attributionFirst), preview.stdout);
+});
+
+test("#571 a second-parent maintenance tag cannot hide a first-parent close", async t => {
+  const f = await attributionFixture(t, "2021.12.2");
+  await importItem(f.pmRoot, "late-first", "First", true, "v2021.12.2");
+  await importItem(f.pmRoot, "late-cut", "New close", false, "v2021.12.2");
+  writeFileSync(f.output, attributionTitle + attributionFirst);
+  f.publish("v2021.12.2", firstTag);
+  const closedAt = "2021-12-03T10:00:00Z";
+  await f.close("late-cut", closedAt, oldClose);
+  f.commit(closedAt);
+  t.mock.timers.reset();
+  f.git("switch", "-c", "maintenance");
+  writeFileSync(join(f.cwd, "maintenance"), "Maintenance\n");
+  f.git("add", "maintenance");
+  f.publish("v2021.12.3", secondTag);
+  f.git("switch", "main");
+  textGitFixture(f.cwd, { ...fixtureEnvironment(), GIT_AUTHOR_DATE: recordedAt, GIT_COMMITTER_DATE: recordedAt })(
+    "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false",
+    "merge", "--no-ff", "--no-edit", "maintenance",
+  );
+
+  const preview = f.cli(...attributionFull, "--stdout");
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.match(preview.stdout.split(attributionFirst, 1)[0]!, /## Unreleased\n[\s\S]*New close \(late-cut\).*recorded late/u);
+  assert.equal(preview.stdout.match(/\(late-cut\)/gu)?.length, 1, preview.stdout);
+});
+
+for (const preview of [true, false]) {
+  test(`#571 ${preview ? "prepend preview" : "limited replace"} uses the retained destination note`, async t => {
+    const { cwd, run, stale } = await reviewCloseFixture(t);
+    const output = join(cwd, "output.md");
+    writeFileSync(output, stale);
+    const args = preview ? ["--since-previous-tag", "--stdout", "--mode=prepend"] : ["--all-release-tags", "--limit=1", "--mode=replace"];
+    const generated = run("cli", ...args, "--output=output.md");
+    assert.equal(generated.status, 0, generated.stderr);
+    const markdown = preview ? generated.stdout : readFileSync(output, "utf8");
+    assert.equal(markdown.match(/\(late-review\)/gu)?.length, 1, markdown);
+    assert.ok(markdown.endsWith("## 2021.12.1 - 2021-12-01\n\n- Original note (late-review)\n"), markdown);
+  });
+}
+
+test("#571 a tag can date a reclosed occurrence under an untagged heading", async t => {
+  const f = await attributionFixture(t, "2021.12.8");
+  const historyPath = join(f.cwd, "HISTORY.md");
+  const prior = attributionTitle + "## 2021.12.4 - 2021-12-04\n\nNo changes.\n\n";
+  await importItem(f.pmRoot, "late-first", "Reclosed work", true);
+  writeFileSync(f.output, attributionTitle);
+  writeFileSync(historyPath, prior);
+  f.git("add", "HISTORY.md");
+  f.commit(firstTag);
+  f.git("switch", "-c", "reclose");
+  t.mock.timers.setTime(Date.parse("2021-12-03T10:00:00Z"));
+  await runUpdate("late-first", { status: "open" }, { path: f.pmRoot, author: "fixture" });
+  await new PmClient({ pmRoot: f.pmRoot, author: "fixture", noExtensions: true }).commitItemMutations({
+    transactionId: "untagged-attribution-reclose",
+    mutations: [{ op: "finalize", id: "late-first", set: { status: "closed", closed_at: oldClose, completed_at: oldClose } }],
+  });
+  f.commit(recordedAt);
+  t.mock.timers.reset();
+  f.git("switch", "main");
+  writeFileSync(historyPath, prior + "## 2021.12.5 - 2021-12-05\n\n- Original note (late-first)\n");
+  f.git("add", "HISTORY.md");
+  f.publish("v2021.12.7", latestNote);
+  textGitFixture(f.cwd, { ...fixtureEnvironment(), GIT_AUTHOR_DATE: latestNote, GIT_COMMITTER_DATE: latestNote })(
+    "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false",
+    "merge", "--no-ff", "--no-edit", "reclose",
+  );
+
+  const written = f.cli("--history-path=HISTORY.md", "--since-previous-tag", "--output=draft.md",
+    "--release-version-from-package", "--date-from-version", "--include-empty");
+  assert.equal(written.status, 0, written.stderr);
+  assert.match(readFileSync(join(f.cwd, "draft.md"), "utf8"), /## 2021\.12\.8 - 2021-12-08\n\nNo changes\./u);
+});
+
+/** Run a file write against independently supplied destination history. */
+function writeReviewDestination(f: Awaited<ReturnType<typeof reviewCloseFixture>>, prior: string, ...args: string[]): string {
+  const output = join(f.cwd, "output.md");
+  writeFileSync(output, prior);
+  const result = f.run("cli", ...args, "--output=output.md");
+  assert.equal(result.status, 0, result.stderr);
+  return readFileSync(output, "utf8");
+}
+
+test("#618 retains publication in the preceding tagged destination section", async t => {
+  const f = await reviewCloseFixture(t);
+  const prior = f.stale.replace("No changes.\n\n## 2021.12.1 - 2021-12-01\n\n", "");
+  const markdown = writeReviewDestination(f, prior, "--since-previous-tag", "--mode=prepend");
+  assert.equal(markdown.match(/\(late-review\)/gu)?.length, 1, markdown);
+});
+
+test("#618 limited replace recovers a close mentioned only in another title", async t => {
+  const f = await reviewCloseFixture(t);
+  await importItem(join(f.cwd, ".agents/pm"), "other", "Fix display (late-review)", true, "v2021.12.4");
+  const prior = f.stale.replace("- Original note (late-review)", "- Fix display (late-review) (other)");
+  const markdown = writeReviewDestination(f, prior, "--all-release-tags", "--limit=1", "--mode=replace");
+  assert.match(markdown, /^- Late review close \(late-review\)$/mu);
+});
+
+test("#618 changed titles require certain destination labels or a tracker link", async t => {
+  const f = await reviewCloseFixture(t);
+  await importItem(join(f.cwd, ".agents/pm"), "other", "New title", true, "v2021.12.4");
+  const ambiguous = String.raw`- Old title (other) — Follow up \(late-review\)`;
+  const prior = f.stale.replace("- Original note (late-review)", ambiguous);
+  const flags = ["--all-release-tags", "--limit=1", "--mode=replace"];
+  const recovered = writeReviewDestination(f, prior, ...flags);
+  assert.match(recovered, /^- Late review close \(late-review\)$/mu);
+
+  const link = "[Tracker](https://example.invalid/late-review.toon)";
+  const linked = writeReviewDestination(f, prior.replace(ambiguous, `${ambiguous} ${link}`), ...flags);
+  assert.ok(linked.includes(`${ambiguous} ${link}`), linked);
+  assert.doesNotMatch(linked, /^- Late review close \(late-review\)$/mu);
+});
+
+for (const invalid of [false, true]) {
+  const scenario = invalid ? "protects a pending note with an invalid date" : "protects a CommonMark-decoded pending label";
+  test(`#618 ${scenario}`, async t => {
+    const f = await attributionOmissionFixture(t, undefined, {
+      id: "upload-retry", title: "Fix uploads", release: invalid ? undefined : "v2021.12.2",
+    });
+    if (invalid) {
+      writeFileSync(join(f.cwd, "items.json"), JSON.stringify(f.items.map(item =>
+        item.id === "upload-retry" ? { ...item, completed_at: "invalid" } : item)));
+    }
+    const pending = invalid ? f.pending : f.pending.replace("(upload-retry)", "(upload&#45;retry)");
+    writeFileSync(f.output, pending);
+    const written = f.cli("--until-release-tag", "--release-version=2021.12.8", "--include-empty", "--input=items.json");
+    assert.equal(written.status, 1, written.stderr + readFileSync(f.output, "utf8"));
+    assert.match(written.stderr, /unreleased_item_omitted.*upload-retry/u);
+    assert.equal(readFileSync(f.output, "utf8"), pending);
+  });
+}
+
+test("#618 retains a reclose merged in the same second as its old tag", async t => {
+  const { run } = await reviewCloseFixture(t, true, true, undefined, secondTag);
+  const result = run("cli", "--since-previous-tag", "--stdout");
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /^- Late review close \(late-review\)$/mu);
+});
+
+test("#618 tagged occurrence evidence takes precedence over the displayed day", async t => {
+  const f = await reviewCloseFixture(t, true, false);
+  const withoutBullet = f.stale.replace(/## 2021\.12\.1[^\n]*\n\n- Original note \(late-review\)\n/u, "");
+  writeFileSync(join(f.cwd, "HISTORY.md"), withoutBullet);
+  f.git("add", "HISTORY.md");
+  commitAt(f.cwd, "2021-12-07T12:00:00Z");
+  const prior = f.stale.replace("2021.12.1 - 2021-12-01", "2021.12.1 - 2021-12-07");
+  const markdown = writeReviewDestination(f, prior, "--all-release-tags", "--limit=1", "--mode=replace");
+  assert.match(markdown, /^- Late review close \(late-review\)$/mu);
+});
+
+/** Set up a late first close whose release tag does not publish its note. */
+/** Capture a representative release boundary with the requested history at its tag. */
+async function destinationLateCloseFixture(t: TestContext, release?: string) {
+  const id = "late-review";
+  const f = await attributionFixture(t, "2021.12.8");
+  await importItem(f.pmRoot, id, "Late review close", false, release);
+  writeFileSync(f.output, attributionTitle);
+  const history = join(f.cwd, "HISTORY.md");
+  writeFileSync(history, attributionTitle);
+  f.git("add", "HISTORY.md");
+  f.publish("v2021.12.2", firstTag);
+  t.mock.timers.setTime(Date.parse(recordedAt));
+  await new PmClient({ pmRoot: f.pmRoot, author: "fixture", noExtensions: true }).commitItemMutations({
+    transactionId: "round-two-first-close",
+    mutations: [{ op: "finalize", id, set: { status: "closed", closed_at: oldClose, completed_at: oldClose } }],
+  });
+  t.mock.timers.reset();
+  f.commit(recordedAt);
+  return f;
+}
+
+for (const mode of ["replace", "prepend"] as const) {
+  const scenario = mode === "replace" ? "a provisional tagged section cannot certify a late close"
+    : "scoped prepend keeps the preceding tagged note exactly once";
+  test(`#618 follow-up ${scenario}`, async t => {
+    const f = await destinationLateCloseFixture(t, mode === "prepend" ? "v2021.12.2" : undefined);
+    const output = join(f.cwd, "output.md");
+    const prior = "## 2021.12.2 - 2021-12-02\n\n### Other\n\n- Late review close (late-review)\n";
+    writeFileSync(output, attributionTitle + prior);
+    const result = f.cli(...attributionFull, `--mode=${mode}`, mode === "prepend" ? "--limit=1" : "--limit=2",
+      "--history-path=HISTORY.md", "--output=output.md");
+    assert.equal(result.status, 0, result.stderr);
+    const markdown = readFileSync(output, "utf8");
+    assert.equal(markdown.match(/\(late-review\)/gu)?.length, 1, markdown);
+    if (mode === "prepend") assert.ok(markdown.endsWith(prior), markdown);
+    else assert.match(markdown.split("## 2021.12.2", 1)[0]!, /^- Late review close \(late-review\)$/mu);
+  });
+}
+
+test("#618 follow-up a body preview cannot stand in for a missing pending label", async t => {
+  const f = await attributionOmissionFixture(t, "Other fix");
+  const items = f.items.map(item => item.id === "late-other" ? { ...item, body: "Follow up (late-cut)" } : item);
+  writeFileSync(join(f.cwd, "items.json"), JSON.stringify(items));
+  writeFileSync(f.output, f.pending);
+  const result = f.cli(...attributionFull, "--input=items.json", "--body-preview=60");
+  assert.equal(result.status, 1, result.stderr + readFileSync(f.output, "utf8"));
+  assert.match(result.stderr, /unreleased_item_omitted.*late-cut/u);
+});
+
+test("#618 follow-up stripping dependencies preserves the retained release note", async t => {
+  const f = await reviewCloseFixture(t);
+  const prior = f.stale + "\n### Dependencies\n\n- Older dependency\n";
+  const markdown = writeReviewDestination(f, prior, "--all-release-tags", "--limit=2", "--mode=replace", "--no-dependency-updates");
+  assert.equal(markdown.match(/\(late-review\)/gu)?.length, 1, markdown);
+  assert.match(markdown, /^- Original note \(late-review\)$/mu);
+  assert.doesNotMatch(markdown, /### Dependencies/u);
+});
+
+test("#618 follow-up a later same-second tag certifies a reclose it contains", async t => {
+  const f = await attributionFixture(t, "2021.12.8");
+  await importItem(f.pmRoot, "late-review", "Late review close", true);
+  writeFileSync(f.output, attributionTitle + "## 2021.12.2 - 2021-12-02\n\n- Original close (late-review)\n");
+  f.publish("v2021.12.2", secondTag);
+  const old = readFileSync(f.output, "utf8").slice(attributionTitle.length);
+  t.mock.timers.setTime(Date.parse("2021-12-03T10:00:00Z"));
+  await runUpdate("late-review", { status: "open" }, { path: f.pmRoot, author: "fixture" });
+  await new PmClient({ pmRoot: f.pmRoot, author: "fixture", noExtensions: true }).commitItemMutations({
+    transactionId: "same-second-reclose",
+    mutations: [{ op: "finalize", id: "late-review", set: { status: "closed", closed_at: oldClose, completed_at: oldClose } }],
+  });
+  t.mock.timers.reset();
+  f.commit(secondTag);
+  writeFileSync(f.output, attributionTitle + "## 2021.12.4 - 2021-12-04\n\n- Reclosed work (late-review)\n\n" + old);
+  f.publish("v2021.12.4", secondTag);
+  const result = f.cli("--since-previous-tag", "--release-version=2021.12.8", "--include-empty", "--stdout");
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /## 2021\.12\.8\n\nNo changes\./u);
+});
+
+test("#618 follow-up decoded labels can contain parentheses", async t => {
+  const f = await attributionOmissionFixture(t, undefined, { id: "item(qa)", title: "Pending close", release: "v2021.12.2" });
+  const pending = f.pending.replace("Pending close (item(qa))", String.raw`Renamed — pending close (item\(qa\))`);
+  writeFileSync(f.output, pending);
+  const result = f.cli(...attributionFull, "--input=items.json");
+  assert.equal(result.status, 1, result.stderr + readFileSync(f.output, "utf8"));
+  assert.match(result.stderr, /unreleased_item_omitted.*item\(qa\)/u);
+});
+
+test("#618 closeout protects a renamed pending label after a title dash", async t => {
+  const f = await attributionOmissionFixture(t, "Clean up caches", { id: "actual", title: "Retry safely", release: "v2021.12.2" });
+  const prior = f.pending.replace("Retry safely (actual)", String.raw`Retry \(late-other\) — preserve data (actual)`);
+  writeFileSync(f.output, prior);
+  const result = f.cli(...attributionFull, "--input=items.json");
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /unreleased_item_omitted.*actual/u);
+  assert.equal(readFileSync(f.output, "utf8"), prior);
+});
+
+test("#618 closeout recovers a note from a filtered destination dependency section", async t => {
+  const f = await reviewCloseFixture(t);
+  const prior = f.stale.replace("- Original note", "### Dependencies\n\n- Original note");
+  const markdown = writeReviewDestination(f, prior, "--all-release-tags", "--limit=2", "--mode=replace", "--no-dependency-updates");
+  assert.match(markdown, /^- Late review close \(late-review\)$/mu);
+  assert.doesNotMatch(markdown, /### Dependencies|Original note/u);
+});
+
+test("#618 an override that makes the writer strip dependency notes cannot lose a close", async t => {
+  const f = await reviewCloseFixture(t);
+  await importItem(join(f.cwd, ".agents/pm"), "shipped", "Shipped work", true, "v2021.12.4");
+  const history = join(f.cwd, "HISTORY.md");
+  f.git("switch", "--detach", "v2021.12.4");
+  writeFileSync(history, readFileSync(history, "utf8").replace("No changes.", "- Shipped work (shipped)"));
+  f.git("add", "HISTORY.md");
+  commitAt(f.cwd, secondTag);
+  f.git("-c", "tag.gpgsign=false", "tag", "-f", "v2021.12.4");
+  f.git("switch", "main");
+  f.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false",
+    "merge", "--no-edit", "v2021.12.4");
+  writeFileSync(join(f.cwd, "package.json"), JSON.stringify({ pmChangelog: {
+    publishedSectionOverrides: { "2021.12.4": { tag: "v2021.12.4", relocateDisplacedEntries: {} } },
+  } }));
+  const output = join(f.cwd, "output.md");
+  for (const mode of ["replace", "prepend"]) {
+    writeFileSync(output, f.stale.replace("- Original note", "### Dependencies\n\n- Original note"));
+    const result = runNodeFixture([resolve("src/cli.ts"), "--pm-root=.agents/pm", "--history-path=HISTORY.md", "--respect-item-release",
+      "--all-release-tags", "--limit=1", `--mode=${mode}`, "--no-dependency-updates", "--output=output.md"], f.cwd, fixtureEnvironment());
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(readFileSync(output, "utf8"), /^- Late review close \(late-review\)$/mu, mode);
+  }
+});
+
+test("#618 single-release prepend counts a dependency note the writer keeps", async t => {
+  const f = await reviewCloseFixture(t);
+  const prior = f.stale.replace("- Original note", "### Dependencies\n\n- Original note");
+  const flags = ["--since-previous-tag", "--mode=prepend", "--no-dependency-updates"];
+  const markdown = writeReviewDestination(f, prior, ...flags);
+  assert.match(markdown, /### Dependencies\n\n- Original note \(late-review\)/u);
+  assert.equal(markdown.match(/\(late-review\)/gu)?.length, 1, markdown);
+
+  const ordinary = writeReviewDestination(f, f.stale, ...flags);
+  assert.equal(ordinary.match(/\(late-review\)/gu)?.length, 1, ordinary);
+
+  const output = join(f.cwd, "output.md");
+  writeFileSync(output, prior);
+  const mutable = runNodeFixture([resolve("src/cli.ts"), "--pm-root=.agents/pm", "--group-by=milestone", "--mode=prepend",
+    `--since=${secondTag}`, "--history-path=HISTORY.md", "--output=output.md", "--no-dependency-updates"], f.cwd, fixtureEnvironment());
+  assert.equal(mutable.status, 0, mutable.stderr);
+  assert.equal(readFileSync(output, "utf8").match(/\(late-review\)/gu)?.length, 1);
+});
+
+test("#618 closeout preserves a reclose merged after the cut with a backdated clock", async t => {
+  const { run } = await reviewCloseFixture(t, true, true, undefined, "2021-12-05T09:59:59Z");
+  const result = run("cli", "--since-previous-tag", "--stdout");
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /^- Late review close \(late-review\)$/mu);
+});
+
+test("#618 closeout recovers a note when milestone replace discards the destination", async t => {
+  const f = await reviewCloseFixture(t);
+  const output = join(f.cwd, "output.md");
+  writeFileSync(output, f.stale);
+  const result = runNodeFixture([resolve("src/cli.ts"), "--pm-root=.agents/pm", "--respect-item-release",
+    "--group-by=milestone", "--mode=replace", "--since=2021-12-05T10:00:00Z",
+    "--history-path=HISTORY.md", "--output=output.md"], f.cwd, fixtureEnvironment());
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(readFileSync(output, "utf8"), /^- Late review close \(late-review\)$/mu);
 });
