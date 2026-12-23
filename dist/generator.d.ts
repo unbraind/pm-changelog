@@ -310,8 +310,8 @@ export declare function buildChangelogDocument(options: GenerateChangelogOptions
  *
  * Structured callers get the release heading selected by published section
  * overrides, as in the Markdown. Pass `publishedHeadings: false` for a text
- * summary: its lines print the version, not the heading, so it keeps the
- * tracker-only path and needs no override source tag.
+ * summary. Its lines print versions and only resolve the published copies
+ * needed for categories and titles.
  * @param options - Generation options shared with the Markdown renderer.
  * @param publishedHeadings - Whether entry headings follow the selected published overrides.
  * @returns The flat summary entries in release order.

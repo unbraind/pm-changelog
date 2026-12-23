@@ -432,10 +432,12 @@ test("published categories stay byte-identical across a classifier change in eve
   assert.deepEqual(document.suggested_semver?.counts, counts);
   assert.deepEqual(suggestSemver(categoryUpgrade).counts, counts);
   assert.deepEqual(lintChangelogEntries(categoryUpgrade).map(warning => warning.split(": ")[1]), ["shipped"]);
+});
 
+test("a pending release follows Unreleased category precedence", () => {
   const feature = { items: [{ id: "feature", status: "closed", type: "Feature", title: "Deprecated client" }] };
   assert.equal(createChangelogSummary(feature)[0]?.category, "Added");
-  assert.equal(createChangelogSummary({ ...feature, version: "3.0.0" })[0]?.category, "Deprecated");
+  assert.equal(createChangelogSummary({ ...feature, version: "3.0.0" })[0]?.category, "Added");
 });
 
 test("defect-title lint emits one warning for an item shared across release windows", () => {

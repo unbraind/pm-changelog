@@ -37,6 +37,10 @@ function legacyProfileEdits(from: string, to: string) {
 
 /** The standalone proof and PR CI share the same literal edits. */
 export const generatorDriftMutations = [
+  { name: "ignore-published-entry-prefixes", path: "src/generator.ts", from: 'prefixes.some(prefix => entry.text.startsWith(prefix))', to: 'false',
+    pattern: "^repeated IDs in Security", test: "test/release-categories.test.ts" },
+  { name: "always-classify-mirror-with-current-rules", path: "src/generator.ts", from: 'classify(mirror, false) : undefined', to: 'classifyItem(mirror, options) : undefined',
+    pattern: "^semver uses the historical classifier", test: "test/release-categories.test.ts" },
   { name: "remove-failure-exit", path: "src/cli.ts", from: "process.exitCode = 1;\n      return;", to: "process.exitCode = 0;\n      return;", pattern: "^real non-git tracker:", failures: 2 },
   { name: "remove-previous-rendering-profile", path: "src/generator.ts", from: previousProfileFrom, to: `const initial = ${call}`, pattern: "^same real tracker:", failures: 1 },
   { name: "remove-previous-dependency-selection", path: "src/generator.ts", from: committedHeadingLookup, to: committedHeadingLookup.replace("renderingVersion", "RENDERING_VERSION"), pattern: "^previous dependency selection", failures: 1 },
@@ -120,7 +124,7 @@ function applyDriftSeam(source: string, mutation: typeof generatorDriftDerivedMu
 
 /** Every legacy formatting mutant removes only the profile condition used in its function. */
 const legacyContractMutations = [
-  { name: "formatItem", from: "RENDERING_PROFILES[renderingVersion].contractFormatting ? readContractChange(item) : undefined", to: "readContractChange(item)" },
+  { name: "formatItemTitle", from: "RENDERING_PROFILES[renderingVersion].contractFormatting ? readContractChange(item) : undefined", to: "readContractChange(item)" },
   { name: "resolveEntryTitle", from: "RENDERING_PROFILES[renderingVersion].contractFormatting && ", to: "" },
   { name: "groupByCategory", from: "RENDERING_PROFILES[renderingVersion].contractFormatting && ", to: "" },
   { name: "groupByField", from: "RENDERING_PROFILES[renderingVersion].contractFormatting && ", to: "" },

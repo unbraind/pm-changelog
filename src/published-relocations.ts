@@ -12,6 +12,8 @@ export interface RelocationEntry {
   markdown: string;
   offset: number;
   definitions: string[];
+  /** Definitions of the whole block, by the keys of the same parse. */
+  targets: ReadonlyMap<string, Definition>;
   item: ListItem;
   marker?: LateReleaseMarker;
 }
@@ -66,9 +68,9 @@ function entryDefinitions(entry: RootContent, definitions: ReadonlyMap<string, D
 }
 
 /** Read top-level entries and optionally record first definitions that shadow different text. */
-export function readRelocationEntries(markdown: string, shadowing?: Set<string>): RelocationEntry[] {
+export function readRelocationEntries(markdown: string, shadowing?: Set<string>, parsed?: readonly RootContent[]): RelocationEntry[] {
   const shift = Number(markdown.startsWith("\uFEFF"));
-  const blocks = fromMarkdown(markdown.slice(shift), { extensions: [gfmFootnote()], mdastExtensions: [gfmFootnoteFromMarkdown()] }).children;
+  const blocks = parsed ?? fromMarkdown(markdown.slice(shift), { extensions: [gfmFootnote()], mdastExtensions: [gfmFootnoteFromMarkdown()] }).children;
   const definitions = new Map<string, Definition>();
   for (const node of descendants(blocks)) {
     if (node.type !== "definition" && node.type !== "footnoteDefinition") continue;
@@ -85,6 +87,7 @@ export function readRelocationEntries(markdown: string, shadowing?: Set<string>)
     markdown: markdownSlice(markdown, item, shift),
     offset: item.position!.start.offset! + shift,
     definitions: entryDefinitions(item, definitions).map(node => markdownSlice(markdown, node, shift)),
+    targets: definitions,
     item,
     marker: lateReleaseMarker(markdown, item, shift),
   })) : []);
@@ -187,19 +190,41 @@ export function additiveEntryFingerprint(entry: RelocationEntry): string {
   return JSON.stringify([markdown, parsed, ...entry.definitions.map(normalizeLineEndings)]);
 }
 
+/** Recognize the tracker and GitHub destinations emitted in an item reference. */
+function itemLink(label: string, url: string): { id: string; tracker: boolean } | undefined {
+  const filename = url.split(/[?#]/u, 1)[0]!.split("/").at(-1);
+  if (filename === label + ".toon" || filename === encodeItemPathSegment(label) + ".toon") return { id: label, tracker: true };
+  const issue = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/(?:pull|issues)\/([1-9]\d*)\/?$/iu.exec(url);
+  if (issue && label === `#${issue[2]}`) return { id: `${issue[1]!.toLowerCase()}#${issue[2]}`, tracker: false };
+}
+
 /** Identify tracker-item links, falling back to linked GitHub issues or pull requests. */
 export function additiveEntryItemIds(entry: RelocationEntry): ReadonlySet<string> {
   const tracker = new Set<string>();
   const github = new Set<string>();
   for (const node of descendants([entry.item])) {
     if (node.type !== "link" || node.children.length !== 1 || node.children[0]?.type !== "text") continue;
-    const label = node.children[0].value;
-    const filename = node.url.split(/[?#]/u, 1)[0]!.split("/").at(-1);
-    if (filename === label + ".toon" || filename === encodeItemPathSegment(label) + ".toon") tracker.add(label);
-    const issue = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/(?:pull|issues)\/([1-9]\d*)\/?$/iu.exec(node.url);
-    if (issue && label === `#${issue[2]}`) github.add(`${issue[1]!.toLowerCase()}#${issue[2]}`);
+    const link = itemLink(node.children[0].value, node.url);
+    if (link) (link.tracker ? tracker : github).add(link.id);
   }
   return tracker.size ? tracker : github;
+}
+
+/** One bullet on one line: a plain list marker, no late release marker, and each recognized item link reduced to its ID. */
+export function publishedBulletText(entry: RelocationEntry): string {
+  const { start } = entry.item.position!;
+  const offset = start.offset! - start.column + 1;
+  let cursor = 0;
+  let text = "";
+  for (const node of descendants([entry.item])) {
+    if ((node.type !== "link" && node.type !== "linkReference") || node.children.length !== 1 || node.children[0]?.type !== "text") continue;
+    const target = node.type === "link" ? node : entry.targets.get(definitionKey(node));
+    const link = target && "url" in target && itemLink(node.children[0].value, target.url);
+    if (!link) continue;
+    text += entry.markdown.slice(cursor, node.position!.start.offset! - offset) + `\0${link.id}\0`;
+    cursor = node.position!.end.offset! - offset;
+  }
+  return (text + entry.markdown.slice(cursor)).trim().replace(/^.*/u, line => line.replace(LATE_RELEASE_SUFFIX, "")).replace(/^(?:[*+]|\d+[.)])(?=\s)/u, "-").replace(/\s+/gu, " ");
 }
 
 /** Return occurrences in source order after accounting for exact matches, including duplicates. */
