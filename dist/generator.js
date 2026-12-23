@@ -1560,7 +1560,6 @@ function bulletItemReferences(entry, markdown, shift, definitionUrl, labels) {
         for (const part of paragraph.children) {
             const value = marker?.text === part ? marker.value : labelPrefixPart(part, markdown, shift);
             if (part.type === "text") {
-                let preview = -1;
                 for (let start = value.indexOf(" ("); start !== -1; start = value.indexOf(" (", start + 2)) {
                     const label = labels.at(value, start);
                     if (!label)
@@ -1575,10 +1574,8 @@ function bulletItemReferences(entry, markdown, shift, definitionUrl, labels) {
                         matched = true;
                         continue;
                     }
-                    if (!matched && (preview === -1 || start < preview)) {
+                    if (!matched)
                         refs.add(`label:${label.id}`);
-                        preview = value.indexOf(" — ", label.end);
-                    }
                 }
             }
             prefix += value;
@@ -3520,19 +3517,24 @@ export function publishedChangelogItems(options, windows = options.releaseWindow
         .filter(block => block.key && block.key !== pendingKey
         && (keys.has(block.key) || /^\d+(?:\.\d+)+(?:[-+][\w.+-]+)?$/u.test(block.key)));
     const documents = [...sources].map(markdown => ({ markdown, sections: releaseBlocks(markdown) }));
-    const destinationMarkdown = output && output !== path ? localChangelog(output) : undefined;
+    const destinationMarkdown = output && output !== path && (options.mode === "prepend" || preservesPublishedBlocks(options))
+        ? localChangelog(output) : undefined;
     if (destinationMarkdown !== undefined) {
-        const sections = releaseBlocks(destinationMarkdown);
+        // A dependency bullet in a separate draft cannot prove the note survives
+        // a filtered release write. Scan the same visible Markdown as the writer.
+        const markdown = options.dependencyUpdates === false && tagHistory
+            ? withoutPublishedDependencyNotes(destinationMarkdown) : destinationMarkdown;
+        const sections = releaseBlocks(markdown);
         if (isInReleaseWindowMode(options)) {
-            documents.push({ markdown: destinationMarkdown, sections: sections.filter(block => !keys.has(block.key)), destination: true });
+            documents.push({ markdown, sections: sections.filter(block => !keys.has(block.key)), destination: true });
             // Keep tagged prepend evidence as history. Only untagged destination
             // notes may short-circuit membership when an older tagged section is rebuilt.
             if (options.mode === "prepend") {
-                documents.push({ markdown: destinationMarkdown, sections: sections.filter(block => keys.has(block.key)) });
+                documents.push({ markdown, sections: sections.filter(block => keys.has(block.key)) });
             }
         }
         else {
-            documents.push({ markdown: destinationMarkdown,
+            documents.push({ markdown,
                 sections: sections.filter(block => block.key !== normalizeReleaseHeadingKey(options.version ?? "")), destination: true });
         }
     }

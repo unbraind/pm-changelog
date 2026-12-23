@@ -1741,3 +1741,39 @@ test("#618 follow-up decoded labels can contain parentheses", async t => {
   assert.equal(result.status, 1, result.stderr + readFileSync(f.output, "utf8"));
   assert.match(result.stderr, /unreleased_item_omitted.*item\(qa\)/u);
 });
+
+test("#618 closeout protects a renamed pending label after a title dash", async t => {
+  const f = await attributionOmissionFixture(t, "Clean up caches", { id: "actual", title: "Retry safely", release: "v2021.12.2" });
+  const prior = f.pending.replace("Retry safely (actual)", String.raw`Retry \(late-other\) — preserve data (actual)`);
+  writeFileSync(f.output, prior);
+  const result = f.cli(...attributionFull, "--input=items.json");
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /unreleased_item_omitted.*actual/u);
+  assert.equal(readFileSync(f.output, "utf8"), prior);
+});
+
+test("#618 closeout recovers a note from a filtered destination dependency section", async t => {
+  const f = await reviewCloseFixture(t);
+  const prior = f.stale.replace("- Original note", "### Dependencies\n\n- Original note");
+  const markdown = writeReviewDestination(f, prior, "--all-release-tags", "--limit=2", "--mode=replace", "--no-dependency-updates");
+  assert.match(markdown, /^- Late review close \(late-review\)$/mu);
+  assert.doesNotMatch(markdown, /### Dependencies|Original note/u);
+});
+
+test("#618 closeout preserves a reclose merged after the cut with a backdated clock", async t => {
+  const { run } = await reviewCloseFixture(t, true, true, undefined, "2021-12-05T09:59:59Z");
+  const result = run("cli", "--since-previous-tag", "--stdout");
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /^- Late review close \(late-review\)$/mu);
+});
+
+test("#618 closeout recovers a note when milestone replace discards the destination", async t => {
+  const f = await reviewCloseFixture(t);
+  const output = join(f.cwd, "output.md");
+  writeFileSync(output, f.stale);
+  const result = runNodeFixture([resolve("src/cli.ts"), "--pm-root=.agents/pm", "--respect-item-release",
+    "--group-by=milestone", "--mode=replace", "--since=2021-12-05T10:00:00Z",
+    "--history-path=HISTORY.md", "--output=output.md"], f.cwd, fixtureEnvironment());
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(readFileSync(output, "utf8"), /^- Late review close \(late-review\)$/mu);
+});

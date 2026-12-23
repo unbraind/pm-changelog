@@ -117,12 +117,15 @@ export async function resolveLateRecordedClosures(
     for (const item of recorded.keys()) {
       const cutoff = verified.items.get(item);
       const landing = reopenLandings.get(item);
-      const sameSecond = landing !== undefined && landing.time === cutoff && (landing.commit === undefined
-        || [...verified.cutTags.get(item) ?? []].some(tag => spawnSync("git", [
+      const tags = verified.cutTags.get(item);
+      // Commit dates can be backdated. A tagged cut must contain the landing
+      // before it can establish publication of this occurrence.
+      const inCut = landing !== undefined && cutoff !== undefined && (landing.commit && tags
+        ? landing.time <= cutoff && [...tags].some(tag => spawnSync("git", [
           "merge-base", "--is-ancestor", landing.commit!, `refs/tags/${tag}`,
-        ], { cwd: pmRoot, stdio: "ignore" }).status === 0));
-      if (cutoff !== undefined && (landing === undefined || landing.time < cutoff
-        || sameSecond || landing.time === verified.untaggedOrigins.get(item))) {
+        ], { cwd: pmRoot, stdio: "ignore" }).status === 0)
+        : landing.time < cutoff || (landing.commit === undefined && landing.time === cutoff));
+      if (cutoff !== undefined && (landing === undefined || inCut || landing.time === verified.untaggedOrigins.get(item))) {
         recorded.delete(item);
         if (verified.destinationItems.has(item)) destinationClosures?.add(item);
       }
