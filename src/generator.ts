@@ -1486,6 +1486,11 @@ function withoutPublishedDependencyNotes(markdown: string): string {
   return parts.join("") + markdown.slice(cursor);
 }
 
+/** Strip dependency notes only when this write uses a published release block. */
+function filterPublishedDependencyNotes(markdown: string, options: WriteChangelogOptions, plan: TaggedReleasePlan | undefined): string {
+  return options.dependencyUpdates === false && plan?.published.size ? withoutPublishedDependencyNotes(markdown) : markdown;
+}
+
 /** Recover the full write options when a publication is projected to a smaller range. */
 function unscopedPublicationOptions(options: WriteChangelogOptions): WriteChangelogOptions | undefined {
   if (!isInReleaseWindowMode(options)) {
@@ -1535,12 +1540,10 @@ function planChangelogMerge(
   if (releases?.additiveEntries.size) {
     verifyPublishedCorrections(result.markdown, options, renderingVersion, releases, releases.additiveEntries, false, additiveEntryFingerprint);
   }
-  if (options.dependencyUpdates === false && releases?.published.size) {
-    const markdown = withoutPublishedDependencyNotes(result.markdown);
-    if (markdown !== result.markdown) {
-      const changed = existing === undefined || !sameChangelogText(existing, markdown) || Boolean(result.referenceDrift);
-      result = { ...result, markdown, changed, action: existing === undefined ? "created" : changed ? "replaced" : "unchanged" };
-    }
+  const markdown = filterPublishedDependencyNotes(result.markdown, options, releases);
+  if (markdown !== result.markdown) {
+    const changed = existing === undefined || !sameChangelogText(existing, markdown) || Boolean(result.referenceDrift);
+    result = { ...result, markdown, changed, action: existing === undefined ? "created" : changed ? "replaced" : "unchanged" };
   }
   if (RENDERING_PROFILES[renderingVersion].metadataFirst) {
     verifyGeneratedReleaseHeadings(result.markdown, generated.sections, options, renderingVersion);
@@ -1719,6 +1722,7 @@ function labelPrefixPart(part: RootContent, markdown: string, shift: number): st
 function emittedItemReferences(markdown: string, sections: readonly { index: number; end: number }[],
   labels: ReturnType<typeof labelLookup>,
   entryReferences?: Map<number, Set<string>>,
+  requireCertainLabels = false,
 ): ReadonlyMap<number, Set<string>> {
   const { blocks, shift } = parseMarkdownBlocks(markdown, entryReferences !== undefined);
   const references = new Map<number, Set<string>>();
@@ -1734,7 +1738,7 @@ function emittedItemReferences(markdown: string, sections: readonly { index: num
     references.set(section.index, emitted);
     for (const entry of node.children) {
       const refs = bulletItemReferences(entry, markdown, shift, identifier =>
-        (targets ??= releaseReferenceTargets(markdown, sections)).get(section.index)?.get(identifier)?.url, labels);
+        (targets ??= releaseReferenceTargets(markdown, sections)).get(section.index)?.get(identifier)?.url, labels, requireCertainLabels);
       for (const ref of refs) emitted.add(ref);
       entryReferences?.set(entry.position!.start.offset! + shift, refs);
     }
@@ -1745,14 +1749,14 @@ function emittedItemReferences(markdown: string, sections: readonly { index: num
 /** Recognize labels and links in a parsed bullet. A label following the
  * rendered title establishes where the entry's references start. */
 function bulletItemReferences(entry: ListItem, markdown: string, shift: number, definitionUrl: (identifier: string) => string | undefined,
-  labels: ReturnType<typeof labelLookup>,
+  labels: ReturnType<typeof labelLookup>, requireCertainLabels: boolean,
 ): Set<string> {
   const refs = new Set<string>();
   const paragraph = entry.children[0];
   const marker = lateReleaseMarker(markdown, entry, shift);
+  let matched = false;
   if (paragraph?.type === "paragraph") {
     let prefix = "";
-    let matched = false;
     for (const part of paragraph.children) {
       const value = marker?.text === part ? marker.value : labelPrefixPart(part, markdown, shift);
       if (part.type === "text") {
@@ -1775,6 +1779,9 @@ function bulletItemReferences(entry: ListItem, markdown: string, shift: number, 
       prefix += value;
     }
   }
+  // An ambiguous label can protect a pending note but cannot establish
+  // publication. Links still supply independent evidence.
+  if (requireCertainLabels && !matched && refs.size > 1) refs.clear();
   // Links may be nested inside inline formatting or other blocks of a bullet.
   const parts: RootContent[] = [...entry.children];
   for (let part = parts.pop(); part; part = parts.pop()) {
@@ -3774,7 +3781,7 @@ type PublicationSection = ChangelogBlock & {
   unmatched?: Set<string>;
 };
 
-type PublicationDocument = { markdown: string; sections: PublicationSection[]; destination?: boolean };
+type PublicationDocument = { markdown: string; sections: PublicationSection[]; destination?: "retained" | "evidence" };
 
 type RetainedChangelogMerge = MergeChangelogResult & { retainedBlocks?: ReadonlySet<string> };
 
@@ -3799,7 +3806,7 @@ function writerPublicationDocuments(options: WriteChangelogOptions, destination:
         sections: [{ ...selected, evidence, index: 0, end: evidence.markdown.length, references, unmatched }] });
     }
   }
-  documents.push({ markdown, sections: retainedPublicationSections(sections, merge) });
+  documents.push({ markdown, sections: retainedPublicationSections(sections, merge), destination: "evidence" });
   return documents;
 }
 
@@ -3847,21 +3854,23 @@ export function publishedChangelogItems(options: WriteChangelogOptions,
   const destinationMarkdown = output && output !== path && (options.mode === "prepend" || preservesPublishedBlocks(options))
     ? localChangelog(output) : undefined;
   if (destinationMarkdown !== undefined) {
-    // A dependency bullet in a separate draft cannot prove the note survives
-    // a filtered release write. Scan the same visible Markdown as the writer.
-    const markdown = options.dependencyUpdates === false && tagHistory
-      ? withoutPublishedDependencyNotes(destinationMarkdown) : destinationMarkdown;
+    // Tagged section selection needs the scoped headings, not a provisional
+    // render of the notes those headings will contain.
+    const plan = options.dependencyUpdates === false && destinationMarkdown.includes("Dependencies") && preservesPublishedBlocks(options)
+      ? planTaggedReleases(buildSections([], options), options, RENDERING_VERSION, false, undefined, undefined, destinationMarkdown)
+      : undefined;
+    const markdown = filterPublishedDependencyNotes(destinationMarkdown, options, plan);
     const sections = releaseBlocks(markdown);
     if (isInReleaseWindowMode(options)) {
-      documents.push({ markdown, sections: sections.filter(block => !keys.has(block.key!)), destination: true });
+      documents.push({ markdown, sections: sections.filter(block => !keys.has(block.key!)), destination: "retained" });
       // Keep tagged prepend evidence as history. Only untagged destination
       // notes may short-circuit membership when an older tagged section is rebuilt.
       if (options.mode === "prepend") {
-        documents.push({ markdown, sections: sections.filter(block => keys.has(block.key!)) });
+        documents.push({ markdown, sections: sections.filter(block => keys.has(block.key!)), destination: "evidence" });
       }
     } else {
       documents.push({ markdown,
-        sections: sections.filter(block => block.key !== normalizeReleaseHeadingKey(options.version ?? "")), destination: true });
+        sections: sections.filter(block => block.key !== normalizeReleaseHeadingKey(options.version ?? "")), destination: "retained" });
     }
   }
   if (verifyTagged && path) {
@@ -3891,9 +3900,9 @@ export function publishedChangelogItems(options: WriteChangelogOptions,
   };
   const reopenedRefs = new Set([...reopenedItems].flatMap(itemReferences));
   const occurrences = reopenedRefs.size ? publishedBulletOrigins(options, path, releases, keys) : undefined;
-  for (const { markdown, sections, destination: retainedDestination } of documents) {
+  for (const { markdown, sections, destination: documentDestination } of documents) {
     const entryRefs = new Map<number, Set<string>>();
-    const emitted = emittedItemReferences(markdown, sections, titles, occurrences ? entryRefs : undefined);
+    const emitted = emittedItemReferences(markdown, sections, titles, occurrences ? entryRefs : undefined, documentDestination !== undefined);
     for (const block of sections) {
       const findOrigin = block.evidence?.tag || !cutoffs.has(block.key!) ? occurrences : undefined;
       const date = / - (\d{4}-\d{2}-\d{2})$/u.exec(block.heading)?.[1];
@@ -3909,7 +3918,7 @@ export function publishedChangelogItems(options: WriteChangelogOptions,
       const refs = [...emitted.get(block.index) ?? []].filter(ref => !block.references || block.references.has(ref));
       for (const reference of refs) {
         block.unmatched?.delete(reference);
-        if (retainedDestination) destinationReferences.add(reference);
+        if (documentDestination === "retained") destinationReferences.add(reference);
         if (findOrigin && reopenedRefs.has(reference)) continue;
         recordReference(reference, committedAt);
       }

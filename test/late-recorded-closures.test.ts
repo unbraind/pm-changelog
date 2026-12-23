@@ -1667,6 +1667,21 @@ test("#618 limited replace recovers a close mentioned only in another title", as
   assert.match(markdown, /^- Late review close \(late-review\)$/mu);
 });
 
+test("#618 changed titles require certain destination labels or a tracker link", async t => {
+  const f = await reviewCloseFixture(t);
+  await importItem(join(f.cwd, ".agents/pm"), "other", "New title", true, "v2021.12.4");
+  const ambiguous = String.raw`- Old title (other) — Follow up \(late-review\)`;
+  const prior = f.stale.replace("- Original note (late-review)", ambiguous);
+  const flags = ["--all-release-tags", "--limit=1", "--mode=replace"];
+  const recovered = writeReviewDestination(f, prior, ...flags);
+  assert.match(recovered, /^- Late review close \(late-review\)$/mu);
+
+  const link = "[Tracker](https://example.invalid/late-review.toon)";
+  const linked = writeReviewDestination(f, prior.replace(ambiguous, `${ambiguous} ${link}`), ...flags);
+  assert.ok(linked.includes(`${ambiguous} ${link}`), linked);
+  assert.doesNotMatch(linked, /^- Late review close \(late-review\)$/mu);
+});
+
 for (const invalid of [false, true]) {
   const scenario = invalid ? "protects a pending note with an invalid date" : "protects a CommonMark-decoded pending label";
   test(`#618 ${scenario}`, async t => {
@@ -1808,6 +1823,25 @@ test("#618 closeout recovers a note from a filtered destination dependency secti
   const markdown = writeReviewDestination(f, prior, "--all-release-tags", "--limit=2", "--mode=replace", "--no-dependency-updates");
   assert.match(markdown, /^- Late review close \(late-review\)$/mu);
   assert.doesNotMatch(markdown, /### Dependencies|Original note/u);
+});
+
+test("#618 single-release prepend counts a dependency note the writer keeps", async t => {
+  const f = await reviewCloseFixture(t);
+  const prior = f.stale.replace("- Original note", "### Dependencies\n\n- Original note");
+  const flags = ["--since-previous-tag", "--mode=prepend", "--no-dependency-updates"];
+  const markdown = writeReviewDestination(f, prior, ...flags);
+  assert.match(markdown, /### Dependencies\n\n- Original note \(late-review\)/u);
+  assert.equal(markdown.match(/\(late-review\)/gu)?.length, 1, markdown);
+
+  const ordinary = writeReviewDestination(f, f.stale, ...flags);
+  assert.equal(ordinary.match(/\(late-review\)/gu)?.length, 1, ordinary);
+
+  const output = join(f.cwd, "output.md");
+  writeFileSync(output, prior);
+  const mutable = runNodeFixture([resolve("src/cli.ts"), "--pm-root=.agents/pm", "--group-by=milestone", "--mode=prepend",
+    `--since=${secondTag}`, "--history-path=HISTORY.md", "--output=output.md", "--no-dependency-updates"], f.cwd, fixtureEnvironment());
+  assert.equal(mutable.status, 0, mutable.stderr);
+  assert.equal(readFileSync(output, "utf8").match(/\(late-review\)/gu)?.length, 1);
 });
 
 test("#618 closeout preserves a reclose merged after the cut with a backdated clock", async t => {
