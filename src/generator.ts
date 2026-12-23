@@ -829,9 +829,8 @@ function selectChangelogSections(options: GenerateChangelogOptions, renderingVer
 /** Find published release keys only when the current render has late closures to annotate. */
 function lateReleaseKeys(options: GenerateChangelogOptions, renderingVersion: RenderingVersion): ReadonlySet<string> {
   if (!options.lateRecordedClosures?.size || compareVersionStrings(renderingVersion, "2026.12.22") < 0) return new Set();
-  const windows = options.releaseWindows;
-  if (!windows) return new Set(options.gitCwd ? listReleaseTags(options.gitCwd).map(tag => normalizeReleaseKey(tag.name)) : []);
-  return new Set(windows.flatMap(({ releaseTag, pending, trackerMilestone, until }) =>
+  if (!isInReleaseWindowMode(options)) return new Set(options.gitCwd ? listReleaseTags(options.gitCwd).map(tag => normalizeReleaseKey(tag.name)) : []);
+  return new Set(options.releaseWindows!.flatMap(({ releaseTag, pending, trackerMilestone, until }) =>
     releaseTag && !pending && !trackerMilestone && until !== undefined ? [normalizeReleaseKey(shortTag(releaseTag))] : []));
 }
 
@@ -2738,7 +2737,7 @@ function pendingChangelogHeading(options: WriteChangelogOptions): string | undef
 function acceptedPendingDrift(existing: string | undefined, merged: MergeChangelogResult, options: WriteChangelogOptions, renderingVersion: RenderingVersion) {
   const mode = options.mode ?? "replace";
   const heading = preparedReleaseHeading(options.releaseWindows);
-  const markerOnlyHeading = options.releaseWindows === undefined ? pendingChangelogHeading(options) : undefined;
+  const markerOnlyHeading = isInReleaseWindowMode(options) ? undefined : pendingChangelogHeading(options);
   return comparePendingDrift(existing, merged.markdown, (markdown) =>
     withoutPendingNotes(markdown, mode, renderingVersion, heading,
       configuredTitleBounds(markdown, options.title, renderingVersion), markerOnlyHeading));
@@ -2856,9 +2855,9 @@ export function writeChangelog(options: WriteChangelogOptions, renderingVersion:
     ...(merged.warnings && { warnings: merged.warnings }),
     ...(pendingOnly ? { classification: "pending_only" } as const : {}),
     ...(pendingOnly && pendingOnly.preparedChanged ? {
-      message: options.releaseWindows === undefined
-        ? `Drift classification: pending_only. Ignored late release markers for untagged version ${releaseHeadingLabel(pendingChangelogHeading(options)!)}.`
-        : `Drift classification: pending_only. Ignored pending notes for untagged version ${releaseHeadingLabel(pendingChangelogHeading(options)!)}.`,
+      message: isInReleaseWindowMode(options)
+        ? `Drift classification: pending_only. Ignored pending notes for untagged version ${releaseHeadingLabel(pendingChangelogHeading(options)!)}.`
+        : `Drift classification: pending_only. Ignored late release markers for untagged version ${releaseHeadingLabel(pendingChangelogHeading(options)!)}.`,
     } : {}),
     itemCount: generated.itemCount,
     excludedNonChangeCount: generated.excludedNonChangeCount,
@@ -5535,17 +5534,22 @@ function formatEntryReferences(item: DeliveryEntry, options: GenerateChangelogOp
   return formatItemId(item, tracker) + formatItemId(mirror, tracker) + upstream;
 }
 
+/** Keep the visible item reference on the same line as the note. */
+function itemRefLabel(id: string): string {
+  return escapeMarkdown(id).replace(/[\r\n\u2028\u2029]/gu, lineBreak => `&#${lineBreak.charCodeAt(0)};`);
+}
+
 /** Neutral `(id)` label — never a link. */
 function labelItemRef(id: string): string {
-  return ` (${escapeMarkdown(id)})`;
+  return ` (${itemRefLabel(id)})`;
 }
 
 /** Internal `.toon` blob link under `itemUrlBase`. */
 function toonItemRef(item: PmItem, id: string, itemUrlBase: string, options: GenerateChangelogOptions): string {
-  const base = itemUrlBase.replace(/\/$/, "");
+  const base = itemUrlBase.replace(/[\r\n\u2028\u2029]/gu, encodeURIComponent).replace(/\/$/, "");
   const typeDir = resolveItemFolder(item, options.itemTypeFolders);
   const url = `${base}/${typeDir.split("/").map(encodeItemPathSegment).join("/")}/${encodeItemPathSegment(id)}.toon`;
-  return ` ([${escapeMarkdown(id)}](${url}))`;
+  return ` ([${itemRefLabel(id)}](${url}))`;
 }
 
 /** Public GitHub issue/PR link from the item's provenance tag, or `undefined`.

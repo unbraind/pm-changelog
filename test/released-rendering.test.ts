@@ -8,7 +8,7 @@ import { listAllComplete, PmCliError, runCreate, runInit, runUpdate, schemaAddFi
 import { runRegisteredCommandForTest } from "@unbrained/pm-cli/sdk/testing";
 import { buildChangelogDocument, ChangelogOmissionError, createChangelog, generateChangelog, resolveReleaseTagWindows, writeChangelog, type ChangelogDocument, type ChangelogSummaryEntry } from "../src/index.ts";
 import { describeCheckDrift } from "../src/check-diagnostics.ts";
-import { publicationEntryFingerprint, readRelocationEntries } from "../src/published-relocations.ts";
+import { additiveEntryFingerprint, publicationEntryFingerprint, readRelocationEntries } from "../src/published-relocations.ts";
 import { conflictingRestoredReference } from "../src/check-drift.ts";
 import { assertRequestedRelease, createChangelogExport, PREVIOUS_RENDERING_VERSION, publishedSectionReceipt, regenerationClearsCheck, restorePublishedEntries } from "../src/generator.ts";
 import { commitDatedFixture, fixtureEnvironment, fixtureGitIdentity, gitFixtureDirectory, initGitFixture, textGitFixture } from "./git-fixture.ts";
@@ -2384,16 +2384,22 @@ test("#513 review a scoped write cannot remove the only copy of a displaced entr
   assert.throws(() => regenerationClearsCheck(existing, preview.markdown, options), { code: "INVALID_PUBLISHED_SECTION_OVERRIDE" });
 });
 
+/** Restore the oldest release while checking that its destination supplies the sole copy. */
+function restoreWithRetainedDestination(options: Parameters<typeof writeChangelog>[0], entry: string) {
+  const result = writeChangelog({ ...options, releaseWindows: undefined, version: OLDEST_RELEASE,
+    dependencyUntilRef: `v${OLDEST_RELEASE}`, respectItemRelease: true, mode: "prepend" });
+  assert.equal(result.publishedSectionOverrides?.[0]?.displacedEntries?.[0]?.action, "already_present");
+  assert.equal(result.markdown.split(entry).length - 1, 1);
+  return result;
+}
+
 test("#513 review a scoped write can retain a destination with the original entry", async t => {
   const f = await displacedHistory(t, "has-entry");
   declareSources(f.cwd, {
     [OLDEST_RELEASE]: { tag: `v${OLDEST_RELEASE}`, relocateDisplacedEntries: { [INLINE_DISPLACED]: SOURCE_TAG } },
     [PRIOR_RELEASE]: SOURCE_TAG,
   });
-  const result = writeChangelog({ ...f.options, releaseWindows: undefined, version: OLDEST_RELEASE,
-    dependencyUntilRef: `v${OLDEST_RELEASE}`, respectItemRelease: true, mode: "prepend" });
-  assert.equal(result.publishedSectionOverrides?.[0]?.displacedEntries?.[0]?.action, "already_present");
-  assert.equal(result.markdown.split(INLINE_DISPLACED).length - 1, 1);
+  restoreWithRetainedDestination(f.options, INLINE_DISPLACED);
 
   const destination = writeChangelog({ ...f.options, releaseWindows: undefined, version: PRIOR_RELEASE,
     dependencyUntilRef: SOURCE_TAG, respectItemRelease: true, mode: "prepend" });
@@ -3107,12 +3113,25 @@ test("a marker-shaped suffix inside a trailing code block stays part of the entr
   for (const [plain, marked] of [
     ["- Run a command\n\n  ```sh\n  echo", "- Run a command\n\n  ```sh\n  echo" + marker],
     ["- ```sh\n  echo", "- ```sh\n  echo" + marker],
+    ["- Run `echo`", "- Run `echo" + marker + "`"],
+    ["- <div>echo", "- <div>echo" + marker],
     ["- Read this note\n  with a continuation", "- Read this note\n  with a continuation" + marker],
     ["- Keep reading when ready", "- Keep reading" + marker + " when ready"],
     ["- Keep reading", "- Keep reading (recorded late, declared release v1.0.0&copy;)"],
   ] as const) {
     assert.notEqual(publicationEntryFingerprint(readRelocationEntries(marked)[0]!),
       publicationEntryFingerprint(readRelocationEntries(plain)[0]!), marked);
+  }
+});
+
+test("relocation and additive matching remove opening-line prose markers in nested blocks", () => {
+  const marker = " (recorded late, declared release v1.0.0)";
+  for (const [prefix, tail] of [["1. ", ""], ["> ", "\n  > Continue"], ["# ", ""], ["`retry` ", ""], ["", "\r\n  Continue"]]) {
+    const opening = "- " + prefix + "Retry the upload";
+    const [plain, marked] = [opening + tail, opening + marker + tail].map(markdown => readRelocationEntries(markdown)[0]!);
+    for (const fingerprint of [publicationEntryFingerprint, additiveEntryFingerprint]) {
+      assert.equal(fingerprint(marked!), fingerprint(plain!), prefix);
+    }
   }
 });
 
@@ -3126,10 +3145,7 @@ test("a scoped restoration accepts the unmarked occurrence outside its update ra
   const options = publishWidenedHistory(f, TITLE + THIRD + "\n" + taggedTarget + "\n" + source);
   declareRelocation(f.cwd, SOURCE_TAG, entry);
   writeFileSync(f.output, TITLE + THIRD + "\n" + retainedTarget + "\n" + source);
-  const result = writeChangelog({ ...options, releaseWindows: undefined, version: OLDEST_RELEASE,
-    dependencyUntilRef: `v${OLDEST_RELEASE}`, respectItemRelease: true, mode: "prepend" });
-  assert.equal(result.publishedSectionOverrides?.[0]?.displacedEntries?.[0]?.action, "already_present");
-  assert.equal(result.markdown.split(entry).length - 1, 1);
+  const result = restoreWithRetainedDestination(options, entry);
   assert.ok(result.markdown.includes(retainedTarget));
   assert.doesNotMatch(result.markdown, /recorded late, declared release/u);
 });

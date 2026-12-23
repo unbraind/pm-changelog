@@ -108,19 +108,25 @@ export function formatLateReleaseMarker(release: string): string {
 
 /** Recognize the rendered suffix only at the end of the opening line's prose. */
 export function lateReleaseMarker(markdown: string, entry: ListItem, shift = 0): LateReleaseMarker | undefined {
-  const opening = entry.children[0];
-  if (opening?.type !== "paragraph" || opening.position!.end.line !== entry.position!.start.line) return;
-  const text = opening.children.at(-1);
-  if (text?.type !== "text" || !text.value.includes(LATE_RELEASE_PREFIX)) return;
-  const offset = text.position!.start.offset! + shift;
-  const raw = markdown.slice(offset, text.position!.end.offset! + shift);
-  const match = LATE_RELEASE_SUFFIX.exec(raw);
+  const { start: opening, end: closing } = entry.position!;
+  const offset = opening.offset! + shift;
+  const line = markdown.slice(offset, closing.offset! + shift).split(/\r\n?|\n/u, 1)[0]!;
+  if (!line.includes(LATE_RELEASE_PREFIX)) return;
+  const match = LATE_RELEASE_SUFFIX.exec(line);
   if (!match) return;
   const release = match[1]!.replace(COMMONMARK_ESCAPE, "$1");
   const suffix = LATE_RELEASE_PREFIX + release + ")";
-  if (match[0] !== formatLateReleaseMarker(release) || !text.value.endsWith(suffix)) return;
+  if (match[0] !== formatLateReleaseMarker(release)) return;
   const start = offset + match.index;
-  return { start, end: start + match[0].length, text, value: text.value.slice(0, -suffix.length) };
+  const end = start + match[0].length;
+  for (const text of descendants(entry.children)) {
+    if (text.type !== "text") continue;
+    const position = text.position!;
+    if (position.start.offset! + shift > start || position.end.offset! + shift < end) continue;
+    const firstLine = position.end.line === opening.line ? text.value : text.value.split(/\r\n?|\n/u, 1)[0]!;
+    if (!firstLine.endsWith(suffix)) return;
+    return { start, end, text, value: firstLine.slice(0, -suffix.length) + text.value.slice(firstLine.length) };
+  }
 }
 
 /** Slice an entry while omitting its recognized marker. */
@@ -165,17 +171,14 @@ export function relocationFingerprint(entry: RelocationEntry): string {
 export function additiveEntryFingerprint(entry: RelocationEntry): string {
   const markdown = publicationEntryText(entry).replace(COMMONMARK_ESCAPE, "$1");
   // An escape can also change the parse, for example inside code or before emphasis.
-  const children = entry.item.children;
   const marker = entry.marker;
-  let content = children;
-  if (marker) {
-    const paragraph = children[0] as Extract<RootContent, { type: "paragraph" }>;
-    const inlines = paragraph.children.slice(0, -1);
-    if (marker.value) inlines.push({ ...marker.text, value: marker.value });
-    content = [{ ...paragraph, children: inlines }, ...children.slice(1)];
-  }
-  const parsed = JSON.stringify(content,
-    (key, value: unknown) => key === "position" ? undefined : typeof value === "string" ? normalizeLineEndings(value) : value);
+  const parsed = JSON.stringify(entry.item.children, (key, value: unknown) => {
+    if (key === "position") return undefined;
+    if (marker && Array.isArray(value) && value.includes(marker.text)) {
+      return value.flatMap(node => node !== marker.text ? [node] : marker.value ? [{ ...marker.text, value: marker.value }] : []);
+    }
+    return typeof value === "string" ? normalizeLineEndings(value) : value;
+  });
   return JSON.stringify([markdown, parsed, ...entry.definitions.map(normalizeLineEndings)]);
 }
 
