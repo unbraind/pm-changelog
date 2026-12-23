@@ -17,7 +17,7 @@ export declare class PublishedSectionRelocationError extends Error {
     constructor(code: PublishedSectionRelocationError["code"], message: string);
 }
 /** Read top-level entries and optionally record first definitions that shadow different text. */
-export declare function readRelocationEntries(markdown: string, shadowing?: Set<string>): RelocationEntry[];
+export declare function readRelocationEntries(markdown: string, shadowing?: Set<string>, parsed?: readonly RootContent[]): RelocationEntry[];
 interface LateReleaseMarker {
     start: number;
     end: number;
@@ -42,15 +42,13 @@ export declare function relocationFingerprint(entry: RelocationEntry): string;
 /** Compare additive entries without treating equivalent CommonMark escapes as different bytes. */
 export declare function additiveEntryFingerprint(entry: RelocationEntry): string;
 /** Identify tracker-item links, falling back to linked GitHub issues or pull requests. */
-export declare function additiveEntryItemIds(entry: RelocationEntry): ReadonlySet<string>;
-/** One published item's wording, its reference slot, and its category. */
-export interface PublishedEntry<Category> {
-    title: string;
-    ids: ReadonlySet<string>;
-    category: Category;
-}
-/** Resolve same-block link definitions once and read item slots from parsed bullets. */
-export declare function publishedBulletReader(markdown: string, blocks: readonly RootContent[], shift: number): <Category>(item: ListItem, category: Category) => PublishedEntry<Category> | undefined;
+export declare function additiveEntryItemIds(entry: RelocationEntry, targets?: ReadonlyMap<string, {
+    url: string;
+}>): ReadonlySet<string>;
+/** Canonicalize link destinations in a bullet while preserving its delimiters. */
+export declare function publishedBulletText(entry: RelocationEntry, targets?: ReadonlyMap<string, {
+    url: string;
+}>): string;
 /** Return occurrences in source order after accounting for exact matches, including duplicates. */
 export declare function missingPublishedEntries<T extends RelocationEntry>(source: T[], current: T[], fingerprint?: (entry: T) => string): T[];
 /** Find entries removed by the restoration, counting repeated published bullets. */

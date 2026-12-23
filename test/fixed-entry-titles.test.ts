@@ -222,8 +222,8 @@ test("Fixed replay matches the published title and item id apart from presentati
     { ...item, id: "example-gh", release, tags: ["gh:example/project#17"] },
     { ...item, id: "example-plain", release },
   ];
-  // The release was prepared with linked ids, metadata, links and previews. Two
-  // entries kept the report wording, and one title quotes another item's id.
+  // The release was prepared with linked ids, metadata, links and previews.
+  // The quoted ID also forms a complete known prefix for example-new.
   const history = "## 2026.12.1\n\n### Fixed\n\n"
     + `- ${prTitle} ([example-issue](https://example.org/.agents/pm/issues/examples/example-issue.toon)) _type: Issue; status: closed_`
     + " [link](https://example.org/example-issue) — A saved file does not open (example-new)\n"
@@ -236,7 +236,7 @@ test("Fixed replay matches the published title and item id apart from presentati
   const options: WriteChangelogOptions = { items: fixtureItems, output, gitCwd: cwd,
     releaseWindows: resolveReleaseTagWindows({ cwd }), dependencyUpdates: false };
   const expected = [`example-issue=${prTitle}`, `example-gh=${prTitle}`, `example-plain=${prTitle}`,
-    `example-new=${report}`, `example-other=${quoting}`, `example-dup=${report}`];
+    `example-new=${restore}`, `example-other=${quoting}`, `example-dup=${report}`];
   for (const [name, presentation] of [
     ["plain ids", {}],
     ["linked ids, metadata, links and previews", { itemUrlBase: "https://example.org/.agents/pm", includeMetadata: true,

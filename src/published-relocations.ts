@@ -66,9 +66,9 @@ function entryDefinitions(entry: RootContent, definitions: ReadonlyMap<string, D
 }
 
 /** Read top-level entries and optionally record first definitions that shadow different text. */
-export function readRelocationEntries(markdown: string, shadowing?: Set<string>): RelocationEntry[] {
+export function readRelocationEntries(markdown: string, shadowing?: Set<string>, parsed?: readonly RootContent[]): RelocationEntry[] {
   const shift = Number(markdown.startsWith("\uFEFF"));
-  const blocks = fromMarkdown(markdown.slice(shift), { extensions: [gfmFootnote()], mdastExtensions: [gfmFootnoteFromMarkdown()] }).children;
+  const blocks = parsed ?? fromMarkdown(markdown.slice(shift), { extensions: [gfmFootnote()], mdastExtensions: [gfmFootnoteFromMarkdown()] }).children;
   const definitions = new Map<string, Definition>();
   for (const node of descendants(blocks)) {
     if (node.type !== "definition" && node.type !== "footnoteDefinition") continue;
@@ -195,81 +195,35 @@ function itemLink(label: string, url: string): { id: string; tracker: boolean } 
   if (issue && label === `#${issue[2]}`) return { id: `${issue[1]!.toLowerCase()}#${issue[2]}`, tracker: false };
 }
 
+/** Resolve recognized item links without interpreting their place in the prose. */
+function* publishedItemLinks(entry: RelocationEntry, targets?: ReadonlyMap<string, { url: string }>) {
+  for (const node of descendants([entry.item])) {
+    if ((node.type !== "link" && node.type !== "linkReference") || node.children.length !== 1 || node.children[0]?.type !== "text") continue;
+    const url = node.type === "link" ? node.url : targets?.get(node.identifier)?.url;
+    const link = url && itemLink(node.children[0].value, url);
+    if (link) yield { ...link, node };
+  }
+}
+
 /** Identify tracker-item links, falling back to linked GitHub issues or pull requests. */
-export function additiveEntryItemIds(entry: RelocationEntry): ReadonlySet<string> {
+export function additiveEntryItemIds(entry: RelocationEntry, targets?: ReadonlyMap<string, { url: string }>): ReadonlySet<string> {
   const tracker = new Set<string>();
   const github = new Set<string>();
-  for (const node of descendants([entry.item])) {
-    if (node.type !== "link" || node.children.length !== 1 || node.children[0]?.type !== "text") continue;
-    const link = itemLink(node.children[0].value, node.url);
-    if (link) (link.tracker ? tracker : github).add(link.id);
-  }
+  for (const link of publishedItemLinks(entry, targets)) (link.tracker ? tracker : github).add(link.id);
   return tracker.size ? tracker : github;
 }
 
-/** One published item's wording, its reference slot, and its category. */
-export interface PublishedEntry<Category> {
-  title: string;
-  ids: ReadonlySet<string>;
-  category: Category;
-}
-
-/** Resolve same-block link definitions once and read item slots from parsed bullets. */
-export function publishedBulletReader(markdown: string, blocks: readonly RootContent[], shift: number) {
-  const definitions = new Map<string, string>();
-  for (const node of descendants(blocks)) {
-    if (node.type === "definition" && !definitions.has(node.identifier)) definitions.set(node.identifier, node.url);
+/** Canonicalize link destinations in a bullet while preserving its delimiters. */
+export function publishedBulletText(entry: RelocationEntry, targets?: ReadonlyMap<string, { url: string }>): string {
+  const { start } = entry.item.position!;
+  const offset = start.offset! - start.column + 1;
+  let cursor = 0;
+  let text = "";
+  for (const { id, node } of publishedItemLinks(entry, targets)) {
+    text += entry.markdown.slice(cursor, node.position!.start.offset! - offset) + `\0${id}\0`;
+    cursor = node.position!.end.offset! - offset;
   }
-
-  return function publishedBullet<Category>(item: ListItem, category: Category): PublishedEntry<Category> | undefined {
-    const paragraph = item.children[0];
-    if (paragraph?.type !== "paragraph") return undefined;
-    const start = paragraph.position!.start.offset! + shift;
-    const end = lateReleaseMarker(markdown, item, shift)?.start ?? paragraph.position!.end.offset! + shift;
-    const line = markdown.slice(start, end).split(/\r\n?|\n/u, 1)[0]!;
-    const links = new Map<number, { width: number; id: string }>();
-    // Keep source offsets while hiding inline syntax. A link can fill a slot
-    // only when it occupies the entire group between the outer parentheses.
-    const syntax = paragraph.children.map(node => {
-      const offset = node.position!.start.offset! + shift - start;
-      const raw = line.slice(offset, node.position!.end.offset! + shift - start);
-      if (node.type === "text") return raw;
-      if (node.type === "link" || node.type === "linkReference") {
-        const label = node.children.length === 1 && node.children[0]?.type === "text" ? node.children[0].value : undefined;
-        const url = node.type === "link" ? node.url : definitions.get(node.identifier);
-        const link = label !== undefined && url ? itemLink(label, url) : undefined;
-        if (link) links.set(offset, { width: raw.length, id: link.id });
-        else if (label === "link") return "\u0002".repeat(raw.length);
-      }
-      const metadata = node.type === "emphasis" && /^_(?:type:|status:|P\d|release:|milestone:)/u.test(raw);
-      return (metadata ? "\u0001" : "\0").repeat(raw.length);
-    }).join("");
-
-    let plain: PublishedEntry<Category> | undefined;
-    let withTrailers: PublishedEntry<Category> | undefined;
-    let ambiguous = false;
-    for (const match of syntax.matchAll(/ \(((?:\\.|[^\\()])+?)\)/gu)) {
-      const [, slot] = match;
-      const link = links.get(match.index + 2);
-      const id = link?.width === slot!.length ? link.id
-        : /[\u0000-\u0002]/u.test(slot!) ? undefined : slot!.replace(COMMONMARK_ESCAPE, "$1");
-      if (!id) continue;
-      const suffix = syntax.slice(match.index + match[0].length);
-      const trailers = /^(?: \u0001+)?(?: \u0002+)?/u.exec(suffix)![0];
-      if (!/^(?: — |\s*$)/u.test(suffix.slice(trailers.length))) continue;
-      const entry = { title: line.slice(0, match.index), ids: new Set([id]), category };
-      if (trailers) {
-        if (withTrailers) return undefined;
-        withTrailers = entry;
-      } else {
-        if (plain) ambiguous = true;
-        plain = entry;
-      }
-    }
-    // A bare dash after a group can belong to the title. Multiple plausible
-    // slots require an explicit metadata or link trailer to resolve them.
-    return withTrailers ?? (ambiguous ? undefined : plain);
-  };
+  return (text + entry.markdown.slice(cursor)).trim().replace(/\s+/gu, " ");
 }
 
 /** Return occurrences in source order after accounting for exact matches, including duplicates. */

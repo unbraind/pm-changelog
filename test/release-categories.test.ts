@@ -123,14 +123,14 @@ test("published categories use the bullet reference slot, even when another titl
   for (const result of entries(tagged)) assert.deepEqual(result, [`Security: ${title} (parser)`]);
 });
 
-test("Fixed wording replay ignores an ID before an em dash in another title", t => {
+test("Fixed wording replay accepts the complete prefix before an em dash", t => {
   const { cwd, options, publish } = releaseFixture(t);
   const restore = items[0]!.github_close_reason as string;
   publish(`# Changelog\n\n## 2.3.4\n\n### Fixed\n\n- ${report} (alpha)\n- Restore (alpha) — and keep the cursor (beta)\n`
     + "- Restore ([beta](https://example.test/items/beta.toon)) — see [alpha](https://example.test/items/alpha.toon)\n", "2.3.4");
   const selected = [{ ...items[0]!, id: "alpha", github_close_reason: restore.replace(repair, "Restore") }];
   const tagged = { ...options, items: selected, releaseWindows: resolveReleaseTagWindows({ cwd }) };
-  for (const result of entries(tagged)) assert.deepEqual(result, [`Fixed: ${report} (alpha)`]);
+  for (const result of entries(tagged)) assert.deepEqual(result, ["Fixed: Restore (alpha)"]);
 });
 
 test("reference links defined in the release supply published categories and Fixed wording", t => {
@@ -175,4 +175,87 @@ test("tagging an Issue delivery preserves the linked feature mirror’s minor bu
   const tagged = { ...pending, releaseWindows: resolveReleaseTagWindows({ cwd }) };
   assert.deepEqual(suggestSemver(tagged), suggestion);
   assert.deepEqual(buildChangelogDocument(tagged).suggested_semver, suggestion);
+});
+
+test("repeated IDs in Security yield to an exact Fixed title and reference", t => {
+  const { cwd, options, publish } = releaseFixture(t);
+  const link = "([reader](https://example.test/items/reader.toon))";
+  publish(`# Changelog\n\n## 2.3.4\n\n### Fixed\n\n- ${repair} ${link}\n\n### Security\n\n- Old title ${link}\n- Another old title ${link}\n`, "2.3.4");
+  const tagged = { ...options, items: [items[0]!], releaseWindows: resolveReleaseTagWindows({ cwd }) };
+  for (const result of entries(tagged)) assert.deepEqual(result, [`Fixed: ${repair} (reader)`]);
+});
+
+test("a Security pair matches the delivery even when the mirror only has a GitHub URL", t => {
+  const { cwd, options, publish } = releaseFixture(t);
+  const selected = pairedIssues();
+  publish(`# Changelog\n\n## 2.3.4\n\n### Security\n\n- ${report} (delivery) (mirror) ([#17](https://github.com/example/project/issues/17))\n`, "2.3.4");
+  const tagged = { ...options, items: selected, includeLinks: true, publicGithubRepositories: new Set(["example/project"]),
+    releaseWindows: resolveReleaseTagWindows({ cwd }) };
+  for (const result of entries(tagged)) assert.deepEqual(result, [`Security: ${report} (delivery)`]);
+});
+
+/** Create the local delivery and its imported GitHub mirror. */
+function pairedIssues(): PmItem[] {
+  return [
+    { ...items[0]!, id: "delivery", author: "maintainer", github_url: undefined, tags: ["gh:example/project#17"] },
+    { ...items[0]!, id: "mirror", title: feature, dependencies: [{ kind: "related", id: "delivery" }] },
+  ];
+}
+
+for (const [name, title, trailer] of [
+  ["parentheses and an em dash in a closing title", "Restore (CLI) — keep the cursor", ""],
+  ["an extra PR link", "Restore", " [PR](https://github.com/example/project/pull/42)"],
+  ["a trailing link.toon URL", "Restore", " [link](https://example.test/link.toon)"],
+] as const) {
+  test(`Fixed replay accepts ${name}`, t => {
+    const { cwd, options, publish } = releaseFixture(t);
+    const reason = items[0]!.github_close_reason as string;
+    const selected = [{ ...items[0]!, github_close_reason: reason.replace(repair, title) }];
+    publish(`# Changelog\n\n## 2.3.4\n\n### Fixed\n\n- ${title} (reader)${trailer}\n`, "2.3.4");
+    const tagged = { ...options, items: selected, releaseWindows: resolveReleaseTagWindows({ cwd }) };
+    for (const result of entries(tagged)) assert.deepEqual(result, [`Fixed: ${title} (reader)`]);
+  });
+}
+
+test("a wrapped tracker link preserves the published Deprecated category", t => {
+  const { cwd, options, publish } = releaseFixture(t);
+  publish(`# Changelog\n\n## 2.3.4\n\n### Deprecated\n\n- ${feature}\n  ([preview](https://example.test/items/preview.toon))\n`, "2.3.4");
+  const tagged = { ...options, items: [items[1]!], releaseWindows: resolveReleaseTagWindows({ cwd }) };
+  for (const result of entries(tagged)) assert.deepEqual(result, [`Deprecated: ${feature} (preview)`]);
+});
+
+test("semver uses the historical classifier for both sources without published entries", t => {
+  const { cwd, options, git } = releaseFixture(t);
+  git("tag", "v2.3.4");
+  const selected = pairedIssues();
+  selected[0]!.title = "Repair the reader";
+  selected[1]!.tags = ["feature"];
+  const tagged = { ...options, items: selected.map(item => ({ ...item, release: "2.3.4" })),
+    suggestSemver: true, releaseWindows: resolveReleaseTagWindows({ cwd }) };
+  assert.equal(createChangelogSummary(tagged)[0]?.category, "Fixed");
+  assert.equal(suggestSemver(tagged).bump, "patch");
+  assert.equal(buildChangelogDocument(tagged).suggested_semver?.bump, "patch");
+});
+
+test("generated titles round-trip to their own published bullets across reference styles", t => {
+  const { cwd, options, publish } = releaseFixture(t);
+  const fragments = ["(CLI)", "— keep the cursor", "[preview]", "`--show`", "(item-0)", "(item-7)", "  more text"];
+  const tags = ["security", "deprecated", "refactor"];
+  let seed = 193;
+  const generated = Array.from({ length: 48 }, (_, index): PmItem => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    const tokens = [seed, seed >>> 8, seed >>> 16].map(value => fragments[value % fragments.length]);
+    return { id: `item-${index}`, status: "closed", completed_at: closed, type: "Feature",
+      title: `Change ${index} ${tokens.join(" ")}`, tags: [tags[index % tags.length]!, `gh:example/project#${index + 1}`] };
+  });
+  const expected = new Map(createChangelogSummary({ ...options, items: generated }).map(row => [row.id, [row.category, row.title]]));
+  for (const [index, itemRefStyle] of (["label", "toon", "github"] as const).entries()) {
+    const version = `2.3.${index + 4}`;
+    const draft = { ...options, version, items: generated, itemRefStyle, itemUrlBase: "https://example.test/items" };
+    publish(createChangelog(draft).markdown, version);
+    const changed = generated.map(item => ({ ...item, tags: item.tags!.slice(1) }));
+    const rows = createChangelogSummary({ ...options, items: changed, version, dependencyUntilRef: `v${version}` });
+    assert.equal(rows.length, generated.length);
+    assert.deepEqual(new Map(rows.map(row => [row.id, [row.category, row.title]])), expected, itemRefStyle);
+  }
 });

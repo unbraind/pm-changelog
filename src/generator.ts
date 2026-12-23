@@ -2,7 +2,7 @@ import { fromMarkdown, type Options as MarkdownOptions } from "mdast-util-from-m
 import type { ListItem, RootContent } from "mdast";
 import { gfmFootnoteFromMarkdown } from "mdast-util-gfm-footnote";
 import { gfmFootnote } from "micromark-extension-gfm-footnote";
-import { isImportedIssue, linkedMirror, linkedIssueFields, projectLinkedDeliveries, type DeliveryEntry } from "./linked-deliveries.ts";
+import { releaseIssueUrl, isImportedIssue, linkedMirror, linkedIssueFields, projectLinkedDeliveries, type DeliveryEntry } from "./linked-deliveries.ts";
 import { comparePendingDrift, externallyDefinedReleaseBlocks,
   conflictingRestoredReference, preambleReferenceChanged, preparedReleaseHeading, releaseReferenceTargets,
   markdownDefinitionBlocks, retainedReferenceDefinitions, type PendingDriftProjection, type ReleaseReferenceTargets } from "./check-drift.ts";
@@ -12,7 +12,7 @@ import { normalizeUnicodeText } from "./output-unicode.ts";
 import { additiveEntryFingerprint, additiveEntryItemIds, displacedEntries, PublishedSectionRelocationError,
   readRelocationEntries, publicationEntryFingerprint, publicationEntryText, relocationFingerprint, formatLateReleaseMarker,
   lateReleaseMarker, withoutLateReleaseMarkers,
-  missingPublishedEntries, publishedBulletReader, type PublishedEntry, type RelocationEntry } from "./published-relocations.ts";
+  missingPublishedEntries, publishedBulletText, type RelocationEntry } from "./published-relocations.ts";
 import { readContractChange } from "./contract-changes.ts";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
@@ -928,8 +928,9 @@ function sectionPresentation(section: ChangelogSection, sectionBy: ChangelogSect
     const current = fixed.items.map(item => projectFixedEntryTitle(item, options));
     fixed.items = tag === undefined && !entries ? current
       : current.map((item, index) => {
-        const proof = publishedEntryForItem(item, entries);
-        return proof?.category === "Fixed" && proof.title === formatItemTitle(item, options) ? item : fixed.items[index]!;
+        const proof = publishedEntryForItem(fixed.items[index]!, options, renderingVersion, entries);
+        return proof?.category === "Fixed" && proof.titles.includes(toSingleLine(formatItemTitle(item, options, renderingVersion)))
+          ? item : fixed.items[index]!;
       });
   }
   return { breaking, pairedBreaking, groups, classify };
@@ -5041,18 +5042,21 @@ function publishedEntryTag(heading: string, options: GenerateChangelogOptions): 
   return options.version ? options.dependencyUntilRef : "";
 }
 
-/** Read each item slot from the selected copy. Only a caller without a plan
+/** A published bullet and the category it appeared under. */
+interface PublishedEntry { text: string; ids: ReadonlySet<string>; category: Category }
+
+/** Read bullets from the selected copy. Only a caller without a plan
  * can consult its own tag directly. */
 function publishedSectionEntries(heading: string, tag: string | undefined, options: GenerateChangelogOptions,
-  published?: ReadonlyMap<string, PublishedChangelogBlock>): PublishedEntry<Category>[] | undefined {
+  published?: ReadonlyMap<string, PublishedChangelogBlock>): PublishedEntry[] | undefined {
   const key = normalizeReleaseHeadingKey(heading);
   const markdown = published ? published.get(key)?.markdown : tag && options.gitCwd
     ? readCommittedBlocks(options.gitCwd, `refs/tags/${shortTag(tag)}`, options.changelogPath,
       RENDERING_VERSION, options.title, new Set([key]))?.blocks.find(block => block.key === key)?.markdown : undefined;
   if (markdown === undefined) return undefined;
-  const { blocks, shift } = parseMarkdownBlocks(markdown);
-  const readBullet = publishedBulletReader(markdown, blocks, shift);
-  const entries: PublishedEntry<Category>[] = [];
+  const { blocks, shift } = parseMarkdownBlocks(markdown, true);
+  const targets = releaseReferenceTargets(markdown, [{ index: 0, end: markdown.length }]).get(0);
+  const categories = new Map<number, Category>();
   let category: Category | undefined;
   for (const node of blocks) {
     if (node.type === "heading" && node.depth <= 3) {
@@ -5061,42 +5065,64 @@ function publishedSectionEntries(heading: string, tag: string | undefined, optio
         ? label.value.replace(/^[^\p{L}\p{N}]+/u, "") : undefined;
       category = CATEGORY_ORDER.find(candidate => candidate === name || CONVENTIONAL_HEADINGS[candidate] === name);
     }
-    if (category === undefined || node.type !== "list") continue;
-    for (const item of node.children) {
-      const entry = readBullet(item, category);
-      if (entry) entries.push(entry);
+    if (node.type === "list" && category) {
+      for (const item of node.children) categories.set(item.position!.start.offset! + shift, category);
     }
   }
-  return entries;
+  return readRelocationEntries(markdown, undefined, blocks).flatMap(entry => {
+    const category = categories.get(entry.offset);
+    return category ? [{ text: publishedBulletText(entry, targets), ids: additiveEntryItemIds(entry, targets), category }] : [];
+  });
 }
 
-/** A rendered pair can end in its mirror's reference. Prefer evidence that
- * names the delivery itself when the publication lists the sources separately. */
-function publishedEntryForItem(item: DeliveryEntry, entries?: readonly PublishedEntry<Category>[]): PublishedEntry<Category> | undefined {
-  if (!item.id || !entries?.length) return undefined;
-  for (const source of [item, item[linkedMirror]]) {
-    if (!source?.id) continue;
+/** Prefer exact rendered prefixes, checking the delivery before its mirror in
+ * each pass. Link evidence alone can certify only the category. */
+function publishedEntryForItem(item: DeliveryEntry, options: GenerateChangelogOptions, version: RenderingVersion,
+  entries?: readonly PublishedEntry[]): { category?: Category; titles: string[] } | undefined {
+  if (!entries?.length) return undefined;
+  const sources = [item, item[linkedMirror]].flatMap(source => {
+    if (!source?.id) return [];
     const provenance = parseGithubProvenance(source.tags);
-    const issue = provenance && `${provenance.owner.toLowerCase()}/${provenance.repo.toLowerCase()}#${provenance.number}`;
-    const matches = entries.filter(entry => entry.ids.has(source.id!) || Boolean(issue && entry.ids.has(issue)));
-    if (matches.length) return matches.length === 1 ? matches[0] : undefined;
+    const issue = source === item[linkedMirror] && releaseIssueUrl(source)?.match(/github\.com\/(.+)\/issues\/(\d+)$/u);
+    const github = provenance ? `${provenance.owner}/${provenance.repo}#${provenance.number}`.toLowerCase()
+      : issue && `${issue[1]}#${issue[2]}`;
+    return [{ source, keys: github ? [source.id, github] : [source.id] }];
+  });
+  const result = (matches: PublishedEntry[], titles: string[]) => ({
+    category: matches.every(entry => entry.category === matches[0]?.category) ? matches[0]?.category : undefined, titles,
+  });
+  for (const { source, keys } of sources) {
+    const references = [labelItemRef(keys[0]!), ...keys.map(key => ` (\0${key}\0)`)];
+    const titles = new Set([formatItemTitle(source, { ...options, entryFrom: "title" }, version),
+      formatItemTitle(source, { ...options, entryFrom: "close_reason" }, version),
+      formatItemTitle(projectFixedEntryTitle(source, options), options, version)].map(toSingleLine));
+    const exact = [...titles].flatMap(title => {
+      const prefixes = references.map(ref => toSingleLine(`- ${title}${ref}`));
+      return entries.filter(entry => prefixes.some(prefix => entry.text.startsWith(prefix))).map(entry => ({ ...entry, title }));
+    });
+    if (exact.length) return result(exact, exact.map(entry => entry.title));
+  }
+  for (const { keys } of sources) {
+    const matches = entries.filter(entry => keys.some(key => entry.ids.has(key)));
+    if (matches.length) return result(matches, []);
   }
 }
 
 /** Share the release's category rule across rendering, lint, semver and claims. */
 function releaseClassifier(heading: string, options: GenerateChangelogOptions, version: RenderingVersion,
-  tag: string | undefined, entries: readonly PublishedEntry<Category>[] | undefined): (item: PmItem) => Category {
-  if (version === RENDERING_VERSION && entries) {
-    return item => needsNeutralClosure(item, options) ? "Closed"
-      : publishedEntryForItem(item, entries)?.category ?? classifyItem(item, options, version);
-  }
-  const fallback = categoryVersionForSection(heading, version, tag);
-  return item => classifyItem(item, options, fallback);
+  tag: string | undefined, entries: readonly PublishedEntry[] | undefined) {
+  const useCurrent = version === RENDERING_VERSION && Boolean(entries?.length);
+  const fallback = useCurrent ? version : categoryVersionForSection(heading, version, tag);
+  return (item: PmItem, usePublished = true): Category => {
+    const category = classifyItem(item, options, fallback);
+    return useCurrent && usePublished && category !== "Closed"
+      ? publishedEntryForItem(item, options, version, entries)?.category ?? category : category;
+  };
 }
 
 /** Resolve the current release classifier for callers that render no entry titles. */
 function currentReleaseClassifier(heading: string, options: GenerateChangelogOptions,
-  published?: ReadonlyMap<string, PublishedChangelogBlock>): (item: PmItem) => Category {
+  published?: ReadonlyMap<string, PublishedChangelogBlock>) {
   const tag = publishedEntryTag(heading, options);
   return releaseClassifier(heading, options, RENDERING_VERSION, tag, publishedSectionEntries(heading, tag, options, published));
 }
@@ -5534,7 +5560,7 @@ function suggestSemverForSections(sections: ChangelogSection[], options: Generat
       const mirror = (item as DeliveryEntry)[linkedMirror];
       const categories = [
         needsNeutralClosure(item, options) ? undefined : classify(item),
-        mirror && !needsNeutralClosure(mirror, options) ? classifyItem(mirror, options) : undefined,
+        mirror && !needsNeutralClosure(mirror, options) ? classify(mirror, false) : undefined,
       ].filter(category => category !== undefined);
       if (categories.includes("Added")) feature++;
       else if (categories.includes("Fixed")) fix++;

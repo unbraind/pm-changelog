@@ -1,12 +1,12 @@
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFootnoteFromMarkdown } from "mdast-util-gfm-footnote";
 import { gfmFootnote } from "micromark-extension-gfm-footnote";
-import { isImportedIssue, linkedMirror, linkedIssueFields, projectLinkedDeliveries } from "./linked-deliveries.js";
+import { releaseIssueUrl, isImportedIssue, linkedMirror, linkedIssueFields, projectLinkedDeliveries } from "./linked-deliveries.js";
 import { comparePendingDrift, externallyDefinedReleaseBlocks, conflictingRestoredReference, preambleReferenceChanged, preparedReleaseHeading, releaseReferenceTargets, markdownDefinitionBlocks, retainedReferenceDefinitions } from "./check-drift.js";
 import { isLineTerminator, isMarkdownWhitespace, normalizeLineEndings, sameChangelogText, trimMarkdownBlankLinesAtEnd } from "./line-endings.js";
 import { formatPendingReleaseHeadingDate, listReleaseTags, resolveReleaseTagWindows, tryCalendarDateFromVersion } from "./release-context.js";
 import { normalizeUnicodeText } from "./output-unicode.js";
-import { additiveEntryFingerprint, additiveEntryItemIds, displacedEntries, PublishedSectionRelocationError, readRelocationEntries, publicationEntryFingerprint, publicationEntryText, relocationFingerprint, formatLateReleaseMarker, lateReleaseMarker, withoutLateReleaseMarkers, missingPublishedEntries, publishedBulletReader } from "./published-relocations.js";
+import { additiveEntryFingerprint, additiveEntryItemIds, displacedEntries, PublishedSectionRelocationError, readRelocationEntries, publicationEntryFingerprint, publicationEntryText, relocationFingerprint, formatLateReleaseMarker, lateReleaseMarker, withoutLateReleaseMarkers, missingPublishedEntries, publishedBulletText } from "./published-relocations.js";
 import { readContractChange } from "./contract-changes.js";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
@@ -799,8 +799,9 @@ function sectionPresentation(section, sectionBy, options, renderingVersion = REN
         const current = fixed.items.map(item => projectFixedEntryTitle(item, options));
         fixed.items = tag === undefined && !entries ? current
             : current.map((item, index) => {
-                const proof = publishedEntryForItem(item, entries);
-                return proof?.category === "Fixed" && proof.title === formatItemTitle(item, options) ? item : fixed.items[index];
+                const proof = publishedEntryForItem(fixed.items[index], options, renderingVersion, entries);
+                return proof?.category === "Fixed" && proof.titles.includes(toSingleLine(formatItemTitle(item, options, renderingVersion)))
+                    ? item : fixed.items[index];
             });
     }
     return { breaking, pairedBreaking, groups, classify };
@@ -4716,7 +4717,7 @@ function publishedEntryTag(heading, options) {
         return undefined;
     return options.version ? options.dependencyUntilRef : "";
 }
-/** Read each item slot from the selected copy. Only a caller without a plan
+/** Read bullets from the selected copy. Only a caller without a plan
  * can consult its own tag directly. */
 function publishedSectionEntries(heading, tag, options, published) {
     const key = normalizeReleaseHeadingKey(heading);
@@ -4724,9 +4725,9 @@ function publishedSectionEntries(heading, tag, options, published) {
         ? readCommittedBlocks(options.gitCwd, `refs/tags/${shortTag(tag)}`, options.changelogPath, RENDERING_VERSION, options.title, new Set([key]))?.blocks.find(block => block.key === key)?.markdown : undefined;
     if (markdown === undefined)
         return undefined;
-    const { blocks, shift } = parseMarkdownBlocks(markdown);
-    const readBullet = publishedBulletReader(markdown, blocks, shift);
-    const entries = [];
+    const { blocks, shift } = parseMarkdownBlocks(markdown, true);
+    const targets = releaseReferenceTargets(markdown, [{ index: 0, end: markdown.length }]).get(0);
+    const categories = new Map();
     let category;
     for (const node of blocks) {
         if (node.type === "heading" && node.depth <= 3) {
@@ -4735,39 +4736,60 @@ function publishedSectionEntries(heading, tag, options, published) {
                 ? label.value.replace(/^[^\p{L}\p{N}]+/u, "") : undefined;
             category = CATEGORY_ORDER.find(candidate => candidate === name || CONVENTIONAL_HEADINGS[candidate] === name);
         }
-        if (category === undefined || node.type !== "list")
-            continue;
-        for (const item of node.children) {
-            const entry = readBullet(item, category);
-            if (entry)
-                entries.push(entry);
+        if (node.type === "list" && category) {
+            for (const item of node.children)
+                categories.set(item.position.start.offset + shift, category);
         }
     }
-    return entries;
+    return readRelocationEntries(markdown, undefined, blocks).flatMap(entry => {
+        const category = categories.get(entry.offset);
+        return category ? [{ text: publishedBulletText(entry, targets), ids: additiveEntryItemIds(entry, targets), category }] : [];
+    });
 }
-/** A rendered pair can end in its mirror's reference. Prefer evidence that
- * names the delivery itself when the publication lists the sources separately. */
-function publishedEntryForItem(item, entries) {
-    if (!item.id || !entries?.length)
+/** Prefer exact rendered prefixes, checking the delivery before its mirror in
+ * each pass. Link evidence alone can certify only the category. */
+function publishedEntryForItem(item, options, version, entries) {
+    if (!entries?.length)
         return undefined;
-    for (const source of [item, item[linkedMirror]]) {
+    const sources = [item, item[linkedMirror]].flatMap(source => {
         if (!source?.id)
-            continue;
+            return [];
         const provenance = parseGithubProvenance(source.tags);
-        const issue = provenance && `${provenance.owner.toLowerCase()}/${provenance.repo.toLowerCase()}#${provenance.number}`;
-        const matches = entries.filter(entry => entry.ids.has(source.id) || Boolean(issue && entry.ids.has(issue)));
+        const issue = source === item[linkedMirror] && releaseIssueUrl(source)?.match(/github\.com\/(.+)\/issues\/(\d+)$/u);
+        const github = provenance ? `${provenance.owner}/${provenance.repo}#${provenance.number}`.toLowerCase()
+            : issue && `${issue[1]}#${issue[2]}`;
+        return [{ source, keys: github ? [source.id, github] : [source.id] }];
+    });
+    const result = (matches, titles) => ({
+        category: matches.every(entry => entry.category === matches[0]?.category) ? matches[0]?.category : undefined, titles,
+    });
+    for (const { source, keys } of sources) {
+        const references = [labelItemRef(keys[0]), ...keys.map(key => ` (\0${key}\0)`)];
+        const titles = new Set([formatItemTitle(source, { ...options, entryFrom: "title" }, version),
+            formatItemTitle(source, { ...options, entryFrom: "close_reason" }, version),
+            formatItemTitle(projectFixedEntryTitle(source, options), options, version)].map(toSingleLine));
+        const exact = [...titles].flatMap(title => {
+            const prefixes = references.map(ref => toSingleLine(`- ${title}${ref}`));
+            return entries.filter(entry => prefixes.some(prefix => entry.text.startsWith(prefix))).map(entry => ({ ...entry, title }));
+        });
+        if (exact.length)
+            return result(exact, exact.map(entry => entry.title));
+    }
+    for (const { keys } of sources) {
+        const matches = entries.filter(entry => keys.some(key => entry.ids.has(key)));
         if (matches.length)
-            return matches.length === 1 ? matches[0] : undefined;
+            return result(matches, []);
     }
 }
 /** Share the release's category rule across rendering, lint, semver and claims. */
 function releaseClassifier(heading, options, version, tag, entries) {
-    if (version === RENDERING_VERSION && entries) {
-        return item => needsNeutralClosure(item, options) ? "Closed"
-            : publishedEntryForItem(item, entries)?.category ?? classifyItem(item, options, version);
-    }
-    const fallback = categoryVersionForSection(heading, version, tag);
-    return item => classifyItem(item, options, fallback);
+    const useCurrent = version === RENDERING_VERSION && Boolean(entries?.length);
+    const fallback = useCurrent ? version : categoryVersionForSection(heading, version, tag);
+    return (item, usePublished = true) => {
+        const category = classifyItem(item, options, fallback);
+        return useCurrent && usePublished && category !== "Closed"
+            ? publishedEntryForItem(item, options, version, entries)?.category ?? category : category;
+    };
 }
 /** Resolve the current release classifier for callers that render no entry titles. */
 function currentReleaseClassifier(heading, options, published) {
@@ -5202,7 +5224,7 @@ function suggestSemverForSections(sections, options, published) {
             const mirror = item[linkedMirror];
             const categories = [
                 needsNeutralClosure(item, options) ? undefined : classify(item),
-                mirror && !needsNeutralClosure(mirror, options) ? classifyItem(mirror, options) : undefined,
+                mirror && !needsNeutralClosure(mirror, options) ? classify(mirror, false) : undefined,
             ].filter(category => category !== undefined);
             if (categories.includes("Added"))
                 feature++;
