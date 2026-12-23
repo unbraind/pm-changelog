@@ -1337,7 +1337,7 @@ test("an empty release window list shares the single-release marker allowance", 
   assert.equal(writeChangelog({ ...marked, releaseWindows: [], checkPending: true }).changed, true);
 });
 
-test("late closure rendering keeps every note field on one line", () => {
+test("late closure rendering keeps note fields on one line", () => {
   const item: PmItem = { id: "retry-item", title: "Retry\r\nthe upload", status: "closed", type: "Feature",
     release: "v2021.12.2", milestone: "Retry\rplan", close_reason: "Retry\u2028the upload",
     body: "Preview\u2029of the repair", url: "https://example.invalid/retry\nupload" };
