@@ -1825,6 +1825,31 @@ test("#618 closeout recovers a note from a filtered destination dependency secti
   assert.doesNotMatch(markdown, /### Dependencies|Original note/u);
 });
 
+test("#618 an override that makes the writer strip dependency notes cannot lose a close", async t => {
+  const f = await reviewCloseFixture(t);
+  await importItem(join(f.cwd, ".agents/pm"), "shipped", "Shipped work", true, "v2021.12.4");
+  const history = join(f.cwd, "HISTORY.md");
+  f.git("switch", "--detach", "v2021.12.4");
+  writeFileSync(history, readFileSync(history, "utf8").replace("No changes.", "- Shipped work (shipped)"));
+  f.git("add", "HISTORY.md");
+  commitAt(f.cwd, secondTag);
+  f.git("-c", "tag.gpgsign=false", "tag", "-f", "v2021.12.4");
+  f.git("switch", "main");
+  f.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false",
+    "merge", "--no-edit", "v2021.12.4");
+  writeFileSync(join(f.cwd, "package.json"), JSON.stringify({ pmChangelog: {
+    publishedSectionOverrides: { "2021.12.4": { tag: "v2021.12.4", relocateDisplacedEntries: {} } },
+  } }));
+  const output = join(f.cwd, "output.md");
+  for (const mode of ["replace", "prepend"]) {
+    writeFileSync(output, f.stale.replace("- Original note", "### Dependencies\n\n- Original note"));
+    const result = runNodeFixture([resolve("src/cli.ts"), "--pm-root=.agents/pm", "--history-path=HISTORY.md", "--respect-item-release",
+      "--all-release-tags", "--limit=1", `--mode=${mode}`, "--no-dependency-updates", "--output=output.md"], f.cwd, fixtureEnvironment());
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(readFileSync(output, "utf8"), /^- Late review close \(late-review\)$/mu, mode);
+  }
+});
+
 test("#618 single-release prepend counts a dependency note the writer keeps", async t => {
   const f = await reviewCloseFixture(t);
   const prior = f.stale.replace("- Original note", "### Dependencies\n\n- Original note");

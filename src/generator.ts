@@ -3854,14 +3854,17 @@ export function publishedChangelogItems(options: WriteChangelogOptions,
   const destinationMarkdown = output && output !== path && (options.mode === "prepend" || preservesPublishedBlocks(options))
     ? localChangelog(output) : undefined;
   if (destinationMarkdown !== undefined) {
-    // Tagged section selection needs the scoped headings, not a provisional
-    // render of the notes those headings will contain.
-    const plan = options.dependencyUpdates === false && destinationMarkdown.includes("Dependencies") && preservesPublishedBlocks(options)
-      ? planTaggedReleases(buildSections([], options), options, RENDERING_VERSION, false, undefined, undefined, destinationMarkdown)
-      : undefined;
-    const markdown = filterPublishedDependencyNotes(destinationMarkdown, options, plan);
+    const releaseWindowMode = isInReleaseWindowMode(options);
+    let markdown = destinationMarkdown;
+    if (options.dependencyUpdates === false && destinationMarkdown.includes("Dependencies")) {
+      // Which releases a windowed write selects depends on the notes this
+      // evidence admits. A note the writer may strip proves nothing there.
+      markdown = releaseWindowMode ? withoutPublishedDependencyNotes(destinationMarkdown)
+        : filterPublishedDependencyNotes(destinationMarkdown, options, preservesPublishedBlocks(options)
+          ? planTaggedReleases(buildSections([], options), options, RENDERING_VERSION, false, undefined, undefined, destinationMarkdown) : undefined);
+    }
     const sections = releaseBlocks(markdown);
-    if (isInReleaseWindowMode(options)) {
+    if (releaseWindowMode) {
       documents.push({ markdown, sections: sections.filter(block => !keys.has(block.key!)), destination: "retained" });
       // Keep tagged prepend evidence as history. Only untagged destination
       // notes may short-circuit membership when an older tagged section is rebuilt.
