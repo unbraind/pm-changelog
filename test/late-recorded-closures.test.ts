@@ -769,6 +769,51 @@ test("published references come from released list entries, not drafts or code",
   assert.equal(publishedChangelogItems({ items }).items.size, 0);
 });
 
+test("destination labels survive non-paragraph titles without a prepared version", t => {
+  const cwd = gitFixtureDirectory(t, "pm-destination-labels-");
+  const destination = join(cwd, "CHANGELOG.md");
+  const items = [{ id: "rule", title: "---" }, { id: "empty", title: "" }];
+  writeFileSync(destination, "# Changelog\n\n## 2021.12.2 - 2021-12-02\n\n- Old title (rule)\n- Former title (empty)\n");
+  const publication = publishedChangelogItems({ items, changelogPath: join(cwd, "HISTORY.md") },
+    [], false, new Set(), { destination });
+  assert.deepEqual([...publication.destinationItems], items);
+  assert.deepEqual([...publication.items], items.map(item => [item, Date.parse("2021-12-02T23:59:59.999Z")]));
+});
+
+test("same-second publication follows the release line across a tag without a changelog", t => {
+  const cwd = gitFixtureDirectory(t, "pm-same-second-publication-");
+  const git = textGitFixture(cwd, fixtureEnvironment());
+  const changelogPath = join(cwd, "CHANGELOG.md");
+  const item = { id: "original", title: "Original note" };
+  const notes = "# Changelog\n\n## 2021.12.1 - 2021-12-01\n\n- Original note (original)\n";
+  initGitFixture(cwd, ["-b", "main"]);
+  const publish = (version: string) => {
+    commitAt(cwd, firstTag);
+    git("-c", "tag.gpgsign=false", "tag", "v" + version);
+  };
+  writeFileSync(changelogPath, notes);
+  git("add", "CHANGELOG.md");
+  publish("2021.12.2");
+
+  git("switch", "-c", "off-release-line");
+  writeFileSync(join(cwd, "side"), "Side tag\n");
+  git("add", "side");
+  publish("2021.12.3-1");
+
+  git("switch", "main");
+  git("rm", "CHANGELOG.md");
+  publish("2021.12.3");
+  writeFileSync(changelogPath, notes);
+  git("add", "CHANGELOG.md");
+  publish("2021.12.4");
+
+  const windows = ["2021.12.4", "2021.12.3-1", "2021.12.3", "2021.12.2"]
+    .map(heading => ({ heading, releaseTag: "v" + heading, until: firstTag }));
+  const publication = publishedChangelogItems({ items: [item], changelogPath, gitCwd: cwd }, windows, false, new Set([item]));
+  assert.deepEqual([...publication.cutTags], [[item, new Set(["v2021.12.2"])]]);
+  assert.equal(publication.untaggedOrigins.get(item), Date.parse(firstTag));
+});
+
 test("late attribution respects callers that omit a mutable window", async (t) => {
   const cwd = gitFixtureDirectory(t, "pm-closures-no-pending-");
   const pmRoot = join(cwd, ".agents/pm");
@@ -1145,6 +1190,11 @@ test("release cut retains eligible closed tracker notes in an SDK write without 
   assert.equal(readFileSync(output, "utf8"), notes);
   const written = writeChangelog({ ...options, items: [active, anonymous, { ...done, release: pending.releaseTag }] });
   assert.match(written.markdown, /## 2021\.12\.6[\s\S]*Pending close/u);
+
+  writeFileSync(output, notes);
+  const historical = writeChangelog({ ...options, items: [{ ...done, release: pending.releaseTag }] }, "2026.11.29");
+  assert.match(historical.markdown, /## 2021\.12\.6[\s\S]*Pending close \(late-cut\)/u);
+  assert.equal(readFileSync(output, "utf8"), historical.markdown);
 });
 
 test("late release declarations reach Markdown, the SDK and both host formats", async t => {

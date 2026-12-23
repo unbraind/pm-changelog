@@ -1497,8 +1497,10 @@ function labelLookup(options, version = RENDERING_VERSION) {
     function title(id) {
         if (!titles.has(id)) {
             const markdown = "- " + formatItemTitle(projectFixedEntryTitle(byId.get(id), options), options, version);
-            const list = fromMarkdown(markdown).children[0];
-            const paragraph = list?.type === "list" ? list.children[0]?.children[0] : undefined;
+            // The leading list marker always produces a block. A parsed list
+            // always has a first item, even if the rendered title supplies no prose.
+            const block = fromMarkdown(markdown).children[0];
+            const paragraph = block.type === "list" ? block.children[0].children[0] : undefined;
             if (paragraph?.type !== "paragraph")
                 return undefined;
             titles.set(id, paragraph.children.map(part => labelPrefixPart(part, markdown, 0)).join(""));
@@ -2623,8 +2625,6 @@ function verifyUnreleasedEntries(baseline, sections, merged, options, renderingV
     const pendingKeys = new Set([UNRELEASED_HEADING_KEY]);
     const titleForLabel = labelLookup(options, renderingVersion);
     const refs = (document, sectionKeys) => {
-        if (document === undefined)
-            return new Set();
         const titleEnd = configuredTitleEnd(document, options.title, renderingVersion);
         const blocks = changelogBlocks(document, renderingVersion, titleEnd, sectionKeys).filter(block => block.key && sectionKeys.has(block.key));
         return new Set([...emittedItemReferences(document, blocks, titleForLabel).values()].flatMap(set => [...set]));
