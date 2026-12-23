@@ -3,7 +3,7 @@ import type { GenerateChangelogOptions, PmItem } from "./types.ts";
 /** Read the transition that actually recorded each backdated completion. A
  * comment, repair note or later import that leaves status unchanged is not a
  * new close. This read needs a tracker, not a Git repository. */
-export declare function resolveLateRecordedClosures(options: GenerateChangelogOptions, pmRoot: string, destination?: string): Promise<ReadonlyMap<PmItem, string>>;
+export declare function resolveLateRecordedClosures(options: GenerateChangelogOptions, pmRoot: string, destination?: string, destinationClosures?: Set<PmItem>): Promise<ReadonlyMap<PmItem, string>>;
 /** List the item-document ids in the current tracker under a root: direct
  * `.toon` or `.md` children of the tracker's direct subdirectories — the same
  * document rule the tag-tree scan applies, so nested package trackers,
@@ -48,7 +48,7 @@ export interface GitReleaseHistory {
  * generation applies the same status, exclusion, grouping and visibility rules.
  * A supplied changelog path lets SDK callers use the same late-close and
  * publication evidence as the commands. */
-export declare function resolveGitReleaseHistory(options: GenerateChangelogOptions, pmRoot: string): Promise<GitReleaseHistory>;
+export declare function resolveGitReleaseHistory(options: GenerateChangelogOptions, pmRoot: string, destinationClosures?: ReadonlySet<PmItem>): Promise<GitReleaseHistory>;
 /**
  * Decode length-prefixed Git batch blobs with the public SDK item parser.
  * Byte lengths, hashes, separators, and document identities must agree before

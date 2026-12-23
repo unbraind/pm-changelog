@@ -406,12 +406,14 @@ export default defineExtension({
                     const history = resolveTrackerReleaseHistory(await readReleaseMilestones(new DirectoryReleaseMilestoneStore(ctx.pm_root)), items, generationOptions.statusRegistry);
                     Object.assign(generationOptions, history);
                 }
-                const publicationDestination = !projectedOutput && mode === "prepend" && (!stdout || checkPreview) ? resolve(output) : undefined;
-                const lateRecordedClosures = await resolveLateRecordedClosures(generationOptions, ctx.pm_root, publicationDestination);
+                // Hosted stdout renders without reading the destination unless it previews a file write.
+                const publicationDestination = !projectedOutput && (!stdout || checkPreview) ? resolve(output) : undefined;
+                const destinationClosures = new Set();
+                const lateRecordedClosures = await resolveLateRecordedClosures(generationOptions, ctx.pm_root, publicationDestination, destinationClosures);
                 Object.assign(generationOptions, { lateRecordedClosures });
                 if (allReleaseTags) {
                     try {
-                        Object.assign(generationOptions, await resolveGitReleaseHistory(generationOptions, ctx.pm_root));
+                        Object.assign(generationOptions, await resolveGitReleaseHistory(generationOptions, ctx.pm_root, destinationClosures));
                     }
                     catch (error) {
                         throw new PmCliError(`Cannot verify release membership: ${String(error)}`, EXIT_CODE.GENERIC_FAILURE);
@@ -496,7 +498,7 @@ export default defineExtension({
                 }
                 if (stdout) {
                     const preview = checkPreview
-                        ? withTagHistoryDiagnostics(() => writeChangelog({ ...generationOptions, output, mode, ...checkOptions }))
+                        ? withTagHistoryDiagnostics(() => writeChangelog({ ...generationOptions, output, mode, ...checkOptions, checkPreview }))
                         : undefined;
                     const generated = preview ?? withTagHistoryDiagnostics(() => createChangelog(generationOptions));
                     // A planned tag copy already includes its final line endings. A

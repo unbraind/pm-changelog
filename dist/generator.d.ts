@@ -361,6 +361,8 @@ export declare function readPmItems(options?: ReadPmItemsOptions): PmItem[];
 export declare function preservesPublishedBlocks(options: GenerateChangelogOptions, renderingVersion?: RenderingVersion): boolean;
 /** Run a read-only Git listing; a failed one, such as an unknown tag or no Git at all, lists nothing. */
 export declare function gitLines(gitCwd: string, args: readonly string[]): string[];
+/** The tags marking each commit HEAD's first parents pass through, newest first. */
+export declare function firstParentTags(gitCwd: string): string[][];
 /** A declared source must resolve to an eligible published copy, without fallback. */
 export declare class InvalidSectionOverrideError extends Error {
     /** Stable diagnostic for standalone and hosted callers. */
@@ -368,6 +370,8 @@ export declare class InvalidSectionOverrideError extends Error {
     /** Make the repository setting easy to locate in a failed check. */
     readonly remedy = "Review pmChangelog.publishedSectionOverrides in the repository root package.json and fetch release tags.";
 }
+/** Match an SDK window or a declared full ref to the exact Git tag name. */
+export declare function shortTag(tag: string): string;
 /** Surface removable overrides without changing the check verdict or Markdown.
  * The advisory omitted-items receipt names what a preserved published section
  * silently drops; the key stays absent when nothing was omitted. */
@@ -473,6 +477,7 @@ export declare function publishedChangelogItems(options: WriteChangelogOptions, 
     destination?: string;
 }): {
     items: ReadonlyMap<PmItem, number>;
+    destinationItems: ReadonlySet<PmItem>;
     newestDate: string | undefined;
 };
 /** Extract heading identity and reuse release placement's zero-padding normalization,

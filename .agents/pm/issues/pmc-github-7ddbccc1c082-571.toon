@@ -3,17 +3,35 @@ title: Follow up on release attribution and pending-note evidence from PR #570
 description: "GH issue #571: https://github.com/unbraind/pm-changelog/issues/571 · author @unbraind · created 2026-12-17T16:07:57Z · updated 2026-12-17T19:53:54Z"
 type: Issue
 pm_format_version: 4
-status: open
+status: in_progress
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#571","github_author:unbraind"
 created_at: "2026-12-17T16:07:57Z"
-updated_at: "2026-12-22T17:48:14.612Z"
+updated_at: "2026-12-23T16:33:53.164Z"
+assignee: codex-sol
+claim_principal: codex-sol
 author: pm-github
-deferred_fields[4]{field,reason}:
+deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #571. Required fields can be filled after triage.
-  assignee,Imported from GitHub issue #571. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #571. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #571. Required fields can be filled after triage.
+comments[5]{created_at,author,text}:
+  "2026-12-23T16:01:57.864Z",pi-glm,"Reproduction on origin/main (c398fbf5) finished before any code change; every finding was exercised on a real Git repository with real tags and a real pm tracker in a scratch directory, through the public CLI (or the public SDK write where noted).\n\n| # | thread | reproduced | command | wrong output on main |\n|---|---|---|---|---|\n| 1 | 962 stale base, v2 draft | yes | --all-release-tags --include-empty --release-version-from-package --date-from-version --output=CHANGELOG.md | exit 1 unreleased_item_omitted late-a although the published 2021.12.4 section (kept from v2021.12.4) still holds the note |\n| 2 | 987 explicit --since | yes | --since-previous-tag --release-version=2021.12.7 --date=2021-12-07 --since=2021-12-06T10:30:00Z | exit 1 unreleased_item_omitted late-a for an item the date range deliberately excludes |\n| 3 | 010 output-only pending note | yes (public SDK writeChangelog; the CLI always runs the late-close resolver first) | writeChangelog({ output, changelogPath: HISTORY.md, gitCwd, releaseWindows: [pending, tagged] }) | the destination's only pending note is erased with no refusal, while the same in-place write refuses |\n| 4 | 026 restored bullet | yes | --all-release-tags --include-empty --release-version-from-package --date-from-version --stdout | the note stands in 2021.12.8 and again in 2021.12.2 (v2021.12.6 copy) |\n| 5 | 040 second-parent maintenance tag | yes | --all-release-tags --include-empty --release-version-from-package --date-from-version --stdout | the split-clock close is placed into 2021.12.2 instead of pending; without the side-branch tag the same fixture yields the pending marker |\n| 6 | 048 parenthetical title | yes (public SDK writeChangelog, label parsing) | writeChangelog with items [other: \"Fix display (abc)\", abc: closed for a published release] over notes listing both under Unreleased | no refusal: the escaped title of the other bullet is counted as the label (abc), so the dropped abc note looks retained |\n| 7 | 080 plain --check | yes | --all-release-tags --include-empty --release-version-from-package --date-from-version --check | exit 0 (pending_only) on a draft that dropped a note HEAD still lists; --check-pending exits 1 |\n| 8 | 756 prepend preview | yes | --history-path=HISTORY.md --since-previous-tag --stdout --mode=prepend --output=output.md | the close is printed in the new section and again from the retained untagged destination section |\n| 9 | 297 replace --limit=1 | yes | --history-path=HISTORY.md --all-release-tags --limit=1 --mode=replace --output=output.md | same duplicate through the retained destination section |\n| 10 | 324 untagged heading in a later tag | yes | --history-path=HISTORY.md --since-previous-tag --output=output.md (reclose landed Dec 6, note under 2021.12.5 - 2021-12-05 inside v2021.12.7) | the item is emitted again under 2021.12.8; lateRecordedClosures = 2021-12-07T10:00:01Z although the tag already contains the note |\n\nReachability: every option involved (--all-release-tags, --since-previous-tag, --history-path, --output, --limit, --since, --mode, --stdout, --check, and the SDK write) is published. The fleet's changelog:full/changelog:check scripts and the shared release workflow use --all-release-tags --mode replace plus --check-pending, which reach findings 1, 4, 5 and 7's guard path; findings 2, 3, 8, 9 and 10 need a published but fleet-unused option. Findings 1, 3, 7 lose a note; 4, 5, 8, 9, 10 repeat or misdate one; 2 refuses a correct write.\n"
+  "2026-12-23T16:15:51.705Z",codex-sol,Preserved the pre-edit Git reproduction record and the in-progress implementation. The continuation base includes the dependency-only update following the reproduction base. The branch had no existing remote ref or pull request.
+  "2026-12-23T16:24:27.797Z",codex-sol,"Read all ten review threads and audited the published switches and the shared daily-release caller. The five fresh public clones pin the same PM CLI version. The first run of the inherited patch exposed implementation regressions in the existing late-close file, including an out-of-section entry lookup and lost orphan-tag fallback. Preserved the existing assertions while checking the revised implementation."
+  "2026-12-23T16:32:11.505Z",codex-sol,"On the dependency-updated main base, all eleven public CLI cases fail on the reproduced behavior, including the independent destination omission and label lookalike cases using a real tracker snapshot. The revised candidate passes all eleven and five existing control cases. Writes use surviving publication and pending evidence, tag occurrence clocks use the actual landing, and a retained destination note also suppresses tag-membership requeueing."
+  "2026-12-23T16:33:53.157Z",codex-sol,"Also reproduced the projection variant of finding 2 on main: since-version rejected an older intentionally excluded section. The branch passes that public CLI case and the date-bound cases. The temporary test directory for the linked run is inside the user directory tree."
+files[6]{path,scope}:
+  src/cli.ts,project
+  src/extension.ts,project
+  src/generator.ts,project
+  src/release-membership.ts,project
+  src/types.ts,project
+  test/late-recorded-closures.test.ts,project
+tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-concurrency=1 test/late-recorded-closures.test.ts,project,codex-sol,"2026-12-23T16:32:10.424Z",local_mutation,fix/attribution-findings-571
+docs[1]{path,scope,note}:
+  README.md,project,Published release windows and history path options
 github_close_reason: ""
 github_closed_at: ""
 github_created_at: "2026-12-17T16:07:57Z"

@@ -7,7 +7,7 @@ import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } 
 import { getHistoryPath, parseItemDocument, readHistorySnapshot, readSettingsWithMetadata, SETTINGS_DEFAULTS, type HistoryEntry } from "@unbrained/pm-cli/sdk";
 
 import { defaultDoneStatuses, isDoneStatus, normalizeChangelogStatus } from "./closure-policy.ts";
-import { getStringField, gitLines, normalizeReleaseKey, publishedChangelogItems, sourceReleaseSections, toSecond } from "./generator.ts";
+import { firstParentTags, getStringField, gitLines, normalizeReleaseKey, publishedChangelogItems, shortTag, sourceReleaseSections, toSecond } from "./generator.ts";
 import { resolveReleaseTagWindows } from "./release-context.ts";
 import type { GenerateChangelogOptions, PmItem } from "./types.ts";
 
@@ -15,7 +15,7 @@ import type { GenerateChangelogOptions, PmItem } from "./types.ts";
  * comment, repair note or later import that leaves status unchanged is not a
  * new close. This read needs a tracker, not a Git repository. */
 export async function resolveLateRecordedClosures(
-  options: GenerateChangelogOptions, pmRoot: string, destination?: string,
+  options: GenerateChangelogOptions, pmRoot: string, destination?: string, destinationClosures?: Set<PmItem>,
 ): Promise<ReadonlyMap<PmItem, string>> {
   // For a single release, look only at tags up to the actual preceding tag.
   // An explicit --since filters the result; it is not a published boundary.
@@ -23,8 +23,15 @@ export async function resolveLateRecordedClosures(
     ? resolveReleaseTagWindows({ cwd: options.gitCwd, includeUnreleased: false }) : []);
   const prior = options.dependencySinceRef && windows.find(window => window.releaseTag === options.dependencySinceRef);
   const priorTag = toSecond(Date.parse((prior && prior.until) || ""));
-  const { items: published, newestDate } = publishedChangelogItems(options, windows, false, undefined, { destination });
-  const boundaries = windows.filter(window => !window.pending)
+  const { items: published, destinationItems, newestDate } = publishedChangelogItems(options, windows, false, undefined, { destination });
+  // Keep the timestamp fallback for orphaned cuts. A reachable tag on a
+  // merged side branch cannot set the cutoff or anchor a first-parent search.
+  const tagged = windows.some(window => !window.pending && window.releaseTag && !window.trackerMilestone);
+  const releaseLine = new Set(tagged ? firstParentTags(pmRoot).flat() : []);
+  const mergedTags = new Set(tagged
+    ? gitLines(pmRoot, ["tag", "--list", "--no-column", "--merged", "HEAD", "--format=%(refname:lstrip=2)"]) : []);
+  const boundaries = windows.filter(window => !window.pending && (!window.releaseTag || window.trackerMilestone
+    || releaseLine.has(shortTag(window.releaseTag)) || !mergedTags.has(shortTag(window.releaseTag))))
     .map(window => ({ time: toSecond(Date.parse(window.until ?? "")), window }))
     .filter(({ time }) => Number.isFinite(time) && (!Number.isFinite(priorTag) || time <= priorTag))
     .sort((left, right) => left.time - right.time);
@@ -33,9 +40,8 @@ export async function resolveLateRecordedClosures(
     const tag = boundary.window.releaseTag;
     return tag ? [[normalizeReleaseKey(tag), boundary] as const] : [];
   }));
-  let reachableTags: ReadonlySet<string> | undefined;
   const recorded = new Map<PmItem, string>();
-  const reopenedItems = new Set<PmItem>();
+  const reopenLandings = new Map<PmItem, number>();
   const doneStatuses = new Set(defaultDoneStatuses(options));
   for (const item of options.items) {
     if (!item.id || !isDoneStatus(item, options)) continue;
@@ -69,54 +75,62 @@ export async function resolveLateRecordedClosures(
     }
     if (!done || !transition) continue;
     const publishedAt = published.get(item);
-    if (publishedAt !== undefined && !reopened) continue;
+    if (publishedAt !== undefined && !reopened) {
+      if (destinationItems.has(item)) destinationClosures?.add(item);
+      continue;
+    }
     const closeTime = toSecond(Date.parse(transition.ts));
     // Keep the existing closure-clock rule for deliberately backfilled records
     // whose completed_at and closed_at fall in different release windows.
     let timestamp = closeTime > cutoff ? transition.ts : undefined;
+    let landedAt = Date.parse(transition.ts);
     if (timestamp === undefined && boundary?.window.releaseTag && !boundary.window.trackerMilestone
       && (closeTime <= boundary.time || (!clockBoundary && declared === boundary
         && completion <= boundary.time && external > boundary.time))) {
-      const tags = reachableTags ??= listReachableTags(pmRoot);
       // For split clocks, verify that the event actually missed the latest
       // reachable cut. A backdated Git commit can already contain the close
       // even when the tracker clock puts it after every tag.
       const reachable = closeTime > boundary.time
-        ? boundaries.filter(({ window }) => tags.has(window.releaseTag ?? "")).at(-1)
-        : tags.has(boundary.window.releaseTag) ? boundary : boundaries.find(
-          ({ window, time }) => boundary.time <= time && tags.has(window.releaseTag ?? ""),
+        ? boundaries.filter(({ window }) => releaseLine.has(shortTag(window.releaseTag ?? ""))).at(-1)
+        : releaseLine.has(shortTag(boundary.window.releaseTag)) ? boundary : boundaries.find(
+          ({ window, time }) => boundary.time <= time && releaseLine.has(shortTag(window.releaseTag ?? "")),
         );
       if (reachable) {
-        timestamp = firstParentCloseTime(pmRoot, historyPath, reachable.window.releaseTag!, transition, reachable.time, reopened);
+        const landing = firstParentCloseTime(pmRoot, historyPath, reachable.window.releaseTag!, transition, reopened);
+        if (landing !== undefined) {
+          landedAt = landing;
+          timestamp = new Date(Math.max(landing, (reachable.time + 1) * 1000)).toISOString();
+        }
       }
     }
     if (timestamp === undefined || Date.parse(timestamp) <= (publishedAt ?? -Infinity)) continue;
     recorded.set(item, timestamp);
-    if (reopened) reopenedItems.add(item);
+    if (reopened) reopenLandings.set(item, landedAt);
   }
   if (recorded.size && options.gitCwd && windows.some(window => window.releaseTag && !window.pending && !window.trackerMilestone)) {
     // Keep candidate closures in their provisional placement while the writer
     // plans the release blocks that can establish publication.
     const publication = options.changelogPath ? options : { ...options, lateRecordedClosures: recorded };
-    const verified = publishedChangelogItems(publication, windows, true, reopenedItems, { destination }).items;
-    for (const [item, timestamp] of recorded) {
-      const cutoff = verified.get(item);
-      if (cutoff !== undefined && (!reopenedItems.has(item) || Date.parse(timestamp) <= cutoff)) recorded.delete(item);
+    const verified = publishedChangelogItems(publication, windows, true, new Set(reopenLandings.keys()), { destination });
+    for (const item of recorded.keys()) {
+      const cutoff = verified.items.get(item);
+      const landing = reopenLandings.get(item);
+      // The next-second floor controls placement. Publication compares the
+      // occurrence against the actual landing, including a same-second cut.
+      if (cutoff !== undefined && (landing === undefined || landing <= cutoff)) {
+        recorded.delete(item);
+        if (verified.destinationItems.has(item)) destinationClosures?.add(item);
+      }
     }
   }
   return recorded;
-}
-
-/** List the actual tag names whose commits are reachable from the checkout. */
-function listReachableTags(pmRoot: string): ReadonlySet<string> {
-  return new Set(gitLines(pmRoot, ["tag", "--list", "--no-column", "--merged", "HEAD", "--format=%(refname:lstrip=2)"]));
 }
 
 /** Find when the close event entered the release branch. The event's clock can
  * precede the tag when its branch was merged after the release. Search for the
  * event's hash for first closes. A reclose uses the count of status events
  * at that timestamp so redaction of earlier history cannot redate it. */
-function firstParentCloseTime(pmRoot: string, historyPath: string, tag: string, event: HistoryEntry, cutoff: number, reopened: boolean): string | undefined {
+function firstParentCloseTime(pmRoot: string, historyPath: string, tag: string, event: HistoryEntry, reopened: boolean): number | undefined {
   const identity = event.record_hash !== undefined
     ? `"record_hash"[[:space:]]*:[[:space:]]*"${event.record_hash}"`
     : `"after_hash"[[:space:]]*:[[:space:]]*"${event.after_hash}"`;
@@ -130,7 +144,7 @@ function firstParentCloseTime(pmRoot: string, historyPath: string, tag: string, 
   if (landed.status !== 0) return undefined;
   const [firstCommit] = landed.stdout.trim().split("\n", 1);
   if (!firstCommit) return undefined;
-  return new Date(Math.max(Number(firstCommit) * 1000, (cutoff + 1) * 1000)).toISOString();
+  return Number(firstCommit) * 1000;
 }
 
 /** List the item-document ids in the current tracker under a root: direct
@@ -203,6 +217,7 @@ export interface GitReleaseHistory {
 export async function resolveGitReleaseHistory(
   options: GenerateChangelogOptions,
   pmRoot: string,
+  destinationClosures?: ReadonlySet<PmItem>,
 ): Promise<GitReleaseHistory> {
   const lateRecordedClosures = options.lateRecordedClosures ?? (options.changelogPath
     ? await resolveLateRecordedClosures({
@@ -211,7 +226,7 @@ export async function resolveGitReleaseHistory(
       gitCwd: options.gitCwd ?? pmRoot,
     }, pmRoot)
     : undefined);
-  const evidence = await resolveGitReleaseEvidence({ ...options, lateRecordedClosures }, pmRoot, true);
+  const evidence = await resolveGitReleaseEvidence({ ...options, lateRecordedClosures }, pmRoot, true, undefined, destinationClosures);
   return lateRecordedClosures?.size ? { ...evidence, lateRecordedClosures } : evidence;
 }
 
@@ -221,8 +236,11 @@ async function resolveGitReleaseEvidence(
   pmRoot: string,
   preserveHistory: boolean,
   candidateIds?: ReadonlySet<string>,
+  destinationClosures?: ReadonlySet<PmItem>,
 ): Promise<GitReleaseHistory> {
-  const assignments = new Map<string, string | null>();
+  // A note retained in the destination has already been published, even if
+  // the tracker in the old tag still showed the item open.
+  const assignments = new Map<string, string | null>([...destinationClosures ?? []].map(item => [item.id!, null]));
   const historical: PmItem[] = [];
   const seen = new Set(options.items.map((item) => `${item.id}\0${Date.parse(item.completed_at ?? item.closed_at ?? "")}`));
   const parsedBySchema = new Map<string, Map<string, PmItem>>();
@@ -241,7 +259,7 @@ async function resolveGitReleaseEvidence(
   }
   const trackerPath = relative(cwd, realpathSync(pmRoot)).split(sep).join("/");
   const trackerPrefix = trackerPath ? `${trackerPath}/` : "";
-  const sections = sourceReleaseSections({ ...options, releaseMembership: undefined });
+  const sections = sourceReleaseSections({ ...options, releaseMembership: assignments });
   let pending: PmItem[] = [];
   for (const window of [...windows].reverse()) {
     const original = sections.find((section) => section.heading === window.heading)!.items;
