@@ -148,6 +148,8 @@ jobs:
 
       - name: Check documentation and tracker changes
         if: steps.changes.outputs.code != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           npm run changelog:check
           npm run build
@@ -159,10 +161,14 @@ jobs:
 
       - name: Engines floor tests
         if: steps.changes.outputs.code == 'true' && matrix.node-version == 22
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: npm test
 
       - name: Quick npm release gate
         if: steps.changes.outputs.code == 'true' && matrix.node-version == 26
+        env:
+          GH_TOKEN: ${{ github.token }}
         uses: unbraind/pm-ops/.github/actions/release-gate@601ada0ad65556fd0ae4d74d71f5cc43d84f9d35 # pm-ops main #466
         with:
           command: npm run release:check
@@ -243,20 +249,30 @@ jobs:
 
       - name: Test release preparation and explicit pm launchers
         if: steps.changes.outputs.code == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: node --test --test-concurrency=2 test/release-prepare.test.ts test/pm-bin.test.ts
 
       - name: Test release tag transport timeout
         if: steps.changes.outputs.code == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: node --test --test-concurrency=2 "--test-name-pattern=^the timeout stops" test/remote-release-tags.test.ts
 
       - name: Run copied commands in Windows PowerShell
         if: steps.changes.outputs.code == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: node --test --test-concurrency=2 "--test-name-pattern=regeneration model|registered generate checks|real non-git tracker. a current-rendering reorder|standalone diagnostics withhold|win32 regeneration|Windows regeneration streams|regeneration screens credentials|copied-command fixtures|documented drift proof|regeneration preserves ordinary titles|scoped Windows replay paths|quoted regeneration runs" test/check-generator-drift.test.ts
 
       - name: Run independent proofs from CRLF copies
         if: steps.changes.outputs.code == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: node --test --test-concurrency=2 test/independent-proof-portability.test.ts
 
       - name: Run packed contract consumers
         if: steps.changes.outputs.code == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: node --test --test-concurrency=2 "--test-name-pattern=^packed contract projections" test/contract-projections.test.ts
