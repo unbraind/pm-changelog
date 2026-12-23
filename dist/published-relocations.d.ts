@@ -1,9 +1,14 @@
 import type { ListItem, RootContent, Text } from "mdast";
+type Definition = Extract<RootContent, {
+    type: "definition" | "footnoteDefinition";
+}>;
 /** One top-level item and the definitions its Markdown resolves against. */
 export interface RelocationEntry {
     markdown: string;
     offset: number;
     definitions: string[];
+    /** Definitions of the whole block, by the keys of the same parse. */
+    targets: ReadonlyMap<string, Definition>;
     item: ListItem;
     marker?: LateReleaseMarker;
 }
@@ -42,13 +47,9 @@ export declare function relocationFingerprint(entry: RelocationEntry): string;
 /** Compare additive entries without treating equivalent CommonMark escapes as different bytes. */
 export declare function additiveEntryFingerprint(entry: RelocationEntry): string;
 /** Identify tracker-item links, falling back to linked GitHub issues or pull requests. */
-export declare function additiveEntryItemIds(entry: RelocationEntry, targets?: ReadonlyMap<string, {
-    url: string;
-}>): ReadonlySet<string>;
-/** Canonicalize link destinations in a bullet while preserving its delimiters. */
-export declare function publishedBulletText(entry: RelocationEntry, targets?: ReadonlyMap<string, {
-    url: string;
-}>): string;
+export declare function additiveEntryItemIds(entry: RelocationEntry): ReadonlySet<string>;
+/** One bullet on one line: a plain list marker, and each recognized item link reduced to its ID. */
+export declare function publishedBulletText(entry: RelocationEntry): string;
 /** Return occurrences in source order after accounting for exact matches, including duplicates. */
 export declare function missingPublishedEntries<T extends RelocationEntry>(source: T[], current: T[], fingerprint?: (entry: T) => string): T[];
 /** Find entries removed by the restoration, counting repeated published bullets. */

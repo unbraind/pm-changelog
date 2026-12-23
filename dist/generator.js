@@ -4726,7 +4726,6 @@ function publishedSectionEntries(heading, tag, options, published) {
     if (markdown === undefined)
         return undefined;
     const { blocks, shift } = parseMarkdownBlocks(markdown, true);
-    const targets = releaseReferenceTargets(markdown, [{ index: 0, end: markdown.length }]).get(0);
     const categories = new Map();
     let category;
     for (const node of blocks) {
@@ -4743,11 +4742,11 @@ function publishedSectionEntries(heading, tag, options, published) {
     }
     return readRelocationEntries(markdown, undefined, blocks).flatMap(entry => {
         const category = categories.get(entry.offset);
-        return category ? [{ text: publishedBulletText(entry, targets), ids: additiveEntryItemIds(entry, targets), category }] : [];
+        return category ? [{ text: publishedBulletText(entry), category }] : [];
     });
 }
 /** Prefer exact rendered prefixes, checking the delivery before its mirror in
- * each pass. Link evidence alone can certify only the category. */
+ * each pass. The reference alone, after another title, certifies only the category. */
 function publishedEntryForItem(item, options, version, entries) {
     if (!entries?.length)
         return undefined;
@@ -4758,13 +4757,12 @@ function publishedEntryForItem(item, options, version, entries) {
         const issue = source === item[linkedMirror] && releaseIssueUrl(source)?.match(/github\.com\/(.+)\/issues\/(\d+)$/u);
         const github = provenance ? `${provenance.owner}/${provenance.repo}#${provenance.number}`.toLowerCase()
             : issue && `${issue[1]}#${issue[2]}`;
-        return [{ source, keys: github ? [source.id, github] : [source.id] }];
+        return [{ source, references: [labelItemRef(source.id), ...[source.id, github].flatMap(key => key ? [` (\0${key}\0)`] : [])] }];
     });
     const result = (matches, titles) => ({
         category: matches.every(entry => entry.category === matches[0]?.category) ? matches[0]?.category : undefined, titles,
     });
-    for (const { source, keys } of sources) {
-        const references = [labelItemRef(keys[0]), ...keys.map(key => ` (\0${key}\0)`)];
+    for (const { source, references } of sources) {
         const titles = new Set([formatItemTitle(source, { ...options, entryFrom: "title" }, version),
             formatItemTitle(source, { ...options, entryFrom: "close_reason" }, version),
             formatItemTitle(projectFixedEntryTitle(source, options), options, version)].map(toSingleLine));
@@ -4775,15 +4773,15 @@ function publishedEntryForItem(item, options, version, entries) {
         if (exact.length)
             return result(exact, exact.map(entry => entry.title));
     }
-    for (const { keys } of sources) {
-        const matches = entries.filter(entry => keys.some(key => entry.ids.has(key)));
+    for (const { references } of sources) {
+        const matches = entries.filter(entry => references.some(reference => entry.text.includes(reference)));
         if (matches.length)
             return result(matches, []);
     }
 }
 /** Share the release's category rule across rendering, lint, semver and claims. */
 function releaseClassifier(heading, options, version, tag, entries) {
-    const useCurrent = version === RENDERING_VERSION && Boolean(entries?.length);
+    const useCurrent = version === RENDERING_VERSION && entries !== undefined;
     const fallback = useCurrent ? version : categoryVersionForSection(heading, version, tag);
     return (item, usePublished = true) => {
         const category = classifyItem(item, options, fallback);

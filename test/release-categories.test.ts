@@ -202,16 +202,19 @@ function pairedIssues(): PmItem[] {
   ];
 }
 
-for (const [name, title, trailer] of [
+for (const [name, title, trailer, marker = "-"] of [
   ["parentheses and an em dash in a closing title", "Restore (CLI) — keep the cursor", ""],
   ["an extra PR link", "Restore", " [PR](https://github.com/example/project/pull/42)"],
   ["a trailing link.toon URL", "Restore", " [link](https://example.test/link.toon)"],
+  ["a * list marker", "Restore", "", "*"],
+  ["a + list marker", "Restore", "", "+"],
+  ["a numbered list marker", "Restore", "", "1."],
 ] as const) {
   test(`Fixed replay accepts ${name}`, t => {
     const { cwd, options, publish } = releaseFixture(t);
     const reason = items[0]!.github_close_reason as string;
     const selected = [{ ...items[0]!, github_close_reason: reason.replace(repair, title) }];
-    publish(`# Changelog\n\n## 2.3.4\n\n### Fixed\n\n- ${title} (reader)${trailer}\n`, "2.3.4");
+    publish(`# Changelog\n\n## 2.3.4\n\n### Fixed\n\n${marker} ${title} (reader)${trailer}\n`, "2.3.4");
     const tagged = { ...options, items: selected, releaseWindows: resolveReleaseTagWindows({ cwd }) };
     for (const result of entries(tagged)) assert.deepEqual(result, [`Fixed: ${title} (reader)`]);
   });
@@ -223,6 +226,26 @@ test("a wrapped tracker link preserves the published Deprecated category", t => 
   const tagged = { ...options, items: [items[1]!], releaseWindows: resolveReleaseTagWindows({ cwd }) };
   for (const result of entries(tagged)) assert.deepEqual(result, [`Deprecated: ${feature} (preview)`]);
 });
+
+for (const [name, section, item, expected] of [
+  ["a renamed item keeps its category through its plain reference", "### Deprecated\n\n- Preview commands (preview)",
+    { ...items[1]!, title: "Preview new commands" }, "Deprecated: Preview new commands (preview)"],
+  ["an extra link is not the reference of an item named link",
+    "### Security\n\n- Repair output (actual) [link](https://example.test/link.toon)",
+    { ...items[1]!, id: "link" }, `Added: ${feature} (link)`],
+  ["a reference label with a dotless i resolves its definition",
+    "### Deprecated\n\n- Preview commands ([preview][f\u0131x])\n\n[f\u0131x]: https://example.test/items/preview.toon",
+    items[1]!, `Deprecated: ${feature} (preview)`],
+  ["a readable copy without category bullets uses the current classifier", "Only prose.",
+    { ...items[1]!, title: "Preview deprecated commands" }, "Added: Preview deprecated commands (preview)"],
+] as const) {
+  test(name, t => {
+    const { cwd, options, publish } = releaseFixture(t);
+    publish(`# Changelog\n\n## 2.3.4\n\n${section}\n`, "2.3.4");
+    const tagged = { ...options, items: [item], releaseWindows: resolveReleaseTagWindows({ cwd }) };
+    for (const result of entries(tagged)) assert.deepEqual(result, [expected]);
+  });
+}
 
 test("semver uses the historical classifier for both sources without published entries", t => {
   const { cwd, options, git } = releaseFixture(t);

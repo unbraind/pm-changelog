@@ -5043,7 +5043,7 @@ function publishedEntryTag(heading: string, options: GenerateChangelogOptions): 
 }
 
 /** A published bullet and the category it appeared under. */
-interface PublishedEntry { text: string; ids: ReadonlySet<string>; category: Category }
+interface PublishedEntry { text: string; category: Category }
 
 /** Read bullets from the selected copy. Only a caller without a plan
  * can consult its own tag directly. */
@@ -5055,7 +5055,6 @@ function publishedSectionEntries(heading: string, tag: string | undefined, optio
       RENDERING_VERSION, options.title, new Set([key]))?.blocks.find(block => block.key === key)?.markdown : undefined;
   if (markdown === undefined) return undefined;
   const { blocks, shift } = parseMarkdownBlocks(markdown, true);
-  const targets = releaseReferenceTargets(markdown, [{ index: 0, end: markdown.length }]).get(0);
   const categories = new Map<number, Category>();
   let category: Category | undefined;
   for (const node of blocks) {
@@ -5071,12 +5070,12 @@ function publishedSectionEntries(heading: string, tag: string | undefined, optio
   }
   return readRelocationEntries(markdown, undefined, blocks).flatMap(entry => {
     const category = categories.get(entry.offset);
-    return category ? [{ text: publishedBulletText(entry, targets), ids: additiveEntryItemIds(entry, targets), category }] : [];
+    return category ? [{ text: publishedBulletText(entry), category }] : [];
   });
 }
 
 /** Prefer exact rendered prefixes, checking the delivery before its mirror in
- * each pass. Link evidence alone can certify only the category. */
+ * each pass. The reference alone, after another title, certifies only the category. */
 function publishedEntryForItem(item: DeliveryEntry, options: GenerateChangelogOptions, version: RenderingVersion,
   entries?: readonly PublishedEntry[]): { category?: Category; titles: string[] } | undefined {
   if (!entries?.length) return undefined;
@@ -5086,13 +5085,12 @@ function publishedEntryForItem(item: DeliveryEntry, options: GenerateChangelogOp
     const issue = source === item[linkedMirror] && releaseIssueUrl(source)?.match(/github\.com\/(.+)\/issues\/(\d+)$/u);
     const github = provenance ? `${provenance.owner}/${provenance.repo}#${provenance.number}`.toLowerCase()
       : issue && `${issue[1]}#${issue[2]}`;
-    return [{ source, keys: github ? [source.id, github] : [source.id] }];
+    return [{ source, references: [labelItemRef(source.id), ...[source.id, github].flatMap(key => key ? [` (\0${key}\0)`] : [])] }];
   });
   const result = (matches: PublishedEntry[], titles: string[]) => ({
     category: matches.every(entry => entry.category === matches[0]?.category) ? matches[0]?.category : undefined, titles,
   });
-  for (const { source, keys } of sources) {
-    const references = [labelItemRef(keys[0]!), ...keys.map(key => ` (\0${key}\0)`)];
+  for (const { source, references } of sources) {
     const titles = new Set([formatItemTitle(source, { ...options, entryFrom: "title" }, version),
       formatItemTitle(source, { ...options, entryFrom: "close_reason" }, version),
       formatItemTitle(projectFixedEntryTitle(source, options), options, version)].map(toSingleLine));
@@ -5102,8 +5100,8 @@ function publishedEntryForItem(item: DeliveryEntry, options: GenerateChangelogOp
     });
     if (exact.length) return result(exact, exact.map(entry => entry.title));
   }
-  for (const { keys } of sources) {
-    const matches = entries.filter(entry => keys.some(key => entry.ids.has(key)));
+  for (const { references } of sources) {
+    const matches = entries.filter(entry => references.some(reference => entry.text.includes(reference)));
     if (matches.length) return result(matches, []);
   }
 }
@@ -5111,7 +5109,7 @@ function publishedEntryForItem(item: DeliveryEntry, options: GenerateChangelogOp
 /** Share the release's category rule across rendering, lint, semver and claims. */
 function releaseClassifier(heading: string, options: GenerateChangelogOptions, version: RenderingVersion,
   tag: string | undefined, entries: readonly PublishedEntry[] | undefined) {
-  const useCurrent = version === RENDERING_VERSION && Boolean(entries?.length);
+  const useCurrent = version === RENDERING_VERSION && entries !== undefined;
   const fallback = useCurrent ? version : categoryVersionForSection(heading, version, tag);
   return (item: PmItem, usePublished = true): Category => {
     const category = classifyItem(item, options, fallback);
