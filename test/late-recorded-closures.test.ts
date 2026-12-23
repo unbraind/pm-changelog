@@ -5,9 +5,11 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import test, { type TestContext } from "node:test";
+import { fromMarkdown } from "mdast-util-from-markdown";
 import { commitImportedItem, getHistoryPath, readHistorySnapshot, PmClient, readSettings, runInit, runRestore, runUpdate } from "@unbrained/pm-cli/sdk";
 import { ChangelogOmissionError, createReleaseMilestone, DirectoryReleaseMilestoneStore, readTrackerReleaseSnapshot, resolveGitReleaseHistory, resolveReleaseTagWindows } from "../src/index.ts";
 import { buildChangelogDocument, createChangelog, publishedChangelogItems, sourceReleaseSections, writeChangelog } from "../src/generator.ts";
+import { publicationEntryFingerprint, readRelocationEntries } from "../src/published-relocations.ts";
 import { resolveLateRecordedClosures } from "../src/release-membership.ts";
 import extension from "../src/extension.ts";
 import { childEnvironment } from "./support/child-environment.ts";
@@ -1264,4 +1266,40 @@ test("parentheses in a late declaration cannot supply a missing tracker referenc
   const missing = { id: "late-missing", title: "Unrelated entry" };
   const { items } = publishedChangelogItems({ items: [real, missing], changelogPath: path, releaseWindows: windows }, windows);
   assert.deepEqual([...items.keys()], [real]);
+});
+
+test("single-release checks reject a missing item in the prepared section", t => {
+  const cwd = gitFixtureDirectory(t, "pm-single-pending-check-");
+  const output = join(cwd, "CHANGELOG.md");
+  const existing = "# Changelog\n\n## 2021.12.8\n\n### Added\n\n- Present (present)\n";
+  writeFileSync(output, existing);
+  const items = [{ title: "Present", id: "present", status: "closed", type: "Feature" },
+    { title: "Missing", id: "missing", status: "closed", type: "Feature" }];
+  const options = { items, output, version: "2021.12.8", pendingRelease: true, mode: "prepend", check: true } as const;
+  const checked = writeChangelog(options);
+  assert.match(checked.markdown, /- Missing \(missing\)/u);
+  assert.equal(checked.changed, true);
+  assert.equal(checked.classification, undefined);
+  assert.equal(readFileSync(output, "utf8"), existing);
+  const allTags = writeChangelog({ ...options, releaseWindows: [{ heading: "2021.12.8", pending: true }] });
+  assert.equal(allTags.classification, "pending_only");
+});
+
+test("late release backslashes round-trip literally through prose and entry matching", () => {
+  const release = String.raw`v2021.12.2-\\demo\<\&\~\:`;
+  const item: PmItem = { id: "late-slashes", title: "Backfill", description: "Preview of the repair", status: "closed", release };
+  const options = {
+    items: [item],
+    releaseWindows: [{ heading: "Unreleased" }, { heading: "2021.12.2", releaseTag: release, until: firstTag }],
+    bodyPreview: 40,
+  };
+  const plain = createChangelog(options).markdown;
+  const marked = createChangelog({ ...options, lateRecordedClosures: new Map([[item, recordedAt]]) }).markdown;
+  const bullet = readRelocationEntries(marked)[0]!;
+  const paragraph = bullet.item.children[0];
+  assert.ok(paragraph?.type === "paragraph");
+  assert.deepEqual(paragraph.children.map(part => part.type === "text" ? part.value : part.type),
+    [`Backfill (late-slashes) — Preview of the repair (recorded late, declared release ${release})`]);
+  assert.equal(publicationEntryFingerprint(bullet), publicationEntryFingerprint(readRelocationEntries(plain)[0]!));
+  assert.equal(fromMarkdown(marked).children.filter(node => node.type === "heading").length, 3);
 });

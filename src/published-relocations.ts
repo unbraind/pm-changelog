@@ -1,7 +1,7 @@
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFootnoteFromMarkdown } from "mdast-util-gfm-footnote";
 import { gfmFootnote } from "micromark-extension-gfm-footnote";
-import type { ListItem, RootContent } from "mdast";
+import type { ListItem, RootContent, Text } from "mdast";
 import { normalizeLineEndings } from "./line-endings.ts";
 import { encodeItemPathSegment } from "./item-links.ts";
 
@@ -13,6 +13,7 @@ export interface RelocationEntry {
   offset: number;
   definitions: string[];
   item: ListItem;
+  marker?: LateReleaseMarker;
 }
 
 /** A relocation must resolve to a published destination and keep the original entry intact. */
@@ -85,29 +86,74 @@ export function readRelocationEntries(markdown: string, shadowing?: Set<string>)
     offset: item.position!.start.offset! + shift,
     definitions: entryDefinitions(item, definitions).map(node => markdownSlice(markdown, node, shift)),
     item,
+    marker: lateReleaseMarker(markdown, item, shift),
   })) : []);
 }
 
-/** Text shared by the entry renderer and matchers for the optional suffix. */
-export const LATE_RELEASE_MARKER = " (recorded late, declared release ";
-
-const LATE_RELEASE_SUFFIX = / \(recorded late, declared release (?:\\[^\r\n]|[^\\()\r\n])+\)(?=[ \t]*$)/u;
+const LATE_RELEASE_PREFIX = " (recorded late, declared release ";
+const LATE_RELEASE_SUFFIX = / \(recorded late, declared release ((?:\\[^\r\n]|[^\\()\r\n])+)\)(?=[ \t]*$)/u;
 const COMMONMARK_ESCAPE = /\\([\x21-\x2f\x3a-\x40\x5b-\x60\x7b-\x7e])/gu;
 
-/** Disregard a generated suffix when comparing list entries while preserving their original bytes. */
-export function withoutLateReleaseMarker(markdown: string): string {
-  return markdown.replace(LATE_RELEASE_SUFFIX, "");
+interface LateReleaseMarker {
+  start: number;
+  end: number;
+  text: Text;
+  value: string;
 }
 
-/** Remove the same suffix from a parsed text node after CommonMark unescapes it. */
-export function withoutLateReleaseText(text: string, markdown: string): string {
-  const marker = LATE_RELEASE_SUFFIX.exec(markdown)?.[0]?.replace(COMMONMARK_ESCAPE, "$1");
-  return marker && text.endsWith(marker) ? text.slice(0, -marker.length) : text;
+/** Escape a single-line declaration in one pass, including literal backslashes. */
+export function formatLateReleaseMarker(release: string): string {
+  return LATE_RELEASE_PREFIX + release.replace(/([\\`*_[\]()#|><&~:])/gu, "\\$1") + ")";
+}
+
+/** Recognize the rendered suffix only at the end of the opening line's prose. */
+export function lateReleaseMarker(markdown: string, entry: ListItem, shift = 0): LateReleaseMarker | undefined {
+  const opening = entry.children[0];
+  if (opening?.type !== "paragraph" || opening.position!.end.line !== entry.position!.start.line) return;
+  const text = opening.children.at(-1);
+  if (text?.type !== "text" || !text.value.includes(LATE_RELEASE_PREFIX)) return;
+  const offset = text.position!.start.offset! + shift;
+  const raw = markdown.slice(offset, text.position!.end.offset! + shift);
+  const match = LATE_RELEASE_SUFFIX.exec(raw);
+  if (!match) return;
+  const release = match[1]!.replace(COMMONMARK_ESCAPE, "$1");
+  const suffix = LATE_RELEASE_PREFIX + release + ")";
+  if (match[0] !== formatLateReleaseMarker(release) || !text.value.endsWith(suffix)) return;
+  const start = offset + match.index;
+  return { start, end: start + match[0].length, text, value: text.value.slice(0, -suffix.length) };
+}
+
+/** Slice an entry while omitting its recognized marker. */
+export function markdownWithoutLateReleaseMarker(markdown: string, marker: LateReleaseMarker | undefined,
+  start: number, end: number): string {
+  return marker ? markdown.slice(start, marker.start) + markdown.slice(marker.end, end) : markdown.slice(start, end);
+}
+
+/** Omit recognized markers from a Markdown block while keeping its other bytes. */
+export function withoutLateReleaseMarkers(markdown: string): string {
+  if (!markdown.includes(LATE_RELEASE_PREFIX)) return markdown;
+  const parts: string[] = [];
+  let start = 0;
+  for (const { marker } of readRelocationEntries(markdown)) {
+    if (!marker) continue;
+    parts.push(markdown.slice(start, marker.start));
+    start = marker.end;
+  }
+  return parts.join("") + markdown.slice(start);
+}
+
+/** Return the line-ending-normalized entry text used to match reviewed relocations. */
+export function publicationEntryText(entry: RelocationEntry): string {
+  // The slice includes list indentation, whereas offset points at the list marker.
+  const start = entry.offset - entry.item.position!.start.column + 1;
+  const marker = entry.marker;
+  const bare = marker ? entry.markdown.slice(0, marker.start - start) + entry.markdown.slice(marker.end - start) : entry.markdown;
+  return normalizeLineEndings(bare);
 }
 
 /** Match a publication occurrence regardless of whether it carries the late declaration. */
 export function publicationEntryFingerprint(entry: RelocationEntry): string {
-  return JSON.stringify([withoutLateReleaseMarker(entry.markdown), ...entry.definitions].map(normalizeLineEndings));
+  return JSON.stringify([publicationEntryText(entry), ...entry.definitions.map(normalizeLineEndings)]);
 }
 
 /** Compare entry text and effective definitions without making line endings an identity. */
@@ -117,18 +163,16 @@ export function relocationFingerprint(entry: RelocationEntry): string {
 
 /** Compare additive entries without treating equivalent CommonMark escapes as different bytes. */
 export function additiveEntryFingerprint(entry: RelocationEntry): string {
-  const bare = withoutLateReleaseMarker(entry.markdown);
-  const markdown = normalizeLineEndings(bare).replace(COMMONMARK_ESCAPE, "$1");
+  const markdown = publicationEntryText(entry).replace(COMMONMARK_ESCAPE, "$1");
   // An escape can also change the parse, for example inside code or before emphasis.
   const children = entry.item.children;
-  const paragraph = children.at(-1);
-  const text = paragraph?.type === "paragraph" ? paragraph.children.at(-1) : undefined;
+  const marker = entry.marker;
   let content = children;
-  if (bare !== entry.markdown && paragraph?.type === "paragraph" && text?.type === "text") {
-    const value = withoutLateReleaseText(text.value, entry.markdown);
+  if (marker) {
+    const paragraph = children[0] as Extract<RootContent, { type: "paragraph" }>;
     const inlines = paragraph.children.slice(0, -1);
-    if (value) inlines.push({ ...text, value });
-    content = [...children.slice(0, -1), { ...paragraph, children: inlines }];
+    if (marker.value) inlines.push({ ...marker.text, value: marker.value });
+    content = [{ ...paragraph, children: inlines }, ...children.slice(1)];
   }
   const parsed = JSON.stringify(content,
     (key, value: unknown) => key === "position" ? undefined : typeof value === "string" ? normalizeLineEndings(value) : value);
@@ -174,7 +218,7 @@ export function missingPublishedEntries<T extends RelocationEntry>(
 export function displacedEntries(previous: RelocationEntry[], restored: RelocationEntry[]): Map<string, RelocationEntry> {
   const displaced = new Map<string, RelocationEntry>();
   for (const entry of missingPublishedEntries(previous, restored, publicationEntryFingerprint)) {
-    const key = withoutLateReleaseMarker(normalizeLineEndings(entry.markdown));
+    const key = publicationEntryText(entry);
     if (displaced.has(key)) {
       throw new PublishedSectionRelocationError("PUBLISHED_SECTION_RELOCATION_CONFLICT",
         `Indistinguishable published entries cannot be relocated individually: ${JSON.stringify(key)}.`);

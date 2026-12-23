@@ -2,7 +2,7 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 import { diagnoseCheckDrift, isEntryReorder, preparedReleaseHeading, regenerationCommand, retainedReferenceDefinitions } from "./check-drift.js";
 import { findMarkdownHeadings, HISTORICAL_RENDERING_VERSIONS, normalizeReleaseHeadingKey, regenerationClearsCheck, PREVIOUS_RENDERING_VERSION, RENDERING_PROFILES, RENDERING_VERSION, writeChangelog } from "./generator.js";
 import { normalizeLineEndings } from "./line-endings.js";
-import { withoutLateReleaseMarker } from "./published-relocations.js";
+import { lateReleaseMarker, markdownWithoutLateReleaseMarker } from "./published-relocations.js";
 import { normalizeUnicodeText } from "./output-unicode.js";
 /** Maximum number of sampled sections, moves and unidentified rows in the structured receipt. */
 const SAMPLE_LIMIT = 5;
@@ -85,11 +85,13 @@ function readSections(markdown) {
         if (!active || node.type !== "list" || node.ordered)
             continue;
         for (const item of node.children) {
-            const text = markdown.slice(item.position.start.offset, item.position.end.offset);
+            const { start, end } = item.position;
+            const text = markdown.slice(start.offset, end.offset);
             if (!text.startsWith("- "))
                 continue;
             const ids = explicitIds(item, markdown);
-            active.rows.push({ text, ids, group, releaseKey: active.key,
+            const identityText = markdownWithoutLateReleaseMarker(markdown, lateReleaseMarker(markdown, item), start.offset, end.offset);
+            active.rows.push({ text, identityText, ids, group, releaseKey: active.key,
                 position: { section: active.name, row: active.rows.length + 1 } });
         }
     }
@@ -165,7 +167,7 @@ function matchOccurrences(before, after, key) {
 function rowsByKey(rows) {
     const grouped = new Map();
     for (const row of rows) {
-        const keys = row.ids.length ? row.ids.map((id) => JSON.stringify(id)) : [JSON.stringify([withoutLateReleaseMarker(row.text)])];
+        const keys = row.ids.length ? row.ids.map((id) => JSON.stringify(id)) : [JSON.stringify([row.identityText])];
         for (const key of keys) {
             const matches = grouped.get(key) ?? [];
             matches.push(row);

@@ -3,7 +3,7 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 import { diagnoseCheckDrift, isEntryReorder, preparedReleaseHeading, regenerationCommand, retainedReferenceDefinitions, type RegenerationOptions } from "./check-drift.ts";
 import { findMarkdownHeadings, HISTORICAL_RENDERING_VERSIONS, normalizeReleaseHeadingKey, regenerationClearsCheck, PREVIOUS_RENDERING_VERSION, RENDERING_PROFILES, RENDERING_VERSION, writeChangelog } from "./generator.ts";
 import { normalizeLineEndings } from "./line-endings.ts";
-import { withoutLateReleaseMarker } from "./published-relocations.ts";
+import { lateReleaseMarker, markdownWithoutLateReleaseMarker } from "./published-relocations.ts";
 import { normalizeUnicodeText } from "./output-unicode.ts";
 import type { ChangelogDriftOptions, ChangelogDriftPosition, ChangelogDriftResult, ChangelogDriftRow, WriteChangelogOptions } from "./types.ts";
 
@@ -15,7 +15,7 @@ const TEXT_LIMIT = 3;
 const LABEL_BYTES = 80;
 
 /** A physical bullet can carry more than one explicit TOON reference. */
-type Row = { ids: string[]; position: ChangelogDriftPosition; text: string; releaseKey: string; group: string };
+type Row = { ids: string[]; position: ChangelogDriftPosition; text: string; identityText: string; releaseKey: string; group: string };
 /** Index each physical movement by origin and destination, with all the IDs that took it. */
 type RowTransitions = Map<Row, Map<Row, string[]>>;
 /** Scope an unmatched anonymous occurrence to one document. */
@@ -90,10 +90,12 @@ function readSections(markdown: string) {
     }
     if (!active || node.type !== "list" || node.ordered) continue;
     for (const item of node.children) {
-      const text = markdown.slice(item.position!.start.offset!, item.position!.end.offset!);
+      const { start, end } = item.position!;
+      const text = markdown.slice(start.offset!, end.offset!);
       if (!text.startsWith("- ")) continue;
       const ids = explicitIds(item, markdown);
-      active.rows.push({ text, ids, group, releaseKey: active.key,
+      const identityText = markdownWithoutLateReleaseMarker(markdown, lateReleaseMarker(markdown, item), start.offset!, end.offset!);
+      active.rows.push({ text, identityText, ids, group, releaseKey: active.key,
         position: { section: active.name, row: active.rows.length + 1 } });
     }
   }
@@ -167,7 +169,7 @@ function matchOccurrences(before: Row[], after: Row[], key: (row: Row) => string
 function rowsByKey(rows: Row[]): Map<string, Row[]> {
   const grouped = new Map<string, Row[]>();
   for (const row of rows) {
-    const keys = row.ids.length ? row.ids.map((id) => JSON.stringify(id)) : [JSON.stringify([withoutLateReleaseMarker(row.text)])];
+    const keys = row.ids.length ? row.ids.map((id) => JSON.stringify(id)) : [JSON.stringify([row.identityText])];
     for (const key of keys) {
       const matches = grouped.get(key) ?? [];
       matches.push(row);

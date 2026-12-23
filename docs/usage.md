@@ -134,7 +134,8 @@ TOON errors. Host JSON retains the legacy `verification_errors` entries for
 rendering versions and upgrade regeneration arguments. Each structured sample
 contains up to five entries, with reassigned moves first. A preamble-only edit
 can have zero affected release sections. Ordinary failure receipts omit
-Unreleased and prepared untagged rows. `--check-pending` includes them.
+Unreleased rows and, with `--all-release-tags`, rows in the prepared untagged
+section. `--check-pending` includes them.
 
 File-output checks (`--check` with `--output`, including its default
 `CHANGELOG.md`) exit **1** for a missing file or required changes to the file.
@@ -882,9 +883,11 @@ release matches a known published tag and differs from the note's section.
 The suffix reports the tracker's declaration. The release tag alone does not
 establish where the fix shipped. Missing declarations, unknown tags and
 declarations that match the section leave the note plain. Published Markdown
-keeps its text and order, including any marker already present. Ordinary
-`--check` treats changes confined to pending notes as advisory. Use
-`--check-pending` to require the pending notes to match.
+keeps its text and order, including any marker already present. With
+`--all-release-tags`, ordinary `--check` treats changes confined to pending
+notes as advisory. For a single untagged release, only late-marker differences
+are advisory in the prepared section. Use `--check-pending` to require the
+pending notes to match.
 
 When a release is being prepared, generation and file checks fail with
 `unreleased_item_omitted` if an eligible closed item would disappear from

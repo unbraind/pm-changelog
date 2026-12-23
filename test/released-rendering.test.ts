@@ -8,6 +8,7 @@ import { listAllComplete, PmCliError, runCreate, runInit, runUpdate, schemaAddFi
 import { runRegisteredCommandForTest } from "@unbrained/pm-cli/sdk/testing";
 import { buildChangelogDocument, ChangelogOmissionError, createChangelog, generateChangelog, resolveReleaseTagWindows, writeChangelog, type ChangelogDocument, type ChangelogSummaryEntry } from "../src/index.ts";
 import { describeCheckDrift } from "../src/check-diagnostics.ts";
+import { publicationEntryFingerprint, readRelocationEntries } from "../src/published-relocations.ts";
 import { conflictingRestoredReference } from "../src/check-drift.ts";
 import { assertRequestedRelease, createChangelogExport, PREVIOUS_RENDERING_VERSION, publishedSectionReceipt, regenerationClearsCheck, restorePublishedEntries } from "../src/generator.ts";
 import { commitDatedFixture, fixtureEnvironment, fixtureGitIdentity, gitFixtureDirectory, initGitFixture, textGitFixture } from "./git-fixture.ts";
@@ -3089,13 +3090,46 @@ test("additive restoration matches marked and unmarked published notes", async t
 });
 
 test("relocation recognizes a target already published with the late declaration", async t => {
+  const entry = INLINE_DISPLACED.split("\n")[0]!.trimEnd();
   const marker = " (recorded late, declared release v2026.11.17)";
-  const f = await overrideEdgeHistory(t, FIRST, SECOND + "\n" + INLINE_DISPLACED + marker + "\n");
-  const options = publishWidenedHistory(f, TITLE + THIRD + "\n" + SECOND + "\n" + INLINE_DISPLACED + marker
-    + "\n\n" + SHIFTED_FIRST + "\n" + INLINE_DISPLACED + "\n");
-  declareRelocation(f.cwd, SOURCE_TAG, INLINE_DISPLACED);
+  const f = await overrideEdgeHistory(t, FIRST, SECOND + "\n" + entry + marker + "\n");
+  const options = publishWidenedHistory(f, TITLE + THIRD + "\n" + SECOND + "\n" + entry + marker
+    + "\n\n" + SHIFTED_FIRST + "\n" + entry + "\n");
+  declareRelocation(f.cwd, SOURCE_TAG, entry);
   const planned = writeChangelog({ ...options, check: true });
   assert.equal(planned.publishedSectionOverrides?.[0]?.displacedEntries?.[0]?.action, "already_present");
-  assert.equal(planned.markdown.split(INLINE_DISPLACED).length - 1, 1);
+  assert.equal(planned.markdown.split(entry).length - 1, 1);
   assert.match(planned.markdown, /recorded late, declared release v2026\.11\.17/u);
+});
+
+test("a marker-shaped suffix inside a trailing code block stays part of the entry identity", () => {
+  const marker = " (recorded late, declared release v1.0.0)";
+  for (const [plain, marked] of [
+    ["- Run a command\n\n  ```sh\n  echo", "- Run a command\n\n  ```sh\n  echo" + marker],
+    ["- ```sh\n  echo", "- ```sh\n  echo" + marker],
+    ["- Read this note\n  with a continuation", "- Read this note\n  with a continuation" + marker],
+    ["- Keep reading when ready", "- Keep reading" + marker + " when ready"],
+    ["- Keep reading", "- Keep reading (recorded late, declared release v1.0.0&copy;)"],
+  ] as const) {
+    assert.notEqual(publicationEntryFingerprint(readRelocationEntries(marked)[0]!),
+      publicationEntryFingerprint(readRelocationEntries(plain)[0]!), marked);
+  }
+});
+
+test("a scoped restoration accepts the unmarked occurrence outside its update range", async t => {
+  const entry = "- Keep the original *wording*";
+  const marker = " (recorded late, declared release v2026.11.17)";
+  const taggedTarget = SECOND + "\n" + entry + marker + "\n";
+  const retainedTarget = SECOND + "\n" + entry + "\n";
+  const f = await overrideEdgeHistory(t, FIRST, taggedTarget);
+  const source = SHIFTED_FIRST + "\n" + entry + "\n";
+  const options = publishWidenedHistory(f, TITLE + THIRD + "\n" + taggedTarget + "\n" + source);
+  declareRelocation(f.cwd, SOURCE_TAG, entry);
+  writeFileSync(f.output, TITLE + THIRD + "\n" + retainedTarget + "\n" + source);
+  const result = writeChangelog({ ...options, releaseWindows: undefined, version: OLDEST_RELEASE,
+    dependencyUntilRef: `v${OLDEST_RELEASE}`, respectItemRelease: true, mode: "prepend" });
+  assert.equal(result.publishedSectionOverrides?.[0]?.displacedEntries?.[0]?.action, "already_present");
+  assert.equal(result.markdown.split(entry).length - 1, 1);
+  assert.ok(result.markdown.includes(retainedTarget));
+  assert.doesNotMatch(result.markdown, /recorded late, declared release/u);
 });

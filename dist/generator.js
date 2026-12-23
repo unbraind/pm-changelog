@@ -6,7 +6,7 @@ import { comparePendingDrift, externallyDefinedReleaseBlocks, conflictingRestore
 import { isLineTerminator, isMarkdownWhitespace, normalizeLineEndings, sameChangelogText, trimMarkdownBlankLinesAtEnd } from "./line-endings.js";
 import { formatPendingReleaseHeadingDate, listReleaseTags, resolveReleaseTagWindows, tryCalendarDateFromVersion } from "./release-context.js";
 import { normalizeUnicodeText } from "./output-unicode.js";
-import { additiveEntryFingerprint, additiveEntryItemIds, displacedEntries, PublishedSectionRelocationError, readRelocationEntries, publicationEntryFingerprint, relocationFingerprint, LATE_RELEASE_MARKER, withoutLateReleaseMarker, withoutLateReleaseText, missingPublishedEntries } from "./published-relocations.js";
+import { additiveEntryFingerprint, additiveEntryItemIds, displacedEntries, PublishedSectionRelocationError, readRelocationEntries, publicationEntryFingerprint, publicationEntryText, relocationFingerprint, formatLateReleaseMarker, lateReleaseMarker, markdownWithoutLateReleaseMarker, withoutLateReleaseMarkers, missingPublishedEntries } from "./published-relocations.js";
 import { readContractChange } from "./contract-changes.js";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
@@ -1335,7 +1335,7 @@ function planChangelogMerge(existing, generated, options, renderingVersion, chec
         verifyGeneratedReleaseHeadings(result.markdown, generated.sections, options, renderingVersion);
     }
     if (releases?.overrides.length) {
-        verifyPublishedCorrections(result.markdown, options, renderingVersion, releases, releases.relocations, existing !== undefined && !checking);
+        verifyPublishedCorrections(result.markdown, options, renderingVersion, releases, releases.relocations, existing !== undefined && !checking, publicationEntryFingerprint);
         assertRestoredReferences(result.markdown, options, renderingVersion, releases);
         result.publishedSectionOverrides = releases.overrides;
     }
@@ -1493,12 +1493,12 @@ function emittedItemReferences(markdown, sections, entryReferences) {
 function bulletItemReferences(entry, markdown, shift, definitionUrl) {
     const refs = new Set();
     const paragraph = entry.children[0];
+    const marker = lateReleaseMarker(markdown, entry, shift);
     if (paragraph?.type === "paragraph") {
         for (const part of paragraph.children) {
             if (part.type !== "text")
                 continue;
-            const { start, end } = part.position;
-            const text = withoutLateReleaseText(part.value, markdown.slice(start.offset + shift, end.offset + shift));
+            const text = marker?.text === part ? marker.value : part.value;
             for (const [, id] of text.matchAll(/ \(([^()]+)\)/gu))
                 refs.add(`label:${id}`);
         }
@@ -1574,7 +1574,7 @@ function relocationMap(value) {
     }
     const moves = new Map();
     for (const [markdown, target] of Object.entries(value)) {
-        const entry = withoutLateReleaseMarker(normalizeLineEndings(markdown));
+        const entry = withoutLateReleaseMarkers(normalizeLineEndings(markdown));
         if (!entry.trim() || moves.has(entry) || typeof target !== "string" || !target.trim()) {
             throw new InvalidSectionOverrideError(`Invalid or duplicate relocation for ${JSON.stringify(markdown)}.`);
         }
@@ -1846,7 +1846,7 @@ function newestTaggedBlocks(gitCwd, tags, keys, read, usable, overrides, receipt
             }
             const pending = corrected.get(targetVersion) ?? { entries: [], evidence: [] };
             const identicalText = [...readRelocationEntries(target.markdown), ...pending.entries]
-                .filter(candidate => withoutLateReleaseMarker(normalizeLineEndings(candidate.markdown)) === entry);
+                .filter(candidate => publicationEntryText(candidate) === entry);
             const original = displaced.get(entry);
             const alreadyPresent = original
                 ? identicalText.find(candidate => publicationEntryFingerprint(candidate) === publicationEntryFingerprint(original))
@@ -2282,7 +2282,7 @@ function appendPublishedCorrections(markdown, entries) {
     return markdown + separatorBeforeRelease(markdown, ending) + additions.join(ending.repeat(2)) + ending;
 }
 /** Verify the final document still resolves every corrected entry as published. */
-function verifyPublishedCorrections(markdown, options, version, releases, entriesByVersion, writingExisting, fingerprint = relocationFingerprint) {
+function verifyPublishedCorrections(markdown, options, version, releases, entriesByVersion, writingExisting, fingerprint) {
     if (!entriesByVersion.size)
         return;
     const destinations = new Set(releases.published.keys());
@@ -2489,8 +2489,9 @@ function pendingChangelogHeading(options) {
 /** Apply the ordinary file check's pending-only allowance to a proposed merge. */
 function acceptedPendingDrift(existing, merged, options, renderingVersion) {
     const mode = options.mode ?? "replace";
-    const heading = pendingChangelogHeading(options);
-    return comparePendingDrift(existing, merged.markdown, (markdown) => withoutPendingNotes(markdown, mode, renderingVersion, heading, configuredTitleBounds(markdown, options.title, renderingVersion)));
+    const heading = preparedReleaseHeading(options.releaseWindows);
+    const markerOnlyHeading = options.releaseWindows === undefined ? pendingChangelogHeading(options) : undefined;
+    return comparePendingDrift(existing, merged.markdown, (markdown) => withoutPendingNotes(markdown, mode, renderingVersion, heading, configuredTitleBounds(markdown, options.title, renderingVersion), markerOnlyHeading));
 }
 /** Find the file whose worktree document supplies the staged merge baseline. */
 function stagedChangelogSource(options, output) {
@@ -2606,7 +2607,9 @@ export function writeChangelog(options, renderingVersion = RENDERING_VERSION) {
         ...(merged.warnings && { warnings: merged.warnings }),
         ...(pendingOnly ? { classification: "pending_only" } : {}),
         ...(pendingOnly && pendingOnly.preparedChanged ? {
-            message: `Drift classification: pending_only. Ignored pending notes for untagged version ${releaseHeadingLabel(pendingChangelogHeading(options))}.`,
+            message: options.releaseWindows === undefined
+                ? `Drift classification: pending_only. Ignored late release markers for untagged version ${releaseHeadingLabel(pendingChangelogHeading(options))}.`
+                : `Drift classification: pending_only. Ignored pending notes for untagged version ${releaseHeadingLabel(pendingChangelogHeading(options))}.`,
         } : {}),
         itemCount: generated.itemCount,
         excludedNonChangeCount: generated.excludedNonChangeCount,
@@ -3786,7 +3789,7 @@ function updateChangelogBlocks(existing, generated, mode, title, version, prepar
 }
 /** Omit pending notes using the selected writer's heading boundaries.
  * Keep the prepared heading itself and the references used by retained text. */
-function withoutPendingNotes(original, mode, renderingVersion, preparedHeading, title) {
+function withoutPendingNotes(original, mode, renderingVersion, preparedHeading, title, markerOnlyHeading) {
     const retainsBlocks = mode === "replace" && RENDERING_PROFILES[renderingVersion].metadataFirst;
     const content = retainsBlocks ? trimMarkdownBlankLinesAtEnd(original)
         : mode === "prepend" ? trimMarkdownEnd(original, renderingVersion) : original.trimEnd();
@@ -3804,6 +3807,13 @@ function withoutPendingNotes(original, mode, renderingVersion, preparedHeading, 
     for (const block of blocks) {
         if (block.key === undefined)
             continue;
+        if (block.heading === markerOnlyHeading) {
+            const body = markdown.slice(block.headingEnd, block.end);
+            parts.push(markdown.slice(cursor, block.headingEnd), withoutLateReleaseMarkers(body));
+            preparedBodies.push(body);
+            cursor = block.end;
+            continue;
+        }
         const prepared = block.heading === preparedHeading;
         if (!prepared && block.key !== UNRELEASED_HEADING_KEY)
             continue;
@@ -4701,7 +4711,7 @@ function publishedFixedBullets(heading, tag, options) {
         }
         if (fixed && node.type === "list") {
             for (const row of node.children) {
-                rows.add(withoutLateReleaseMarker(release.markdown.slice(row.position.start.offset + shift, row.position.end.offset + shift)));
+                rows.add(markdownWithoutLateReleaseMarker(release.markdown, lateReleaseMarker(release.markdown, row, shift), row.position.start.offset + shift, row.position.end.offset + shift));
             }
         }
     }
@@ -4811,8 +4821,7 @@ function formatItem(item, options, renderingVersion = RENDERING_VERSION) {
     const link = options.includeLinks ? formatLink(item.url) : "";
     const preview = formatBodyPreview(item, options);
     const declaration = item.late_declared_release;
-    const marker = declaration === undefined ? "" : LATE_RELEASE_MARKER
-        + escapeMarkdown(toSingleLine(declaration)).replace(/[<&~:]/gu, "\\$&") + ")";
+    const marker = declaration === undefined ? "" : formatLateReleaseMarker(toSingleLine(declaration));
     return `${title}${id}${metadata}${link}${preview}${marker}`;
 }
 /** Render the italic `type; status; P1` trailer for `--include-metadata`,
