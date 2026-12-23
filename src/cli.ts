@@ -403,7 +403,8 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
     // The destination is publication evidence whenever the output keeps its
     // sections: a file write, a file preview, or a prepend preview that merges it.
     const publicationDestination = !projectedOutput && (!options.stdout || filePreview || options.mode === "prepend") ? outputPath : undefined;
-    generationOptions.lateRecordedClosures = await resolveLateRecordedClosures(generationOptions, trackerRoot, publicationDestination, destinationClosures);
+    generationOptions.lateRecordedClosures = await resolveLateRecordedClosures({ ...generationOptions, ...checkOptions, mode: options.mode },
+      trackerRoot, publicationDestination, destinationClosures);
   }
   if (options.allReleaseTags && !options.input && !options.stdin) {
     Object.assign(generationOptions, await resolveGitReleaseHistory(

@@ -101,7 +101,9 @@ export async function resolveLateRecordedClosures(options, pmRoot, destination, 
                 }
             }
         }
-        if (timestamp === undefined || Date.parse(timestamp) <= (publishedAt ?? -Infinity))
+        // A retained destination's display date is provisional for a reclose.
+        const needsOccurrence = reopened && options.gitCwd && tagged && destinationItems.has(item);
+        if (timestamp === undefined || (!needsOccurrence && Date.parse(timestamp) <= (publishedAt ?? -Infinity)))
             continue;
         recorded.set(item, timestamp);
         if (reopened)
@@ -112,12 +114,13 @@ export async function resolveLateRecordedClosures(options, pmRoot, destination, 
         // plans the release blocks that can establish publication.
         const publication = options.changelogPath ? options : { ...options, lateRecordedClosures: recorded };
         const verified = publishedChangelogItems(publication, windows, true, new Set(reopenLandings.keys()), { destination });
-        for (const item of recorded.keys()) {
+        for (const [item, timestamp] of recorded) {
             const cutoff = verified.items.get(item);
+            // A landing after a tag in the same second missed that release's cut.
+            // An older untagged section can still be dated by the tag that lists it.
             const landing = reopenLandings.get(item);
-            // The next-second floor controls placement. Publication compares the
-            // occurrence against the actual landing, including a same-second cut.
-            if (cutoff !== undefined && (landing === undefined || landing <= cutoff)) {
+            const untagged = verified.untaggedOrigins.get(item);
+            if (cutoff !== undefined && (landing === undefined || Date.parse(timestamp) <= cutoff || landing === untagged)) {
                 recorded.delete(item);
                 if (verified.destinationItems.has(item))
                     destinationClosures?.add(item);

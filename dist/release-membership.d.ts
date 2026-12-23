@@ -1,9 +1,9 @@
 import { SETTINGS_DEFAULTS } from "@unbrained/pm-cli/sdk";
-import type { GenerateChangelogOptions, PmItem } from "./types.ts";
+import type { GenerateChangelogOptions, PmItem, WriteChangelogOptions } from "./types.ts";
 /** Read the transition that actually recorded each backdated completion. A
  * comment, repair note or later import that leaves status unchanged is not a
  * new close. This read needs a tracker, not a Git repository. */
-export declare function resolveLateRecordedClosures(options: GenerateChangelogOptions, pmRoot: string, destination?: string, destinationClosures?: Set<PmItem>): Promise<ReadonlyMap<PmItem, string>>;
+export declare function resolveLateRecordedClosures(options: WriteChangelogOptions, pmRoot: string, destination?: string, destinationClosures?: Set<PmItem>): Promise<ReadonlyMap<PmItem, string>>;
 /** List the item-document ids in the current tracker under a root: direct
  * `.toon` or `.md` children of the tracker's direct subdirectories — the same
  * document rule the tag-tree scan applies, so nested package trackers,
