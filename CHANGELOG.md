@@ -20,7 +20,7 @@
 
 ### Fixed
 
-- Follow up on release attribution and pending-note evidence from PR \#570 ([pmc-github-7ddbccc1c082-571](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-571.toon))
+- Keep each closed item in exactly one release when output file, date range or tag line differ ([pmc-github-7ddbccc1c082-571](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-571.toon))
 - Prepared releases use the current classifier and keep published categories ([pmc-geum](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-geum.toon))
 - Fixed-entry replay: legacy importer receipts, presentation-independent matching and publication-plan tags ([pmc-github-7ddbccc1c082-583](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-583.toon))
 
