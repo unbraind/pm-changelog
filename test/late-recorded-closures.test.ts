@@ -1337,8 +1337,8 @@ test("an empty release window list shares the single-release marker allowance", 
   assert.equal(writeChangelog({ ...marked, releaseWindows: [], checkPending: true }).changed, true);
 });
 
-test("late closure rendering keeps item references and note fields on one line", () => {
-  const item: PmItem = { id: "retry\nitem", title: "Retry\r\nthe upload", status: "closed", type: "Feature",
+test("late closure rendering keeps every note field on one line", () => {
+  const item: PmItem = { id: "retry-item", title: "Retry\r\nthe upload", status: "closed", type: "Feature",
     release: "v2021.12.2", milestone: "Retry\rplan", close_reason: "Retry\u2028the upload",
     body: "Preview\u2029of the repair", url: "https://example.invalid/retry\nupload" };
   const options = {
@@ -1346,12 +1346,11 @@ test("late closure rendering keeps item references and note fields on one line",
     includeMetadata: true, includeLinks: true, bodyPreview: 40, entryFrom: "close_reason" as const,
   };
   const contract = { ...item, contract_change: { before: "Give\nup", after: "Try\ragain", migrate: "Retry\u2028uploads" } };
-  for (const [row, itemUrlBase] of [[item, undefined], [contract, "https://example.invalid/track\ner"]] as const) {
+  for (const [row, itemUrlBase] of [[item, undefined], [contract, "https://example.invalid/tracker"]] as const) {
     const { markdown } = createChangelog({ ...options, items: [row], itemUrlBase, lateRecordedClosures: new Map([[row, recordedAt]]) });
     const entry = readRelocationEntries(markdown)[0]!;
     assert.doesNotMatch(entry.markdown, /[\r\n\u2028\u2029]/u);
-    assert.ok(JSON.stringify(entry.item).includes(JSON.stringify(row.id).slice(1, -1)));
-    assert.match(entry.markdown, /retry&#10;item.*milestone:Retry plan.*\[link\].*Preview of the repair.*recorded late, declared release v2021\.12\.2\)$/u);
-    if (itemUrlBase) assert.match(entry.markdown, /Give up → Try again\. Migrate: Retry uploads.*track%0Aer.*retry%0Aitem\.toon/u);
+    assert.match(entry.markdown, /retry-item.*milestone:Retry plan.*\[link\].*Preview of the repair.*recorded late, declared release v2021\.12\.2\)$/u);
+    if (itemUrlBase) assert.match(entry.markdown, /Give up → Try again\. Migrate: Retry uploads.*tracker.*retry-item\.toon/u);
   }
 });

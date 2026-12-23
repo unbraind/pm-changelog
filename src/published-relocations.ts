@@ -106,7 +106,8 @@ export function formatLateReleaseMarker(release: string): string {
   return LATE_RELEASE_PREFIX + release.replace(/([\\`*_[\]()#|><&~:])/gu, "\\$1") + ")";
 }
 
-/** Recognize the rendered suffix only at the end of the opening line's prose. */
+/** Recognize the rendered suffix only at the end of the opening line's prose.
+ * The renderer never puts it inside a link or emphasis. */
 export function lateReleaseMarker(markdown: string, entry: ListItem, shift = 0): LateReleaseMarker | undefined {
   const { start: opening, end: closing } = entry.position!;
   const offset = opening.offset! + shift;
@@ -119,13 +120,16 @@ export function lateReleaseMarker(markdown: string, entry: ListItem, shift = 0):
   if (match[0] !== formatLateReleaseMarker(release)) return;
   const start = offset + match.index;
   const end = start + match[0].length;
-  for (const text of descendants(entry.children)) {
-    if (text.type !== "text") continue;
-    const position = text.position!;
-    if (position.start.offset! + shift > start || position.end.offset! + shift < end) continue;
-    const firstLine = position.end.line === opening.line ? text.value : text.value.split(/\r\n?|\n/u, 1)[0]!;
-    if (!firstLine.endsWith(suffix)) return;
-    return { start, end, text, value: firstLine.slice(0, -suffix.length) + text.value.slice(firstLine.length) };
+  for (const block of descendants(entry.children)) {
+    if (block.type !== "paragraph" && block.type !== "heading") continue;
+    for (const text of block.children) {
+      if (text.type !== "text") continue;
+      const position = text.position!;
+      if (position.start.offset! + shift > start || position.end.offset! + shift < end) continue;
+      const firstLine = position.end.line === opening.line ? text.value : text.value.split(/\r\n?|\n/u, 1)[0]!;
+      if (!firstLine.endsWith(suffix)) return;
+      return { start, end, text, value: firstLine.slice(0, -suffix.length) + text.value.slice(firstLine.length) };
+    }
   }
 }
 

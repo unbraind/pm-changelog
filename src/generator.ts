@@ -5534,22 +5534,17 @@ function formatEntryReferences(item: DeliveryEntry, options: GenerateChangelogOp
   return formatItemId(item, tracker) + formatItemId(mirror, tracker) + upstream;
 }
 
-/** Keep the visible item reference on the same line as the note. */
-function itemRefLabel(id: string): string {
-  return escapeMarkdown(id).replace(/[\r\n\u2028\u2029]/gu, lineBreak => `&#${lineBreak.charCodeAt(0)};`);
-}
-
 /** Neutral `(id)` label — never a link. */
 function labelItemRef(id: string): string {
-  return ` (${itemRefLabel(id)})`;
+  return ` (${escapeMarkdown(id)})`;
 }
 
 /** Internal `.toon` blob link under `itemUrlBase`. */
 function toonItemRef(item: PmItem, id: string, itemUrlBase: string, options: GenerateChangelogOptions): string {
-  const base = itemUrlBase.replace(/[\r\n\u2028\u2029]/gu, encodeURIComponent).replace(/\/$/, "");
+  const base = itemUrlBase.replace(/\/$/, "");
   const typeDir = resolveItemFolder(item, options.itemTypeFolders);
   const url = `${base}/${typeDir.split("/").map(encodeItemPathSegment).join("/")}/${encodeItemPathSegment(id)}.toon`;
-  return ` ([${itemRefLabel(id)}](${url}))`;
+  return ` ([${escapeMarkdown(id)}](${url}))`;
 }
 
 /** Public GitHub issue/PR link from the item's provenance tag, or `undefined`.

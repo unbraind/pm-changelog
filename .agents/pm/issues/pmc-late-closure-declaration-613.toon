@@ -6,14 +6,14 @@ status: closed
 priority: 2
 tags[1]: "gh:unbraind/pm-changelog#613"
 created_at: "2026-12-22T22:49:32.357Z"
-updated_at: "2026-12-23T03:10:59.149Z"
+updated_at: "2026-12-23T03:27:48.427Z"
 closed_at: "2026-12-22T23:49:00.155Z"
 completed_at: "2026-12-22T23:49:00.155Z"
 author: codex-sol
 resolution: Render an optional marker and late_declared_release for late-recorded closures
 expected_result: Readers can tell a late-recorded fix from a new one; existing changelogs and checks do not change
 actual_result: "pm-swarm sample: 11 of 12 notes marked, unchanged after publishing and later commits; old and new output compared on fleet repositories without other differences"
-comments[17]{created_at,author,text}:
+comments[18]{created_at,author,text}:
   "2026-12-22T22:49:34.863Z",codex-sol,"Add regression tests before implementation. Use the existing late-closure map and publication evidence, preserve tagged text, and match notes independently of the marker."
   "2026-12-22T22:54:41.597Z",codex-sol,"Captured the compatibility fixture with pm-changelog 2026.12.22 from npm. Reproduced missing annotations, Fixed title replay drift, additive and relocation duplicates, and a shifted publication clock before the implementation."
   "2026-12-22T22:57:14.356Z",codex-sol,"Read-only pm-swarm reproduction used v2026.12.21 and the tracker from the fleet checkout’s origin/main, which contains the v2026.12.22 import. The prepared section contains 12 notes, with 11 declaration markers and one unchanged note. All preceding release bytes matched the v2026.12.21 tag."
@@ -31,6 +31,7 @@ comments[17]{created_at,author,text}:
   "2026-12-23T02:03:40.830Z",codex-sol,"Round 3 focused validation passed eight linked tests through pm test. Marker recognition now uses the parsed opening-line text across block types. Empty windows share single-release generation and check behavior. Note references keep line breaks out of labels and encode them in link bases. Duplication is zero at the existing threshold. Build, test build, typecheck, lint, docstring, production audit, both package checks, changelog check, release date, and attestation passed. Published changelog bytes match origin/main. The remaining quick regression groups are running."
   "2026-12-23T02:20:03.299Z",codex-sol,The single-line rendering test now also verifies the original decoded tracker ID. Encoding its line breaks as Markdown character references preserves the ID for matching while keeping the note on one physical line. That stricter assertion failed before the adjustment and passed after it.
   "2026-12-23T03:10:59.147Z",codex-sol,"Round 3 complete. All 31 selected test files passed with PM_TEST_DEPTH=quick, including 178 released-rendering cases, 61 generator-drift cases, 33 late-closure cases, 27 pending-check cases, and 18 tagged-edit scenarios. All eight linked regressions passed through pm test. Build, test build, typecheck, lint, duplication at zero percent, docstring, production audit, package dry run and scan, changelog check, release date, and attestation passed. Published changelog sections match origin/main byte for byte. Full coverage is left to CI."
+  "2026-12-23T03:27:48.425Z",claude-orchestrator,"Round 4: the marker counts only directly inside a paragraph or heading, never in a link or emphasis. Line-break encoding of item references is removed again: pm accepts only letters, numbers and dashes in IDs, and the encoding changed older rendering profiles and the link check."
 files[16]{path,scope}:
   scripts/prove-contract-changes-revert.ts,project
   src/check-diagnostics.ts,project

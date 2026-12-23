@@ -26,7 +26,8 @@ interface LateReleaseMarker {
 }
 /** Escape a single-line declaration in one pass, including literal backslashes. */
 export declare function formatLateReleaseMarker(release: string): string;
-/** Recognize the rendered suffix only at the end of the opening line's prose. */
+/** Recognize the rendered suffix only at the end of the opening line's prose.
+ * The renderer never puts it inside a link or emphasis. */
 export declare function lateReleaseMarker(markdown: string, entry: ListItem, shift?: number): LateReleaseMarker | undefined;
 /** Slice an entry while omitting its recognized marker. */
 export declare function markdownWithoutLateReleaseMarker(markdown: string, marker: LateReleaseMarker | undefined, start: number, end: number): string;
