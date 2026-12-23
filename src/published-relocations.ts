@@ -210,7 +210,7 @@ export function additiveEntryItemIds(entry: RelocationEntry): ReadonlySet<string
   return tracker.size ? tracker : github;
 }
 
-/** One bullet on one line: a plain list marker, and each recognized item link reduced to its ID. */
+/** One bullet on one line: a plain list marker, no late release marker, and each recognized item link reduced to its ID. */
 export function publishedBulletText(entry: RelocationEntry): string {
   const { start } = entry.item.position!;
   const offset = start.offset! - start.column + 1;
@@ -224,7 +224,7 @@ export function publishedBulletText(entry: RelocationEntry): string {
     text += entry.markdown.slice(cursor, node.position!.start.offset! - offset) + `\0${link.id}\0`;
     cursor = node.position!.end.offset! - offset;
   }
-  return (text + entry.markdown.slice(cursor)).trim().replace(/^(?:[*+]|\d+[.)])(?=\s)/u, "-").replace(/\s+/gu, " ");
+  return (text + entry.markdown.slice(cursor)).trim().replace(/^.*/u, line => line.replace(LATE_RELEASE_SUFFIX, "")).replace(/^(?:[*+]|\d+[.)])(?=\s)/u, "-").replace(/\s+/gu, " ");
 }
 
 /** Return occurrences in source order after accounting for exact matches, including duplicates. */

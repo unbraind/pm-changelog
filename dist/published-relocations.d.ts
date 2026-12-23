@@ -48,7 +48,7 @@ export declare function relocationFingerprint(entry: RelocationEntry): string;
 export declare function additiveEntryFingerprint(entry: RelocationEntry): string;
 /** Identify tracker-item links, falling back to linked GitHub issues or pull requests. */
 export declare function additiveEntryItemIds(entry: RelocationEntry): ReadonlySet<string>;
-/** One bullet on one line: a plain list marker, and each recognized item link reduced to its ID. */
+/** One bullet on one line: a plain list marker, no late release marker, and each recognized item link reduced to its ID. */
 export declare function publishedBulletText(entry: RelocationEntry): string;
 /** Return occurrences in source order after accounting for exact matches, including duplicates. */
 export declare function missingPublishedEntries<T extends RelocationEntry>(source: T[], current: T[], fingerprint?: (entry: T) => string): T[];

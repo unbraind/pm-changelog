@@ -5074,9 +5074,9 @@ function publishedSectionEntries(heading: string, tag: string | undefined, optio
   });
 }
 
-/** An entry names its item in the last run of parenthesized references; earlier ones are quoted text or mentions. */
+/** An entry names its item in its last parenthesized label or its last run of links. Earlier ones belong to the title. */
 function ownReferences(text: string): string {
-  return [...text.matchAll(/(?: \((?:\0[^\0]+\0|[^()\0]+)\))+/gu)].at(-1)?.[0] ?? "";
+  return [...text.matchAll(/(?: \(\0[^\0]+\0\))+| \((?:\\.|[^()\0\\])+\)/gu)].at(-1)?.[0] ?? "";
 }
 
 /** Prefer exact rendered prefixes, checking the delivery before its mirror in

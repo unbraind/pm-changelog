@@ -241,15 +241,22 @@ for (const [name, section, item, expected] of [
   ["a label quoted in another entry is not its reference",
     "### Deprecated\n\n- Old commands ([preview](https://example.test/items/preview.toon))\n\n### Security\n\n- Document `run (preview)` (docs)",
     items[1]!, `Deprecated: ${feature} (preview)`],
-  ["a mention next to another entry's reference leaves the category open",
+  ["a mention next to another entry's reference is not its reference",
     "### Deprecated\n\n- Old commands (preview)\n\n### Security\n\n- Document the workaround ([preview](https://example.test/items/preview.toon)) (docs)",
-    items[1]!, `Added: ${feature} (preview)`],
+    items[1]!, `Deprecated: ${feature} (preview)`],
   ["an item link and an issue link in different categories leave the category open",
     "### Deprecated\n\n- Old commands ([preview](https://example.test/items/preview.toon))\n\n### Security\n\n- Old output ([#17](https://github.com/example/project/issues/17))",
     { ...items[1]!, tags: ["gh:example/project#17"] as string[] }, `Added: ${feature} (preview)`],
   ["a mention inside the text is not the entry's reference",
     "### Deprecated\n\n- Old commands (preview)\n\n### Security\n\n- Document ([preview](https://example.test/items/preview.toon)) for readers (docs)",
     items[1]!, `Deprecated: ${feature} (preview)`],
+  ["metadata and a late release marker do not hide the reference",
+    "### Deprecated\n\n- Old commands (preview) _type:Feature_ (recorded late, declared release v2.3.3)",
+    items[1]!, `Deprecated: ${feature} (preview)`],
+  ["a label with escaped parentheses is a reference", "### Deprecated\n\n- Old commands (item\\(qa\\))",
+    { ...items[1]!, id: "item(qa)" }, `Deprecated: ${feature} (item(qa))`],
+  ["a label with one escaped parenthesis is a reference", "### Deprecated\n\n- Old commands (preview\\))",
+    { ...items[1]!, id: "preview)" }, `Deprecated: ${feature} (preview))`],
   ["a published bullet before any category heading keeps the current category",
     "- Old commands (preview)\n\n### Security\n\n- Another change",
     items[1]!, "Added: Preview deprecated commands (preview)"],
@@ -286,17 +293,20 @@ test("generated titles round-trip to their own published bullets across referenc
   const generated = Array.from({ length: 48 }, (_, index): PmItem => {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     const tokens = [seed, seed >>> 8, seed >>> 16].map(value => fragments[value % fragments.length]);
-    return { id: `item-${index}`, status: "closed", completed_at: closed, type: "Feature",
+    return { id: index % 5 ? `item-${index}` : `item(${index})`, status: "closed", completed_at: closed, type: "Feature",
       title: `Change ${index} ${tokens.join(" ")}`, tags: [tags[index % tags.length]!, `gh:example/project#${index + 1}`] };
   });
   const expected = new Map(createChangelogSummary({ ...options, items: generated }).map(row => [row.id, [row.category, row.title]]));
-  for (const [index, itemRefStyle] of (["label", "toon", "github"] as const).entries()) {
+  for (const [index, [itemRefStyle, includeMetadata]] of (["label", "toon", "github"] as const).flatMap(style => [[style, false], [style, true]] as const).entries()) {
     const version = `2.3.${index + 4}`;
-    const draft = { ...options, version, items: generated, itemRefStyle, itemUrlBase: "https://example.test/items" };
+    const draft = { ...options, version, items: generated, itemRefStyle, includeMetadata, itemUrlBase: "https://example.test/items" };
     publish(createChangelog(draft).markdown, version);
     const changed = generated.map(item => ({ ...item, tags: item.tags!.slice(1) }));
     const rows = createChangelogSummary({ ...options, items: changed, version, dependencyUntilRef: `v${version}` });
     assert.equal(rows.length, generated.length);
     assert.deepEqual(new Map(rows.map(row => [row.id, [row.category, row.title]])), expected, itemRefStyle);
+    const renamed = changed.map((item, position) => ({ ...item, title: `Renamed ${position}` }));
+    const kept = createChangelogSummary({ ...options, items: renamed, version, dependencyUntilRef: `v${version}` });
+    assert.deepEqual(new Map(kept.map(row => [row.id, row.category])), new Map([...expected].map(([id, [category]]) => [id, category])), `${itemRefStyle} renamed`);
   }
 });
