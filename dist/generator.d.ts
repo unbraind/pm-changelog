@@ -479,6 +479,7 @@ export declare function publishedChangelogItems(options: WriteChangelogOptions, 
     items: ReadonlyMap<PmItem, number>;
     destinationItems: ReadonlySet<PmItem>;
     untaggedOrigins: ReadonlyMap<PmItem, number>;
+    cutTags: ReadonlyMap<PmItem, ReadonlySet<string>>;
     newestDate: string | undefined;
 };
 /** Extract heading identity and reuse release placement's zero-padding normalization,

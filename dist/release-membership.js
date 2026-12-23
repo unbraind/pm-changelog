@@ -83,7 +83,7 @@ export async function resolveLateRecordedClosures(options, pmRoot, destination, 
         // Keep the existing closure-clock rule for deliberately backfilled records
         // whose completed_at and closed_at fall in different release windows.
         let timestamp = closeTime > cutoff ? transition.ts : undefined;
-        let landedAt = Date.parse(transition.ts);
+        let landedAt = { time: Date.parse(transition.ts) };
         if (timestamp === undefined && boundary?.window.releaseTag && !boundary.window.trackerMilestone
             && (closeTime <= boundary.time || (!clockBoundary && declared === boundary
                 && completion <= boundary.time && external > boundary.time))) {
@@ -97,7 +97,7 @@ export async function resolveLateRecordedClosures(options, pmRoot, destination, 
                 const landing = firstParentCloseTime(pmRoot, historyPath, reachable.window.releaseTag, transition, reopened);
                 if (landing !== undefined) {
                     landedAt = landing;
-                    timestamp = new Date(Math.max(landing, (reachable.time + 1) * 1000)).toISOString();
+                    timestamp = new Date(Math.max(landing.time, (reachable.time + 1) * 1000)).toISOString();
                 }
             }
         }
@@ -114,13 +114,15 @@ export async function resolveLateRecordedClosures(options, pmRoot, destination, 
         // plans the release blocks that can establish publication.
         const publication = options.changelogPath ? options : { ...options, lateRecordedClosures: recorded };
         const verified = publishedChangelogItems(publication, windows, true, new Set(reopenLandings.keys()), { destination });
-        for (const [item, timestamp] of recorded) {
+        for (const item of recorded.keys()) {
             const cutoff = verified.items.get(item);
-            // A landing after a tag in the same second missed that release's cut.
-            // An older untagged section can still be dated by the tag that lists it.
             const landing = reopenLandings.get(item);
-            const untagged = verified.untaggedOrigins.get(item);
-            if (cutoff !== undefined && (landing === undefined || Date.parse(timestamp) <= cutoff || landing === untagged)) {
+            const sameSecond = landing !== undefined && landing.time === cutoff && (landing.commit === undefined
+                || [...verified.cutTags.get(item) ?? []].some(tag => spawnSync("git", [
+                    "merge-base", "--is-ancestor", landing.commit, `refs/tags/${tag}`,
+                ], { cwd: pmRoot, stdio: "ignore" }).status === 0));
+            if (cutoff !== undefined && (landing === undefined || landing.time < cutoff
+                || sameSecond || landing.time === verified.untaggedOrigins.get(item))) {
                 recorded.delete(item);
                 if (verified.destinationItems.has(item))
                     destinationClosures?.add(item);
@@ -140,7 +142,7 @@ function firstParentCloseTime(pmRoot, historyPath, tag, event, reopened) {
     const pickaxe = reopened
         ? ["--pickaxe-regex", `-S"ts"[[:space:]]*:[[:space:]]*${JSON.stringify(event.ts).replaceAll(".", "[.]")}[^\n]*"/metadata/status"`]
         : [`-G${identity}`];
-    const landed = spawnSync("git", ["log", "--first-parent", "--ancestry-path", "--reverse", "--format=%ct",
+    const landed = spawnSync("git", ["log", "--first-parent", "--ancestry-path", "--reverse", "--format=%H %ct",
         "--no-ext-diff", "--no-textconv", ...pickaxe, `${tag}..HEAD`, "--", relative(pmRoot, historyPath)], {
         cwd: pmRoot, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
     });
@@ -149,7 +151,8 @@ function firstParentCloseTime(pmRoot, historyPath, tag, event, reopened) {
     const [firstCommit] = landed.stdout.trim().split("\n", 1);
     if (!firstCommit)
         return undefined;
-    return Number(firstCommit) * 1000;
+    const [commit, timestamp] = firstCommit.split(" ");
+    return { time: Number(timestamp) * 1000, commit: commit };
 }
 /** List the item-document ids in the current tracker under a root: direct
  * `.toon` or `.md` children of the tracker's direct subdirectories — the same

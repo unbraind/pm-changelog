@@ -1653,3 +1653,91 @@ test("#618 tagged occurrence evidence takes precedence over the displayed day", 
   const markdown = writeReviewDestination(f, prior, "--all-release-tags", "--limit=1", "--mode=replace");
   assert.match(markdown, /^- Late review close \(late-review\)$/mu);
 });
+
+/** Set up a late first close whose release tag does not publish its note. */
+/** Capture a representative release boundary with the requested history at its tag. */
+async function destinationLateCloseFixture(t: TestContext, release?: string) {
+  const id = "late-review";
+  const f = await attributionFixture(t, "2021.12.8");
+  await importItem(f.pmRoot, id, "Late review close", false, release);
+  writeFileSync(f.output, attributionTitle);
+  const history = join(f.cwd, "HISTORY.md");
+  writeFileSync(history, attributionTitle);
+  f.git("add", "HISTORY.md");
+  f.publish("v2021.12.2", firstTag);
+  t.mock.timers.setTime(Date.parse(recordedAt));
+  await new PmClient({ pmRoot: f.pmRoot, author: "fixture", noExtensions: true }).commitItemMutations({
+    transactionId: "round-two-first-close",
+    mutations: [{ op: "finalize", id, set: { status: "closed", closed_at: oldClose, completed_at: oldClose } }],
+  });
+  t.mock.timers.reset();
+  f.commit(recordedAt);
+  return f;
+}
+
+for (const mode of ["replace", "prepend"] as const) {
+  const scenario = mode === "replace" ? "a provisional tagged section cannot certify a late close"
+    : "scoped prepend keeps the preceding tagged note exactly once";
+  test(`#618 follow-up ${scenario}`, async t => {
+    const f = await destinationLateCloseFixture(t, mode === "prepend" ? "v2021.12.2" : undefined);
+    const output = join(f.cwd, "output.md");
+    const prior = "## 2021.12.2 - 2021-12-02\n\n### Other\n\n- Late review close (late-review)\n";
+    writeFileSync(output, attributionTitle + prior);
+    const result = f.cli(...attributionFull, `--mode=${mode}`, mode === "prepend" ? "--limit=1" : "--limit=2",
+      "--history-path=HISTORY.md", "--output=output.md");
+    assert.equal(result.status, 0, result.stderr);
+    const markdown = readFileSync(output, "utf8");
+    assert.equal(markdown.match(/\(late-review\)/gu)?.length, 1, markdown);
+    if (mode === "prepend") assert.ok(markdown.endsWith(prior), markdown);
+    else assert.match(markdown.split("## 2021.12.2", 1)[0]!, /^- Late review close \(late-review\)$/mu);
+  });
+}
+
+test("#618 follow-up a body preview cannot stand in for a missing pending label", async t => {
+  const f = await attributionOmissionFixture(t, "Other fix");
+  const items = f.items.map(item => item.id === "late-other" ? { ...item, body: "Follow up (late-cut)" } : item);
+  writeFileSync(join(f.cwd, "items.json"), JSON.stringify(items));
+  writeFileSync(f.output, f.pending);
+  const result = f.cli(...attributionFull, "--input=items.json", "--body-preview=60");
+  assert.equal(result.status, 1, result.stderr + readFileSync(f.output, "utf8"));
+  assert.match(result.stderr, /unreleased_item_omitted.*late-cut/u);
+});
+
+test("#618 follow-up stripping dependencies preserves the retained release note", async t => {
+  const f = await reviewCloseFixture(t);
+  const prior = f.stale + "\n### Dependencies\n\n- Older dependency\n";
+  const markdown = writeReviewDestination(f, prior, "--all-release-tags", "--limit=2", "--mode=replace", "--no-dependency-updates");
+  assert.equal(markdown.match(/\(late-review\)/gu)?.length, 1, markdown);
+  assert.match(markdown, /^- Original note \(late-review\)$/mu);
+  assert.doesNotMatch(markdown, /### Dependencies/u);
+});
+
+test("#618 follow-up a later same-second tag certifies a reclose it contains", async t => {
+  const f = await attributionFixture(t, "2021.12.8");
+  await importItem(f.pmRoot, "late-review", "Late review close", true);
+  writeFileSync(f.output, attributionTitle + "## 2021.12.2 - 2021-12-02\n\n- Original close (late-review)\n");
+  f.publish("v2021.12.2", secondTag);
+  const old = readFileSync(f.output, "utf8").slice(attributionTitle.length);
+  t.mock.timers.setTime(Date.parse("2021-12-03T10:00:00Z"));
+  await runUpdate("late-review", { status: "open" }, { path: f.pmRoot, author: "fixture" });
+  await new PmClient({ pmRoot: f.pmRoot, author: "fixture", noExtensions: true }).commitItemMutations({
+    transactionId: "same-second-reclose",
+    mutations: [{ op: "finalize", id: "late-review", set: { status: "closed", closed_at: oldClose, completed_at: oldClose } }],
+  });
+  t.mock.timers.reset();
+  f.commit(secondTag);
+  writeFileSync(f.output, attributionTitle + "## 2021.12.4 - 2021-12-04\n\n- Reclosed work (late-review)\n\n" + old);
+  f.publish("v2021.12.4", secondTag);
+  const result = f.cli("--since-previous-tag", "--release-version=2021.12.8", "--include-empty", "--stdout");
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /## 2021\.12\.8\n\nNo changes\./u);
+});
+
+test("#618 follow-up decoded labels can contain parentheses", async t => {
+  const f = await attributionOmissionFixture(t, undefined, { id: "item(qa)", title: "Pending close", release: "v2021.12.2" });
+  const pending = f.pending.replace("Pending close (item(qa))", String.raw`Renamed — pending close (item\(qa\))`);
+  writeFileSync(f.output, pending);
+  const result = f.cli(...attributionFull, "--input=items.json");
+  assert.equal(result.status, 1, result.stderr + readFileSync(f.output, "utf8"));
+  assert.match(result.stderr, /unreleased_item_omitted.*item\(qa\)/u);
+});

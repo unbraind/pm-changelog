@@ -496,8 +496,7 @@ export default defineExtension({
         // Hosted stdout renders without reading the destination unless it previews a file write.
         const publicationDestination = !projectedOutput && (!stdout || checkPreview) ? resolve(output) : undefined;
         const destinationClosures = new Set<PmItem>();
-        const lateRecordedClosures = await resolveLateRecordedClosures({ ...generationOptions, ...checkOptions, mode },
-          ctx.pm_root, publicationDestination, destinationClosures);
+        const lateRecordedClosures = await resolveLateRecordedClosures({ ...generationOptions, mode }, ctx.pm_root, publicationDestination, destinationClosures);
         Object.assign(generationOptions, { lateRecordedClosures });
         if (allReleaseTags) {
           try {
