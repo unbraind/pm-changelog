@@ -3,16 +3,20 @@ title: Follow up on release attribution and pending-note evidence from PR #570
 description: "GH issue #571: https://github.com/unbraind/pm-changelog/issues/571 · author @unbraind · created 2026-12-17T16:07:57Z · updated 2026-12-17T19:53:54Z"
 type: Issue
 pm_format_version: 4
-status: in_progress
+status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#571","github_author:unbraind"
 created_at: "2026-12-17T16:07:57Z"
-updated_at: "2026-12-23T17:04:35.024Z"
+updated_at: "2026-12-23T17:12:22.844Z"
+deadline: "2026-12-24T00:00:00.000Z"
+closed_at: "2026-12-23T17:12:22.772Z"
+completed_at: "2026-12-23T17:12:22.772Z"
 author: pm-github
-deferred_fields[3]{field,reason}:
-  acceptance_criteria,Imported from GitHub issue #571. Required fields can be filled after triage.
-  deadline,Imported from GitHub issue #571. Required fields can be filled after triage.
-  estimated_minutes,Imported from GitHub issue #571. Required fields can be filled after triage.
+estimated_minutes: 240
+acceptance_criteria: Each reachable finding has a regression test on the public command with a real Git fixture that fails on main and passes with the fix.
+resolution: "Decide publication from the notes retained in the destination file, use release tags on the first-parent line, and let explicit date and version bounds exclude items."
+expected_result: "Every closed item appears once, in the release that first contains it, and intentional bounds do not cause a refusal."
+actual_result: All ten findings were reproduced; twelve regression tests fail on main and pass here.
 comments[8]{created_at,author,text}:
   "2026-12-23T16:01:57.864Z",pi-glm,"Reproduction on origin/main (c398fbf5) finished before any code change; every finding was exercised on a real Git repository with real tags and a real pm tracker in a scratch directory, through the public CLI (or the public SDK write where noted).\n\n| # | thread | reproduced | command | wrong output on main |\n|---|---|---|---|---|\n| 1 | 962 stale base, v2 draft | yes | --all-release-tags --include-empty --release-version-from-package --date-from-version --output=CHANGELOG.md | exit 1 unreleased_item_omitted late-a although the published 2021.12.4 section (kept from v2021.12.4) still holds the note |\n| 2 | 987 explicit --since | yes | --since-previous-tag --release-version=2021.12.7 --date=2021-12-07 --since=2021-12-06T10:30:00Z | exit 1 unreleased_item_omitted late-a for an item the date range deliberately excludes |\n| 3 | 010 output-only pending note | yes (public SDK writeChangelog; the CLI always runs the late-close resolver first) | writeChangelog({ output, changelogPath: HISTORY.md, gitCwd, releaseWindows: [pending, tagged] }) | the destination's only pending note is erased with no refusal, while the same in-place write refuses |\n| 4 | 026 restored bullet | yes | --all-release-tags --include-empty --release-version-from-package --date-from-version --stdout | the note stands in 2021.12.8 and again in 2021.12.2 (v2021.12.6 copy) |\n| 5 | 040 second-parent maintenance tag | yes | --all-release-tags --include-empty --release-version-from-package --date-from-version --stdout | the split-clock close is placed into 2021.12.2 instead of pending; without the side-branch tag the same fixture yields the pending marker |\n| 6 | 048 parenthetical title | yes (public SDK writeChangelog, label parsing) | writeChangelog with items [other: \"Fix display (abc)\", abc: closed for a published release] over notes listing both under Unreleased | no refusal: the escaped title of the other bullet is counted as the label (abc), so the dropped abc note looks retained |\n| 7 | 080 plain --check | yes | --all-release-tags --include-empty --release-version-from-package --date-from-version --check | exit 0 (pending_only) on a draft that dropped a note HEAD still lists; --check-pending exits 1 |\n| 8 | 756 prepend preview | yes | --history-path=HISTORY.md --since-previous-tag --stdout --mode=prepend --output=output.md | the close is printed in the new section and again from the retained untagged destination section |\n| 9 | 297 replace --limit=1 | yes | --history-path=HISTORY.md --all-release-tags --limit=1 --mode=replace --output=output.md | same duplicate through the retained destination section |\n| 10 | 324 untagged heading in a later tag | yes | --history-path=HISTORY.md --since-previous-tag --output=output.md (reclose landed Dec 6, note under 2021.12.5 - 2021-12-05 inside v2021.12.7) | the item is emitted again under 2021.12.8; lateRecordedClosures = 2021-12-07T10:00:01Z although the tag already contains the note |\n\nReachability: every option involved (--all-release-tags, --since-previous-tag, --history-path, --output, --limit, --since, --mode, --stdout, --check, and the SDK write) is published. The fleet's changelog:full/changelog:check scripts and the shared release workflow use --all-release-tags --mode replace plus --check-pending, which reach findings 1, 4, 5 and 7's guard path; findings 2, 3, 8, 9 and 10 need a published but fleet-unused option. Findings 1, 3, 7 lose a note; 4, 5, 8, 9, 10 repeat or misdate one; 2 refuses a correct write.\n"
   "2026-12-23T16:15:51.705Z",codex-sol,Preserved the pre-edit Git reproduction record and the in-progress implementation. The continuation base includes the dependency-only update following the reproduction base. The branch had no existing remote ref or pull request.
@@ -34,6 +38,7 @@ tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
 docs[2]{path,scope,note}:
   CHANGELOG.md,project,Regenerated package changelog
   README.md,project,Published release windows and history path options
+close_reason: "Fixed release changelogs that could repeat, misdate or drop a note, or refuse a valid release, when the output file, date range or tag line differed from the full history."
 github_close_reason: ""
 github_closed_at: ""
 github_created_at: "2026-12-17T16:07:57Z"
