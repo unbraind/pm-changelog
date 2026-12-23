@@ -23,6 +23,10 @@
 - Prepared releases use the current classifier and keep published categories ([pmc-geum](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-geum.toon))
 - Fixed-entry replay: legacy importer receipts, presentation-independent matching and publication-plan tags ([pmc-github-7ddbccc1c082-583](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-583.toon))
 
+### Dependencies
+
+- Bump the dependencies group across 1 directory with 3 updates
+
 ## 2026.12.23 - 2026-12-23
 
 ### Changed
