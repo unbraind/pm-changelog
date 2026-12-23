@@ -3,17 +3,21 @@ title: Prepared releases use the current classifier and keep published categorie
 description: GH issue #616. A pending release must use the same classifier as Unreleased. A published release keeps the categories of the publication-plan copy.
 type: Issue
 pm_format_version: 4
-status: in_progress
+status: closed
 priority: 2
 tags[1]: "gh:unbraind/pm-changelog#616"
 created_at: "2026-12-23T07:38:19.032Z"
-updated_at: "2026-12-23T08:16:59.639Z"
+updated_at: "2026-12-23T08:42:36.552Z"
+deadline: "2026-12-23T00:00:00.000Z"
+closed_at: "2026-12-23T08:42:36.503Z"
+completed_at: "2026-12-23T08:42:36.503Z"
 author: pi-agent
-deferred_fields[3]{field,reason}:
-  acceptance_criteria,Imported from GitHub issue #616. Required fields can be filled after triage.
-  deadline,Imported from GitHub issue #616. Required fields can be filled after triage.
-  estimated_minutes,Imported from GitHub issue #616. Required fields can be filled after triage.
+estimated_minutes: 120
+acceptance_criteria: "Preparing and tagging a release changes no category or title, and published sections keep theirs in Markdown, JSON, TOON and summaries."
 repro_steps: "Close an Issue with security in its title and a closing PR title. Generate Unreleased, prepare a release for the same items, then commit and tag the candidate and run changelog:check again. Compare item category and title at each step."
+resolution: Choose the classifier from the published copy instead of from the heading being a version.
+expected_result: Entries keep their category and title when a release is prepared and tagged.
+actual_result: The prepared 2026.12.23 candidate lists the item under Fixed instead of Security; published sections stay byte-identical.
 comments[6]{created_at,author,text}:
   "2026-12-23T07:48:20.751Z",codex-sol,"Taking over the authorized round 2 work. Add red release lifecycle, publication replay and unreadable-copy regressions, then share the publication evidence with summaries, semver, lint and claim audits."
   "2026-12-23T07:54:43.606Z",codex-sol,"The accepted baseline failed both release-cut fixtures and the selected published-copy regression. The fix shares one published entry lookup for category and Fixed wording, retains historical reconstruction when no copy can be read, and avoids the Markdown merge when resolving copies for a text summary. The full remote-tag check reports the missing v2026.12.23 tag, so the branch check also runs against local tags."
@@ -29,4 +33,5 @@ tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   PM_TEST_DEPTH=quick node --test test/fixed-entry-titles.test.ts test/release-categories.test.ts,project,codex-sol,"2026-12-23T07:54:58.306Z",local_mutation,fix/fixed-entry-replay-583
 docs[1]{path,scope}:
   docs/release.md,project
+close_reason: "A pending release uses the same classifier as Unreleased, and a published release keeps the sections of its own published copy."
 body: ""

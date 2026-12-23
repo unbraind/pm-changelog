@@ -3,17 +3,21 @@ title: "Fixed-entry replay: legacy importer receipts, presentation-independent m
 description: "GH issue #583: https://github.com/unbraind/pm-changelog/issues/583 · author @unbraind · created 2026-12-18T10:50:38Z · updated 2026-12-18T10:50:38Z"
 type: Issue
 pm_format_version: 4
-status: open
+status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#583","github_author:unbraind"
 created_at: "2026-12-18T10:50:38Z"
-updated_at: "2026-12-23T07:22:20.006Z"
+updated_at: "2026-12-23T08:42:34.539Z"
+deadline: "2026-12-23T00:00:00.000Z"
+closed_at: "2026-12-23T08:42:34.314Z"
+completed_at: "2026-12-23T08:42:34.314Z"
 author: pm-github
-deferred_fields[3]{field,reason}:
-  acceptance_criteria,Imported from GitHub issue #583. Required fields can be filled after triage.
-  deadline,Imported from GitHub issue #583. Required fields can be filled after triage.
-  estimated_minutes,Imported from GitHub issue #583. Required fields can be filled after triage.
+estimated_minutes: 180
+acceptance_criteria: "Fixed titles agree in all four output formats for legacy receipts, changed presentation options and corrected published copies."
 repro_steps: "Run PM_TEST_DEPTH=quick node --test test/fixed-entry-titles.test.ts on the preceding main code. Three fixtures fail: (1) a legacy importer receipt in close_reason keeps the report title; (2) a release prepared with --item-url-base, metadata, links or previews falls back to the report title in JSON and both summaries although the Markdown keeps the published wording; (3) a newer tag's correction or a publishedSectionOverrides source disagrees with the own-tag comparison in JSON and summaries. All pass with the change."
+resolution: Match published Fixed entries by wording and item reference and read legacy importer receipts from close_reason.
+expected_result: "Markdown, JSON, TOON and summaries show the same Fixed titles regardless of link, metadata and preview options."
+actual_result: "The new fixtures pass, and 316 published sections of four packages are byte-identical."
 comments[2]{created_at,author,text}:
   "2026-12-23T06:10:41.230Z",pi-agent,"Implementation on branch fix/fixed-entry-replay-583 (package worktree), not pushed yet.\n\nGap 1: projectFixedEntryTitle parses the anchored importer receipt from close_reason when github_close_reason holds none. Quoted or free-form close text stays excluded.\n\nGap 2: replay parses the published Fixed bullets with readRelocationEntries (late-marker handling from #614) and matches the rendered title text and the item reference separately: plain (id) label, .toon link or GitHub issue link, followed by any presentation trailer (metadata, link, body preview).\n\nGap 3: buildChangelogDocument and createChangelogSummary pass the publication plan's published blocks (planStructuredPublication) to the replay. A text summary plans without refusing, as before #576.\n\nFixtures in test/fixed-entry-titles.test.ts: legacy receipt; presentation flags, identical titles and an id quoted in a title; a newer tag's correction and an override selection. Each fails on the previous code.\n"
   "2026-12-23T07:21:46.674Z",pi-agent,"Evidence on branch fix/fixed-entry-replay-583.\n\nChecks (package worktree): build, typecheck, lint, duplication (0%), docstring (563 declarations), changelog:check (up to date) pass. PM_TEST_DEPTH=quick node --test test/fixed-entry-titles.test.ts: 22 pass. Further batches over the generator, summary, JSON, drift, docs and contract test files: 389, 396 and 123 tests pass, 0 fail. Coverage of the added generator lines and their branches from the touched test files: all covered.\n\nRevert proof: with the previous generator.ts and the new fixtures, the legacy-receipt, presentation-flags and publication-plan fixtures fail; with the change they pass.\n\nReal data (read-only, scratch copies of three fleet trackers with their tags, own changelog:full options, telemetry and Sentry disabled): CHANGELOG.md bytes, stdout, stderr and changelog:check output are identical between the main dist and this dist. changelog-json and JSON summaries are identical too. The scratch copies were deleted. The fleet checkouts' committed changelogs lag their tags for two of the three repositories with both dists alike, which is pre-existing and unrelated.\n"
@@ -27,6 +31,7 @@ tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
 docs[2]{path,scope}:
   docs/usage.md,project
   README.md,project
+close_reason: "Fixed entries match their published copy by title and item reference in every output format, and older importer receipts supply the closing title."
 github_close_reason: ""
 github_closed_at: ""
 github_created_at: "2026-12-18T10:50:38Z"
