@@ -5085,7 +5085,7 @@ function publishedEntryForItem(item: DeliveryEntry, options: GenerateChangelogOp
     const issue = source === item[linkedMirror] && releaseIssueUrl(source)?.match(/github\.com\/(.+)\/issues\/(\d+)$/u);
     const github = provenance ? `${provenance.owner}/${provenance.repo}#${provenance.number}`.toLowerCase()
       : issue && `${issue[1]}#${issue[2]}`;
-    return [{ source, references: [labelItemRef(source.id), ...[source.id, github].flatMap(key => key ? [` (\0${key}\0)`] : [])] }];
+    return [{ source, references: [...[source.id, github].flatMap(key => key ? [` (\0${key}\0)`] : []), labelItemRef(source.id)] }];
   });
   const result = (matches: PublishedEntry[], titles: string[]) => ({
     category: matches.every(entry => entry.category === matches[0]?.category) ? matches[0]?.category : undefined, titles,
@@ -5100,8 +5100,9 @@ function publishedEntryForItem(item: DeliveryEntry, options: GenerateChangelogOp
     });
     if (exact.length) return result(exact, exact.map(entry => entry.title));
   }
-  for (const { references } of sources) {
-    const matches = entries.filter(entry => references.some(reference => entry.text.includes(reference)));
+  // A link names its item, while the plain label can also be quoted text, so the label counts only without a linked bullet.
+  for (const reference of sources.flatMap(source => source.references)) {
+    const matches = entries.filter(entry => entry.text.includes(reference));
     if (matches.length) return result(matches, []);
   }
 }
