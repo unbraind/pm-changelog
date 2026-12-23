@@ -1,10 +1,11 @@
-import type { ListItem } from "mdast";
+import type { ListItem, Text } from "mdast";
 /** One top-level item and the definitions its Markdown resolves against. */
 export interface RelocationEntry {
     markdown: string;
     offset: number;
     definitions: string[];
     item: ListItem;
+    marker?: LateReleaseMarker;
 }
 /** A relocation must resolve to a published destination and keep the original entry intact. */
 export declare class PublishedSectionRelocationError extends Error {
@@ -17,6 +18,25 @@ export declare class PublishedSectionRelocationError extends Error {
 }
 /** Read top-level entries and optionally record first definitions that shadow different text. */
 export declare function readRelocationEntries(markdown: string, shadowing?: Set<string>): RelocationEntry[];
+interface LateReleaseMarker {
+    start: number;
+    end: number;
+    text: Text;
+    value: string;
+}
+/** Escape a single-line declaration in one pass, including literal backslashes. */
+export declare function formatLateReleaseMarker(release: string): string;
+/** Recognize the rendered suffix only at the end of the opening line's prose.
+ * The renderer never puts it inside a link or emphasis. */
+export declare function lateReleaseMarker(markdown: string, entry: ListItem, shift?: number): LateReleaseMarker | undefined;
+/** Slice an entry while omitting its recognized marker. */
+export declare function markdownWithoutLateReleaseMarker(markdown: string, marker: LateReleaseMarker | undefined, start: number, end: number): string;
+/** Omit recognized markers from a Markdown block while keeping its other bytes. */
+export declare function withoutLateReleaseMarkers(markdown: string): string;
+/** Return the line-ending-normalized entry text used to match reviewed relocations. */
+export declare function publicationEntryText(entry: RelocationEntry): string;
+/** Match a publication occurrence regardless of whether it carries the late declaration. */
+export declare function publicationEntryFingerprint(entry: RelocationEntry): string;
 /** Compare entry text and effective definitions without making line endings an identity. */
 export declare function relocationFingerprint(entry: RelocationEntry): string;
 /** Compare additive entries without treating equivalent CommonMark escapes as different bytes. */
@@ -27,4 +47,5 @@ export declare function additiveEntryItemIds(entry: RelocationEntry): ReadonlySe
 export declare function missingPublishedEntries<T extends RelocationEntry>(source: T[], current: T[], fingerprint?: (entry: T) => string): T[];
 /** Find entries removed by the restoration, counting repeated published bullets. */
 export declare function displacedEntries(previous: RelocationEntry[], restored: RelocationEntry[]): Map<string, RelocationEntry>;
+export {};
 //# sourceMappingURL=published-relocations.d.ts.map

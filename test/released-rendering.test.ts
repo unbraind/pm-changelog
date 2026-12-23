@@ -8,6 +8,7 @@ import { listAllComplete, PmCliError, runCreate, runInit, runUpdate, schemaAddFi
 import { runRegisteredCommandForTest } from "@unbrained/pm-cli/sdk/testing";
 import { buildChangelogDocument, ChangelogOmissionError, createChangelog, generateChangelog, resolveReleaseTagWindows, writeChangelog, type ChangelogDocument, type ChangelogSummaryEntry } from "../src/index.ts";
 import { describeCheckDrift } from "../src/check-diagnostics.ts";
+import { additiveEntryFingerprint, publicationEntryFingerprint, readRelocationEntries } from "../src/published-relocations.ts";
 import { conflictingRestoredReference } from "../src/check-drift.ts";
 import { assertRequestedRelease, createChangelogExport, PREVIOUS_RENDERING_VERSION, publishedSectionReceipt, regenerationClearsCheck, restorePublishedEntries } from "../src/generator.ts";
 import { commitDatedFixture, fixtureEnvironment, fixtureGitIdentity, gitFixtureDirectory, initGitFixture, textGitFixture } from "./git-fixture.ts";
@@ -124,7 +125,7 @@ test("#517 omission checks keep the default bytes and report the same refusal on
     const result = standalone("--check", "--json");
     const expected = { output: f.output, mode: "replace", action: "unchanged", changed: false,
       itemCount: 2, warnings: [warning], excluded_non_change_count: 0, bytes: 91, check: true,
-      rendering_version: "2026.12.19", previous_rendering_version: "2026.12.18",
+      rendering_version: "2026.12.22", previous_rendering_version: "2026.12.19",
       published_section_omitted_items: [{ version: "2026.11.19", ids: ["released-late-pin"] }] };
     assert.deepEqual([result.status, result.stdout, result.stderr],
       [0, JSON.stringify(expected) + "\n", `Warning: ${warning}\n`]);
@@ -2383,16 +2384,22 @@ test("#513 review a scoped write cannot remove the only copy of a displaced entr
   assert.throws(() => regenerationClearsCheck(existing, preview.markdown, options), { code: "INVALID_PUBLISHED_SECTION_OVERRIDE" });
 });
 
+/** Restore the oldest release while checking that its destination supplies the sole copy. */
+function restoreWithRetainedDestination(options: Parameters<typeof writeChangelog>[0], entry: string) {
+  const result = writeChangelog({ ...options, releaseWindows: undefined, version: OLDEST_RELEASE,
+    dependencyUntilRef: `v${OLDEST_RELEASE}`, respectItemRelease: true, mode: "prepend" });
+  assert.equal(result.publishedSectionOverrides?.[0]?.displacedEntries?.[0]?.action, "already_present");
+  assert.equal(result.markdown.split(entry).length - 1, 1);
+  return result;
+}
+
 test("#513 review a scoped write can retain a destination with the original entry", async t => {
   const f = await displacedHistory(t, "has-entry");
   declareSources(f.cwd, {
     [OLDEST_RELEASE]: { tag: `v${OLDEST_RELEASE}`, relocateDisplacedEntries: { [INLINE_DISPLACED]: SOURCE_TAG } },
     [PRIOR_RELEASE]: SOURCE_TAG,
   });
-  const result = writeChangelog({ ...f.options, releaseWindows: undefined, version: OLDEST_RELEASE,
-    dependencyUntilRef: `v${OLDEST_RELEASE}`, respectItemRelease: true, mode: "prepend" });
-  assert.equal(result.publishedSectionOverrides?.[0]?.displacedEntries?.[0]?.action, "already_present");
-  assert.equal(result.markdown.split(INLINE_DISPLACED).length - 1, 1);
+  restoreWithRetainedDestination(f.options, INLINE_DISPLACED);
 
   const destination = writeChangelog({ ...f.options, releaseWindows: undefined, version: PRIOR_RELEASE,
     dependencyUntilRef: SOURCE_TAG, respectItemRelease: true, mode: "prepend" });
@@ -3073,4 +3080,75 @@ test("#541 checks a committed fallback section during export", async t => {
     code: "INVALID_PUBLISHED_SECTION_OVERRIDE",
     message: /changelog contains a link reference definition/u,
   });
+});
+
+test("additive restoration matches marked and unmarked published notes", async t => {
+  const subsection = "### Fixed\n\n";
+  const nested = "- Keep this list\n  - Keep its child\n";
+  const plain = "- Keep (repair)\n- Keep [the inline link](https://example.invalid/repair)\n";
+  const marked = plain.replaceAll("\n", " (recorded late, declared release v2021.11.8)\n");
+  const addition = "- Restore this missing entry\n";
+  const f = await additiveHistory(t, subsection + nested + plain + addition, OLDEST_HEADING + "\n\n" + subsection + nested + marked);
+  declareSources(f.cwd, { [OLDEST_RELEASE]: ADDITIVE_SOURCE });
+
+  assert.equal(writeChangelog(f.options).markdown, f.current + "\n" + addition + "\n");
+  assert.equal(writeChangelog(f.options).changed, false);
+});
+
+test("relocation recognizes a target already published with the late declaration", async t => {
+  const entry = INLINE_DISPLACED.split("\n")[0]!.trimEnd();
+  const marker = " (recorded late, declared release v2026.11.17)";
+  const f = await overrideEdgeHistory(t, FIRST, SECOND + "\n" + entry + marker + "\n");
+  const options = publishWidenedHistory(f, TITLE + THIRD + "\n" + SECOND + "\n" + entry + marker
+    + "\n\n" + SHIFTED_FIRST + "\n" + entry + "\n");
+  declareRelocation(f.cwd, SOURCE_TAG, entry);
+  const planned = writeChangelog({ ...options, check: true });
+  assert.equal(planned.publishedSectionOverrides?.[0]?.displacedEntries?.[0]?.action, "already_present");
+  assert.equal(planned.markdown.split(entry).length - 1, 1);
+  assert.match(planned.markdown, /recorded late, declared release v2026\.11\.17/u);
+});
+
+test("a marker-shaped suffix inside a trailing code block stays part of the entry identity", () => {
+  const marker = " (recorded late, declared release v1.0.0)";
+  for (const [plain, marked] of [
+    ["- Run a command\n\n  ```sh\n  echo", "- Run a command\n\n  ```sh\n  echo" + marker],
+    ["- ```sh\n  echo", "- ```sh\n  echo" + marker],
+    ["- Run `echo`", "- Run `echo" + marker + "`"],
+    ["- <div>echo", "- <div>echo" + marker],
+    ["- [Read\n  more](https://example.invalid)", "- [Read" + marker + "\n  more](https://example.invalid)"],
+    ["- *Read\n  more*", "- *Read" + marker + "\n  more*"],
+    ["- Retry (retry-id)&#10;soon\n  more", "- Retry (retry-id)&#10;soon" + marker + "\n  more"],
+    ["- Read this note\n  with a continuation", "- Read this note\n  with a continuation" + marker],
+    ["- Keep reading when ready", "- Keep reading" + marker + " when ready"],
+    ["- Keep reading", "- Keep reading (recorded late, declared release v1.0.0&copy;)"],
+  ] as const) {
+    assert.notEqual(publicationEntryFingerprint(readRelocationEntries(marked)[0]!),
+      publicationEntryFingerprint(readRelocationEntries(plain)[0]!), marked);
+  }
+});
+
+test("relocation and additive matching remove opening-line prose markers in nested blocks", () => {
+  const marker = " (recorded late, declared release v1.0.0)";
+  for (const [prefix, tail] of [["1. ", ""], ["> ", "\n  > Continue"], ["# ", ""], ["`retry` ", ""], ["", "\r\n  Continue"]]) {
+    const opening = "- " + prefix + "Retry the upload";
+    const [plain, marked] = [opening + tail, opening + marker + tail].map(markdown => readRelocationEntries(markdown)[0]!);
+    for (const fingerprint of [publicationEntryFingerprint, additiveEntryFingerprint]) {
+      assert.equal(fingerprint(marked!), fingerprint(plain!), prefix);
+    }
+  }
+});
+
+test("a scoped restoration accepts the unmarked occurrence outside its update range", async t => {
+  const entry = "- Keep the original *wording*";
+  const marker = " (recorded late, declared release v2026.11.17)";
+  const taggedTarget = SECOND + "\n" + entry + marker + "\n";
+  const retainedTarget = SECOND + "\n" + entry + "\n";
+  const f = await overrideEdgeHistory(t, FIRST, taggedTarget);
+  const source = SHIFTED_FIRST + "\n" + entry + "\n";
+  const options = publishWidenedHistory(f, TITLE + THIRD + "\n" + taggedTarget + "\n" + source);
+  declareRelocation(f.cwd, SOURCE_TAG, entry);
+  writeFileSync(f.output, TITLE + THIRD + "\n" + retainedTarget + "\n" + source);
+  const result = restoreWithRetainedDestination(options, entry);
+  assert.ok(result.markdown.includes(retainedTarget));
+  assert.doesNotMatch(result.markdown, /recorded late, declared release/u);
 });

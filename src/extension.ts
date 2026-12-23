@@ -1,6 +1,6 @@
 import { PublishedSectionRelocationError } from "./published-relocations.ts";
 import { assertOmissionCheckApplicable, ChangelogOmissionError, closedItemOmissionDiagnostic, closedItemOmissionTiers } from "./omission-check.ts";
-import { stringifyUnicodeOutput } from "./output-unicode.ts";
+import { encodeUnicodeOutput, stringifyUnicodeOutput } from "./output-unicode.ts";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -560,12 +560,14 @@ export default defineExtension({
           const document = withTagHistoryDiagnostics(() => buildChangelogDocument(generationOptions));
           publishedSectionReceipt(document.published_section_overrides);
           appendPublishedSectionHints(selectionReport, document.published_section_omitted_items);
-          return renderedCommandResult({
+          const toon = ctx.global.outputFormat === "toon" && !ctx.global.json && !wantsJsonFormat;
+          const result = {
             document,
-            format: "json",
+            format: toon ? "toon" : "json",
             item_count: document.item_count,
             ...(selectionReport ? { selection_report: selectionReport } : {}),
-          });
+          };
+          return toon ? { pmChangelogRendered: true, output: encodeUnicodeOutput(result) + "\n" } : renderedCommandResult(result);
         }
 
         // OPT-IN (`--suggest-semver`) standalone: emit only the semver analysis;

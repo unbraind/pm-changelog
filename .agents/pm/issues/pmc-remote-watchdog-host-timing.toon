@@ -6,8 +6,11 @@ status: open
 priority: 3
 tags[2]: testing,watchdog
 created_at: "2026-12-18T08:38:38.094Z"
-updated_at: "2026-12-18T08:38:43.225Z"
+updated_at: "2026-12-23T01:36:26.601Z"
 author: codex-agent
+comments[2]{created_at,author,text}:
+  "2026-12-23T01:22:50.610Z",codex-sol,"Round 2 validation for the late release declaration change ran test/remote-release-tags.test.ts with 34 passes and six watchdog timing failures. Five of the same scenarios failed on the pushed baseline d519f83e during a focused comparison. The sixth, taskkill-no-status, also failed in a grouped retry and passed in isolation on the updated source. The remote probe, release context and watchdog test source were identical in both snapshots."
+  "2026-12-23T01:36:26.600Z",codex-sol,Final standalone retry of node --test test/remote-release-tags.test.ts passed all 40 cases. The earlier grouped failure and pushed-baseline comparison remain relevant timing evidence.
 files[2]{path,scope}:
   src/remote-tag-probe.ts,project
   test/remote-release-tags.test.ts,project

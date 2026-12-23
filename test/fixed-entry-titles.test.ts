@@ -154,6 +154,7 @@ test("prepared Fixed entries can change while the tagged release keeps its exact
   assert.equal(readFileSync(output, "utf8"), written.markdown);
   assert.equal(writeChangelog({ ...options, check: true }).changed, false);
 
+  writeFileSync(output, written.markdown.replace("(example-new)", "(example-new) (recorded late, declared release v2026.12.1)"));
   git("add", "CHANGELOG.md");
   commitDatedFixture(cwd, env, "2026-12-03T00:00:00Z", "Publish prepared notes");
   git("tag", "v2026.12.3");
