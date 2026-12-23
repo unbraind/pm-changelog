@@ -3117,6 +3117,7 @@ test("a marker-shaped suffix inside a trailing code block stays part of the entr
     ["- <div>echo", "- <div>echo" + marker],
     ["- [Read\n  more](https://example.invalid)", "- [Read" + marker + "\n  more](https://example.invalid)"],
     ["- *Read\n  more*", "- *Read" + marker + "\n  more*"],
+    ["- Retry (retry-id)&#10;soon\n  more", "- Retry (retry-id)&#10;soon" + marker + "\n  more"],
     ["- Read this note\n  with a continuation", "- Read this note\n  with a continuation" + marker],
     ["- Keep reading when ready", "- Keep reading" + marker + " when ready"],
     ["- Keep reading", "- Keep reading (recorded late, declared release v1.0.0&copy;)"],

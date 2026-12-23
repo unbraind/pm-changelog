@@ -117,7 +117,6 @@ export function lateReleaseMarker(markdown: string, entry: ListItem, shift = 0):
   if (!match) return;
   const release = match[1]!.replace(COMMONMARK_ESCAPE, "$1");
   const suffix = LATE_RELEASE_PREFIX + release + ")";
-  // Canonical escaping also means that the parsed text ends with exactly this suffix.
   if (match[0] !== formatLateReleaseMarker(release)) return;
   const start = offset + match.index;
   const end = start + match[0].length;
@@ -128,6 +127,8 @@ export function lateReleaseMarker(markdown: string, entry: ListItem, shift = 0):
       const position = text.position!;
       if (position.start.offset! + shift > start || position.end.offset! + shift < end) continue;
       const firstLine = position.end.line === opening.line ? text.value : text.value.split(/\r\n?|\n/u, 1)[0]!;
+      // An encoded line break in a hand-edited note ends the decoded line before the marker.
+      if (!firstLine.endsWith(suffix)) return;
       return { start, end, text, value: firstLine.slice(0, -suffix.length) + text.value.slice(firstLine.length) };
     }
   }
