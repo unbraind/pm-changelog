@@ -47,7 +47,7 @@ for (const [file, job, name, command, condition] of gates) {
     const steps = readJobs(document)[job].steps ?? [];
     const index = steps.findIndex(step => step.name === name);
     assert.ok(index >= 0, name);
-    assert.deepEqual(steps[index], { name, if: condition, uses: pin, with: { command } });
+    assert.deepEqual(steps[index], { name, if: condition, env: { GH_TOKEN: "${{ github.token }}" }, uses: pin, with: { command } });
     const uses = document.getIn(["jobs", job, "steps", index, "uses"], true);
     assert.ok(isScalar(uses));
     assert.equal(uses.comment?.trim(), "pm-ops main #466");
