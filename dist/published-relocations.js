@@ -96,6 +96,7 @@ export function lateReleaseMarker(markdown, entry, shift = 0) {
         return;
     const release = match[1].replace(COMMONMARK_ESCAPE, "$1");
     const suffix = LATE_RELEASE_PREFIX + release + ")";
+    // Canonical escaping also means that the parsed text ends with exactly this suffix.
     if (match[0] !== formatLateReleaseMarker(release))
         return;
     const start = offset + match.index;
@@ -110,8 +111,6 @@ export function lateReleaseMarker(markdown, entry, shift = 0) {
             if (position.start.offset + shift > start || position.end.offset + shift < end)
                 continue;
             const firstLine = position.end.line === opening.line ? text.value : text.value.split(/\r\n?|\n/u, 1)[0];
-            if (!firstLine.endsWith(suffix))
-                return;
             return { start, end, text, value: firstLine.slice(0, -suffix.length) + text.value.slice(firstLine.length) };
         }
     }
