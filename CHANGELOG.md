@@ -25,7 +25,7 @@
 
 ### Dependencies
 
-- Bump the dependencies group across 1 directory with 3 updates
+- Bump the dependencies group across 1 directory with 3 updates ([#611](https://github.com/unbraind/pm-changelog/pull/611))
 
 ## 2026.12.23 - 2026-12-23
 
