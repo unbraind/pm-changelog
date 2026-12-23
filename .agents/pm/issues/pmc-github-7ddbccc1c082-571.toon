@@ -1,5 +1,5 @@
 id: pmc-github-7ddbccc1c082-571
-title: Follow up on release attribution and pending-note evidence from PR #570
+title: "Keep each closed item in exactly one release when output file, date range or tag line differ"
 description: "GH issue #571: https://github.com/unbraind/pm-changelog/issues/571 · author @unbraind · created 2026-12-17T16:07:57Z · updated 2026-12-17T19:53:54Z"
 type: Issue
 pm_format_version: 4
@@ -7,7 +7,7 @@ status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#571","github_author:unbraind"
 created_at: "2026-12-17T16:07:57Z"
-updated_at: "2026-12-23T17:12:22.844Z"
+updated_at: "2026-12-23T17:16:16.928Z"
 deadline: "2026-12-24T00:00:00.000Z"
 closed_at: "2026-12-23T17:12:22.772Z"
 completed_at: "2026-12-23T17:12:22.772Z"
