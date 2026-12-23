@@ -238,6 +238,12 @@ for (const [name, section, item, expected] of [
     items[1]!, `Deprecated: ${feature} (preview)`],
   ["a readable copy without category bullets uses the current classifier", "Only prose.",
     { ...items[1]!, title: "Preview deprecated commands" }, "Added: Preview deprecated commands (preview)"],
+  ["a published bullet before any category heading keeps the current category",
+    "- Preview deprecated commands (preview)\n\n### Security\n\n- Another change (other)",
+    items[1]!, "Added: Preview deprecated commands (preview)"],
+  ["an entry published under two categories keeps the current category",
+    "### Deprecated\n\n- Preview deprecated commands (preview)\n\n### Security\n\n- Preview deprecated commands (preview)",
+    items[1]!, "Added: Preview deprecated commands (preview)"],
 ] as const) {
   test(name, t => {
     const { cwd, options, publish } = releaseFixture(t);
