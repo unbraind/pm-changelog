@@ -274,15 +274,22 @@ non-string resolutions fall back to the title. With the flag omitted,
 Unreleased and newly prepared releases select the first available source in
 this order for a done, GitHub-imported bug report under Fixed.
 
-1. The closing PR title recorded by the importer in `github_close_reason`.
+1. The closing PR title recorded by the importer in `github_close_reason`, or in
+   the same `Closed on GitHub as …; closing PR <url> ("<title>")` receipt that an
+   older importer left in `close_reason`.
 2. The quoted PR title in a `close_reason` starting with
    `Delivered by #<number> "<title>" (merged as <7–40 hex digits>)`.
 3. The item title.
 
 Automatic rendering uses only these sources. pm has no changelog summary field,
 so no summary is used. An explicit `--entry-from title` selects the item title.
-After tagging, release-note output uses the automatic wording when the tag's
-changelog records the same Fixed bullet. Closure evidence rules still apply.
+After tagging, release-note output uses the automatic wording when the published
+Fixed section records an entry with that wording and the item's reference. The
+wording and the reference are matched apart from other presentation flags such as
+linked ids, metadata, links and body previews. Markdown, JSON and `--summary`
+compare against the copy of the section that the publication selects, including
+a newer tag's correction or a `publishedSectionOverrides` source. Closure
+evidence rules still apply.
 The standalone `--json` receipt and structured document record an explicit source as
 `entry_from`; SDK callers use `entryFrom: "close_reason"`.
 

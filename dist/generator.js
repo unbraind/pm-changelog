@@ -6,7 +6,7 @@ import { comparePendingDrift, externallyDefinedReleaseBlocks, conflictingRestore
 import { isLineTerminator, isMarkdownWhitespace, normalizeLineEndings, sameChangelogText, trimMarkdownBlankLinesAtEnd } from "./line-endings.js";
 import { formatPendingReleaseHeadingDate, listReleaseTags, resolveReleaseTagWindows, tryCalendarDateFromVersion } from "./release-context.js";
 import { normalizeUnicodeText } from "./output-unicode.js";
-import { additiveEntryFingerprint, additiveEntryItemIds, displacedEntries, PublishedSectionRelocationError, readRelocationEntries, publicationEntryFingerprint, publicationEntryText, relocationFingerprint, formatLateReleaseMarker, lateReleaseMarker, markdownWithoutLateReleaseMarker, withoutLateReleaseMarkers, missingPublishedEntries } from "./published-relocations.js";
+import { additiveEntryFingerprint, additiveEntryItemIds, displacedEntries, PublishedSectionRelocationError, readRelocationEntries, publicationEntryFingerprint, publicationEntryText, relocationFingerprint, formatLateReleaseMarker, lateReleaseMarker, withoutLateReleaseMarkers, missingPublishedEntries } from "./published-relocations.js";
 import { readContractChange } from "./contract-changes.js";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
@@ -780,8 +780,10 @@ function usesClosingChangeEntryTitles(version) {
     return compareVersionStrings(version, "2026.12.18") >= 0;
 }
 /** A paired breaking delivery owns its requested Breaking Changes slot. All formats
- * use this partition so the same delivery cannot also produce a regular entry. */
-function sectionPresentation(section, sectionBy, options, renderingVersion = RENDERING_VERSION) {
+ * use this partition so the same delivery cannot also produce a regular entry.
+ * Structured output passes the publication plan whose published copies the
+ * Markdown renders, so replay compares the same section. */
+function sectionPresentation(section, sectionBy, options, renderingVersion = RENDERING_VERSION, published) {
     const breaking = options.breakingChanges ? collectBreakingItems(section.items, options, renderingVersion) : undefined;
     const pairedBreaking = new Set(breaking?.filter((item) => item[linkedMirror]));
     const regular = pairedBreaking.size ? section.items.filter(item => !pairedBreaking.has(item)) : section.items;
@@ -791,7 +793,8 @@ function sectionPresentation(section, sectionBy, options, renderingVersion = REN
         if (fixed) {
             const current = fixed.items.map(item => projectFixedEntryTitle(item, options));
             const tag = publishedEntryTag(section.heading, options);
-            fixed.items = tag === undefined ? current : replayPublishedFixedTitles(section.heading, fixed.items, current, tag, options);
+            fixed.items = tag === undefined && !published ? current
+                : replayPublishedFixedTitles(section.heading, fixed.items, current, tag, options, published);
         }
     }
     return { breaking, pairedBreaking, groups };
@@ -830,7 +833,8 @@ function planPublication(options, overrides) {
  * Without override rows, headings stay on the tracker path. Only a caller that
  * reports the omission advisory plans ordinary tag preservation, and that
  * advisory never changes the structured output's status: a merge refusal that
- * only a Markdown write would raise leaves it absent. */
+ * only a Markdown write would raise leaves it absent. The advisory plan still
+ * names the published copies a Fixed replay compares against. */
 function planStructuredPublication(options, advisory = false) {
     const overrides = sectionOverrides(options, RENDERING_VERSION);
     if (overrides.size)
@@ -838,8 +842,20 @@ function planStructuredPublication(options, advisory = false) {
     if (!advisory || !structuredTagPreservation(options))
         return undefined;
     try {
-        const { omitted } = planPublication(options, overrides);
-        return omitted?.length ? { omitted } : undefined;
+        const { plan, omitted } = planPublication(options, overrides);
+        return { plan, ...(omitted?.length && { omitted }) };
+    }
+    catch {
+        return undefined;
+    }
+}
+/** Plan the published copies a summary's Fixed replay compares against. Text lines
+ * print versions, never override headings, so a refused plan only skips the replay. */
+function summaryPublication(options, publishedHeadings) {
+    if (publishedHeadings)
+        return planStructuredPublication(options, true);
+    try {
+        return planStructuredPublication(options, true);
     }
     catch {
         return undefined;
@@ -865,7 +881,7 @@ export function buildChangelogDocument(options, projection = "entries") {
     const publication = planStructuredPublication(options, true);
     const published = publication?.plan;
     const releases = visibleSections.map((section) => {
-        const presentation = sectionPresentation(section, sectionBy, options);
+        const presentation = sectionPresentation(section, sectionBy, options, RENDERING_VERSION, published?.published);
         const sectionGroups = presentation.groups
             .map((group) => ({ heading: group.heading, items: group.items.map((item) => toDocumentItem(item, options)) }));
         return {
@@ -884,7 +900,8 @@ export function buildChangelogDocument(options, projection = "entries") {
     });
     return {
         title: options.title ?? DEFAULT_TITLE,
-        ...(published && (options.releaseWindows || published.overrides.length) && {
+        // Only declared overrides, reported even when a range filter selects none.
+        ...(published && (published.overrides.length || (options.releaseWindows && sectionOverrides(options, RENDERING_VERSION).size)) && {
             published_section_overrides: published.overrides.map(entry => ({
                 ...entry, markdown: published.overrideMarkdown.get(entry.version),
             })),
@@ -927,14 +944,14 @@ export function buildChangelogDocument(options, projection = "entries") {
  */
 export function createChangelogSummary(options, publishedHeadings = true) {
     const { visibleSections, sectionBy } = selectChangelogSections(options);
-    const structured = publishedHeadings ? planStructuredPublication(options) : undefined;
-    const published = structured?.plan;
+    const structured = summaryPublication(options, publishedHeadings);
+    const published = publishedHeadings ? structured?.plan : undefined;
     const entries = [];
     for (const section of visibleSections) {
         const version = sectionVersionKey(section.heading);
         const heading = structuredReleaseHeading(section, published);
         if (section.items.length > 0) {
-            const presentation = sectionPresentation(section, sectionBy, options);
+            const presentation = sectionPresentation(section, sectionBy, options, RENDERING_VERSION, structured?.plan?.published);
             for (const item of presentation.pairedBreaking)
                 entries.push(toSummaryEntry(heading, version, "Breaking Changes", item, options));
             for (const group of presentation.groups) {
@@ -4692,15 +4709,11 @@ function publishedEntryTag(heading, options) {
         return undefined;
     return options.version ? options.dependencyUntilRef : "";
 }
-/** Read the actual Fixed bullets from the release's own committed changelog section. */
-function publishedFixedBullets(heading, tag, options) {
-    const key = normalizeReleaseHeadingKey(heading);
-    const document = readCommittedBlocks(options.gitCwd, `refs/tags/${shortTag(tag)}`, options.changelogPath, RENDERING_VERSION, options.title, new Set([key]));
-    const release = document?.blocks.find(block => block.key === key);
-    const rows = new Set();
-    if (!release)
-        return rows;
-    const { blocks, shift } = parseMarkdownBlocks(release.markdown);
+/** Read the Fixed bullets of one published release section with their late
+ * markers omitted, through the relocation reader that parses published bullets. */
+function publishedFixedEntries(markdown) {
+    const { blocks, shift } = parseMarkdownBlocks(markdown);
+    const entries = [];
     let fixed = false;
     for (const node of blocks) {
         if (node.type === "heading" && node.depth <= 3) {
@@ -4709,24 +4722,66 @@ function publishedFixedBullets(heading, tag, options) {
                 && /^(?:🐛 )?(?:Fixed|Bug Fixes)$/u.test(label.value);
         }
         if (fixed && node.type === "list") {
-            for (const row of node.children) {
-                rows.add(markdownWithoutLateReleaseMarker(release.markdown, lateReleaseMarker(release.markdown, row, shift), row.position.start.offset + shift, row.position.end.offset + shift));
+            const list = markdown.slice(node.position.start.offset + shift, node.position.end.offset + shift);
+            for (const entry of readRelocationEntries(list)) {
+                entries.push({ text: publicationEntryText(entry), ids: additiveEntryItemIds(entry) });
             }
         }
     }
-    return rows;
+    return entries;
 }
-/** Replay new wording after tagging only when the tag proves that exact entry shipped. */
-function replayPublishedFixedTitles(heading, original, current, tag, options) {
-    if (!tag || !options.gitCwd || !current.some((item, index) => item.id && item !== original[index]))
+/** Read the release section a committed tag published, or nothing without that copy. */
+function publishedFixedSection(heading, tag, options) {
+    const key = normalizeReleaseHeadingKey(heading);
+    if (!options.gitCwd)
+        return undefined;
+    const document = readCommittedBlocks(options.gitCwd, `refs/tags/${shortTag(tag)}`, options.changelogPath, RENDERING_VERSION, options.title, new Set([key]));
+    return document?.blocks.find(block => block.key === key)?.markdown;
+}
+/** The reference keys a published link can carry for an item: its tracker id in a
+ * `.toon` link, or its GitHub provenance in an issue link. */
+function linkedReferenceKeys(item) {
+    const keys = [item.id];
+    const source = parseGithubProvenance(item.tags);
+    if (source)
+        keys.push(`${`${source.owner}/${source.repo}`.toLowerCase()}#${source.number}`);
+    return keys;
+}
+/** Whether a published bullet carries the item's wording. The title text and
+ * the item reference are matched separately, so linked or plain ids, metadata,
+ * links, body previews and the late marker never decide the identity. A plain
+ * `(id)` reference must end the entry's prose or precede a presentation trailer,
+ * so a title quoting another item's id cannot stand in for that item. */
+function carriesFixedEntry(entry, item, options) {
+    const prefix = `- ${formatItemTitle(item, options)} (`;
+    if (!entry.text.startsWith(prefix))
+        return false;
+    const rest = entry.text.slice(prefix.length);
+    if (rest.startsWith("["))
+        return linkedReferenceKeys(item).some(key => entry.ids.has(key));
+    const label = `${escapeMarkdown(item.id)})`;
+    return rest.startsWith(label) && /^(?:$| (?:_|\[|\u2014))/u.test(rest.slice(label.length));
+}
+/** Replay new wording only when the published section proves that exact entry
+ * shipped. Structured output compares the copy the publication plan gives the
+ * Markdown. Without one, the release's own tag decides as in the fresh render,
+ * and a section that is still pending keeps its new wording. */
+function replayPublishedFixedTitles(heading, original, current, tag, options, published) {
+    if (!current.some((item, index) => item.id && item !== original[index]))
         return original;
-    const rows = publishedFixedBullets(heading, tag, options);
-    return current.map((item, index) => item.id && rows.has(`- ${formatItem(item, options)}`) ? item : original[index]);
+    const planned = published?.get(normalizeReleaseHeadingKey(heading))?.markdown;
+    const section = planned !== undefined ? planned : tag !== undefined && tag ? publishedFixedSection(heading, tag, options) : undefined;
+    if (section === undefined)
+        return tag === undefined ? current : original;
+    const entries = publishedFixedEntries(section);
+    return current.map((item, index) => item.id && entries.some(entry => carriesFixedEntry(entry, item, options)) ? item : original[index]);
 }
 /** Extract only the importer’s explicit closing PR title. Linked PRs and commits
  * may describe related work, so their text cannot stand in for the fix. */
 function importedClosingPrTitle(reason) {
-    const match = reason?.match(/^Closed on GitHub as [a-z_]+ on [^;]+; closing PR https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/[1-9]\d* \((".*")\)$/u);
+    if (typeof reason !== "string")
+        return undefined;
+    const match = reason.trim().match(/^Closed on GitHub as [a-z_]+ on [^;]+; closing PR https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/[1-9]\d* \((".*")\)$/u);
     if (!match)
         return undefined;
     try {
@@ -4743,12 +4798,12 @@ function fleetClosingPrTitle(reason) {
     const title = reason.match(/^Delivered by #[1-9]\d* "(.+?)" \(merged as [0-9a-fA-F]{7,40}\)/u)?.[1];
     return title ? toSingleLine(title) || undefined : undefined;
 }
-/** Prefer a recorded closing PR title and fall back to the original report title. */
+/** Prefer a recorded closing PR title, from the importer field or the same receipt
+ * an older importer left in `close_reason`, and fall back to the report title. */
 function projectFixedEntryTitle(item, options) {
     if (!BUG_LIKE_ITEM_TYPES.has(String(item.type).trim().toLowerCase()) || !isDoneStatus(item, options) || !isImportedIssue(item))
         return item;
-    const source = typeof item.github_close_reason === "string" ? item.github_close_reason.trim() : undefined;
-    const title = importedClosingPrTitle(source) ?? fleetClosingPrTitle(item.close_reason) ?? toSingleLine(item.title);
+    const title = importedClosingPrTitle(item.github_close_reason) ?? importedClosingPrTitle(item.close_reason) ?? fleetClosingPrTitle(item.close_reason) ?? toSingleLine(item.title);
     const entry = { ...item, [fixedEntryTitle]: title };
     return entry;
 }
@@ -4808,13 +4863,17 @@ export function lintChangelogEntries(options) {
 function formatContractText(value) {
     return escapeItemTitleMarkdown(toSingleLine(value), true);
 }
+/** Render an entry's wording alone, before its references and presentation trailers. */
+function formatItemTitle(item, options, renderingVersion = RENDERING_VERSION) {
+    const contract = RENDERING_PROFILES[renderingVersion].contractFormatting ? readContractChange(item) : undefined;
+    return contract
+        ? `${formatContractText(item.title)}: ${formatContractText(contract.before || "[missing before]")} → ${formatContractText(contract.after || "[missing after]")}. Migrate: ${formatContractText(contract.migrate || "[missing migration]")}`
+        : escapeItemTitleMarkdown(resolveEntryTitle(item, options, renderingVersion));
+}
 /** Render one item as its changelog bullet text, appending only the parts the
  * enabled options asked for. */
 function formatItem(item, options, renderingVersion = RENDERING_VERSION) {
-    const contract = RENDERING_PROFILES[renderingVersion].contractFormatting ? readContractChange(item) : undefined;
-    const title = contract
-        ? `${formatContractText(item.title)}: ${formatContractText(contract.before || "[missing before]")} → ${formatContractText(contract.after || "[missing after]")}. Migrate: ${formatContractText(contract.migrate || "[missing migration]")}`
-        : escapeItemTitleMarkdown(resolveEntryTitle(item, options, renderingVersion));
+    const title = formatItemTitle(item, options, renderingVersion);
     const id = formatEntryReferences(item, options);
     const metadata = formatItemMetadata(item, options);
     const link = options.includeLinks ? formatLink(item.url) : "";

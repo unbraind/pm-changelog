@@ -4,7 +4,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import test, { type TestContext } from "node:test";
 import { listAllComplete, runFiles, schemaAddField } from "@unbrained/pm-cli/sdk";
-import { buildChangelogDocument, createChangelog, createChangelogSummary, PREVIOUS_RENDERING_VERSION, writeChangelog } from "../src/generator.ts";
+import { buildChangelogDocument, createChangelog, createChangelogExport, createChangelogSummary, PREVIOUS_RENDERING_VERSION, writeChangelog } from "../src/generator.ts";
+import type { GenerateChangelogOptions, PmItem } from "../src/types.ts";
 import { resolveReleaseTagWindows } from "../src/release-context.ts";
 import { commitDatedFixture, fixtureEnvironment, fixtureGitIdentity, initGitFixture, textGitFixture } from "./git-fixture.ts";
 import { childEnvironment } from "./support/child-environment.ts";
@@ -117,8 +118,22 @@ test("a plain tracker can render a closing PR title from importer evidence", asy
   }
   const missing = { ...item, github_close_reason: undefined, close_reason: undefined };
   assert.equal(createChangelogSummary({ ...options, items: [missing] })[0]?.title, report);
+  await t.test("a legacy importer receipt in close_reason supplies the PR title", () => {
+    // Older importer runs left their receipt in close_reason and never wrote github_close_reason.
+    for (const githubCloseReason of [undefined, ""]) {
+      const legacy = { ...missing, close_reason: closingReason, github_close_reason: githubCloseReason };
+      assert.equal(createChangelogSummary({ ...options, items: [legacy] })[0]?.title, prTitle);
+    }
+    for (const reason of [
+      closingReason + " (verified)",
+      closingReason.replace("; closing PR ", "; related PR "),
+      `Quoted receipt: ${closingReason}`,
+    ]) {
+      const quoted = { ...missing, close_reason: reason };
+      assert.equal(createChangelogSummary({ ...options, items: [quoted] })[0]?.title, report, reason);
+    }
+  });
   for (const reason of [
-    closingReason,
     "GitHub issue #17 closed",
     `Verified. ${fleetReason}`,
     ` ${fleetReason}`,
@@ -175,4 +190,127 @@ test("prepared Fixed entries can change while the tagged release keeps its exact
       assert.match(notes(format), expected);
     });
   }
+});
+
+/** An imported report with its closing PR receipt, in a Git fixture ready to publish releases. */
+async function taggedReport(t: TestContext) {
+  const { cwd, items } = await fixedReport(t, closingReason, closingReason);
+  const env = { ...fixtureEnvironment(), ...fixtureGitIdentity };
+  return { cwd, items, item: items[0]!, output: join(cwd, "CHANGELOG.md"), env, git: textGitFixture(cwd, env) };
+}
+
+/** Sorted titles of every visible entry in the structured document, the text
+ * summary and the JSON summary. */
+function replayedTitles(options: GenerateChangelogOptions): string[][] {
+  const document = buildChangelogDocument(options).releases
+    .flatMap(release => release.sections.flatMap(section => section.items.map(item => `${item.id}=${item.title}`)));
+  return [document, createChangelogSummary(options, false).map(entry => `${entry.id}=${entry.title}`),
+    createChangelogSummary(options, true).map(entry => `${entry.id}=${entry.title}`)].map(titles => titles.sort());
+}
+
+test("Fixed replay matches the published title and item id apart from presentation flags", async t => {
+  const { cwd, item, output, env, git } = await taggedReport(t);
+  const receipt = (title: string) => `${generatedReason}; closing PR https://github.com/example/project/pull/42 (${JSON.stringify(title)})`;
+  const restore = "Restore";
+  const quoting = `${restore} (example-new) lookups`;
+  const release = "2026.12.1";
+  const fixtureItems = [
+    { ...item, release },
+    { ...item, id: "example-new", release, github_close_reason: receipt(restore) },
+    { ...item, id: "example-other", release, github_close_reason: receipt(quoting) },
+    { ...item, id: "example-dup", release },
+    { ...item, id: "example-gh", release, tags: ["gh:example/project#17"] },
+    { ...item, id: "example-plain", release },
+  ];
+  // The release was prepared with linked ids, metadata, links and previews. Two
+  // entries kept the report wording, and one title quotes another item's id.
+  const history = "## 2026.12.1\n\n### Fixed\n\n"
+    + `- ${prTitle} ([example-issue](https://example.org/.agents/pm/issues/examples/example-issue.toon)) _type: Issue; status: closed_`
+    + " [link](https://example.org/example-issue) — A saved file does not open (example-new)\n"
+    + `- ${report} (example-new)\n- ${quoting} (example-other)\n- ${report} (example-dup)\n`
+    + `- ${prTitle} ([#17](https://github.com/example/project/issues/17))\n- ${prTitle} (example-plain) _type: Issue_\n`;
+  writeFileSync(output, "# Changelog\n\n" + history);
+  git("add", "CHANGELOG.md");
+  commitDatedFixture(cwd, env, "2026-12-03T00:00:00Z", "Publish the prepared release");
+  git("tag", "v2026.12.1");
+  const options: GenerateChangelogOptions = { items: fixtureItems, output, gitCwd: cwd,
+    releaseWindows: resolveReleaseTagWindows({ cwd }), dependencyUpdates: false };
+  const expected = [`example-issue=${prTitle}`, `example-gh=${prTitle}`, `example-plain=${prTitle}`,
+    `example-new=${report}`, `example-other=${quoting}`, `example-dup=${report}`];
+  for (const [name, presentation] of [
+    ["plain ids", {}],
+    ["linked ids, metadata, links and previews", { itemUrlBase: "https://example.org/.agents/pm", includeMetadata: true,
+      bodyPreview: 40, includeLinks: true }],
+  ] as const) {
+    await t.test(`structured output keeps the published wording with ${name}`, () => {
+      for (const titles of replayedTitles({ ...options, ...presentation })) assert.deepEqual(titles, [...expected].sort());
+    });
+  }
+  await t.test("the Markdown keeps the published section byte for byte", () => {
+    assert.ok(createChangelogExport(options).markdown.endsWith(history));
+    assert.equal(writeChangelog({ ...options, check: true }).changed, false);
+  });
+});
+
+test("Fixed replay compares the copy of the section that the publication plan selects", async t => {
+  const { cwd, item, output, env, git } = await taggedReport(t);
+  const own = `## 2026.12.1\n\n### Fixed\n\n- ${report} (example-issue)\n`;
+  const corrected = own.replace(report, prTitle);
+  const publish = (markdown: string, date: string, tag: string) => {
+    writeFileSync(output, "# Changelog\n\n" + markdown);
+    git("add", "CHANGELOG.md");
+    commitDatedFixture(cwd, env, date, `Publish ${tag}`);
+    git("tag", tag);
+  };
+  publish(own, "2026-12-01T00:00:00Z", "v2026.12.1");
+  const later = "## 2026.12.3\n\n### Fixed\n\n- Signed-off later release (example-later)\n\n";
+  // A newer release tag corrects the older section to the closing PR's wording.
+  publish(later + corrected, "2026-12-03T00:00:00Z", "v2026.12.3");
+  const released: PmItem[] = [{ ...item, release: "2026.12.1" },
+    { ...item, id: "example-later", title: "Signed-off later release", author: "fixture", release: "2026.12.3", github_close_reason: undefined }];
+  const options: GenerateChangelogOptions = { items: released, output, gitCwd: cwd,
+    releaseWindows: resolveReleaseTagWindows({ cwd }), dependencyUpdates: false };
+  await t.test("a corrected section keeps its new wording in Markdown, JSON and both summaries", () => {
+    assert.equal(createChangelogExport(options).markdown, "# Changelog\n\n" + later + corrected);
+    for (const titles of replayedTitles(options)) {
+      assert.deepEqual(titles, [`example-issue=${prTitle}`, "example-later=Signed-off later release"].sort());
+    }
+  });
+  const newest = "## 2026.12.5\n\n### Fixed\n\n- Signed-off newest release (example-newest)\n\n";
+  // A later release that drops the correction becomes the published copy again.
+  publish(newest + later + own, "2026-12-05T00:00:00Z", "v2026.12.5");
+  released.push({ ...item, id: "example-newest", title: "Signed-off newest release", author: "fixture", release: "2026.12.5" });
+  options.releaseWindows = resolveReleaseTagWindows({ cwd });
+  await t.test("the newest published copy decides every format alike", () => {
+    assert.equal(createChangelogExport(options).markdown, "# Changelog\n\n" + newest + later + own);
+    for (const titles of replayedTitles(options)) {
+      assert.deepEqual(titles, [`example-issue=${report}`, "example-newest=Signed-off newest release", "example-later=Signed-off later release"].sort());
+    }
+  });
+  writeFileSync(join(cwd, "package.json"), JSON.stringify({ pmChangelog: { publishedSectionOverrides: { "2026.12.1": "v2026.12.3" } } }));
+  await t.test("an override that selects the corrected tag agrees with the Markdown it restores", () => {
+    assert.equal(createChangelogExport(options).markdown, "# Changelog\n\n" + newest + later + corrected);
+    for (const titles of replayedTitles(options)) {
+      assert.deepEqual(titles, [`example-issue=${prTitle}`, "example-newest=Signed-off newest release", "example-later=Signed-off later release"].sort());
+    }
+    writeChangelog(options);
+    assert.equal(writeChangelog({ ...options, check: true }).changed, false);
+  });
+  await t.test("a tagged release without a published copy keeps the report wording in every format", () => {
+    // The first commit predates the changelog, so no tag records that section.
+    git("tag", "v2026.12.2", git("rev-list", "--max-parents=0", "HEAD").trim());
+    released.push({ ...item, id: "example-orphan", release: "2026.12.2" });
+    options.releaseWindows = resolveReleaseTagWindows({ cwd });
+    const fresh = `## 2026.12.2 - 2026-12-01\n\n### Fixed\n\n- ${report} (example-orphan)\n`;
+    assert.ok(createChangelogExport(options).markdown.endsWith(fresh));
+    for (const titles of replayedTitles(options)) assert.ok(titles.includes(`example-orphan=${report}`), titles.join("\n"));
+  });
+  await t.test("a text summary without a usable plan keeps the tracker path", () => {
+    writeFileSync(join(cwd, "package.json"), JSON.stringify({ pmChangelog: { publishedSectionOverrides: { "2026.12.1": "no-such-tag" } } }));
+    assert.deepEqual(createChangelogSummary(options, false).map(entry => entry.version), ["2026.12.5", "2026.12.3", "2026.12.1", "2026.12.2"]);
+    assert.deepEqual(createChangelogSummary(options, false).map(entry => entry.heading),
+      ["2026.12.5 - 2026-12-05", "2026.12.3 - 2026-12-03", "2026.12.1 - 2026-12-01", "2026.12.2 - 2026-12-01"]);
+    assert.throws(() => createChangelogSummary(options), { code: "INVALID_PUBLISHED_SECTION_OVERRIDE" });
+    assert.throws(() => buildChangelogDocument(options), { code: "INVALID_PUBLISHED_SECTION_OVERRIDE" });
+  });
 });

@@ -1216,15 +1216,22 @@ Warnings are advisory and keep the drift exit status unchanged. See the
 
 With the flag omitted, Unreleased and newly prepared release notes for a done,
 GitHub-imported bug report under **Fixed** use the closing PR title from
-`github_close_reason` first. The next source is the quoted title in a
+`github_close_reason` first, or from the same
+`Closed on GitHub as …; closing PR <url> ("<title>")` receipt in `close_reason`
+when an older importer wrote it there. The next source is the quoted title in a
 `close_reason` that starts with
 `Delivered by #<number> "<title>" (merged as <7–40 hex digits>)`.
 The item title is the fallback. Automatic rendering uses only these sources.
 pm has no changelog summary field, so no summary is used.
 An explicit `--entry-from title` selects the item title.
-Tagged release-note output uses the automatic wording when the tag's changelog
-records the same Fixed bullet. The selection retains the original item title for sorting
-and classification. Published sections keep their original wording.
+Tagged release-note output uses the automatic wording when the published Fixed
+section records an entry with that wording and the item's reference. Other
+presentation flags, such as linked ids, metadata, links and body previews, do not
+decide the match. Markdown, JSON and `--summary` compare against the copy of the
+section that the publication selects, including a newer tag's correction or a
+`pmChangelog.publishedSectionOverrides` source. The selection retains the
+original item title for sorting and classification. Published sections keep
+their original wording.
 
 ### Registered item folders and link checks
 
