@@ -5074,6 +5074,11 @@ function publishedSectionEntries(heading: string, tag: string | undefined, optio
   });
 }
 
+/** An entry names its item in the last run of parenthesized references; earlier ones are quoted text or mentions. */
+function ownReferences(text: string): string {
+  return [...text.matchAll(/(?: \((?:\0[^\0]+\0|[^()\0]+)\))+/gu)].at(-1)?.[0] ?? "";
+}
+
 /** Prefer exact rendered prefixes, checking the delivery before its mirror in
  * each pass. The reference alone, after another title, certifies only the category. */
 function publishedEntryForItem(item: DeliveryEntry, options: GenerateChangelogOptions, version: RenderingVersion,
@@ -5100,9 +5105,8 @@ function publishedEntryForItem(item: DeliveryEntry, options: GenerateChangelogOp
     });
     if (exact.length) return result(exact, exact.map(entry => entry.title));
   }
-  // A link names its item, while the plain label can also be quoted text, so the label counts only without a linked bullet.
-  for (const reference of sources.flatMap(source => source.references)) {
-    const matches = entries.filter(entry => entry.text.includes(reference));
+  for (const { references } of sources) {
+    const matches = entries.filter(entry => references.some(reference => ownReferences(entry.text).includes(reference)));
     if (matches.length) return result(matches, []);
   }
 }
