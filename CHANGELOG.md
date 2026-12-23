@@ -16,7 +16,7 @@
 
 > Release note (issue 588): an item id counts as listed when the changelog references any of its selected tracker records. Publication checks with `--fail-on-omitted`, including SDK write checks, now pass where the last-record rule falsely reported an omission.
 
-## Unreleased
+## 2026.12.23 - 2026-12-23
 
 ### Changed
 
@@ -43,7 +43,10 @@
 - A merged Dependabot update leaves changelog:check red on main: the dependency entry changes text after its merge ([pmc-github-7ddbccc1c082-382](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-382.toon)) (recorded late, declared release v2026.12.05)
 - Ignore CRLF-only differences in changelog checks ([pmc-github-7ddbccc1c082-363](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-363.toon)) (recorded late, declared release v2026.11.30)
 - Normalize drift proof inputs and verify each mutation target ([pmc-github-7ddbccc1c082-346](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-346.toon)) (recorded late, declared release v2026.11.30)
-- Prefer changelog type and tags over title keywords ([pmc-github-7ddbccc1c082-340](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-340.toon)) (recorded late, declared release v2026.12.04)
+
+### Security
+
+- classifyItem lets a title keyword (security, deprecated) outrank type and tags, so a title that names a doc file misfiles the entry under Security ([pmc-github-7ddbccc1c082-340](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-340.toon)) (recorded late, declared release v2026.12.04)
 
 ### Closed
 
