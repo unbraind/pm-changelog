@@ -16,14 +16,18 @@ export interface ChangeReceipt {
     prNumber?: number;
     url?: string;
     commit?: string;
+    /** Assert how Git selected the committer timestamp for this window. */
+    selection?: "git-range" | "git-time";
 }
 /** Rows are in dependency note display order within each release. */
 export interface ChangeReceiptDocument {
     schemaVersion: 1;
     changes: ChangeReceipt[];
 }
-/** Identify linked PRs by URL, local PRs by number, and opaque IDs in a separate namespace. */
-export declare function changeIdentity(change: Pick<ChangeReceipt, "id" | "prNumber" | "url">): string;
+/** Scope a linked PR, local PR number, or opaque ID to its normalized release. */
+export declare function changeIdentity(change: Pick<ChangeReceipt, "release" | "id" | "prNumber" | "url">): string;
+/** Apply the shared receipt flag rules before reading an input or writing an export. */
+export declare function assertReceiptOptions(input: unknown, output: string | undefined, groupBy?: string, check?: boolean): void;
 /** Validate a closed schema and unique identities before any records are selected. */
 export declare function validateChangeReceipts(value: unknown): ChangeReceiptDocument;
 /** Read at most one byte beyond the limit; reject non-files before reading. */

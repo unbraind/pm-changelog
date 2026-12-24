@@ -1,7 +1,7 @@
 import { PublishedSectionRelocationError } from "./published-relocations.js";
 import { assertOmissionCheckApplicable, ChangelogOmissionError, closedItemOmissionDiagnostic, closedItemOmissionTiers } from "./omission-check.js";
 import { encodeUnicodeOutput, stringifyUnicodeOutput } from "./output-unicode.js";
-import { readChangeReceipts } from "./change-receipts.js";
+import { assertReceiptOptions, readChangeReceipts } from "./change-receipts.js";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import * as pmSdk from "@unbrained/pm-cli/sdk";
@@ -288,6 +288,8 @@ export default defineExtension({
                 const check = checkPreview || checkPending || Boolean(ctx.options["check"]);
                 const checkOptions = { check, checkPending, failOnOmitted: booleanOption(ctx.options, "fail-on-omitted", "failOnOmitted") };
                 const groupByOption = stringOption(ctx.options, "group-by", "groupBy") ?? "version";
+                const receiptOutput = stringOption(ctx.options, "export-change-receipts", "exportChangeReceipts");
+                assertReceiptOptions(stringOption(ctx.options, "change-receipts", "changeReceipts"), receiptOutput, groupByOption, check);
                 const modeOption = ctx.options["mode"] ?? "replace";
                 // Throw (with a numeric exitCode) rather than returning { error }: the
                 // runtime treats a returned object as a successful run (exit 0), so a
@@ -409,9 +411,6 @@ export default defineExtension({
                     includeLinks: booleanOption(ctx.options, "include-links", "includeLinks"),
                     ...releaseOutputOptions(ctx, dependencyUpdates, releaseContext, untilOption),
                 };
-                const receiptOutput = stringOption(ctx.options, "export-change-receipts", "exportChangeReceipts");
-                if (receiptOutput !== undefined)
-                    return exportChangeReceipts(receiptOutput, generationOptions);
                 withChangelogHistory(generationOptions, ctx.options, explicitOutput);
                 if (milestones) {
                     const history = resolveTrackerReleaseHistory(await readReleaseMilestones(new DirectoryReleaseMilestoneStore(ctx.pm_root)), items, generationOptions.statusRegistry);
@@ -430,6 +429,8 @@ export default defineExtension({
                         throw new PmCliError(`Cannot verify release membership: ${String(error)}`, EXIT_CODE.GENERIC_FAILURE);
                     }
                 }
+                if (receiptOutput !== undefined)
+                    return exportChangeReceipts(receiptOutput, generationOptions);
                 // Keep the full-file history exception for Markdown previews, as in the CLI.
                 const fullFileHistory = allReleaseTags && (!stdout || checkPreview) && !projectedOutput
                     && limitValue === undefined && generationOptions.sinceVersion === undefined;
@@ -694,6 +695,8 @@ export default defineExtension({
             if (groupByOption !== "version" && groupByOption !== "release" && groupByOption !== "milestone") {
                 throw new PmCliError("--group-by must be 'version', 'release', or 'milestone'", EXIT_CODE.USAGE);
             }
+            const receiptOutput = stringOption(ctx.options, "export-change-receipts", "exportChangeReceipts");
+            assertReceiptOptions(stringOption(ctx.options, "change-receipts", "changeReceipts"), receiptOutput, groupByOption);
             const dependencyUpdates = refuseDependencyGrouping(ctx.options, groupByOption);
             const releaseNotes = booleanOption(ctx.options, "release-notes", "releaseNotes");
             const releaseVersion = stringOption(ctx.options, "release-version", "releaseVersion");
@@ -730,13 +733,12 @@ export default defineExtension({
                 includeMetadata: booleanOption(ctx.options, "include-metadata", "includeMetadata"),
                 ...releaseOutputOptions(ctx, dependencyUpdates, releaseContext, untilOption),
             };
-            const receiptOutput = stringOption(ctx.options, "export-change-receipts", "exportChangeReceipts");
-            if (receiptOutput !== undefined)
-                return exportChangeReceipts(receiptOutput, generationOptions);
             const outputPath = stringOption(ctx.options, "output", "output");
             withChangelogHistory(generationOptions, ctx.options, outputPath);
             const lateRecordedClosures = await resolveLateRecordedClosures(generationOptions, ctx.pm_root);
             Object.assign(generationOptions, { lateRecordedClosures });
+            if (receiptOutput !== undefined)
+                return exportChangeReceipts(receiptOutput, generationOptions);
             withRequestedReleaseDiagnostics(() => assertRequestedRelease(generationOptions, true), "export");
             const generated = withTagHistoryDiagnostics(() => createChangelogExport(generationOptions));
             const receipt = { ...reportOmissions(generated), ...publishedSectionReceipt(generated.publishedSectionOverrides, generated.publishedSectionOmittedItems) };

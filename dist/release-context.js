@@ -826,4 +826,14 @@ export function extractOffset(value) {
     const match = value.match(/[+-]\d{2}:?\d{2}$/);
     return match ? match[0] : null;
 }
+/** Normalize tag aliases and numeric padding for release identity comparisons. */
+export function normalizeReleaseKey(value) {
+    const base = value.trim().replace(/^v/i, "").toLowerCase();
+    if (!base)
+        return "";
+    return base
+        .split(".")
+        .map((segment) => segment.replace(/^0+(\d)/, "$1"))
+        .join(".");
+}
 //# sourceMappingURL=release-context.js.map

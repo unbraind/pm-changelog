@@ -4,11 +4,11 @@ import { gfmFootnote } from "micromark-extension-gfm-footnote";
 import { releaseIssueUrl, isImportedIssue, linkedMirror, linkedIssueFields, projectLinkedDeliveries } from "./linked-deliveries.js";
 import { comparePendingDrift, externallyDefinedReleaseBlocks, conflictingRestoredReference, preambleReferenceChanged, preparedReleaseHeading, releaseReferenceTargets, markdownDefinitionBlocks, retainedReferenceDefinitions } from "./check-drift.js";
 import { isLineTerminator, isMarkdownWhitespace, normalizeLineEndings, sameChangelogText, trimMarkdownBlankLinesAtEnd } from "./line-endings.js";
-import { formatPendingReleaseHeadingDate, listReleaseTags, resolveReleaseTagWindows, tryCalendarDateFromVersion } from "./release-context.js";
+import { formatPendingReleaseHeadingDate, listReleaseTags, normalizeReleaseKey, resolveReleaseTagWindows, tryCalendarDateFromVersion } from "./release-context.js";
 import { normalizeUnicodeText } from "./output-unicode.js";
 import { additiveEntryFingerprint, additiveEntryItemIds, displacedEntries, PublishedSectionRelocationError, readRelocationEntries, publicationEntryFingerprint, publicationEntryText, relocationFingerprint, formatLateReleaseMarker, lateReleaseMarker, withoutLateReleaseMarkers, missingPublishedEntries, publishedBulletText } from "./published-relocations.js";
 import { readContractChange } from "./contract-changes.js";
-import { ChangeReceiptError, changeIdentity, validateChangeReceipts, writeChangeReceipts } from "./change-receipts.js";
+import { assertReceiptOptions, ChangeReceiptError, changeIdentity, validateChangeReceipts, writeChangeReceipts } from "./change-receipts.js";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -175,7 +175,8 @@ function readDependencyCommits(gitCwd, range, renderingVersion, receiptMode) {
     const args = ["log", `--format=${metadata}${dedupe ? `%T${DEPENDENCY_FIELD}%P${DEPENDENCY_FIELD}%s` : "%s"}`, "--no-merges"];
     if (receiptMode)
         args.push("-z");
-    if (range.sinceRef !== undefined && gitSucceeds(gitCwd, ["merge-base", "--is-ancestor", range.sinceRef, untilRef])) {
+    const exactRange = range.sinceRef !== undefined && gitSucceeds(gitCwd, ["merge-base", "--is-ancestor", range.sinceRef, untilRef]);
+    if (exactRange) {
         args.push(`${range.sinceRef}..${untilRef}`);
         if (range.cutoff !== undefined)
             args.push(`--until=${range.cutoff}`);
@@ -213,7 +214,7 @@ function readDependencyCommits(gitCwd, range, renderingVersion, receiptMode) {
         if (!parsed)
             continue;
         if (source)
-            parsed.receiptSource = { commit: source[0], mergedAt: new Date(source[1]).toISOString() };
+            parsed.receiptSource = { commit: source[0], mergedAt: new Date(source[1]).toISOString(), selection: exactRange ? "git-range" : "git-time" };
         commits.push(parsed);
         if (dedupe) {
             trees.push(fields[0]);
@@ -709,9 +710,9 @@ export function assertRequestedRelease(options, allowPublished = false) {
  * shared prevents agent-facing formats from drifting when visibility rules
  * evolve.
  */
-function selectChangelogSections(options, renderingVersion = RENDERING_VERSION, projection = "entries") {
+function selectChangelogSections(options, renderingVersion = RENDERING_VERSION, projection = "entries", receiptMode) {
     const items = filterItems(options, renderingVersion);
-    const sourceSections = buildEnrichedSections(items, options, renderingVersion);
+    const sourceSections = buildEnrichedSections(items, options, renderingVersion, receiptMode);
     const projected = projection === "entries" && RENDERING_PROFILES[renderingVersion].linkedDeliveries ? projectLinkedDeliveries(sourceSections, options.items, options) : sourceSections;
     const sections = annotateLateReleaseDeclarations(sourceSections, projected, options, renderingVersion);
     const candidateSections = selectCandidateSections(sections, options, renderingVersion);
@@ -764,19 +765,21 @@ function lateReleaseFields(item) {
     return item.late_declared_release === undefined ? {} : { late_declared_release: item.late_declared_release };
 }
 /** Build the same dependency-aware windows for rendering, item lists and diagnostics. */
-function buildEnrichedSections(items, options, renderingVersion = RENDERING_VERSION) {
+function buildEnrichedSections(items, options, renderingVersion = RENDERING_VERSION, receiptMode) {
     const sections = buildSections(items, options, renderingVersion);
-    if (options.changeReceipts !== undefined) {
+    assertReceiptOptions(options.changeReceipts, undefined, options.groupBy);
+    const changes = options.changeReceipts === undefined ? undefined : validateChangeReceipts(options.changeReceipts).changes;
+    if (changes?.length) {
         const explicit = options.dependencyUpdates === true;
         const gitCwd = explicit ? requireReceiptGit(options) : options.gitCwd;
         const gitSections = gitCwd && options.dependencyUpdates !== false
-            ? enrichSectionsWithDependencyCommits(sections, options, gitCwd, RENDERING_VERSION, explicit ? "required" : "optional")
+            ? enrichSectionsWithDependencyCommits(sections, options, gitCwd, renderingVersion, explicit ? "required" : "optional")
             : sections;
-        return applyChangeReceipts(gitSections, options);
+        return applyChangeReceipts(gitSections, options, changes);
     }
     // The itemless default preserves sections already committed at release tags.
     if (options.dependencyUpdates !== false && options.gitCwd) {
-        return enrichSectionsWithDependencyCommits(sections, options, options.gitCwd, renderingVersion);
+        return enrichSectionsWithDependencyCommits(sections, options, options.gitCwd, renderingVersion, receiptMode);
     }
     return sections;
 }
@@ -789,44 +792,39 @@ function requireReceiptGit(options) {
 }
 /** Receipt files annotate version windows selected by the normal generator. */
 function receiptWindows(sections, options) {
-    if (options.groupBy && options.groupBy !== "version") {
-        throw new ChangeReceiptError("change_receipts_window", "Change receipts require version grouping.");
-    }
     return sections.map((section, index) => {
-        const window = isInReleaseWindowMode(options) ? options.releaseWindows[index] : options;
+        const multi = isInReleaseWindowMode(options);
+        const window = multi ? options.releaseWindows[index] : options;
+        const cutoff = multi ? undefined : options.dependencyCutoff;
         const release = sectionVersionKey(section.heading) ?? "Unreleased";
         const published = "heading" in window
             ? Boolean(window.releaseTag && !window.pending) : Boolean(options.dependencyUntilRef);
         const named = options.receiptVersionExplicit !== false && !!options.version && normalizeReleaseKey(options.version) === release;
-        return { section, window, release, withheld: published && !named };
+        return { section, window, cutoff, release, withheld: published && !named };
     });
 }
 /** Describe the canonical Git note in the receipt vocabulary. */
 function gitChangeReceipt(change, release, github) {
-    const { commit, mergedAt } = change.receiptSource;
+    const { commit, mergedAt, selection } = change.receiptSource;
     const prNumber = change.prNumber;
     return {
-        title: change.description, release, mergedAt, commit, prNumber,
+        title: change.description, release, mergedAt, commit, selection, prNumber,
         id: prNumber === undefined ? `git:${commit}` : undefined,
         url: prNumber === undefined ? undefined : githubDependencyUrl(github, prNumber),
     };
 }
 /** Export the existing Git selection as an atomic, reviewable input file. */
 export function exportChangeReceipts(path, options) {
-    if (options.changeReceipts !== undefined)
-        throw new ChangeReceiptError("change_receipts_invalid", "Choose either receipt input or receipt export.");
+    assertReceiptOptions(options.changeReceipts, path, options.groupBy, options.check || options.checkPending || options.checkPreview);
     const gitCwd = requireReceiptGit(options);
-    const sections = buildSections([], options);
-    const windows = receiptWindows(sections, options);
-    const withGit = enrichSectionsWithDependencyCommits(sections, { ...options, dependencyUpdates: true }, gitCwd, RENDERING_VERSION, "required");
+    const { visibleSections } = selectChangelogSections({ ...options, dependencyUpdates: true, gitCwd }, RENDERING_VERSION, "entries", "required");
     const github = resolveGithubOwnerRepo(options.itemUrlBase ?? "");
-    const changes = withGit.flatMap(({ dependencyCommits }, index) => (dependencyCommits ?? []).map(change => gitChangeReceipt(change, windows[index].release, github)));
-    applyChangeReceipts(sections, { ...options, changeReceipts: { schemaVersion: 1, changes } });
+    const changes = visibleSections.flatMap(({ heading, dependencyCommits }) => (dependencyCommits ?? []).map(change => gitChangeReceipt(change, sectionVersionKey(heading) ?? "Unreleased", github)));
     writeChangeReceipts(path, { schemaVersion: 1, changes });
     return { changes: changes.length };
 }
 /** Join sources before rendering, keeping Git order followed by receipt-only rows. */
-function applyChangeReceipts(sections, options) {
+function applyChangeReceipts(sections, options, changes) {
     const windows = receiptWindows(sections, options);
     const byRelease = new Map(windows.map(window => [normalizeReleaseKey(window.release), window]));
     const github = resolveGithubOwnerRepo(options.itemUrlBase ?? "");
@@ -835,25 +833,29 @@ function applyChangeReceipts(sections, options) {
     for (const { section, release } of windows) {
         if (!section.dependencyCommits)
             continue;
-        selected.set(section, [...section.dependencyCommits]);
-        for (const commit of section.dependencyCommits) {
-            const change = gitChangeReceipt(commit, release, github);
-            gitChanges.set(changeIdentity(change), change);
+        const commits = section.dependencyCommits.map(commit => ({ ...commit }));
+        selected.set(section, commits);
+        for (const commit of commits) {
+            const identity = changeIdentity(gitChangeReceipt(commit, release, github));
+            const matches = gitChanges.get(identity) ?? [];
+            matches.push(commit);
+            gitChanges.set(identity, matches);
         }
     }
-    for (const change of validateChangeReceipts(options.changeReceipts).changes) {
+    for (const change of changes) {
         const target = byRelease.get(normalizeReleaseKey(change.release));
-        if (!target || !timestampFallsInWindow(Date.parse(change.mergedAt), target.window)) {
+        if (!target || !receiptFitsWindow(change, target)) {
             throw new ChangeReceiptError("change_receipts_window", "A change is outside its named release window.");
         }
         const git = gitChanges.get(changeIdentity(change));
-        if (git && git.title !== change.title) {
-            throw new ChangeReceiptError("change_receipts_conflict", "Git and a receipt give different titles for the same change.");
+        if (git) {
+            const match = git.find(commit => commit.description === change.title);
+            if (!match)
+                throw new ChangeReceiptError("change_receipts_conflict", "Git and a receipt give different titles for the same change.");
+            match.prUrl = change.url;
+            continue;
         }
-        if (git && git.release !== target.release) {
-            throw new ChangeReceiptError("change_receipts_window", "Git and a receipt name different windows for the same change.");
-        }
-        if (git || target.withheld)
+        if (target.withheld)
             continue;
         const list = selected.get(target.section) ?? [];
         list.push({ subject: change.title, description: change.title, prNumber: change.prNumber, prUrl: change.url ?? null });
@@ -863,6 +865,13 @@ function applyChangeReceipts(sections, options) {
         const commits = selected.get(section);
         return commits ? { ...section, dependencyCommits: commits } : section;
     });
+}
+/** Exact Git ranges ignore derived dates, while an explicit cutoff always applies. */
+function receiptFitsWindow(change, target) {
+    const { window, cutoff } = target;
+    const bounds = change.selection === "git-range" ? { until: cutoff }
+        : { ...window, sinceExclusive: change.selection !== "git-time" && "sinceExclusive" in window && window.sinceExclusive, until: cutoff ?? window.until };
+    return timestampFallsInWindow(Date.parse(change.mergedAt), bounds);
 }
 /** Filter empty sections before applying the release range. A writer can
  * reserve an empty prepared heading's slot to decide whether it owns that block. */
@@ -1378,7 +1387,7 @@ function splitChangelogBom(markdown) {
         : { bom: "", markdown };
 }
 /** Remove rendered dependency subsections without touching neighboring prose or fenced examples. */
-function withoutPublishedDependencyNotes(markdown) {
+function withoutPublishedDependencyNotes(markdown, only) {
     if (!markdown.includes("Dependencies"))
         return markdown;
     const { blocks, shift } = parseMarkdownBlocks(markdown);
@@ -1389,6 +1398,10 @@ function withoutPublishedDependencyNotes(markdown) {
     for (const [index, heading] of headings.entries()) {
         if (heading.depth <= 2) {
             inRelease = heading.depth === 2;
+            if (inRelease && only) {
+                const label = markdown.slice(heading.position.start.offset + shift, heading.position.end.offset + shift).replace(/^##[ \t]+/u, "");
+                inRelease = only.has(normalizeReleaseHeadingKey(atxHeadingText(label)));
+            }
             continue;
         }
         const label = heading.children[0];
@@ -1412,7 +1425,9 @@ function withoutPublishedDependencyNotes(markdown) {
 }
 /** Strip dependency notes only when this write uses a published release block. */
 function filterPublishedDependencyNotes(markdown, options, plan) {
-    return options.dependencyUpdates === false && plan?.published.size ? withoutPublishedDependencyNotes(markdown) : markdown;
+    return options.dependencyUpdates === false && plan?.published.size
+        ? withoutPublishedDependencyNotes(markdown, options.changeReceipts?.changes.length ? plan.published : undefined)
+        : markdown;
 }
 /** Recover the full write options when a publication is projected to a smaller range. */
 function unscopedPublicationOptions(options) {
@@ -3222,33 +3237,7 @@ function assignItemsToReleaseWindows(items, windows, suppressedPendingRelease, r
 function normalizeSuppressedReleaseKey(suppressed) {
     return suppressed ? normalizeReleaseKey(suppressed) : "";
 }
-/**
- * Canonical key for release *identity* comparisons (window tag vs item
- * `release` field vs `--release-version`).
- *
- * Strips a leading `v`, lowercases, then removes leading zeros from each
- * dot-separated segment's numeric prefix. Calendar release tags are commonly
- * zero-padded (`v2026.06.07`) while the same release is spelled unpadded in
- * `package.json`, in `--release-version`, and in the rendered
- * `## 2026.6.7 - 2026-06-07` heading. Without this canonicalization an item that
- * declares the version as it appears everywhere a human or agent can read it
- * (`release: 2026.6.7`) fails to match the window built from the padded tag, and
- * silently falls through to `Unreleased` instead of being attributed to the
- * release that shipped it.
- *
- * Non-numeric segments and suffixes are preserved verbatim, so calendar
- * `-N` disambiguators and semver prereleases still compare exactly:
- * `2026.06.02-1` -> `2026.6.2-1`, `1.0.0-rc.1` -> `1.0.0-rc.1`.
- */
-export function normalizeReleaseKey(value) {
-    const base = value.trim().replace(/^v/i, "").toLowerCase();
-    if (!base)
-        return "";
-    return base
-        .split(".")
-        .map((segment) => segment.replace(/^0+(\d)/, "$1"))
-        .join(".");
-}
+export { normalizeReleaseKey };
 /** Convert epoch milliseconds to the whole-second granularity of release windows. */
 export function toSecond(ms) {
     return Math.floor(ms / 1000);

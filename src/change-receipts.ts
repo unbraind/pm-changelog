@@ -1,10 +1,11 @@
+import { normalizeReleaseKey } from "./release-context.ts";
 import { EXIT_CODE, PmCliError } from "@unbrained/pm-cli/sdk";
 import { closeSync, constants, fstatSync, mkdtempSync, openSync, readSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
 const MAX_BYTES = 1024 * 1024;
 const MAX_CHANGES = 2000;
-const ROW_KEYS = new Set(["title", "id", "prNumber", "url", "mergedAt", "release", "commit"]);
+const ROW_KEYS = new Set(["title", "id", "prNumber", "url", "mergedAt", "release", "commit", "selection"]);
 
 type ChangeReceiptErrorCode = "change_receipts_invalid" | "change_receipts_duplicate" | "change_receipts_conflict"
   | "change_receipts_window" | "change_receipts_git" | "change_receipts_write";
@@ -29,6 +30,8 @@ export interface ChangeReceipt {
   prNumber?: number;
   url?: string;
   commit?: string;
+  /** Assert how Git selected the committer timestamp for this window. */
+  selection?: "git-range" | "git-time";
 }
 
 /** Rows are in dependency note display order within each release. */
@@ -37,17 +40,29 @@ export interface ChangeReceiptDocument {
   changes: ChangeReceipt[];
 }
 
-/** Identify linked PRs by URL, local PRs by number, and opaque IDs in a separate namespace. */
-export function changeIdentity(change: Pick<ChangeReceipt, "id" | "prNumber" | "url">): string {
-  return change.id === undefined ? change.url ?? `pr:${change.prNumber}` : `id:${change.id}`;
+/** Scope a linked PR, local PR number, or opaque ID to its normalized release. */
+export function changeIdentity(change: Pick<ChangeReceipt, "release" | "id" | "prNumber" | "url">): string {
+  const identity = change.id === undefined ? change.url ?? `pr:${change.prNumber}` : `id:${change.id}`;
+  return `${normalizeReleaseKey(change.release)}\0${identity}`;
+}
+
+/** Apply the shared receipt flag rules before reading an input or writing an export. */
+export function assertReceiptOptions(input: unknown, output: string | undefined, groupBy?: string, check?: boolean): void {
+  if (output !== undefined) {
+    if (input !== undefined) throw new ChangeReceiptError("change_receipts_invalid", "Choose either receipt input or receipt export.");
+    if (check) throw new ChangeReceiptError("change_receipts_invalid", "Receipt export cannot be combined with a read-only check.");
+  }
+  if ((input !== undefined || output !== undefined) && groupBy && groupBy !== "version") {
+    throw new ChangeReceiptError("change_receipts_window", "Change receipts require version grouping.");
+  }
 }
 
 /** Keep URL text canonical and reusable as both the identity and link target. */
 function isReceiptUrl(value: unknown): boolean {
-  if (typeof value !== "string" || value.length > 1024 || value.includes("(")) return false;
+  if (typeof value !== "string" || value.length > 1024 || /[?(#]/u.test(value)) return false;
   const url = URL.parse(value);
   return Boolean(url && (url.protocol === "https:" || url.protocol === "http:")
-    && !url.username && !url.password && !url.search && !url.hash && url.href === value);
+    && !url.username && !url.password && url.href === value);
 }
 
 /** Match a short identifier or a full UTC timestamp without accepting Date normalization. */
@@ -65,7 +80,8 @@ function record(value: unknown): value is Record<string, unknown> {
 /** Validate one bounded row before it can enter the dependency renderer. */
 function validChange(row: unknown): row is ChangeReceipt {
   if (!record(row) || Object.keys(row).some(key => !ROW_KEYS.has(key))) return false;
-  const { title, id, prNumber, url, release, mergedAt, commit } = row;
+  const { title, id, prNumber, url, release, mergedAt, commit, selection } = row;
+  if (selection !== undefined && selection !== "git-range" && selection !== "git-time") return false;
   if (typeof title !== "string" || title.length > 1024 || !title.trim() || /<[a-z!/?]|[\p{Cc}\p{Bidi_Control}\p{Cs}\p{Zl}\p{Zp}]/iu.test(title)) return false;
   if (typeof release !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9.+-]{0,127}$/.test(release) || !validTimestamp(mergedAt)) return false;
   if (commit !== undefined && (typeof commit !== "string" || !/^[0-9a-f]{7,64}$/i.test(commit))) return false;

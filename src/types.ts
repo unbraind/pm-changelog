@@ -523,7 +523,7 @@ export interface DependencyCommit {
   /** Receipt PR link, with null for an unlinked PR. */
   prUrl?: string | null;
   /** Git identity and committer time, collected only for receipt operations. */
-  receiptSource?: { commit: string; mergedAt: string };
+  receiptSource?: { commit: string; mergedAt: string; selection: "git-range" | "git-time" };
 }
 
 /** A heading and the items rendered beneath it, the intermediate structure

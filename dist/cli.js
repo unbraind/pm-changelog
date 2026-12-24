@@ -2,7 +2,7 @@
 import { PublishedSectionRelocationError } from "./published-relocations.js";
 import { assertOmissionCheckApplicable, ChangelogOmissionError } from "./omission-check.js";
 import { stringifyUnicodeOutput, UnicodeOutputError } from "./output-unicode.js";
-import { ChangeReceiptError, readChangeReceipts } from "./change-receipts.js";
+import { assertReceiptOptions, ChangeReceiptError, readChangeReceipts } from "./change-receipts.js";
 import { appendFileSync, existsSync, readFileSync, realpathSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { stdin } from "node:process";
@@ -243,6 +243,7 @@ async function main(args = process.argv.slice(2)) {
     if (args[0] === "upgrades")
         return runConsumerUpgradesCli(args.slice(1));
     const options = parseArgs(args[0] === "audit" ? ["--audit-evidence", ...args.slice(1)] : args);
+    assertReceiptOptions(options.changeReceipts, options.exportChangeReceipts, options.groupBy, options.check || options.checkPending || options.checkPreview);
     const regenerationOptions = cliRegenerationOptions(options);
     const projectedOutput = options.auditEvidence || options.summary || options.changelogJson
         || options.suggestSemver || options.format === "json";
@@ -263,19 +264,14 @@ async function main(args = process.argv.slice(2)) {
         ]);
     else
         applyReleaseContext(options);
-    if (options.exportChangeReceipts !== undefined) {
-        if (options.changeReceipts !== undefined)
-            throw new ChangeReceiptError("change_receipts_invalid", "Choose either receipt input or receipt export.");
-        const result = exportChangeReceipts(options.exportChangeReceipts, buildGenerationOptions(options, []));
-        process.stdout.write(stringifyUnicodeOutput(result) + "\n");
-        return;
-    }
     // Resolve the exact argv used by the item producer through the SDK's global parser.
     // All dependent reads must follow that target, including forwarded path aliases.
     const explicitTrackerPath = parseBootstrapGlobalOptions(buildPmListArgs(options)).path;
     const trackerRoot = resolvePmRoot(options.pmCwd ? resolve(options.pmCwd) : process.cwd(), explicitTrackerPath);
     const milestoneRoot = options.milestones ? trackerRoot : undefined;
-    const items = milestoneRoot ? [...(await readTrackerReleaseSnapshot(milestoneRoot)).items] : await loadItems(options);
+    const trackerlessExport = options.exportChangeReceipts !== undefined
+        && !options.pmRoot && !options.input && !options.stdin && !existsSync(trackerRoot);
+    const items = trackerlessExport ? [] : milestoneRoot ? [...(await readTrackerReleaseSnapshot(milestoneRoot)).items] : await loadItems(options);
     const outputPath = resolve(options.output);
     const generationOptions = {
         ...buildGenerationOptions(options, items),
@@ -289,7 +285,7 @@ async function main(args = process.argv.slice(2)) {
     };
     const historyDestination = options.explicitOutput && (!options.stdout || filePreview || projectedOutput) ? outputPath : undefined;
     generationOptions.changelogPath = resolveChangelogHistory(generationOptions, options.historyPath, historyDestination);
-    if ((!options.input && !options.stdin) || options.pmRoot) {
+    if (!trackerlessExport && ((!options.input && !options.stdin) || options.pmRoot)) {
         generationOptions.statusRegistry = resolveRuntimeStatusRegistry((await readSettings(trackerRoot)).schema);
     }
     if (milestoneRoot) {
@@ -297,13 +293,13 @@ async function main(args = process.argv.slice(2)) {
         Object.assign(generationOptions, history);
     }
     const destinationClosures = new Set();
-    if (!options.input && !options.stdin) {
+    if (!trackerlessExport && !options.input && !options.stdin) {
         // The destination is publication evidence whenever the output keeps its
         // sections: a file write, a file preview, or a prepend preview that merges it.
         const publicationDestination = !projectedOutput && (!options.stdout || filePreview || options.mode === "prepend") ? outputPath : undefined;
         generationOptions.lateRecordedClosures = await resolveLateRecordedClosures({ ...generationOptions, mode: !options.stdout || filePreview ? options.mode : undefined }, trackerRoot, publicationDestination, destinationClosures);
     }
-    if (options.allReleaseTags && !options.input && !options.stdin) {
+    if (options.allReleaseTags && !trackerlessExport && !options.input && !options.stdin) {
         Object.assign(generationOptions, await resolveGitReleaseHistory(generationOptions, trackerRoot, destinationClosures));
     }
     else if (options.allReleaseTags && callerItemMembershipRoot(trackerRoot, options.pmRoot)) {
@@ -311,6 +307,11 @@ async function main(args = process.argv.slice(2)) {
         // Records the caller invented stay on their timestamps, and the resolver
         // never appends the historical reopened-item copies the tracker path keeps.
         generationOptions.releaseMembership = await resolveGitReleaseMembership(generationOptions, trackerRoot, readTrackerDocumentIds(trackerRoot));
+    }
+    if (options.exportChangeReceipts !== undefined) {
+        const result = exportChangeReceipts(options.exportChangeReceipts, generationOptions);
+        process.stdout.write(stringifyUnicodeOutput(result) + "\n");
+        return;
     }
     // A full-file preview uses the same visibility contract as writing that file.
     const fullFileHistory = unboundedHistory && (!options.stdout || filePreview);
@@ -895,6 +896,7 @@ function applyReleaseContext(options) {
         options.suppressedPendingRelease = suppressedPendingRelease;
         return;
     }
+    options.dependencyCutoff = options.until;
     if (!options.version
         && !options.versionFromPackage
         && !options.dateFallback
@@ -916,7 +918,6 @@ function applyReleaseContext(options) {
     options.version = context.version;
     options.date = options.date ?? context.date;
     options.since = context.since;
-    options.dependencyCutoff = options.until;
     options.until = context.until;
     options.dependencySinceRef = context.previousTag;
     options.dependencyUntilRef = context.releaseTag;

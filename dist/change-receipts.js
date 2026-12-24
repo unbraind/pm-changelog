@@ -1,9 +1,10 @@
+import { normalizeReleaseKey } from "./release-context.js";
 import { EXIT_CODE, PmCliError } from "@unbrained/pm-cli/sdk";
 import { closeSync, constants, fstatSync, mkdtempSync, openSync, readSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 const MAX_BYTES = 1024 * 1024;
 const MAX_CHANGES = 2000;
-const ROW_KEYS = new Set(["title", "id", "prNumber", "url", "mergedAt", "release", "commit"]);
+const ROW_KEYS = new Set(["title", "id", "prNumber", "url", "mergedAt", "release", "commit", "selection"]);
 /** Stable refusal shared by the SDK, standalone CLI and hosted commands. */
 export class ChangeReceiptError extends PmCliError {
     /** Report the failed check without repeating file paths or receipt text. */
@@ -11,17 +12,30 @@ export class ChangeReceiptError extends PmCliError {
         super(`${code}: ${message}`, EXIT_CODE.USAGE, { code });
     }
 }
-/** Identify linked PRs by URL, local PRs by number, and opaque IDs in a separate namespace. */
+/** Scope a linked PR, local PR number, or opaque ID to its normalized release. */
 export function changeIdentity(change) {
-    return change.id === undefined ? change.url ?? `pr:${change.prNumber}` : `id:${change.id}`;
+    const identity = change.id === undefined ? change.url ?? `pr:${change.prNumber}` : `id:${change.id}`;
+    return `${normalizeReleaseKey(change.release)}\0${identity}`;
+}
+/** Apply the shared receipt flag rules before reading an input or writing an export. */
+export function assertReceiptOptions(input, output, groupBy, check) {
+    if (output !== undefined) {
+        if (input !== undefined)
+            throw new ChangeReceiptError("change_receipts_invalid", "Choose either receipt input or receipt export.");
+        if (check)
+            throw new ChangeReceiptError("change_receipts_invalid", "Receipt export cannot be combined with a read-only check.");
+    }
+    if ((input !== undefined || output !== undefined) && groupBy && groupBy !== "version") {
+        throw new ChangeReceiptError("change_receipts_window", "Change receipts require version grouping.");
+    }
 }
 /** Keep URL text canonical and reusable as both the identity and link target. */
 function isReceiptUrl(value) {
-    if (typeof value !== "string" || value.length > 1024 || value.includes("("))
+    if (typeof value !== "string" || value.length > 1024 || /[?(#]/u.test(value))
         return false;
     const url = URL.parse(value);
     return Boolean(url && (url.protocol === "https:" || url.protocol === "http:")
-        && !url.username && !url.password && !url.search && !url.hash && url.href === value);
+        && !url.username && !url.password && url.href === value);
 }
 /** Match a short identifier or a full UTC timestamp without accepting Date normalization. */
 function validTimestamp(value) {
@@ -37,7 +51,9 @@ function record(value) {
 function validChange(row) {
     if (!record(row) || Object.keys(row).some(key => !ROW_KEYS.has(key)))
         return false;
-    const { title, id, prNumber, url, release, mergedAt, commit } = row;
+    const { title, id, prNumber, url, release, mergedAt, commit, selection } = row;
+    if (selection !== undefined && selection !== "git-range" && selection !== "git-time")
+        return false;
     if (typeof title !== "string" || title.length > 1024 || !title.trim() || /<[a-z!/?]|[\p{Cc}\p{Bidi_Control}\p{Cs}\p{Zl}\p{Zp}]/iu.test(title))
         return false;
     if (typeof release !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9.+-]{0,127}$/.test(release) || !validTimestamp(mergedAt))

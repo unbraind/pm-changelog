@@ -494,6 +494,7 @@ export interface DependencyCommit {
     receiptSource?: {
         commit: string;
         mergedAt: string;
+        selection: "git-range" | "git-time";
     };
 }
 /** A heading and the items rendered beneath it, the intermediate structure

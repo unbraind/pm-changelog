@@ -1037,9 +1037,10 @@ fields are refused. Each row has:
 | `title` | Display title, up to 1,024 UTF-16 code units. HTML and autolink openers (`<` before a letter, `!`, `/` or `?`), control characters, line separators and bidi controls are refused. The existing dependency renderer escapes Markdown. |
 | `mergedAt` | UTC timestamp, such as `2026-03-03T09:00:00Z`. Milliseconds are optional. |
 | `release` | Version key of up to 128 characters, or `Unreleased`. Tag aliases normalize the same way as item release keys. |
-| `prNumber` and `url` | A positive safe integer and an optional canonical HTTP(S) URL of up to 1,024 characters. No credentials, query, fragment or unencoded opening parenthesis. The URL identifies a linked PR. An unlinked PR is identified by its number within the project. |
+| `prNumber` and `url` | A positive safe integer and an optional canonical HTTP(S) URL of up to 1,024 characters. No credentials, query or fragment delimiters (including empty ones), or unencoded opening parenthesis. The URL identifies a linked PR. An unlinked PR is identified by its number within the project. |
 | `id` | Instead of `prNumber` and `url`, use a stable identifier of up to 192 characters made of ASCII letters, digits, dots, underscores, colons, slashes or hyphens, beginning with a letter or digit. |
 | `commit` | Optional hexadecimal commit reference, 7 to 64 characters. This field is informational. |
+| `selection` | Optional Git exporter assertion, either `git-range` or `git-time`. Omit this field for hand-written rows to enforce the named window’s timestamp bounds. |
 
 Use the version and date options you would use for a normal release.
 `--date` labels the heading. `--since` and `--until` bound merge time
@@ -1053,7 +1054,15 @@ The file is the author's assertion that the changes merged. The generator
 validates the schema, release attribution and identities. It cannot verify
 a merge. The Git exporter uses the selected commit's committer timestamp as
 the asserted merge time and retains the dependency notes' display order.
-Export a single release for a build using a single version window.
+A `git-range` row asserts that Git included the commit by reachability, so
+the tag dates may fall on either side of its committer time. A `git-time` row
+uses Git's inclusive lower date bound. The assertion cannot be authenticated
+from the file. An explicit single-window cutoff (`--until` or SDK
+`dependencyCutoff`) still applies to either kind of row.
+
+The export includes only the version windows visible with the supplied
+selection, including `--limit` and `--since-version`. Export a single
+release for a build using a single version window.
 
 ```bash
 pm-changelog --version 1.2.0 --since-previous-tag --until-release-tag \
@@ -1063,14 +1072,17 @@ pm-changelog --version 1.2.0 --date 2026-03-03 \
   --change-receipts changes.json --stdout
 ```
 
-The export atomically replaces the requested JSON file. When importing,
+The export atomically replaces the requested JSON file. It refuses receipt
+input and read-only flags (`--check`, `--check-preview`, and `--check-pending`).
+When importing,
 the existing itemless Git default still applies. Use `--dependency-updates`
 to include Git notes in every window or `--no-dependency-updates` to read
-dependency notes from the file alone. Matching
-identities and titles appear once. Git note order comes first, followed by
+dependency notes from the file alone. Matching identities and titles appear
+once within each release. The same PR may appear in several releases, such
+as when it is backported. Git note order comes first, followed by
 rows found only in the file in their file order. Reuse the same
 `--item-url-base` for linked Git PR identities in a combined run. The file
-contains the URL needed to render links on its own.
+contains the URL needed to render links on its own. Combined structured JSON also carries the matched receipt’s `pr_url`.
 
 ```ts
 import { createChangelog, readChangeReceipts } from "pm-changelog";

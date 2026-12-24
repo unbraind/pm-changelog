@@ -411,7 +411,11 @@ pm-changelog --change-receipts changes.json --version 1.2.0 --date 2026-03-03 --
 ```
 
 A CI job with Git can use `--export-change-receipts FILE` with its existing
-release-window flags and pass the JSON file to the build. Use `--version` and
+release-window flags and pass the JSON file to the build. Export respects
+release selection, and a PR can appear in more than one release. Git export
+records whether it selected each commit by reachability or timestamp, and
+an explicit cutoff still applies. Read-only check flags cannot be combined
+with export. Use `--version` and
 `--since` or `--until` on the receiving side to supply the equivalent window.
 Both flags also work with `pm changelog generate` and `pm changelog export`.
 [Receipt schema and SDK usage](docs/usage.md#dependency-change-receipts)
