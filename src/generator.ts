@@ -3707,8 +3707,27 @@ function markdownParserOptions(source: string): MarkdownOptions {
   };
 }
 
-/** Parse CommonMark blocks, retaining UTF-16 offsets into the original source. */
-function parseMarkdownBlocks(markdown: string, footnotes = false) {
+/** Blocks of one document with UTF-16 offsets into its original source. */
+interface ParsedMarkdown {
+  blocks: ReturnType<typeof fromMarkdown>["children"];
+  shift: number;
+}
+
+/** The last document read and its blocks. The scan over the release tags asks for each large changelog twice in a row. */
+let lastParsed: { markdown: string; footnotes: boolean; parsed: ParsedMarkdown } | undefined;
+
+/** Parse CommonMark blocks, retaining UTF-16 offsets into the original source. Callers only read the blocks. */
+function parseMarkdownBlocks(markdown: string, withFootnotes = false): ParsedMarkdown {
+  // Text without a footnote label reads the same with and without the extension.
+  const footnotes = withFootnotes && markdown.includes("[^");
+  if (lastParsed?.markdown !== markdown || lastParsed.footnotes !== footnotes) {
+    lastParsed = { markdown, footnotes, parsed: parseMarkdown(markdown, footnotes) };
+  }
+  return lastParsed.parsed;
+}
+
+/** Parse within the work limits that keep pathological input from exhausting the process. */
+function parseMarkdown(markdown: string, footnotes: boolean): ParsedMarkdown {
   // Micromark materializes events for each blank line even when no blocks
   // separate them. Bound pathological runs before allocating those events.
   for (const breaks of markdown.matchAll(/[\r\n]+/gu)) {
@@ -4014,7 +4033,7 @@ export function publishedChangelogItems(options: WriteChangelogOptions,
       }
       if (!findOrigin || !refs.some(ref => reopenedRefs.has(ref))) continue;
       const copies = new Map<string, number>();
-      for (const entry of readRelocationEntries(markdown)) {
+      for (const entry of readRelocationEntries(markdown, undefined, parseMarkdownBlocks(markdown, true).blocks)) {
         if (entry.offset < block.index || entry.offset >= block.end) continue;
         const matching = [...entryRefs.get(entry.offset) ?? []].filter(ref => reopenedRefs.has(ref) && refs.includes(ref));
         if (!matching.length) continue;
@@ -4092,7 +4111,7 @@ function publishedBulletOrigins(options: GenerateChangelogOptions, path: string 
       if (!documents.has(candidate.tag)) {
         const document = readCommittedBlocks(cwd, `refs/tags/${candidate.tag}`, path, RENDERING_VERSION, options.title, keys);
         const fingerprints = new Map<string | undefined, Map<string, number>>();
-        for (const entry of document ? readRelocationEntries(document.markdown) : []) {
+        for (const entry of document ? readRelocationEntries(document.markdown, undefined, parseMarkdownBlocks(document.markdown, true).blocks) : []) {
           const section = document!.blocks.find(block => entry.offset >= block.index && entry.offset < block.end);
           if (!section) continue;
           const entries = fingerprints.get(section.key) ?? new Map<string, number>();
