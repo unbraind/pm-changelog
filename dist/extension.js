@@ -177,7 +177,7 @@ function appendPublishedSectionHints(report, omitted) {
 }
 export default defineExtension({
     name: "pm-changelog",
-    version: "2026.12.23",
+    version: "2026.12.24",
     activate(api) {
         api.registerItemFields([{ name: "change_facets", type: "array", optional: true }, { name: "contract_change", type: "object", optional: true }]);
         api.registerCommand({
