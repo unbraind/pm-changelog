@@ -39,6 +39,8 @@ export interface ReleaseTagHistoryOptions {
     /** Enable the command surfaces' remote preflight. Omit for local-only SDK use. */
     remoteVerification?: {
         remote?: string;
+        /** The pending version was read from the package on this checkout. */
+        versionFromPackage?: boolean;
     };
     /**
      * Include release tags that a rebase or history rewrite orphaned. Those tags

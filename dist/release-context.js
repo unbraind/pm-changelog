@@ -241,8 +241,6 @@ export function resolveReleaseTagWindows(options = {}) {
 export function resolveReleaseTagWindowResolution(options = {}) {
     const cwd = resolve(options.cwd ?? process.cwd());
     assertReleaseTagHistory({ cwd, requiredBy: ["--all-release-tags"] });
-    if (options.remoteVerification)
-        verifyRemoteReleaseTags(cwd, options.remoteVerification.remote ?? "origin", options.tagPattern);
     const tags = listReleaseTags(cwd, options.tagPattern, options.includeOrphaned);
     const pending = resolvePendingReleaseTag(options, tags);
     // `pendingRelease: false` asserts no release is being cut, so an untagged
@@ -252,6 +250,12 @@ export function resolveReleaseTagWindowResolution(options = {}) {
     // a no-op when no pending release would exist anyway (no version given, or
     // the version is already tagged), so healthy repos see no change.
     const suppressPending = options.pendingRelease === false && pending !== undefined;
+    if (options.remoteVerification) {
+        const current = suppressPending ? undefined : pending ?? tags[0];
+        const packageRelease = options.remoteVerification.versionFromPackage && current
+            && formatTagVersion(current.name) === formatTagVersion(options.pendingVersion ?? "") ? current : undefined;
+        verifyRemoteReleaseTags(cwd, options.remoteVerification.remote ?? "origin", options.tagPattern, packageRelease);
+    }
     const suppressedPendingRelease = suppressPending && pending ? pending.name : undefined;
     const orderedTags = pending && !suppressPending ? [pending, ...tags] : tags;
     if (orderedTags.length === 0) {
@@ -542,7 +546,7 @@ function classifyMissingTagTargets(cwd, remote, targets, env) {
     const ancestry = new Map();
     for (const target of targets) {
         if (target === head)
-            ancestry.set(target, "other");
+            ancestry.set(target, "head");
         else if (missing.has(target) && !fetched)
             ancestry.set(target, "unknown");
         else {
@@ -555,7 +559,7 @@ function classifyMissingTagTargets(cwd, remote, targets, env) {
     return ancestry;
 }
 /** Compare raw ref names before reachability, alias folding or window limits hide them. */
-function verifyRemoteReleaseTags(cwd, remote, pattern) {
+function verifyRemoteReleaseTags(cwd, remote, pattern, packageRelease) {
     if (!runGit(cwd, ["remote", "get-url", "--", remote])) {
         console.error("Warning: Release tag set was not verified because the selected remote is not configured.");
         return;
@@ -598,6 +602,10 @@ function verifyRemoteReleaseTags(cwd, remote, pattern) {
         // The existing local target of a moved tag can still affect this checkout.
         if (local.has(name))
             differences.push(`${label} (different target)`);
+        else if (ancestry.get(target) === "head" && packageRelease
+            && formatTagVersion(name) === formatTagVersion(packageRelease.name)
+            && (packageRelease.pending || local.get(packageRelease.name) === target))
+            continue;
         else if (ancestry.get(target) === "descendant")
             descendants.push(label);
         else {
