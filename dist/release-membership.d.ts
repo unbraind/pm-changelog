@@ -13,6 +13,7 @@ export declare function selectClosePlacement(evidence: {
     reopened?: boolean;
     notes: readonly (StandingCloseNote & {
         containsClose: boolean;
+        taggedClose?: boolean;
     })[];
 }): {
     heading?: string | null;

@@ -3887,6 +3887,7 @@ export function publishedChangelogItems(options, windows = options.releaseWindow
             const heading = releaseHeadings.get(sectionKey) ?? null;
             const windowTime = cutoffs.get(sectionKey);
             const provenance = block.evidence?.tag ? "tag" : committed ? "committed" : documentDestination ? "destination" : "draft";
+            const selected = block.evidence === undefined ? undefined : true;
             const historyTag = committed ? releaseTags.get(block.key) : undefined;
             const placement = documentDestination === "placement";
             const findOrigin = block.evidence?.tag || !cutoffs.has(block.key) ? occurrences : undefined;
@@ -3906,7 +3907,7 @@ export function publishedChangelogItems(options, windows = options.releaseWindow
                 block.unmatched?.delete(reference);
                 if (findOrigin && reopenedRefs.has(reference))
                     continue;
-                recordReference(reference, { heading, sectionKey, provenance, time: committedAt, windowTime, tag: block.evidence?.tag ?? historyTag, placement,
+                recordReference(reference, { heading, sectionKey, provenance, time: committedAt, windowTime, tag: block.evidence?.tag ?? historyTag, placement, selected,
                     shared: !knownRecords.has(reference) && !openLinks.has(`${block.index}\0${reference}`) });
             }
             if (!findOrigin || !refs.some(ref => reopenedRefs.has(ref)))
@@ -3929,7 +3930,7 @@ export function publishedChangelogItems(options, windows = options.releaseWindow
                 for (const ref of matching) {
                     const cutoff = origin?.time ?? committedAt;
                     const tag = origin?.tag ?? block.evidence?.tag;
-                    recordReference(ref, { heading, sectionKey, provenance, time: cutoff, windowTime, tag: tag ?? historyTag, placement, origin: origin?.time });
+                    recordReference(ref, { heading, sectionKey, provenance, time: cutoff, windowTime, tag: tag ?? historyTag, placement, origin: origin?.time, selected });
                     if (tag) {
                         const key = `${ref}\0${cutoff}`;
                         const tags = referenceCutTags.get(key) ?? new Set();

@@ -1,0 +1,29 @@
+id: pmc-fenced-profile-omission
+title: Fenced-heading fixture fails under a historical rendering profile
+description: The historical prepend check in the fenced-heading fixture reports a released item omission for its synthetic closed row.
+type: Issue
+pm_format_version: 4
+status: open
+priority: 2
+tags[2]: coverage,follow-up
+created_at: "2026-12-24T17:21:10.882Z"
+updated_at: "2026-12-24T17:21:45.128Z"
+author: codex-sol
+acceptance_criteria: Reproduce the fixture failure and restore the historical profile check with focused coverage.
+deferred_fields[3]{field,reason}:
+  assignee,Follow-up scheduling is pending.
+  deadline,Follow-up scheduling is pending.
+  estimated_minutes,Follow-up scheduling is pending.
+severity: medium
+repro_steps: Run the linked test on the supplied 2784dba3 base or on the release-fix branch.
+expected_result: The historical profile emits the new release and reports the expected check drift.
+actual_result: The fixture raises released_item_omitted for the item named fixed.
+component: changelog
+comments[1]{created_at,author,text}:
+  "2026-12-24T17:21:45.052Z",codex-sol,Independently reproduced the same error code and fixture-item name on the supplied base and after the three release changes. The focused regressions for those changes passed.
+files[2]{path,scope}:
+  src/generator.ts,project
+  test/check-pending.test.ts,project
+tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-name-pattern='selected rendering profile determines whether fenced headings' test/check-pending.test.ts,project,codex-sol,"2026-12-24T17:21:33.997Z",local_mutation,perf/parse-tags-once
+body: ""

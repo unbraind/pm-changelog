@@ -4110,7 +4110,7 @@ type PublicationDocument = { markdown: string; sections: PublicationSection[]; d
 /** A standing note and the cut that supplied its evidence. Null means the heading has no release window.
  * `shared` marks a match by an issue link alone, where every note with that link names a record by its id. */
 export type StandingCloseNote = { heading: string | null; provenance: "tag" | "committed" | "draft" | "destination";
-  time: number; windowTime?: number; tag?: string; placement?: boolean; origin?: number; sectionKey?: string; shared?: boolean };
+  time: number; windowTime?: number; tag?: string; placement?: boolean; origin?: number; sectionKey?: string; shared?: boolean; selected?: true };
 
 type RetainedChangelogMerge = MergeChangelogResult & { retainedBlocks?: ReadonlySet<string>; readSections?: ReleaseBlockReader };
 
@@ -4261,6 +4261,7 @@ export function publishedChangelogItems(options: WriteChangelogOptions,
       const heading = releaseHeadings.get(sectionKey) ?? null;
       const windowTime = cutoffs.get(sectionKey);
       const provenance = block.evidence?.tag ? "tag" : committed ? "committed" : documentDestination ? "destination" : "draft";
+      const selected = block.evidence === undefined ? undefined : true;
       const historyTag = committed ? releaseTags.get(block.key!) : undefined;
       const placement = documentDestination === "placement";
       const findOrigin = block.evidence?.tag || !cutoffs.has(block.key!) ? occurrences : undefined;
@@ -4278,7 +4279,7 @@ export function publishedChangelogItems(options: WriteChangelogOptions,
       for (const reference of refs) {
         block.unmatched?.delete(reference);
         if (findOrigin && reopenedRefs.has(reference)) continue;
-        recordReference(reference, { heading, sectionKey, provenance, time: committedAt, windowTime, tag: block.evidence?.tag ?? historyTag, placement,
+        recordReference(reference, { heading, sectionKey, provenance, time: committedAt, windowTime, tag: block.evidence?.tag ?? historyTag, placement, selected,
           shared: !knownRecords.has(reference) && !openLinks.has(`${block.index}\0${reference}`) });
       }
       if (!findOrigin || !refs.some(ref => reopenedRefs.has(ref))) continue;
@@ -4298,7 +4299,7 @@ export function publishedChangelogItems(options: WriteChangelogOptions,
         for (const ref of matching) {
           const cutoff = origin?.time ?? committedAt;
           const tag = origin?.tag ?? block.evidence?.tag;
-          recordReference(ref, { heading, sectionKey, provenance, time: cutoff, windowTime, tag: tag ?? historyTag, placement, origin: origin?.time });
+          recordReference(ref, { heading, sectionKey, provenance, time: cutoff, windowTime, tag: tag ?? historyTag, placement, origin: origin?.time, selected });
           if (tag) {
             const key = `${ref}\0${cutoff}`;
             const tags = referenceCutTags.get(key) ?? new Set<string>();

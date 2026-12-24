@@ -56,8 +56,8 @@ function noteCoversCompletion(note: StandingCloseNote, completion: number): bool
  * tracker placement and a destination note for a still-unplaced late close.
  * A draft is never evidence for overriding a pin. */
 export function selectClosePlacement(evidence: { pin?: string; completion: number; late: boolean; reopened?: boolean;
-  notes: readonly (StandingCloseNote & { containsClose: boolean })[] }): { heading?: string | null; published: boolean } {
-  const eligible = evidence.notes.filter(note => note.containsClose && noteCoversCompletion(note, evidence.completion));
+  notes: readonly (StandingCloseNote & { containsClose: boolean; taggedClose?: boolean })[] }): { heading?: string | null; published: boolean } {
+  const eligible = evidence.notes.filter(note => note.containsClose && (note.taggedClose || noteCoversCompletion(note, evidence.completion)));
   const history = eligible.filter(note => note.provenance === "tag" || note.provenance === "committed")
     .sort((a, b) => b.time - a.time || Number(b.provenance === "tag") - Number(a.provenance === "tag"));
   const publishedSection = history.find(note => note.heading !== null);
@@ -139,7 +139,7 @@ export async function resolveLateRecordedClosures(
         const nextDone = doneStatuses.has(normalizeChangelogStatus(patch.value, options));
         // Restoring a saved closed state replays an earlier occurrence. It is
         // not a newly recorded close, even after an intervening reopen.
-        if (nextDone && !done && entry.op !== "restore") {
+        if (recordsClose(entry, done, nextDone)) {
           reopened ||= transition !== undefined;
           transition = entry;
         }
@@ -326,7 +326,42 @@ export async function resolveGitReleaseHistory(
     }, pmRoot)
     : undefined);
   const evidence = await resolveGitReleaseEvidence({ ...options, lateRecordedClosures }, pmRoot, true, undefined, destinationClosures);
-  return lateRecordedClosures?.size ? { ...evidence, lateRecordedClosures } : evidence;
+  return lateRecordedClosures?.size && evidence.lateRecordedClosures === undefined ? { ...evidence, lateRecordedClosures } : evidence;
+}
+
+/** A restore replays an occurrence. It cannot record a new close. */
+function recordsClose(entry: HistoryEntry, wasDone: boolean, done: boolean): boolean {
+  return done && !wasDone && entry.op !== "restore";
+}
+
+/** Recover older timestamps of the current close. Only a status transition
+ * into a new close resets its identity. An import can replace both clocks and
+ * the close reason while leaving that transition untouched. */
+async function correctedCompletionTimes(pmRoot: string, item: PmItem,
+  options: GenerateChangelogOptions): Promise<Set<number>> {
+  const { entries } = await readHistorySnapshot(getHistoryPath(pmRoot, item.id!), item.id!);
+  const statuses = new Set(defaultDoneStatuses(options));
+  const previous = new Set<number>();
+  const clocks = new Map<string, string>();
+  let done = false;
+  let closed = false;
+  for (const entry of entries) {
+    const before = Date.parse(clocks.get("/metadata/completed_at") ?? clocks.get("/metadata/closed_at") ?? "");
+    const wasDone = done;
+    for (const patch of entry.patch) {
+      if (patch.path === "/metadata/status") done = statuses.has(normalizeChangelogStatus(patch.value, options));
+      if (patch.path !== "/metadata/completed_at" && patch.path !== "/metadata/closed_at") continue;
+      if (typeof patch.value === "string") clocks.set(patch.path, patch.value);
+      else clocks.delete(patch.path);
+    }
+    const after = Date.parse(clocks.get("/metadata/completed_at") ?? clocks.get("/metadata/closed_at") ?? "");
+    if (recordsClose(entry, wasDone, done)) {
+      previous.clear();
+      closed = true;
+    } else if (done && wasDone && closed && !Object.is(before, after)) previous.add(before);
+  }
+  const timestamp = Date.parse(clocks.get("/metadata/completed_at") ?? clocks.get("/metadata/closed_at") ?? "");
+  return done && Object.is(timestamp, Date.parse(item.completed_at ?? item.closed_at ?? "")) ? previous : new Set();
 }
 
 /** Read tag evidence once for placement and optional prior occurrences. */
@@ -355,7 +390,7 @@ async function resolveGitReleaseEvidence(
   const schemaBlobs = new Map<string, Buffer>();
   const currentItems = new Map(options.items.filter((item) => item.id
     && getStringField(item, "release") === undefined).map((item) => [item.id!, item]));
-  const result = { items: [...options.items], releaseMembership: assignments };
+  const result: GitReleaseHistory = { items: [...options.items], releaseMembership: assignments };
   const windows = options.releaseWindows;
   if (!windows?.length || !existsSync(resolve(pmRoot, "settings.json"))) return result;
   let cwd: string;
@@ -369,6 +404,9 @@ async function resolveGitReleaseEvidence(
   const trackerPath = relative(cwd, realpathSync(pmRoot)).split(sep).join("/");
   const trackerPrefix = trackerPath ? `${trackerPath}/` : "";
   const sections = sourceReleaseSections({ ...options, releaseMembership: assignments });
+  const correctedCloses = new Map<PmItem, Set<number>>();
+  const standingCorrections = new Map<PmItem, Set<number>>();
+  let publication: ReturnType<typeof publishedChangelogItems> | undefined;
   let pending: PmItem[] = [];
   for (const window of [...windows].reverse()) {
     const original = sections.find((section) => section.heading === window.heading)!.items;
@@ -440,6 +478,27 @@ async function resolveGitReleaseEvidence(
         const current = currentItems.get(id)!;
         const completion = tagged.completed_at ?? tagged.closed_at;
         const currentCompletion = current.completed_at ?? current.closed_at;
+        const time = Date.parse(completion ?? "");
+        if (isDoneStatus(current, options) && tagged.status === current.status?.toLowerCase()
+          && !Object.is(time, Date.parse(currentCompletion ?? ""))) {
+          let corrected = correctedCloses.get(current);
+          if (!corrected) {
+            corrected = await correctedCompletionTimes(pmRoot, current, options);
+            correctedCloses.set(current, corrected);
+          }
+          if (corrected.has(time)) {
+            publication ??= publishedChangelogItems({ ...options, gitCwd: options.gitCwd ?? cwd }, windows, true);
+            const notes = (publication.standing.get(current) ?? [])
+              .filter(note => note.selected && note.heading === window.heading)
+              .map(note => ({ ...note, containsClose: true, taggedClose: true }));
+            const placement = selectClosePlacement({ completion: time, late: false, notes });
+            if (placement.published && placement.heading === window.heading) {
+              if (!destinationClosures?.has(current)) placements.set(current, placement.heading);
+              standingCorrections.set(current, corrected);
+              continue;
+            }
+          }
+        }
         // Updated-at alone does not establish a separate completion occurrence.
         if (!completion || (tagged.status === current.status?.toLowerCase()
           && (!currentCompletion || Date.parse(currentCompletion) <= Date.parse(completion)))) continue;
@@ -451,6 +510,7 @@ async function resolveGitReleaseEvidence(
     }
     const originalIds = new Set(original.filter(item => !fixedIds.has(item.id!) || others.has(item)).map((item) => item.id));
     pending = candidates.filter((item) => {
+      if (standingCorrections.has(item)) return false;
       const tagged = taggedItems.get(item.id!);
       if (!tagged || tagged.status !== item.status?.toLowerCase()) return true;
       const completion = item.completed_at ?? item.closed_at;
@@ -463,7 +523,13 @@ async function resolveGitReleaseEvidence(
   // An explicit includeUnreleased:false window list must not re-date work into
   // an older release when no containing tag exists.
   for (const item of pending) assignments.set(item.id!, null);
-  result.items.push(...historical);
+  result.items.push(...historical.filter(item => {
+    const current = currentItems.get(item.id!)!;
+    return !standingCorrections.get(current)?.has(Date.parse(item.completed_at ?? item.closed_at!));
+  }));
+  if (standingCorrections.size && options.lateRecordedClosures?.size) {
+    result.lateRecordedClosures = new Map([...options.lateRecordedClosures].filter(([item]) => !standingCorrections.has(item)));
+  }
   return result;
 }
 

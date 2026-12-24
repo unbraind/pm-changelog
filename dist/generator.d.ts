@@ -482,6 +482,7 @@ export type StandingCloseNote = {
     origin?: number;
     sectionKey?: string;
     shared?: boolean;
+    selected?: true;
 };
 /** Find the latest released occurrence of each item mentioned in release
  * bullets. Tag or milestone cutoffs take precedence over a display date. */
