@@ -30,6 +30,9 @@ The gate:
 - Ships the built runtime, manifest, README, CHANGELOG, and the explicitly listed
   user guides and examples in `package.json`. Certification, audit validation,
   and other internal records remain repository-only; links to them use GitHub.
+- Runs `verify:release-changelog-date` through the shared pm-ops verifier. It
+  checks tracked release hooks and probes the built `dist/cli.js` with untagged
+  versions.
 - Runs `changelog:check`, which verifies published sections and accepts
   `pending_only` drift in Unreleased or the body of an untagged prepared release.
 

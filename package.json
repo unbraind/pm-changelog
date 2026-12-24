@@ -158,6 +158,8 @@
       "scripts/prepare-merge-driver.ts",
       "scripts/sync-version.ts",
       "scripts/main-invocation.ts",
+      "scripts/run-ci-lifecycle.ts",
+      "scripts/verify-release-changelog-date.ts",
       "scripts/verify-release-publish-attestation.ts",
       "scripts/project-changelog.ts"
     ],
