@@ -18,6 +18,7 @@ import { commitDatedFixture, fixtureEnvironment, fixtureGitIdentity, gitFixtureD
 import { captureConsoleErrors, captureTextStdout, noGitEnvironment, runNodeFixture } from "./support/cli-fixture.ts";
 import { writeChangeReceipts } from "../src/change-receipts.ts";
 import { createChangelogExport, normalizeReleaseKey } from "../src/generator.ts";
+import { childEnvironment } from "./support/child-environment.ts";
 import { activateChangelog } from "./support/manifest-activation.ts";
 
 const title = "Bump action from 1 to 2";
@@ -37,7 +38,7 @@ function gitFixture(t: TestContext): { cwd: string; tag(name: string): void; com
   const cwd = gitFixtureDirectory(t, "pm-receipts-git-");
   initGitFixture(cwd, ["-b", "main"]);
   const env = { ...fixtureEnvironment(), ...fixtureGitIdentity };
-  const git = (...args: string[]) => execFileSync("git", args, { cwd, env, maxBuffer: 1024 * 1024, stdio: "pipe" });
+  const git = (...args: string[]) => execFileSync("git", args, { cwd, env: childEnvironment(env), maxBuffer: 1024 * 1024, stdio: "pipe" });
   return {
     cwd,
     tag: (name) => { git("tag", name); },
@@ -328,10 +329,10 @@ test("the packed package writes and checks itemless release notes without Git on
     platform: process.platform, execPath: process.execPath, npmExecPath: process.env.npm_execpath, exists: existsSync,
   });
   const pack = execFileSync(npm.command, npm.args, {
-    env, shell: npm.shell, encoding: "utf8", maxBuffer: 1024 * 1024,
+    env: childEnvironment(env), shell: npm.shell, encoding: "utf8", maxBuffer: 1024 * 1024,
   });
   const [{ filename }] = JSON.parse(pack) as { filename: string }[];
-  execFileSync("tar", ["-xzf", join(dir, filename!), "-C", dir], { env, maxBuffer: 1024 * 1024 });
+  execFileSync("tar", ["-xzf", join(dir, filename!), "-C", dir], { env: childEnvironment(env), maxBuffer: 1024 * 1024 });
   const pkg = join(dir, "package");
   symlinkSync(resolve("node_modules"), join(pkg, "node_modules"), "junction");
   assert.equal(existsSync(join(workspace, ".git")), false);
