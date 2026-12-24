@@ -611,6 +611,27 @@ test("round 3: explicit dates bind every row and tag dates only bind rows not se
   const history = { ...versionOptions, includeEmpty: true, releaseWindows, since: "2026-03-01T00:00:00Z" };
   assert.doesNotMatch(createChangelog({ ...history, changeReceipts: older }).markdown, /Bump action/, "a published release withholds the row instead of failing");
   assert.throws(() => createChangelog({ ...history, receiptSince: start, changeReceipts: older }), { code: "change_receipts_window" });
+  const late = document({ ...row, mergedAt: "2026-03-09T00:00:00Z", selection: "git-range" });
+  const early = document({ ...row, mergedAt: "2026-02-20T00:00:00Z", selection: "git-range" });
+  const [current, previous] = releaseWindows as [typeof releaseWindows[0], typeof releaseWindows[1]];
+  assert.match(createChangelog({ ...versionOptions, releaseWindows, changeReceipts: late }).markdown, /Bump action/);
+  assert.match(createChangelog({ ...versionOptions, releaseWindows, changeReceipts: early }).markdown, /Bump action/);
+  const edges: [NonNullable<GenerateChangelogOptions["releaseWindows"]>, ChangeReceiptDocument][] = [
+    [[{ ...current, since: "2026-03-02T00:00:00Z" }, previous], early],
+    [[current, { ...previous, trackerMilestone: true }], early],
+    [[{ ...current, trackerMilestone: true }, previous], late],
+    [[{ ...current, pending: true }, previous], late],
+  ];
+  for (const [windows, changeReceipts] of edges) {
+    assert.throws(() => createChangelog({ ...versionOptions, releaseWindows: windows, changeReceipts }),
+      { code: "change_receipts_window" }, "an edge no Git tag defines binds every row");
+  }
+  const items = join(cwd, "items.json");
+  writeFileSync(items, JSON.stringify({ items: [] }));
+  writeFileSync(file, JSON.stringify(document({ ...row, release: "Unreleased", mergedAt: "2026-03-09T00:00:00Z" })));
+  const unreleased = (...extra: string[]) => cliTestSurface.main(["--pm-cwd", cwd, "--no-verify-remote-release-tags", "--all-release-tags", "--input", items, "--change-receipts", file, "--stdout", ...extra]);
+  await unreleased();
+  await assert.rejects(unreleased("--until", "2026-03-05T00:00:00Z"), { code: "change_receipts_window" });
   writeFileSync(file, "previous");
   assert.throws(() => exportChangeReceipts(file, { ...versionOptions, gitCwd: cwd, releaseWindows: [], suppressedPendingRelease: version }), { code: "change_receipts_window" });
   assert.equal(readFileSync(file, "utf8"), "previous");

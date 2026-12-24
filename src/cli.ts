@@ -996,6 +996,7 @@ function editDistance(left: string, right: string): number {
  * place. The version may come from the nearest package.json; the dates and
  * bounds come from git tags. Explicit flags are preserved; only gaps filled. */
 function applyReleaseContext(options: CliOptions): void {
+  options.dependencyCutoff = options.until;
   if (options.allReleaseTags) {
     const cwd = options.pmCwd ? resolve(options.pmCwd) : process.cwd();
     const context = resolveReleaseContext({
@@ -1029,7 +1030,6 @@ function applyReleaseContext(options: CliOptions): void {
     return;
   }
 
-  options.dependencyCutoff = options.until;
   if (
     !options.version
     && !options.versionFromPackage

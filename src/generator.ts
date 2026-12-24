@@ -977,13 +977,20 @@ function applyChangeReceipts(sections: ChangelogSection[], options: GenerateChan
  * a window edge that a tag defines, because committer dates inside a range can be skewed. */
 function receiptFitsWindow(change: ChangeReceipt, options: GenerateChangelogOptions, index: number): boolean {
   const windows = options.releaseWindows?.length ? options.releaseWindows : undefined;
-  const { since, until } = windows?.[index] ?? options;
+  const window = windows?.[index];
+  const previous = windows?.[index + 1];
+  const { since, until } = window ?? options;
   const byTag = change.selection === "git-range";
-  const startTag = windows ? windows[index + 1]?.releaseTag : options.dependencySinceRef;
-  const endTag = windows ? windows[index]!.releaseTag : options.dependencyUntilRef;
+  const startTag = window ? isGitTagged(previous) && since === previous?.until : options.dependencySinceRef;
+  const endTag = window ? isGitTagged(window) : options.dependencyUntilRef;
   const time = Date.parse(change.mergedAt);
   return timestampFallsInWindow(time, { since: options.receiptSince, until: options.dependencyCutoff })
     && timestampFallsInWindow(time, { since: byTag && startTag ? undefined : since, until: byTag && endTag ? undefined : until });
+}
+
+/** Whether an existing Git tag, not a pending release or a tracker milestone, ends the window. */
+function isGitTagged(window: ChangelogReleaseWindow | undefined): boolean {
+  return Boolean(window?.releaseTag && !window.pending && !window.trackerMilestone);
 }
 
 /** Filter empty sections before applying the release range. A writer can
