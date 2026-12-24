@@ -1,4 +1,5 @@
 import type { ChangeFacet } from "./audience-contracts.ts";
+import type { ChangeReceiptDocument } from "./change-receipts.ts";
 import type { ContractChange } from "./contract-changes.ts";
 import type { RuntimeStatusRegistry } from "@unbrained/pm-cli/sdk";
 /** Lifecycle state of a pm item. The trailing `string` keeps custom workspace
@@ -253,6 +254,13 @@ export interface GenerateChangelogOptions extends ChangelogStatusContext {
      * and tagged itemless windows whose changelog at the tag already contains the
      * version heading. Windows with items are unchanged. Requires gitCwd. */
     dependencyUpdates?: boolean;
+    /** Asserted dependency changes. The existing itemless Git default still applies. */
+    changeReceipts?: ChangeReceiptDocument;
+    /** False when a command inferred the version rather than naming it explicitly. */
+    receiptVersionExplicit?: false;
+    /** An explicit lower time bound (the `--since` flag) for every receipt row, the counterpart of
+     * `dependencyCutoff`. A bound derived from a release tag belongs in `since` or a release window. */
+    receiptSince?: string;
     /** Allow the exact calendar-version heading generated before a release tag
      * exists, when a file check can also render the tag-based heading. */
     dateFromVersion?: boolean;
@@ -483,6 +491,14 @@ export interface DependencyCommit {
     /** PR number extracted from the trailing `(#NNN)`, or `undefined` when the
      * subject has no PR suffix. */
     prNumber: number | undefined;
+    /** Receipt PR link, with null for an unlinked PR. */
+    prUrl?: string | null;
+    /** Git identity and committer time, collected only for receipt operations. */
+    receiptSource?: {
+        commit: string;
+        mergedAt: string;
+        selection?: "git-range";
+    };
 }
 /** A heading and the items rendered beneath it, the intermediate structure
  * every grouping mode reduces to before markdown is emitted. */
@@ -526,14 +542,16 @@ export interface ChangelogDocumentRelease {
     /** Present when the itemless default or explicit dependencyUpdates found Dependabot commits. */
     dependencies?: ChangelogDocumentDependency[];
 }
-/** One Dependabot commit as it appears in the structured `--changelog-json` document. */
+/** One dependency change as it appears in the structured `--changelog-json` document. */
 export interface ChangelogDocumentDependency {
-    /** The full git commit subject. */
+    /** The full Git subject or asserted receipt title. */
     subject: string;
     /** The subject with its conventional-commit prefix and PR suffix removed. */
     description: string;
     /** The pull request number from the subject's trailing `(#NNN)`, when present. */
     pr_number?: number;
+    /** Explicit PR link supplied by a receipt. */
+    pr_url?: string;
 }
 /** Structured changelog produced by the opt-in `--changelog-json` flag. */
 export interface ChangelogDocument {

@@ -2,6 +2,7 @@
 import { PublishedSectionRelocationError } from "./published-relocations.js";
 import { assertOmissionCheckApplicable, ChangelogOmissionError } from "./omission-check.js";
 import { stringifyUnicodeOutput, UnicodeOutputError } from "./output-unicode.js";
+import { assertReceiptOptions, ChangeReceiptError, readChangeReceipts } from "./change-receipts.js";
 import { appendFileSync, existsSync, readFileSync, realpathSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { stdin } from "node:process";
@@ -22,7 +23,7 @@ import { checkItemLinks } from "./item-links.js";
 import { createUnifiedDiff, DEFAULT_MAX_DIFF_LINES } from "./diff.js";
 import { PENDING_ONLY_MESSAGE, PENDING_ONLY_REMEDY } from "./check-drift.js";
 import { describeCheckDrift } from "./check-diagnostics.js";
-import { RENDERING_VERSION, PREVIOUS_RENDERING_VERSION, assertRequestedRelease, requestedReleaseSuppressed, MissingRequestedReleaseError, MissingChangelogHistoryError, InvalidSectionOverrideError, publishedSectionReceipt, publishedSectionOmissionHints, resolveChangelogHistory, buildChangelogDocument, buildPmListArgs, createChangelog, createChangelogSummary, explainChangelogSelection, formatInferredSources, formatSummaryLine, gitLines, lintChangelogEntries, parseChangelogEntryFrom, mergeChangelog, parsePmItemsJson, readPmItems, suggestSemver, writeChangelog, } from "./generator.js";
+import { RENDERING_VERSION, PREVIOUS_RENDERING_VERSION, assertRequestedRelease, requestedReleaseSuppressed, MissingRequestedReleaseError, MissingChangelogHistoryError, InvalidSectionOverrideError, publishedSectionReceipt, publishedSectionOmissionHints, resolveChangelogHistory, buildChangelogDocument, buildPmListArgs, createChangelog, createChangelogSummary, exportChangeReceipts, explainChangelogSelection, formatInferredSources, formatSummaryLine, gitLines, lintChangelogEntries, parseChangelogEntryFrom, mergeChangelog, parsePmItemsJson, readPmItems, suggestSemver, writeChangelog, } from "./generator.js";
 import { resolveGenerationReleaseWindows, resolveReleaseContext, resolveReleaseTagWindowResolution, StaleReleaseTagsError, } from "./release-context.js";
 import { resolveGitReleaseHistory, resolveGitReleaseMembership, resolveLateRecordedClosures, readTrackerDocumentIds } from "./release-membership.js";
 // Compatibility aliases for value-taking options. Kept intentionally small and
@@ -35,10 +36,12 @@ const VALUE_OPTIONS = new Set([
     "-i",
     "-o",
     "--body-preview",
+    "--change-receipts",
     "--date",
     "--date-fallback",
     "--exclude-tag",
     "--exclude-tags",
+    "--export-change-receipts",
     "--format",
     "--group-by",
     "--history-path",
@@ -83,6 +86,8 @@ const KNOWN_OPTIONS = [
     "--conventional",
     "--contributors",
     "--dependency-updates",
+    "--change-receipts",
+    "--export-change-receipts",
     "--no-dependency-updates",
     "--date",
     "--date-fallback",
@@ -189,6 +194,7 @@ function cliRegenerationOptions(options) {
         ["itemUrlBase", "item-url-base"],
         ["itemRefStyle", "item-ref-style"],
         ["respectItemRelease", "respect-item-release"],
+        ["changeReceipts", "change-receipts"],
         ["excludeTags", "exclude-tag"],
         ["mode", "mode"],
         ["checkLinks", "check-links"],
@@ -237,6 +243,7 @@ async function main(args = process.argv.slice(2)) {
     if (args[0] === "upgrades")
         return runConsumerUpgradesCli(args.slice(1));
     const options = parseArgs(args[0] === "audit" ? ["--audit-evidence", ...args.slice(1)] : args);
+    assertReceiptOptions(options.changeReceipts, options.exportChangeReceipts, options);
     const regenerationOptions = cliRegenerationOptions(options);
     const projectedOutput = options.auditEvidence || options.summary || options.changelogJson
         || options.suggestSemver || options.format === "json";
@@ -247,15 +254,23 @@ async function main(args = process.argv.slice(2)) {
     const filePreview = options.checkPreview
         || (unboundedHistory && options.stdout && options.explicitOutput && options.mode === "replace");
     const dateFromVersion = options.dateFromVersion && options.date === undefined;
-    const explicitSince = options.since !== undefined;
+    const receiptSince = options.since;
+    const receiptVersionExplicit = options.version !== undefined;
     if (options.milestones)
         assertTrackerMilestoneOptions([
             options.allReleaseTags, options.sincePreviousTag, options.untilReleaseTag, options.versionFromPackage,
             options.version, options.date, options.dateFallback, options.dateFromVersion, options.since, options.until,
-            options.dependencyUpdates, options.respectItemRelease, options.groupBy !== "version", options.input, options.stdin, options.pmBin, options.pmArgs.length, options.bodyPreview,
+            options.dependencyUpdates, options.changeReceipts, options.exportChangeReceipts, options.respectItemRelease, options.groupBy !== "version", options.input, options.stdin, options.pmBin, options.pmArgs.length, options.bodyPreview,
         ]);
     else
         applyReleaseContext(options);
+    if (options.exportChangeReceipts !== undefined) {
+        const result = exportChangeReceipts(options.exportChangeReceipts, {
+            ...buildGenerationOptions(options, []), receiptSince,
+        });
+        process.stdout.write(stringifyUnicodeOutput(result) + "\n");
+        return;
+    }
     // Resolve the exact argv used by the item producer through the SDK's global parser.
     // All dependent reads must follow that target, including forwarded path aliases.
     const explicitTrackerPath = parseBootstrapGlobalOptions(buildPmListArgs(options)).path;
@@ -265,8 +280,13 @@ async function main(args = process.argv.slice(2)) {
     const outputPath = resolve(options.output);
     const generationOptions = {
         ...buildGenerationOptions(options, items),
+        ...(options.changeReceipts === undefined ? {} : {
+            changeReceipts: readChangeReceipts(options.changeReceipts),
+            receiptVersionExplicit: receiptVersionExplicit ? undefined : false,
+            receiptSince,
+        }),
         dateFromVersion,
-        admitLateBacklog: !explicitSince && Boolean(options.dependencySinceRef),
+        admitLateBacklog: receiptSince === undefined && Boolean(options.dependencySinceRef),
         versionDateHeadingTimestamp: options.allReleaseTags ? options.until : undefined,
     };
     const historyDestination = options.explicitOutput && (!options.stdout || filePreview || projectedOutput) ? outputPath : undefined;
@@ -731,6 +751,12 @@ function parseArgs(args) {
             case "--dependency-updates":
                 options.dependencyUpdates = true;
                 break;
+            case "--change-receipts":
+                options.changeReceipts = requireValue(normalizedArgs, ++i, rawArg);
+                break;
+            case "--export-change-receipts":
+                options.exportChangeReceipts = requireValue(normalizedArgs, ++i, rawArg);
+                break;
             case "--no-dependency-updates":
                 options.dependencyUpdates = false;
                 break;
@@ -749,7 +775,8 @@ function parseArgs(args) {
     }
     // Release and milestone grouping come from item metadata, not git windows,
     // so there is no range to read dependency commits from.
-    if (options.dependencyUpdates && options.groupBy !== "version") {
+    if (options.dependencyUpdates && options.groupBy !== "version"
+        && options.changeReceipts === undefined && options.exportChangeReceipts === undefined) {
         throw new Error("--dependency-updates reads git release windows and cannot be combined with --group-by release or milestone");
     }
     return options;
@@ -838,6 +865,7 @@ function editDistance(left, right) {
  * place. The version may come from the nearest package.json; the dates and
  * bounds come from git tags. Explicit flags are preserved; only gaps filled. */
 function applyReleaseContext(options) {
+    options.dependencyCutoff = options.until;
     if (options.allReleaseTags) {
         const cwd = options.pmCwd ? resolve(options.pmCwd) : process.cwd();
         const context = resolveReleaseContext({
@@ -891,7 +919,6 @@ function applyReleaseContext(options) {
     options.version = context.version;
     options.date = options.date ?? context.date;
     options.since = context.since;
-    options.dependencyCutoff = options.until;
     options.until = context.until;
     options.dependencySinceRef = context.previousTag;
     options.dependencyUntilRef = context.releaseTag;
@@ -1249,6 +1276,9 @@ Options:
                             PR links for Dependabot subjects come from --item-url-base.
                             Not combinable with --group-by release or milestone.
       --no-dependency-updates  Disable all git dependency notes, including the itemless default.
+      --change-receipts <file> Read asserted changes from JSON. Incompatible with --no-dependency-updates.
+      --export-change-receipts <file>
+                            Export Git dependency changes for one release or Unreleased without reading tracker items.
       --group-by <mode>     version, release, or milestone (default: version)
       --entry-from <field>  Prefer title (default) or close_reason; blank resolution falls back to title
       --section-by <mode>   Within-release grouping: category, type, status, or label (default: category)
@@ -1347,6 +1377,8 @@ async function runWithOmissionDiagnostics(args) {
 }
 /** Convert an unknown CLI failure into a stable human-readable message. */
 function errorMessage(error) {
+    if (error instanceof ChangeReceiptError)
+        return stringifyUnicodeOutput({ error: { code: error.code, message: error.message } });
     if (error instanceof MissingRequestedReleaseError)
         return stringifyUnicodeOutput({ error: {
                 code: error.code, message: error.message, remedy: error.remedy, version: error.version,

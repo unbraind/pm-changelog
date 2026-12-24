@@ -57,6 +57,8 @@ interface CliOptions {
     respectItemRelease: boolean;
     excludeTags: string[];
     dependencyUpdates?: boolean;
+    changeReceipts?: string;
+    exportChangeReceipts?: string;
     pendingReleaseWindow?: boolean;
     /** Previous release tag from the release context, bounding the single-window dependency range. */
     dependencySinceRef?: string;

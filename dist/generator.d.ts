@@ -1,3 +1,4 @@
+import { normalizeReleaseKey } from "./release-context.ts";
 import { type RelocationEntry } from "./published-relocations.ts";
 import type { ChangelogClaimSource, ChangelogStatusContext, ChangelogDocument, ChangelogEntryFrom, ChangelogReleaseWindow, ChangelogSelectionReport, ChangelogSection, ChangelogSummaryEntry, CreateChangelogOptions, DependencyCommit, GeneratedChangelog, GenerateChangelogOptions, MergeChangelogOptions, MergeChangelogResult, PmItem, PublishedSectionOmittedItems, ReadPmItemsOptions, SemverSuggestion, WriteChangelogOptions, WriteChangelogResult } from "./types.ts";
 /** Rendering contract revision. Bump on every output-affecting change and retain
@@ -284,6 +285,10 @@ export declare class MissingRequestedReleaseError extends Error {
 export declare function requestedReleaseSuppressed(options: GenerateChangelogOptions): boolean;
 /** Validate before output or side effects, using the renderers' canonical selector. */
 export declare function assertRequestedRelease(options: GenerateChangelogOptions, allowPublished?: boolean): void;
+/** Export the existing Git selection as an atomic, reviewable input file. */
+export declare function exportChangeReceipts(path: string, options: GenerateChangelogOptions & Pick<WriteChangelogOptions, "check" | "checkPending" | "checkPreview">): {
+    changes: number;
+};
 /**
  * OPT-IN (`--changelog-json`): build a structured representation of the
  * changelog (releases -> sections -> items) for downstream tooling. This is
@@ -425,25 +430,7 @@ export declare class IncompleteListAllError extends Error {
 export declare function parseListAllItemsJson(raw: string): PmItem[];
 /** Supply uncombined source occurrences while Git verifies each record's release membership. */
 export declare function sourceReleaseSections(options: GenerateChangelogOptions): ChangelogSection[];
-/**
- * Canonical key for release *identity* comparisons (window tag vs item
- * `release` field vs `--release-version`).
- *
- * Strips a leading `v`, lowercases, then removes leading zeros from each
- * dot-separated segment's numeric prefix. Calendar release tags are commonly
- * zero-padded (`v2026.06.07`) while the same release is spelled unpadded in
- * `package.json`, in `--release-version`, and in the rendered
- * `## 2026.6.7 - 2026-06-07` heading. Without this canonicalization an item that
- * declares the version as it appears everywhere a human or agent can read it
- * (`release: 2026.6.7`) fails to match the window built from the padded tag, and
- * silently falls through to `Unreleased` instead of being attributed to the
- * release that shipped it.
- *
- * Non-numeric segments and suffixes are preserved verbatim, so calendar
- * `-N` disambiguators and semver prereleases still compare exactly:
- * `2026.06.02-1` -> `2026.6.2-1`, `1.0.0-rc.1` -> `1.0.0-rc.1`.
- */
-export declare function normalizeReleaseKey(value: string): string;
+export { normalizeReleaseKey };
 /** Convert epoch milliseconds to the whole-second granularity of release windows. */
 export declare function toSecond(ms: number): number;
 /** Order two release headings, pinning a `fallback` heading (the unset
@@ -547,5 +534,4 @@ export declare function suggestSemverForItems(items: PmItem[], context?: Changel
 /** Read a field from an item, falling back to the same key under `metadata`,
  * because pm workspaces store it in either place depending on schema. */
 export declare function getStringField(item: PmItem, field: "release" | "milestone"): string | undefined;
-export {};
 //# sourceMappingURL=generator.d.ts.map

@@ -1,0 +1,145 @@
+import { normalizeReleaseKey } from "./release-context.js";
+import { EXIT_CODE, PmCliError } from "@unbrained/pm-cli/sdk";
+import { closeSync, constants, fstatSync, mkdtempSync, openSync, readSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+const MAX_BYTES = 1024 * 1024;
+const MAX_CHANGES = 2000;
+const ROW_KEYS = new Set(["title", "id", "prNumber", "url", "mergedAt", "release", "commit", "selection"]);
+/** Stable refusal shared by the SDK, standalone CLI and hosted commands. */
+export class ChangeReceiptError extends PmCliError {
+    /** Report the failed check without repeating file paths or receipt text. */
+    constructor(code, message) {
+        super(`${code}: ${message}`, EXIT_CODE.USAGE, { code });
+    }
+}
+/** Scope a linked PR, local PR number, or opaque ID to its normalized release. */
+export function changeIdentity(change) {
+    const identity = change.id === undefined ? change.url ?? `pr:${change.prNumber}` : `id:${change.id}`;
+    return `${normalizeReleaseKey(change.release)}\0${identity}`;
+}
+/** Apply the shared receipt flag rules before reading an input or writing an export. */
+export function assertReceiptOptions(input, output, options) {
+    if (input !== undefined && options.dependencyUpdates === false) {
+        throw new ChangeReceiptError("change_receipts_invalid", "Receipt input cannot be combined with --no-dependency-updates.");
+    }
+    if (output !== undefined) {
+        if (input !== undefined)
+            throw new ChangeReceiptError("change_receipts_invalid", "Choose either receipt input or receipt export.");
+        if (options.check)
+            throw new ChangeReceiptError("change_receipts_invalid", "Receipt export cannot be combined with a read-only check.");
+        if (options.allReleaseTags || options.limit !== undefined || options.sinceVersion !== undefined
+            || (options.releaseWindows?.length ?? 0) > 1 || (options.releaseWindows?.length === 0 && options.suppressedPendingRelease)) {
+            throw new ChangeReceiptError("change_receipts_window", "Receipt export requires a single version window.");
+        }
+    }
+    if ((input !== undefined || output !== undefined) && options.groupBy && options.groupBy !== "version") {
+        throw new ChangeReceiptError("change_receipts_window", "Change receipts require version grouping.");
+    }
+}
+/** Keep URL text canonical and reusable as both the identity and link target. */
+function isReceiptUrl(value) {
+    if (typeof value !== "string" || value.length > 1024 || /[?(#]/u.test(value))
+        return false;
+    const url = URL.parse(value);
+    return Boolean(url && (url.protocol === "https:" || url.protocol === "http:")
+        && !url.username && !url.password && url.href === value);
+}
+/** Match a short identifier or a full UTC timestamp without accepting Date normalization. */
+function validTimestamp(value) {
+    return typeof value === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/.test(value)
+        && Number.isFinite(Date.parse(value))
+        && new Date(value).toISOString() === value.replace(/(?<=:\d\d)Z$/, ".000Z");
+}
+/** Schema fields must be JSON objects, with no inherited fields. */
+function record(value) {
+    return Boolean(value && typeof value === "object" && Object.getPrototypeOf(value) === Object.prototype);
+}
+/** Validate one bounded row before it can enter the dependency renderer. */
+function validChange(row) {
+    if (!record(row) || Object.keys(row).some(key => !ROW_KEYS.has(key)))
+        return false;
+    const { title, id, prNumber, url, release, mergedAt, commit, selection } = row;
+    if (selection !== undefined && selection !== "git-range")
+        return false;
+    if (typeof title !== "string" || title.length > 1024 || !title.trim() || /<[a-z!/?]|[\p{Cc}\p{Bidi_Control}\p{Cs}\p{Zl}\p{Zp}]/iu.test(title))
+        return false;
+    if (typeof release !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9.+-]{0,127}$/.test(release) || !validTimestamp(mergedAt))
+        return false;
+    if (commit !== undefined && (typeof commit !== "string" || !/^[0-9a-f]{7,64}$/i.test(commit)))
+        return false;
+    if (id !== undefined)
+        return typeof id === "string" && /^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,191}$/.test(id)
+            && prNumber === undefined && url === undefined;
+    return typeof prNumber === "number" && Number.isSafeInteger(prNumber) && prNumber > 0 && (url === undefined || isReceiptUrl(url));
+}
+/** Validate a closed schema and unique identities before any records are selected. */
+export function validateChangeReceipts(value) {
+    if (!record(value) || Object.keys(value).length !== 2 || value.schemaVersion !== 1
+        || !Array.isArray(value.changes) || value.changes.length > MAX_CHANGES) {
+        throw new ChangeReceiptError("change_receipts_invalid", "Expected a schemaVersion 1 document with at most 2,000 changes.");
+    }
+    const seen = new Map();
+    for (const [index, row] of value.changes.entries()) {
+        if (!validChange(row))
+            throw new ChangeReceiptError("change_receipts_invalid", `Invalid change at row ${index + 1}.`);
+        const identity = changeIdentity(row);
+        const previous = seen.get(identity);
+        if (previous !== undefined) {
+            const code = previous === row.title ? "change_receipts_duplicate" : "change_receipts_conflict";
+            throw new ChangeReceiptError(code, `Repeated change identity at row ${index + 1}.`);
+        }
+        seen.set(identity, row.title);
+    }
+    return value;
+}
+/** Read at most one byte beyond the limit; reject non-files before reading. */
+export function readChangeReceipts(path) {
+    let payload;
+    try {
+        const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
+        try {
+            if (!fstatSync(fd).isFile())
+                throw new Error();
+            const bytes = Buffer.alloc(MAX_BYTES + 1);
+            let size = 0;
+            while (size < bytes.length) {
+                const count = readSync(fd, bytes, size, bytes.length - size, null);
+                if (count === 0)
+                    break;
+                size += count;
+            }
+            if (size > MAX_BYTES)
+                throw new Error();
+            payload = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(0, size)));
+        }
+        finally {
+            closeSync(fd);
+        }
+    }
+    catch {
+        throw new ChangeReceiptError("change_receipts_invalid", "Expected a readable UTF-8 JSON file of at most 1 MiB.");
+    }
+    return validateChangeReceipts(payload);
+}
+/** Publish a complete document with a same-filesystem atomic replacement. */
+export function writeChangeReceipts(path, document) {
+    const json = JSON.stringify(validateChangeReceipts(document), null, 2) + "\n";
+    if (Buffer.byteLength(json) > MAX_BYTES)
+        throw new ChangeReceiptError("change_receipts_invalid", "The receipt exceeds 1 MiB.");
+    try {
+        const output = resolve(path);
+        const scratch = mkdtempSync(join(dirname(output), ".change-receipts-"));
+        try {
+            const staged = join(scratch, "receipts.json");
+            writeFileSync(staged, json);
+            renameSync(staged, output);
+        }
+        finally {
+            rmSync(scratch, { recursive: true, force: true });
+        }
+    }
+    catch {
+        throw new ChangeReceiptError("change_receipts_write", "Could not atomically write the receipt file.");
+    }
+}
+//# sourceMappingURL=change-receipts.js.map

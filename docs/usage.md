@@ -172,7 +172,7 @@ staged renders with `--limit` or `--since-version` apply the selection before
 publishing to the destination.
 
 Markdown writes and file previews recover published blocks from their tags.
-Use `--no-dependency-updates` to omit dependency subsections, including in
+Use `--no-dependency-updates` to omit Git dependency subsections, including in
 published release blocks. Link, image, and footnote definitions remain available to retained text.
 Markdown and JSON exports use the same tagged blocks for the exported release.
 The structured `--changelog-json` document uses the same history source for
@@ -1006,6 +1006,8 @@ and its history untouched in the tracker. Both flags are reported by `--explain`
 | `--explain` | false | Emit item-selection diagnostics (`selection_report`) showing stage counts, exclusion reasons, sample items, completion-timestamp attribution provenance (`attribution_provenance`: authoritative `completed_at` vs inferred fallback counts and sample ids), and actionable hints |
 | `--breaking-changes` | false | Show eligible breaking changes in a dedicated section per release. A linked delivery can qualify through either source record and appears once. SDK contract declarations keep their migration entry. |
 | `--dependency-updates` | false | Add a `### Dependencies` section (listed last) to each release, with one bullet per Dependabot commit (`<type>(deps\|deps-dev): bump …`) between the previous and current release tags; a pending release reads to `HEAD`, and a history-rewritten previous tag falls back to the window's time bounds. A release with no closed items but such commits still gets its version heading. Multiple commits for one squash-merged PR (an extra, empty, commit) render a single entry: generated bullets deduplicate by PR number within the section, keeping the commit that carries the change, while published preserved sections keep their committed bytes. Also emitted in `--changelog-json` and `--summary`, and accepted by `pm changelog export`. PR numbers link to GitHub only when `--item-url-base` is a `https://github.com/<owner>/<repo>/…` URL. Not combinable with `--group-by release` or `milestone` |
+| `--change-receipts <file>` | — | Read asserted dependency changes for the selected version windows. Git keeps its itemless default. Add `--dependency-updates` to include Git notes in every window. Incompatible with `--no-dependency-updates`. |
+| `--export-change-receipts <file>` | — | Export dependency changes for one version or Unreleased. Requires Git and can run without a tracker. |
 | `--suggest-semver` | false | Print a suggested semver bump (`major`/`minor`/`patch`/`none`) as JSON to stdout; never writes the changelog. Computed from the same visible release sections as the output (respects `--limit`/`--since-version`). Also embedded in `--changelog-json` output |
 | `--body-preview <n>` | - | Append the first N characters of each item's body to its entry (single-lined, truncated with an ellipsis when longer). Loads bodies via `--include-body`; falls back to the item `description` when the body is empty |
 | `--emoji-prefix` | false | Prefix section headings with conventional emoji (`Added 🎉`, `Fixed 🐛`, ...); unknown headings pass through unchanged |
@@ -1023,6 +1025,84 @@ and its history untouched in the tracker. Both flags are reported by `--explain`
 | `--item-ref-style <style>` | `auto` | How item IDs render as references: `auto` (blob link when `--item-url-base` is set, else a neutral label), `label` (always a neutral `(id)` — public-registry safe), `toon` (force the blob link), `github` (public issue/PR link from the item's `gh:owner/repo#N` provenance tag, falling back to a label) |
 | `--exclude-tag <list>` | - | Omit items carrying any of these tags from every generation path (repeatable; comma-separated accepted). Case-insensitive, whitespace-trimmed. An ignore convention for tracked-but-not-user-facing items |
 | `--respect-item-release` | false | Treat an item's `release` field (or `metadata.release`) as the authority for which single version window it belongs to: kept when it matches the generated version regardless of timestamps, dropped otherwise. `--all-release-tags` already honors the field; this makes the single-window path agree. Items without a declared release are unaffected |
+
+## Dependency change receipts
+
+A receipt is one UTF-8 JSON document with `schemaVersion: 1` and an ordered
+`changes` array. Files can be up to 1 MiB and contain up to 2,000 rows. Extra
+fields are refused. Each row has:
+
+| Field | Value |
+| --- | --- |
+| `title` | Display title, up to 1,024 UTF-16 code units. HTML and autolink openers (`<` before a letter, `!`, `/` or `?`), control characters, line separators and bidi controls are refused. The existing dependency renderer escapes Markdown. |
+| `mergedAt` | UTC timestamp, such as `2026-03-03T09:00:00Z`. Milliseconds are optional. |
+| `release` | Version key of up to 128 characters, or `Unreleased`. Tag aliases normalize the same way as item release keys. |
+| `prNumber` and `url` | A positive safe integer and an optional canonical HTTP(S) URL of up to 1,024 characters. No credentials, query or fragment delimiters (including empty ones), or unencoded opening parenthesis. The URL identifies a linked PR. An unlinked PR is identified by its number within the project. |
+| `id` | Instead of `prNumber` and `url`, use a stable identifier of up to 192 characters made of ASCII letters, digits, dots, underscores, colons, slashes or hyphens, beginning with a letter or digit. |
+| `commit` | Optional hexadecimal commit reference, 7 to 64 characters. This field is informational. |
+| `selection` | Optional `git-range` assertion that Git selected the commit by tag reachability. Omit for time-based receipts. |
+
+Use the version and date options you would use for a normal release.
+`--date` labels the heading. `--since` and `--until` bound merge time
+using the existing release-window rules. SDK callers can supply
+`releaseWindows` for several releases. A receipt must name a selected
+window. Receipt rows for historical tagged or milestone windows are
+withheld unless the caller names that version explicitly. Existing
+published section preservation still applies to file writes and exports.
+
+The file is the author's assertion that the changes merged. The generator
+validates the schema, release attribution and identities. It cannot verify
+a merge. The Git exporter uses the selected commit's committer timestamp as
+the asserted merge time and retains the dependency notes' display order.
+Dates passed with `--since` and `--until` apply to every row, inclusively.
+A `git-range` row may lie outside a window edge that a Git tag defines in the
+current run, because Git selected it by tag and commit dates can be skewed.
+SDK callers pass explicit dates as `receiptSince` and `dependencyCutoff`, and
+tag-derived dates as `since` and `until` or in `releaseWindows`. The file
+cannot authenticate a selection assertion.
+
+Export covers one named release or Unreleased and does not load tracker items.
+It refuses `--all-release-tags`, `--limit`, `--since-version`, and SDK
+`releaseWindows` arrays with more than one window.
+
+```bash
+pm-changelog --version 1.2.0 --since-previous-tag --until-release-tag \
+  --item-url-base https://github.com/example/widgets/blob/main/.agents/pm \
+  --export-change-receipts changes.json
+pm-changelog --version 1.2.0 --date 2026-03-03 \
+  --change-receipts changes.json --stdout
+```
+
+The export atomically replaces the requested JSON file. It refuses receipt
+input and read-only flags (`--check`, `--check-preview`, and `--check-pending`).
+When importing, the existing itemless Git default still applies.
+Use `--dependency-updates` to include Git notes in every window. Receipt
+input is incompatible with `--no-dependency-updates`. Matching identities
+and titles appear once within each release. The same PR may appear in several releases, such
+as when it is backported. Git note order comes first, followed by
+rows found only in the file in their file order. Reuse the same
+`--item-url-base` for linked Git PR identities in a combined run. The file
+contains the URL needed to render links on its own. Combined structured JSON also carries the matched receipt’s `pr_url`.
+
+```ts
+import { createChangelog, readChangeReceipts } from "pm-changelog";
+
+const notes = createChangelog({
+  items: [],
+  version: "1.2.0",
+  date: "2026-03-03",
+  changeReceipts: readChangeReceipts("changes.json"),
+});
+```
+
+The SDK also exports `exportChangeReceipts(path, options)` and
+`ChangeReceiptError`. The latter exposes the same `code` as the CLI and
+extension. `change_receipts_invalid` covers invalid files and schemas,
+`change_receipts_duplicate` covers repeated identities with matching
+titles, and `change_receipts_conflict` covers different titles for the same
+identity. `change_receipts_window` reports a release mismatch.
+`change_receipts_git` reports a missing or unreadable Git source, and
+`change_receipts_write` reports a failed atomic export.
 
 ## TypeScript API
 

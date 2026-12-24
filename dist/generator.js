@@ -4,10 +4,11 @@ import { gfmFootnote } from "micromark-extension-gfm-footnote";
 import { releaseIssueUrl, isImportedIssue, linkedMirror, linkedIssueFields, projectLinkedDeliveries } from "./linked-deliveries.js";
 import { comparePendingDrift, externallyDefinedReleaseBlocks, conflictingRestoredReference, preambleReferenceChanged, preparedReleaseHeading, releaseReferenceTargets, markdownDefinitionBlocks, retainedReferenceDefinitions } from "./check-drift.js";
 import { isLineTerminator, isMarkdownWhitespace, normalizeLineEndings, sameChangelogText, trimMarkdownBlankLinesAtEnd } from "./line-endings.js";
-import { formatPendingReleaseHeadingDate, listReleaseTags, resolveReleaseTagWindows, tryCalendarDateFromVersion } from "./release-context.js";
+import { formatPendingReleaseHeadingDate, listReleaseTags, normalizeReleaseKey, resolveReleaseTagWindows, tryCalendarDateFromVersion } from "./release-context.js";
 import { normalizeUnicodeText } from "./output-unicode.js";
 import { additiveEntryFingerprint, additiveEntryItemIds, displacedEntries, PublishedSectionRelocationError, readRelocationEntries, publicationEntryFingerprint, publicationEntryText, relocationFingerprint, formatLateReleaseMarker, lateReleaseMarker, withoutLateReleaseMarkers, missingPublishedEntries, publishedBulletText } from "./published-relocations.js";
 import { readContractChange } from "./contract-changes.js";
+import { assertReceiptOptions, ChangeReceiptError, changeIdentity, validateChangeReceipts, writeChangeReceipts } from "./change-receipts.js";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -139,7 +140,7 @@ export function resolveGithubOwnerRepo(itemUrlBase) {
 }
 /** Whether a git command succeeds in `gitCwd`, with its output discarded. */
 function gitSucceeds(gitCwd, args) {
-    return spawnSync("git", args, { cwd: gitCwd, stdio: "ignore" }).status === 0;
+    return spawnSync("git", args, { cwd: gitCwd, stdio: "ignore", maxBuffer: DEFAULT_PM_JSON_MAX_BUFFER }).status === 0;
 }
 /** Read only non-merge Dependabot-shaped commit subjects.
  *
@@ -165,13 +166,17 @@ function gitSucceeds(gitCwd, args) {
  * fixed by `--item-url-base`, so the section-level key is the PR number.
  * Published preserved sections are never re-read this way, so their bytes stay
  * verbatim, duplicates included. */
-function readDependencyCommits(gitCwd, range, renderingVersion) {
+function readDependencyCommits(gitCwd, range, renderingVersion, receiptMode) {
     const dedupe = RENDERING_PROFILES[renderingVersion].dependencyDedupe;
     const untilRef = range.untilRef !== undefined && gitSucceeds(gitCwd, ["rev-parse", "--verify", "--quiet", `${range.untilRef}^{commit}`])
         ? range.untilRef
         : "HEAD";
-    const args = ["log", `--format=${dedupe ? `%T${DEPENDENCY_FIELD}%P${DEPENDENCY_FIELD}%s` : "%s"}`, "--no-merges"];
-    if (range.sinceRef !== undefined && gitSucceeds(gitCwd, ["merge-base", "--is-ancestor", range.sinceRef, untilRef])) {
+    const metadata = receiptMode ? `%H${DEPENDENCY_FIELD}%cI${DEPENDENCY_FIELD}` : "";
+    const args = ["log", `--format=${metadata}${dedupe ? `%T${DEPENDENCY_FIELD}%P${DEPENDENCY_FIELD}%s` : "%s"}`, "--no-merges"];
+    if (receiptMode)
+        args.push("-z");
+    const exactRange = range.sinceRef !== undefined && gitSucceeds(gitCwd, ["merge-base", "--is-ancestor", range.sinceRef, untilRef]);
+    if (exactRange) {
         args.push(`${range.sinceRef}..${untilRef}`);
         if (range.cutoff !== undefined)
             args.push(`--until=${range.cutoff}`);
@@ -189,21 +194,27 @@ function readDependencyCommits(gitCwd, range, renderingVersion) {
             args.push(`--until=${upper}`);
     }
     const result = spawnSync("git", args, { cwd: gitCwd, encoding: "utf-8", maxBuffer: DEFAULT_PM_JSON_MAX_BUFFER, stdio: ["ignore", "pipe", "ignore"] });
-    if (result.status !== 0)
+    if (result.status !== 0) {
+        if (receiptMode === "required")
+            throw new ChangeReceiptError("change_receipts_git", "Could not read dependency changes from Git.");
         return [];
+    }
     const commits = [];
     const trees = [];
     const parents = [];
-    for (const line of result.stdout.split("\n")) {
+    for (const line of result.stdout.split(receiptMode ? "\0" : "\n")) {
         if (!line.trim())
             continue;
         // The tree and parent fields precede the subject; joining back keeps a
         // separator inside a crafted subject from shifting any field.
         const fields = line.split(DEPENDENCY_FIELD);
-        const subject = dedupe ? fields.slice(2).join(DEPENDENCY_FIELD) : line.trim();
+        const source = receiptMode ? fields.splice(0, 2) : undefined;
+        const subject = dedupe ? fields.slice(2).join(DEPENDENCY_FIELD) : fields.join(DEPENDENCY_FIELD).trim();
         const parsed = parseDependencyCommitForRendering(subject, renderingVersion);
         if (!parsed)
             continue;
+        if (source)
+            parsed.receiptSource = { commit: source[0], mergedAt: new Date(source[1]).toISOString(), selection: exactRange ? "git-range" : undefined };
         commits.push(parsed);
         if (dedupe) {
             trees.push(fields[0]);
@@ -286,15 +297,17 @@ function formatDependencyBullets(commits, itemUrlBase) {
     const github = itemUrlBase ? resolveGithubOwnerRepo(itemUrlBase) : undefined;
     return commits.map((commit) => {
         const description = escapeItemTitleMarkdown(commit.description);
-        if (commit.prNumber !== undefined && github) {
-            const url = `https://github.com/${github.owner}/${github.repo}/pull/${commit.prNumber}`;
-            return `- ${description} ([#${commit.prNumber}](${url}))`;
-        }
         if (commit.prNumber !== undefined) {
-            return `- ${description} (#${commit.prNumber})`;
+            const url = commit.prUrl === undefined ? githubDependencyUrl(github, commit.prNumber) : commit.prUrl;
+            const reference = url ? `[#${commit.prNumber}](${commit.prUrl ? escapeLinkDestination(url) : url})` : `#${commit.prNumber}`;
+            return `- ${description} (${reference})`;
         }
         return `- ${description}`;
     });
+}
+/** Use the same GitHub PR URL for Git bullets and exported identities. */
+function githubDependencyUrl(github, prNumber) {
+    return github ? `https://github.com/${github.owner}/${github.repo}/pull/${prNumber}` : undefined;
 }
 /** Resolve an existing directory's symlinks and Windows short names. */
 function physicalChangelogDirectory(path) {
@@ -439,7 +452,7 @@ function itemsClosedAtOrBeforeTag(items, window) {
  * @param options - The generation options that shaped those sections.
  * @param gitCwd - Repository to read commits from (the caller checked it is set).
  * @returns The sections, each carrying `dependencyCommits` when it has any. */
-function enrichSectionsWithDependencyCommits(sections, options, gitCwd, renderingVersion = RENDERING_VERSION) {
+function enrichSectionsWithDependencyCommits(sections, options, gitCwd, renderingVersion = RENDERING_VERSION, receiptMode) {
     const windows = options.releaseWindows;
     if (windows && windows.length > 0) {
         return sections.map((section, index) => {
@@ -460,7 +473,7 @@ function enrichSectionsWithDependencyCommits(sections, options, gitCwd, renderin
                 untilRef: window.releaseTag,
                 sinceTimestamp: window.since,
                 untilTimestamp: window.until,
-            }, renderingVersion);
+            }, renderingVersion, receiptMode);
             return commits.length > 0 ? { ...section, dependencyCommits: commits } : section;
         });
     }
@@ -480,7 +493,7 @@ function enrichSectionsWithDependencyCommits(sections, options, gitCwd, renderin
         sinceTimestamp: options.since,
         untilTimestamp: options.until,
         cutoff: options.dependencyCutoff,
-    }, renderingVersion);
+    }, renderingVersion, receiptMode);
     return commits.length > 0 ? sections.map((section) => ({ ...section, dependencyCommits: commits })) : sections;
 }
 /** Render a changelog and return only its markdown. Convenience wrapper over
@@ -754,11 +767,105 @@ function lateReleaseFields(item) {
 /** Build the same dependency-aware windows for rendering, item lists and diagnostics. */
 function buildEnrichedSections(items, options, renderingVersion = RENDERING_VERSION) {
     const sections = buildSections(items, options, renderingVersion);
+    assertReceiptOptions(options.changeReceipts, undefined, options);
+    const changes = options.changeReceipts === undefined ? undefined : validateChangeReceipts(options.changeReceipts).changes;
+    if (changes?.length) {
+        const explicit = options.dependencyUpdates === true;
+        const gitCwd = explicit ? requireReceiptGit(options) : options.gitCwd;
+        const gitSections = gitCwd
+            ? enrichSectionsWithDependencyCommits(sections, options, gitCwd, renderingVersion, explicit ? "required" : "optional")
+            : sections;
+        return applyChangeReceipts(gitSections, options, changes);
+    }
     // The itemless default preserves sections already committed at release tags.
     if (options.dependencyUpdates !== false && options.gitCwd) {
         return enrichSectionsWithDependencyCommits(sections, options, options.gitCwd, renderingVersion);
     }
     return sections;
+}
+/** Refuse an explicit Git receipt operation without a repository. */
+function requireReceiptGit(options) {
+    if (!options.gitCwd || !gitSucceeds(options.gitCwd, ["rev-parse", "--verify", "HEAD^{commit}"])) {
+        throw new ChangeReceiptError("change_receipts_git", "A Git checkout with commits is required.");
+    }
+    return options.gitCwd;
+}
+/** Describe the canonical Git note in the receipt vocabulary. */
+function gitChangeReceipt(change, release, github) {
+    const { commit, mergedAt, selection } = change.receiptSource;
+    const prNumber = change.prNumber;
+    return {
+        title: change.description, release, mergedAt, commit, selection, prNumber,
+        id: prNumber === undefined ? `git:${commit}` : undefined,
+        url: prNumber === undefined ? undefined : githubDependencyUrl(github, prNumber),
+    };
+}
+/** Export the existing Git selection as an atomic, reviewable input file. */
+export function exportChangeReceipts(path, options) {
+    assertReceiptOptions(options.changeReceipts, path, { ...options, check: options.check || options.checkPending || options.checkPreview });
+    const candidate = { heading: options.releaseWindows?.[0]?.heading ?? buildVersionHeading(options.version, options.date), items: [] };
+    const [section] = enrichSectionsWithDependencyCommits([candidate], { ...options, dependencyUpdates: true }, requireReceiptGit(options), RENDERING_VERSION, "required");
+    const release = sectionVersionKey(section.heading) ?? "Unreleased";
+    const github = resolveGithubOwnerRepo(options.itemUrlBase ?? "");
+    const changes = (section.dependencyCommits ?? []).map(change => gitChangeReceipt(change, release, github))
+        .filter(change => receiptFitsWindow(change, options, 0));
+    writeChangeReceipts(path, { schemaVersion: 1, changes });
+    return { changes: changes.length };
+}
+/** Join sources before rendering, keeping Git order followed by receipt-only rows. */
+function applyChangeReceipts(sections, options, changes) {
+    const byRelease = new Map(sections.map(({ heading }, index) => [normalizeReleaseHeadingKey(heading), index]));
+    const github = resolveGithubOwnerRepo(options.itemUrlBase ?? "");
+    const gitChanges = new Map();
+    for (const section of sections) {
+        const release = sectionVersionKey(section.heading) ?? "Unreleased";
+        for (const commit of section.dependencyCommits ?? []) {
+            const identity = changeIdentity(gitChangeReceipt(commit, release, github));
+            const matches = gitChanges.get(identity) ?? [];
+            matches.push(commit);
+            gitChanges.set(identity, matches);
+        }
+    }
+    for (const change of changes) {
+        const index = byRelease.get(normalizeReleaseKey(change.release));
+        if (index === undefined || !receiptFitsWindow(change, options, index)) {
+            throw new ChangeReceiptError("change_receipts_window", "A change is outside its named release window.");
+        }
+        const git = gitChanges.get(changeIdentity(change));
+        if (git) {
+            const match = git.find(commit => commit.description === change.title);
+            if (!match)
+                throw new ChangeReceiptError("change_receipts_conflict", "Git and a receipt give different titles for the same change.");
+            match.prUrl = change.url;
+            continue;
+        }
+        const window = options.releaseWindows?.[index];
+        const published = window ? window.releaseTag && !window.pending : options.dependencyUntilRef;
+        if (published && (options.receiptVersionExplicit === false || normalizeReleaseKey(options.version ?? "") !== normalizeReleaseKey(change.release)))
+            continue;
+        (sections[index].dependencyCommits ??= []).push({
+            subject: change.title, description: change.title, prNumber: change.prNumber, prUrl: change.url ?? null,
+        });
+    }
+    return sections;
+}
+/** Every row obeys the caller's explicit dates. A `git-range` row, which Git selected by tag, may cross
+ * a window edge that a tag defines, because committer dates inside a range can be skewed. */
+function receiptFitsWindow(change, options, index) {
+    const windows = options.releaseWindows?.length ? options.releaseWindows : undefined;
+    const window = windows?.[index];
+    const previous = windows?.[index + 1];
+    const { since, until } = window ?? options;
+    const byTag = change.selection === "git-range";
+    const startTag = window ? isGitTagged(previous) && Date.parse(since ?? "") === Date.parse(previous?.until ?? "") : options.dependencySinceRef;
+    const endTag = window ? isGitTagged(window) : options.dependencyUntilRef;
+    const time = Date.parse(change.mergedAt);
+    return timestampFallsInWindow(time, { since: options.receiptSince, until: options.dependencyCutoff })
+        && timestampFallsInWindow(time, { since: byTag && startTag ? undefined : since, until: byTag && endTag ? undefined : until });
+}
+/** Whether an existing Git tag, not a pending release or a tracker milestone, ends the window. */
+function isGitTagged(window) {
+    return Boolean(window?.releaseTag && !window.pending && !window.trackerMilestone);
 }
 /** Filter empty sections before applying the release range. A writer can
  * reserve an empty prepared heading's slot to decide whether it owns that block. */
@@ -902,6 +1009,7 @@ export function buildChangelogDocument(options, projection = "entries") {
                 subject: commit.subject,
                 description: commit.description,
                 pr_number: commit.prNumber,
+                ...(commit.prUrl && { pr_url: commit.prUrl }),
             })),
         };
     });
@@ -3117,33 +3225,7 @@ function assignItemsToReleaseWindows(items, windows, suppressedPendingRelease, r
 function normalizeSuppressedReleaseKey(suppressed) {
     return suppressed ? normalizeReleaseKey(suppressed) : "";
 }
-/**
- * Canonical key for release *identity* comparisons (window tag vs item
- * `release` field vs `--release-version`).
- *
- * Strips a leading `v`, lowercases, then removes leading zeros from each
- * dot-separated segment's numeric prefix. Calendar release tags are commonly
- * zero-padded (`v2026.06.07`) while the same release is spelled unpadded in
- * `package.json`, in `--release-version`, and in the rendered
- * `## 2026.6.7 - 2026-06-07` heading. Without this canonicalization an item that
- * declares the version as it appears everywhere a human or agent can read it
- * (`release: 2026.6.7`) fails to match the window built from the padded tag, and
- * silently falls through to `Unreleased` instead of being attributed to the
- * release that shipped it.
- *
- * Non-numeric segments and suffixes are preserved verbatim, so calendar
- * `-N` disambiguators and semver prereleases still compare exactly:
- * `2026.06.02-1` -> `2026.6.2-1`, `1.0.0-rc.1` -> `1.0.0-rc.1`.
- */
-export function normalizeReleaseKey(value) {
-    const base = value.trim().replace(/^v/i, "").toLowerCase();
-    if (!base)
-        return "";
-    return base
-        .split(".")
-        .map((segment) => segment.replace(/^0+(\d)/, "$1"))
-        .join(".");
-}
+export { normalizeReleaseKey };
 /** Convert epoch milliseconds to the whole-second granularity of release windows. */
 export function toSecond(ms) {
     return Math.floor(ms / 1000);
@@ -5515,11 +5597,15 @@ function formatLink(url) {
         parsed.password = "";
         parsed.search = "";
         parsed.hash = "";
-        return ` [link](${parsed.href.replace(/\)/g, "%29")})`;
+        return ` [link](${escapeLinkDestination(parsed.href)})`;
     }
     catch {
         return "";
     }
+}
+/** Protect the closing delimiter of a Markdown link. */
+function escapeLinkDestination(url) {
+    return url.replace(/\)/g, "%29");
 }
 /** Read a field from an item, falling back to the same key under `metadata`,
  * because pm workspaces store it in either place depending on schema. */

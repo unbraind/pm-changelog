@@ -306,4 +306,6 @@ export declare function canonicalizeUtcOffset(value: string): string;
  * @returns The offset text (`Z` or `±HH:MM`/`±HHMM`), or `null` when none.
  */
 export declare function extractOffset(value: string): string | null;
+/** Normalize tag aliases and numeric padding for release identity comparisons. */
+export declare function normalizeReleaseKey(value: string): string;
 //# sourceMappingURL=release-context.d.ts.map

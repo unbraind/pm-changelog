@@ -8,6 +8,7 @@ export {
   createChangelog,
   createChangelogSummary,
   explainChangelogSelection,
+  exportChangeReceipts,
   formatSummaryLine,
   generateChangelog,
   IncompleteListAllError,
@@ -22,6 +23,8 @@ export {
   suggestSemver,
   writeChangelog,
 } from "./generator.ts";
+export { ChangeReceiptError, readChangeReceipts } from "./change-receipts.ts";
+export type { ChangeReceipt, ChangeReceiptDocument } from "./change-receipts.ts";
 export { PublishedSectionRelocationError } from "./published-relocations.ts";
 export { ChangelogOmissionError } from "./omission-check.ts";
 export { describeChangelogDrift, formatChangelogDrift } from "./check-diagnostics.ts";
