@@ -59,6 +59,11 @@ combinations without copying the pilot's longer sequential-job exception.
 self-hosted pool queues normally; only `PM_LOCAL_DEEP=off` selects hosted Ubuntu.
 Changing the variable affects newly queued jobs, not existing queued jobs.
 
+The lifecycle job runs `scripts/run-ci-lifecycle.ts` from the checkout root
+after installing the Node and Bun toolchains. The script installs dependencies
+before it invokes the pinned PM CLI and removes its temporary home and public
+tracker copy when it exits.
+
 Quick runs `npm run release:check` on Node 26. Deep runs
 `npm run release:check` and `bun run release:check` in their respective matrix
 legs. Every gate runs after Node setup through the SHA-pinned pm-ops

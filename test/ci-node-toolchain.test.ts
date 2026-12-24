@@ -13,7 +13,6 @@ test("Deep isolates the shared npm toolchain and gives the serial lifecycle mode
   };
   const { deep, lifecycle } = workflow.jobs;
   assert.equal(lifecycle["runs-on"], "ubuntu-latest");
-  assert.ok(lifecycle.steps.some(step => step.run?.includes('"--timeout", "1200"')));
   const setup = deep.steps.findIndex(step => step.uses?.startsWith("actions/setup-node@"));
   assert.ok(setup >= 0);
   assert.equal(deep.steps[setup + 1].if, "runner.environment == 'self-hosted'");

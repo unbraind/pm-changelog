@@ -1,0 +1,51 @@
+id: pmc-github-7ddbccc1c082-442
+title: "Migrate to pm-ops/release-changelog-date: the exported verifier refuses a generator-mentioning heredoc in ci-deep.yml"
+description: "GH issue #442: https://github.com/unbraind/pm-changelog/issues/442 · author @unbraind · created 2026-12-10T00:09:25Z · updated 2026-12-10T00:12:08Z"
+type: Chore
+pm_format_version: 4
+status: closed
+priority: 2
+tags[2]: "gh:unbraind/pm-changelog#442","github_author:unbraind"
+created_at: "2026-12-10T00:09:25Z"
+updated_at: "2026-12-24T04:22:00.652Z"
+deadline: "2026-12-24T00:00:00.000Z"
+closed_at: "2026-12-24T04:22:00.623Z"
+completed_at: "2026-12-24T04:22:00.623Z"
+author: pm-github
+estimated_minutes: 60
+acceptance_criteria: "Use the shared verifier through the main-only launcher and resolve this package to dist/cli.js.; Keep lifecycle CI command order, environment isolation and cleanup while using a checked-in, unpackaged script.; Reject opaque Node entries and suffix-only date controls; cover both scripts in-process and demonstrate the guarantees with focused negative checks."
+resolution: The 415-line copy is a 25-line launcher for pm-ops/release-changelog-date; the CI Deep lifecycle script moved into scripts/run-ci-lifecycle.ts
+expected_result: The shared verifier accepts this repository and refuses opaque generator entries and suffix-only date changes
+actual_result: The verifier passes here; both refusals and the unchanged lifecycle order are covered by tests
+comments[4]{created_at,author,text}:
+  "2026-12-24T03:54:37.604Z",codex-sol,"Reusing the imported migration item as the implementation Chore to avoid a duplicate. The package check will use the published verifier, with focused repository regressions and coverage for the extracted lifecycle step."
+  "2026-12-24T03:58:59.676Z",codex-sol,"The original workflow reproduces the shared audit refusal at ci-deep.yml line 45. The direct lifecycle script removes the heredoc. It retains the npm, linked-test, proof and archived-tracker validation sequence. Explicit coverage sources include the runner and launcher."
+  "2026-12-24T04:02:21.362Z",codex-sol,The related-suite run found an assertion that still searched the workflow for the linked-test timeout literal. The in-process command-order test now guards the moved 1200-second value and the toolchain test retains the runner placement check.
+  "2026-12-24T04:04:48.292Z",codex-sol,"Both linked commands passed. The focused run passed 9 tests and measured 100% lines, branches and functions in both scripts. The related run passed 72 tests. Typecheck, build, build:test, lint, docstring, duplication, offline changelog:check, pack:scan and verify:release-changelog-date passed. Pack scan checked 151 files and refused the deliberately included lifecycle script. Seventeen temporary mutations discriminated the old verifier, tracked hooks, entry points, coverage enrollment, lifecycle command and archive contracts, cleanup and package exclusion. All mutations were restored. The build produced byte-identical tracked dist files. Full CI remains pending."
+files[7]{path,scope}:
+  .github/workflows/ci-deep.yml,project
+  package.json,project
+  scripts/run-ci-lifecycle.ts,project
+  scripts/verify-release-changelog-date.ts,project
+  test/ci-deep.test.ts,project
+  test/ci-node-toolchain.test.ts,project
+  test/verify-release-changelog-date.test.ts,project
+tests[2]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-concurrency=1 --experimental-test-coverage --test-coverage-include=scripts/run-ci-lifecycle.ts --test-coverage-include=scripts/verify-release-changelog-date.ts --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 test/ci-deep.test.ts test/verify-release-changelog-date.test.ts,project,180,codex-sol,"2026-12-24T04:00:06.870Z",local_mutation,chore/shared-changelog-date-verifier
+  node --test --test-concurrency=1 test/child-process.test.ts test/ci-docs.test.ts test/ci-health-filter.test.ts test/ci-node-toolchain.test.ts test/ci-release-gate.test.ts test/ci-token.test.ts test/release-backlog.test.ts test/verify-package.test.ts,project,240,codex-sol,"2026-12-24T04:00:08.529Z",local_mutation,chore/shared-changelog-date-verifier
+docs[3]{path,scope}:
+  docs/backlog-verification.md,project
+  docs/ci-tiers.md,project
+  docs/release.md,project
+close_reason: "Fixed release date checks that a private copy of the verifier missed, by using the shared pm-ops verifier"
+github_close_reason: ""
+github_closed_at: ""
+github_created_at: "2026-12-10T00:09:25Z"
+github_link_only: false
+github_number: 442
+github_release: ""
+github_state: open
+github_state_reason: unspecified
+github_updated_at: "2026-12-10T00:12:08Z"
+github_url: "https://github.com/unbraind/pm-changelog/issues/442"
+body: "pm-ops now exports the changelog date verifier as `pm-ops/release-changelog-date` (unbraind/pm-ops#417, fixing unbraind/pm-ops#415). Consumers can replace their vendored `scripts/verify-release-changelog-date.ts` with a three-line launcher (see pm-ops `docs/reusable-release.md`). The vendored copies still refuse the pinned `--date-fallback <ISO day>` that the reusable `daily-release.yml` commits when it re-prepares a stranded release, so every stranded-release recovery currently needs a verifier fix first.\n\n**What blocks the migration here.** #417 ran a read-only fleet proof: it ran the exported `verify` on this repository's `package.json` and `.github/workflows/*.yml` from main. It reports **1** finding(s): `ci-deep.yml` feeds a `node --input-type=module` heredoc whose body mentions generator commands. The verifier refuses (fails closed on) workflow constructs it cannot audit, so switching to the export as-is would fail this repository's release check. The findings are the same before and after the `--date-fallback` rewrite, so they come from the construct, not from the new date policy.\n\n**Proposed fix.** Move the heredoc body into a committed script file that the verifier can follow (or that clearly doesn't invoke the generator), so no generator command sits inside an unauditable heredoc. Then switch to the export once this repository's pm-ops pin includes #417 (the first pm-ops release after 2026-12-10).\n\n**Acceptance.** `verify(root, today)` from `pm-ops/release-changelog-date` passes on this repository's main with both the version-derived and the pinned `--date-fallback` hooks. The vendored verifier is replaced by the launcher, and the release workflow still certifies the changelog date.\n\n\n---\n\n### GitHub comments (1)\n\n> **@coderabbitai[bot]** (2026-12-10T00:12:08Z)\n>\n> <!-- coderabbit-ai-generated:v1 -->\n> \n> <!-- This is an auto-generated issue plan by CodeRabbit -->\n> <details>\n> <summary>🔗 Related PRs</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> unbraind/pm-changelog#358 - ci: speed PR checks with quick tests and a separate deep tier [closed]\n> </dd>\n> </dl>\n> </details>\n> \n> ---\n> <details>\n> <summary>📝 Issue Planner</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> <sub>Check the box below or use the `@coderabbitai plan` command to generate an implementation plan and prompts that you can use with your favorite coding assistant.</sub>\n> \n> - [ ] <!-- {\"checkboxId\":\"8d4f2b9c-3e1a-4f7c-a9b2-d5e8f1c4a7b9\"} --> Create Plan\n> </dd>\n> </dl>\n> </details>\n> \n> \n> ---\n> <details>\n> <summary> 🧪 Issue enrichment is currently in open beta.</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> \n> You can configure auto-planning by selecting labels in the issue_enrichment configuration.\n> \n> To disable automatic issue enrichment, add the following to your `.coderabbit.yaml`:\n> ```yaml\n> issue_enrichment:\n>   auto_enrich:\n>     enabled: false\n> ```\n> </dd>\n> </dl>\n> </details>\n> \n> 💬 Have feedback or questions? Drop into our [discord](https://discord.gg/coderabbit)!"
