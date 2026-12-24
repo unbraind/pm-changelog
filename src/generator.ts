@@ -3720,9 +3720,9 @@ let lastParsed: { markdown: string; footnotes: boolean; parsed: ParsedMarkdown }
 function parseMarkdownBlocks(markdown: string, withFootnotes = false): ParsedMarkdown {
   // Text without a footnote label reads the same with and without the extension.
   const footnotes = withFootnotes && markdown.includes("[^");
-  if (lastParsed?.markdown !== markdown || lastParsed.footnotes !== footnotes) {
-    lastParsed = { markdown, footnotes, parsed: parseMarkdown(markdown, footnotes) };
-  }
+  lastParsed = lastParsed?.markdown === markdown && lastParsed.footnotes === footnotes
+    ? lastParsed
+    : { markdown, footnotes, parsed: parseMarkdown(markdown, footnotes) };
   return lastParsed.parsed;
 }
 
