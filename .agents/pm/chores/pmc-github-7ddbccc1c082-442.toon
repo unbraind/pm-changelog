@@ -3,16 +3,20 @@ title: "Migrate to pm-ops/release-changelog-date: the exported verifier refuses 
 description: "GH issue #442: https://github.com/unbraind/pm-changelog/issues/442 · author @unbraind · created 2026-12-10T00:09:25Z · updated 2026-12-10T00:12:08Z"
 type: Chore
 pm_format_version: 4
-status: in_progress
+status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#442","github_author:unbraind"
 created_at: "2026-12-10T00:09:25Z"
-updated_at: "2026-12-24T04:04:49.014Z"
+updated_at: "2026-12-24T04:22:00.652Z"
+deadline: "2026-12-24T00:00:00.000Z"
+closed_at: "2026-12-24T04:22:00.623Z"
+completed_at: "2026-12-24T04:22:00.623Z"
 author: pm-github
+estimated_minutes: 60
 acceptance_criteria: "Use the shared verifier through the main-only launcher and resolve this package to dist/cli.js.; Keep lifecycle CI command order, environment isolation and cleanup while using a checked-in, unpackaged script.; Reject opaque Node entries and suffix-only date controls; cover both scripts in-process and demonstrate the guarantees with focused negative checks."
-deferred_fields[2]{field,reason}:
-  deadline,Imported from GitHub issue #442. Required fields can be filled after triage.
-  estimated_minutes,Imported from GitHub issue #442. Required fields can be filled after triage.
+resolution: The 415-line copy is a 25-line launcher for pm-ops/release-changelog-date; the CI Deep lifecycle script moved into scripts/run-ci-lifecycle.ts
+expected_result: The shared verifier accepts this repository and refuses opaque generator entries and suffix-only date changes
+actual_result: The verifier passes here; both refusals and the unchanged lifecycle order are covered by tests
 comments[4]{created_at,author,text}:
   "2026-12-24T03:54:37.604Z",codex-sol,"Reusing the imported migration item as the implementation Chore to avoid a duplicate. The package check will use the published verifier, with focused repository regressions and coverage for the extracted lifecycle step."
   "2026-12-24T03:58:59.676Z",codex-sol,"The original workflow reproduces the shared audit refusal at ci-deep.yml line 45. The direct lifecycle script removes the heredoc. It retains the npm, linked-test, proof and archived-tracker validation sequence. Explicit coverage sources include the runner and launcher."
@@ -33,6 +37,7 @@ docs[3]{path,scope}:
   docs/backlog-verification.md,project
   docs/ci-tiers.md,project
   docs/release.md,project
+close_reason: "Fixed release date checks that a private copy of the verifier missed, by using the shared pm-ops verifier"
 github_close_reason: ""
 github_closed_at: ""
 github_created_at: "2026-12-10T00:09:25Z"
