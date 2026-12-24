@@ -616,6 +616,8 @@ test("round 3: explicit dates bind every row and tag dates only bind rows not se
   const [current, previous] = releaseWindows as [typeof releaseWindows[0], typeof releaseWindows[1]];
   assert.match(createChangelog({ ...versionOptions, releaseWindows, changeReceipts: late }).markdown, /Bump action/);
   assert.match(createChangelog({ ...versionOptions, releaseWindows, changeReceipts: early }).markdown, /Bump action/);
+  const respelled = [{ ...current, since: "2026-03-01T01:00:00.000+01:00" }, previous];
+  assert.match(createChangelog({ ...versionOptions, releaseWindows: respelled, changeReceipts: early }).markdown, /Bump action/, "one instant may be spelled two ways");
   const edges: [NonNullable<GenerateChangelogOptions["releaseWindows"]>, ChangeReceiptDocument][] = [
     [[{ ...current, since: "2026-03-02T00:00:00Z" }, previous], early],
     [[current, { ...previous, trackerMilestone: true }], early],

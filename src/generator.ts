@@ -981,7 +981,7 @@ function receiptFitsWindow(change: ChangeReceipt, options: GenerateChangelogOpti
   const previous = windows?.[index + 1];
   const { since, until } = window ?? options;
   const byTag = change.selection === "git-range";
-  const startTag = window ? isGitTagged(previous) && since === previous?.until : options.dependencySinceRef;
+  const startTag = window ? isGitTagged(previous) && Date.parse(since ?? "") === Date.parse(previous?.until ?? "") : options.dependencySinceRef;
   const endTag = window ? isGitTagged(window) : options.dependencyUntilRef;
   const time = Date.parse(change.mergedAt);
   return timestampFallsInWindow(time, { since: options.receiptSince, until: options.dependencyCutoff })
