@@ -1,19 +1,38 @@
 id: pmc-github-7ddbccc1c082-442
 title: "Migrate to pm-ops/release-changelog-date: the exported verifier refuses a generator-mentioning heredoc in ci-deep.yml"
 description: "GH issue #442: https://github.com/unbraind/pm-changelog/issues/442 · author @unbraind · created 2026-12-10T00:09:25Z · updated 2026-12-10T00:12:08Z"
-type: Issue
+type: Chore
 pm_format_version: 4
-status: open
+status: in_progress
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#442","github_author:unbraind"
 created_at: "2026-12-10T00:09:25Z"
-updated_at: "2026-12-22T17:48:01.279Z"
+updated_at: "2026-12-24T04:04:49.014Z"
 author: pm-github
-deferred_fields[4]{field,reason}:
-  acceptance_criteria,Imported from GitHub issue #442. Required fields can be filled after triage.
-  assignee,Imported from GitHub issue #442. Required fields can be filled after triage.
+acceptance_criteria: "Use the shared verifier through the main-only launcher and resolve this package to dist/cli.js.; Keep lifecycle CI command order, environment isolation and cleanup while using a checked-in, unpackaged script.; Reject opaque Node entries and suffix-only date controls; cover both scripts in-process and demonstrate the guarantees with focused negative checks."
+deferred_fields[2]{field,reason}:
   deadline,Imported from GitHub issue #442. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #442. Required fields can be filled after triage.
+comments[4]{created_at,author,text}:
+  "2026-12-24T03:54:37.604Z",codex-sol,"Reusing the imported migration item as the implementation Chore to avoid a duplicate. The package check will use the published verifier, with focused repository regressions and coverage for the extracted lifecycle step."
+  "2026-12-24T03:58:59.676Z",codex-sol,"The original workflow reproduces the shared audit refusal at ci-deep.yml line 45. The direct lifecycle script removes the heredoc. It retains the npm, linked-test, proof and archived-tracker validation sequence. Explicit coverage sources include the runner and launcher."
+  "2026-12-24T04:02:21.362Z",codex-sol,The related-suite run found an assertion that still searched the workflow for the linked-test timeout literal. The in-process command-order test now guards the moved 1200-second value and the toolchain test retains the runner placement check.
+  "2026-12-24T04:04:48.292Z",codex-sol,"Both linked commands passed. The focused run passed 9 tests and measured 100% lines, branches and functions in both scripts. The related run passed 72 tests. Typecheck, build, build:test, lint, docstring, duplication, offline changelog:check, pack:scan and verify:release-changelog-date passed. Pack scan checked 151 files and refused the deliberately included lifecycle script. Seventeen temporary mutations discriminated the old verifier, tracked hooks, entry points, coverage enrollment, lifecycle command and archive contracts, cleanup and package exclusion. All mutations were restored. The build produced byte-identical tracked dist files. Full CI remains pending."
+files[7]{path,scope}:
+  .github/workflows/ci-deep.yml,project
+  package.json,project
+  scripts/run-ci-lifecycle.ts,project
+  scripts/verify-release-changelog-date.ts,project
+  test/ci-deep.test.ts,project
+  test/ci-node-toolchain.test.ts,project
+  test/verify-release-changelog-date.test.ts,project
+tests[2]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-concurrency=1 --experimental-test-coverage --test-coverage-include=scripts/run-ci-lifecycle.ts --test-coverage-include=scripts/verify-release-changelog-date.ts --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 test/ci-deep.test.ts test/verify-release-changelog-date.test.ts,project,180,codex-sol,"2026-12-24T04:00:06.870Z",local_mutation,chore/shared-changelog-date-verifier
+  node --test --test-concurrency=1 test/child-process.test.ts test/ci-docs.test.ts test/ci-health-filter.test.ts test/ci-node-toolchain.test.ts test/ci-release-gate.test.ts test/ci-token.test.ts test/release-backlog.test.ts test/verify-package.test.ts,project,240,codex-sol,"2026-12-24T04:00:08.529Z",local_mutation,chore/shared-changelog-date-verifier
+docs[3]{path,scope}:
+  docs/backlog-verification.md,project
+  docs/ci-tiers.md,project
+  docs/release.md,project
 github_close_reason: ""
 github_closed_at: ""
 github_created_at: "2026-12-10T00:09:25Z"
