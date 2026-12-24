@@ -284,6 +284,10 @@ export declare class MissingRequestedReleaseError extends Error {
 export declare function requestedReleaseSuppressed(options: GenerateChangelogOptions): boolean;
 /** Validate before output or side effects, using the renderers' canonical selector. */
 export declare function assertRequestedRelease(options: GenerateChangelogOptions, allowPublished?: boolean): void;
+/** Export the existing Git selection as an atomic, reviewable input file. */
+export declare function exportChangeReceipts(path: string, options: GenerateChangelogOptions): {
+    changes: number;
+};
 /**
  * OPT-IN (`--changelog-json`): build a structured representation of the
  * changelog (releases -> sections -> items) for downstream tooling. This is

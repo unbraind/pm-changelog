@@ -1,6 +1,7 @@
 import { PublishedSectionRelocationError } from "./published-relocations.ts";
 import { assertOmissionCheckApplicable, ChangelogOmissionError, closedItemOmissionDiagnostic, closedItemOmissionTiers } from "./omission-check.ts";
 import { encodeUnicodeOutput, stringifyUnicodeOutput } from "./output-unicode.ts";
+import { readChangeReceipts } from "./change-receipts.ts";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -34,7 +35,7 @@ import { countNonChangeClosures } from "./closure-policy.ts";
 import { PENDING_ONLY_MESSAGE, PENDING_ONLY_REMEDY, canonicalRegenerationOptions, regenerationCommand, regenerationOptionsCarryCredentials } from "./check-drift.ts";
 import type { RegenerationGuidance, RegenerationOptions } from "./check-drift.ts";
 import { describeCheckDrift } from "./check-diagnostics.ts";
-import { InvalidSectionOverrideError, publishedSectionReceipt, publishedSectionOmissionHints, RENDERING_VERSION, PREVIOUS_RENDERING_VERSION, assertRequestedRelease, requestedReleaseSuppressed, MissingRequestedReleaseError, MissingChangelogHistoryError, resolveChangelogHistory, buildChangelogDocument, createChangelog, createChangelogExport, createChangelogSummary, explainChangelogSelection, formatSummaryLine, lintChangelogEntries, parseChangelogEntryFrom, mergeChangelog, resolveInstalledPmCommand, suggestSemver, writeChangelog } from "./generator.ts";
+import { InvalidSectionOverrideError, publishedSectionReceipt, publishedSectionOmissionHints, RENDERING_VERSION, PREVIOUS_RENDERING_VERSION, assertRequestedRelease, requestedReleaseSuppressed, MissingRequestedReleaseError, MissingChangelogHistoryError, resolveChangelogHistory, buildChangelogDocument, createChangelog, createChangelogExport, createChangelogSummary, exportChangeReceipts, explainChangelogSelection, formatSummaryLine, lintChangelogEntries, parseChangelogEntryFrom, mergeChangelog, resolveInstalledPmCommand, suggestSemver, writeChangelog } from "./generator.ts";
 import {
   MissingTagHistoryError,
   StaleReleaseTagsError,
@@ -57,6 +58,8 @@ const releaseContextFlags = [
   { long: "--since-previous-tag", description: "Derive --since from the previous git tag" },
   { long: "--until", value_name: "date", description: "Include items changed on or before this date" },
   { long: "--until-release-tag", description: "Derive --until from the current release tag when it exists" },
+  { long: "--change-receipts", value_name: "file", description: "Read asserted dependency changes from a JSON file" },
+  { long: "--export-change-receipts", value_name: "file", description: "Write Git dependency changes to a receipt file and exit" },
 ];
 
 /** Flags with the same spelling and help in generate and export. */
@@ -72,6 +75,7 @@ function releaseOutputOptions(
   ctx: { options: Record<string, unknown>; pm_root: string }, dependencyUpdates: GenerateChangelogOptions["dependencyUpdates"],
   releaseContext: ReturnType<typeof resolveReleaseContext>, untilOption: string | undefined,
 ): Partial<GenerateChangelogOptions> {
+  const receipts = stringOption(ctx.options, "change-receipts", "changeReceipts");
   return {
     itemUrlBase: stringOption(ctx.options, "item-url-base", "itemUrlBase"),
     itemRefStyle: itemRefStyleOption(ctx.options),
@@ -83,6 +87,10 @@ function releaseOutputOptions(
     dependencySinceRef: releaseContext.previousTag,
     dependencyUntilRef: releaseContext.releaseTag,
     dependencyCutoff: untilOption,
+    ...(receipts === undefined ? {} : {
+      changeReceipts: readChangeReceipts(receipts),
+      receiptVersionExplicit: stringOption(ctx.options, "release-version", "releaseVersion") === undefined ? false : undefined,
+    }),
   };
 }
 
@@ -408,7 +416,7 @@ export default defineExtension({
         const milestones = booleanOption(ctx.options, "milestones", "milestones");
         if (milestones) assertTrackerMilestoneOptions([
           ctx.options["body-preview"], ctx.options.bodyPreview,
-          ...["all-release-tags", "since-previous-tag", "until-release-tag", "release-version-from-package", "release-version", "date", "date-fallback", "date-from-version", "since", "until", "dependency-updates", "respect-item-release"].map((key) => ctx.options[key] ?? ctx.options[key.replace(/-([a-z])/g, (_, character: string) => character.toUpperCase())]),
+          ...["all-release-tags", "since-previous-tag", "until-release-tag", "release-version-from-package", "release-version", "date", "date-fallback", "date-from-version", "since", "until", "dependency-updates", "change-receipts", "export-change-receipts", "respect-item-release"].map((key) => ctx.options[key] ?? ctx.options[key.replace(/-([a-z])/g, (_, character: string) => character.toUpperCase())]),
           groupBy !== "version",
         ]);
         const allReleaseTags = booleanOption(ctx.options, "all-release-tags", "allReleaseTags");
@@ -488,6 +496,8 @@ export default defineExtension({
           includeLinks: booleanOption(ctx.options, "include-links", "includeLinks"),
           ...releaseOutputOptions(ctx, dependencyUpdates, releaseContext, untilOption),
         };
+        const receiptOutput = stringOption(ctx.options, "export-change-receipts", "exportChangeReceipts");
+        if (receiptOutput !== undefined) return exportChangeReceipts(receiptOutput, generationOptions);
         withChangelogHistory(generationOptions, ctx.options, explicitOutput);
         if (milestones) {
           const history = resolveTrackerReleaseHistory(await readReleaseMilestones(new DirectoryReleaseMilestoneStore(ctx.pm_root)), items, generationOptions.statusRegistry);
@@ -814,6 +824,8 @@ export default defineExtension({
         includeMetadata: booleanOption(ctx.options, "include-metadata", "includeMetadata"),
         ...releaseOutputOptions(ctx, dependencyUpdates, releaseContext, untilOption),
       };
+      const receiptOutput = stringOption(ctx.options, "export-change-receipts", "exportChangeReceipts");
+      if (receiptOutput !== undefined) return exportChangeReceipts(receiptOutput, generationOptions);
       const outputPath = stringOption(ctx.options, "output", "output");
       withChangelogHistory(generationOptions, ctx.options, outputPath);
       const lateRecordedClosures = await resolveLateRecordedClosures(generationOptions, ctx.pm_root);
@@ -979,7 +991,8 @@ function withRequestedReleaseDiagnostics<T>(generate: () => T, command: "generat
 function refuseDependencyGrouping(options: Record<string, unknown>, groupBy: string): boolean | undefined {
   if (booleanOption(options, "no-dependency-updates", "noDependencyUpdates")) return false;
   const dependencyUpdates = booleanOption(options, "dependency-updates", "dependencyUpdates");
-  if (dependencyUpdates && groupBy !== "version") {
+  if (dependencyUpdates && groupBy !== "version" && stringOption(options, "change-receipts", "changeReceipts") === undefined
+    && stringOption(options, "export-change-receipts", "exportChangeReceipts") === undefined) {
     throw new PmCliError("--dependency-updates reads git release windows and cannot be combined with --group-by release or milestone", EXIT_CODE.USAGE);
   }
   return dependencyUpdates || undefined;

@@ -350,7 +350,7 @@ After tagging, an itemless window retains these notes only if the changelog comm
 contains `## <version>` followed by end of line or ` - `, matching the release resume extractor.
 This applies to both all-tag and single-window generation. Tagged itemless windows without that
 heading keep their previous output byte for byte. Git failures mean no committed section.
-Windows with items keep their existing output unless `--dependency-updates` is passed.
+Git adds dependency notes to windows with items only when `--dependency-updates` is passed.
 `--no-dependency-updates` disables all git dependency notes, including this default.
 
 With tagged history, both CLI entry points use the repository's `CHANGELOG.md` by default.
@@ -375,6 +375,46 @@ The range includes reachable non-merge commits through either parent of a merge.
 `--until` also bounds the single-window range. Orphaned tags fall back to window timestamps.
 Notes retain version ranges from commit subjects and link a known PR number when
 `--item-url-base` points to GitHub. Descriptions are escaped literal text.
+
+#### Dependency notes from a receipt file
+
+Use `--change-receipts FILE` in a checkout, source archive, or build container.
+The person or tool that wrote the file asserts that each change merged. The
+generator validates the input, identities and release window. It cannot verify
+the merge. For example, `changes.json` can contain:
+
+```json
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "title": "Bump action from 1 to 2",
+      "prNumber": 12,
+      "url": "https://github.com/example/widgets/pull/12",
+      "mergedAt": "2026-03-03T09:00:00Z",
+      "release": "1.2.0"
+    }
+  ]
+}
+```
+
+```bash
+pm-changelog --change-receipts changes.json --version 1.2.0 --date 2026-03-03 --stdout
+```
+
+```markdown
+## 1.2.0 - 2026-03-03
+
+### Dependencies
+
+- Bump action from 1 to 2 ([#12](https://github.com/example/widgets/pull/12))
+```
+
+A CI job with Git can use `--export-change-receipts FILE` with its existing
+release-window flags and pass the JSON file to the build. Use `--version` and
+`--since` or `--until` on the receiving side to supply the equivalent window.
+Both flags also work with `pm changelog generate` and `pm changelog export`.
+[Receipt schema and SDK usage](docs/usage.md#dependency-change-receipts)
 
 With `--mode replace --all-release-tags --release-version-from-package`, use pm-changelog
 **2026.12.4 or newer** for both published-block preservation and advisory pending checks.

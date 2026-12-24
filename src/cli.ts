@@ -2,6 +2,7 @@
 import { PublishedSectionRelocationError } from "./published-relocations.ts";
 import { assertOmissionCheckApplicable, ChangelogOmissionError } from "./omission-check.ts";
 import { stringifyUnicodeOutput, UnicodeOutputError } from "./output-unicode.ts";
+import { ChangeReceiptError, readChangeReceipts } from "./change-receipts.ts";
 import { appendFileSync, existsSync, readFileSync, realpathSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { stdin } from "node:process";
@@ -44,6 +45,7 @@ import {
   buildPmListArgs,
   createChangelog,
   createChangelogSummary,
+  exportChangeReceipts,
   explainChangelogSelection,
   formatInferredSources,
   formatSummaryLine,
@@ -130,6 +132,8 @@ interface CliOptions {
   respectItemRelease: boolean;
   excludeTags: string[];
   dependencyUpdates?: boolean;
+  changeReceipts?: string;
+  exportChangeReceipts?: string;
   pendingReleaseWindow?: boolean;
   /** Previous release tag from the release context, bounding the single-window dependency range. */
   dependencySinceRef?: string;
@@ -160,10 +164,12 @@ const VALUE_OPTIONS = new Set<string>([
   "-i",
   "-o",
   "--body-preview",
+  "--change-receipts",
   "--date",
   "--date-fallback",
   "--exclude-tag",
   "--exclude-tags",
+  "--export-change-receipts",
   "--format",
   "--group-by",
   "--history-path",
@@ -209,6 +215,8 @@ const KNOWN_OPTIONS = [
   "--conventional",
   "--contributors",
   "--dependency-updates",
+  "--change-receipts",
+  "--export-change-receipts",
   "--no-dependency-updates",
   "--date",
   "--date-fallback",
@@ -316,6 +324,7 @@ function cliRegenerationOptions(options: CliOptions): RegenerationOptions {
     ["itemUrlBase", "item-url-base"],
     ["itemRefStyle", "item-ref-style"],
     ["respectItemRelease", "respect-item-release"],
+    ["changeReceipts", "change-receipts"],
     ["excludeTags", "exclude-tag"],
     ["mode", "mode"],
     ["checkLinks", "check-links"],
@@ -370,12 +379,19 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
     || (unboundedHistory && options.stdout && options.explicitOutput && options.mode === "replace");
   const dateFromVersion = options.dateFromVersion && options.date === undefined;
   const explicitSince = options.since !== undefined;
+  const receiptVersionExplicit = options.version !== undefined;
   if (options.milestones) assertTrackerMilestoneOptions([
     options.allReleaseTags, options.sincePreviousTag, options.untilReleaseTag, options.versionFromPackage,
     options.version, options.date, options.dateFallback, options.dateFromVersion, options.since, options.until,
-    options.dependencyUpdates, options.respectItemRelease, options.groupBy !== "version", options.input, options.stdin, options.pmBin, options.pmArgs.length, options.bodyPreview,
+    options.dependencyUpdates, options.changeReceipts, options.exportChangeReceipts, options.respectItemRelease, options.groupBy !== "version", options.input, options.stdin, options.pmBin, options.pmArgs.length, options.bodyPreview,
   ]);
   else applyReleaseContext(options);
+  if (options.exportChangeReceipts !== undefined) {
+    if (options.changeReceipts !== undefined) throw new ChangeReceiptError("change_receipts_invalid", "Choose either receipt input or receipt export.");
+    const result = exportChangeReceipts(options.exportChangeReceipts, buildGenerationOptions(options, []));
+    process.stdout.write(stringifyUnicodeOutput(result) + "\n");
+    return;
+  }
   // Resolve the exact argv used by the item producer through the SDK's global parser.
   // All dependent reads must follow that target, including forwarded path aliases.
   const explicitTrackerPath = parseBootstrapGlobalOptions(buildPmListArgs(options)).path;
@@ -385,6 +401,10 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
   const outputPath = resolve(options.output);
   const generationOptions: GenerateChangelogOptions = {
     ...buildGenerationOptions(options, items),
+    ...(options.changeReceipts === undefined ? {} : {
+      changeReceipts: readChangeReceipts(options.changeReceipts),
+      receiptVersionExplicit: receiptVersionExplicit ? undefined : false,
+    }),
     dateFromVersion,
     admitLateBacklog: !explicitSince && Boolean(options.dependencySinceRef),
     versionDateHeadingTimestamp: options.allReleaseTags ? options.until : undefined,
@@ -850,6 +870,12 @@ function parseArgs(args: string[]): CliOptions {
       case "--dependency-updates":
         options.dependencyUpdates = true;
         break;
+      case "--change-receipts":
+        options.changeReceipts = requireValue(normalizedArgs, ++i, rawArg);
+        break;
+      case "--export-change-receipts":
+        options.exportChangeReceipts = requireValue(normalizedArgs, ++i, rawArg);
+        break;
       case "--no-dependency-updates":
         options.dependencyUpdates = false;
         break;
@@ -871,7 +897,8 @@ function parseArgs(args: string[]): CliOptions {
 
   // Release and milestone grouping come from item metadata, not git windows,
   // so there is no range to read dependency commits from.
-  if (options.dependencyUpdates && options.groupBy !== "version") {
+  if (options.dependencyUpdates && options.groupBy !== "version"
+    && options.changeReceipts === undefined && options.exportChangeReceipts === undefined) {
     throw new Error("--dependency-updates reads git release windows and cannot be combined with --group-by release or milestone");
   }
   return options;
@@ -1416,6 +1443,9 @@ Options:
                             PR links for Dependabot subjects come from --item-url-base.
                             Not combinable with --group-by release or milestone.
       --no-dependency-updates  Disable all git dependency notes, including the itemless default.
+      --change-receipts <file> Read asserted dependency changes from a JSON file.
+      --export-change-receipts <file>
+                            Write Git dependency changes to a receipt file and exit.
       --group-by <mode>     version, release, or milestone (default: version)
       --entry-from <field>  Prefer title (default) or close_reason; blank resolution falls back to title
       --section-by <mode>   Within-release grouping: category, type, status, or label (default: category)
@@ -1512,6 +1542,7 @@ async function runWithOmissionDiagnostics(args: string[]): Promise<void> {
 
 /** Convert an unknown CLI failure into a stable human-readable message. */
 function errorMessage(error: unknown): string {
+  if (error instanceof ChangeReceiptError) return stringifyUnicodeOutput({ error: { code: error.code, message: error.message } })!;
   if (error instanceof MissingRequestedReleaseError) return stringifyUnicodeOutput({ error: {
     code: error.code, message: error.message, remedy: error.remedy, version: error.version,
     selection_report: { filters: error.report.filters, stage_counts: error.report.stage_counts, excluded_counts: error.report.excluded_counts },

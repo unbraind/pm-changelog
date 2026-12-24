@@ -113,7 +113,10 @@ Neutral closures remain visible but do not recommend a version bump or appear
 in the optional Breaking Changes group.
 
 These rules need only tracker data, so stdin and plain tracker directories work
-without git. Tag-derived release windows and dependency commit notes require git.
+without Git. Tag-derived windows and the commit source for dependency notes
+require Git. Use a [dependency change receipt](usage.md#dependency-change-receipts)
+with an explicit version and date bounds to carry dependency notes into a build
+without Git.
 Generation does not mutate tracker evidence or existing tags. Prepend mode retains
 older release sections; full regeneration deliberately reclassifies historical rows.
 

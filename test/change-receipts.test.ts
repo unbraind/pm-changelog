@@ -1,0 +1,351 @@
+import assert from "node:assert/strict";
+import childProcess, { execFileSync } from "node:child_process";
+import fs, { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+import { devNull } from "node:os";
+import { join, resolve } from "node:path";
+import test, { type TestContext } from "node:test";
+import { fileURLToPath } from "node:url";
+import { marked } from "marked";
+import { runInit } from "@unbrained/pm-cli/sdk";
+import { decodeToon, runRegisteredCommandForTest } from "@unbrained/pm-cli/sdk/testing";
+import { selectCommand } from "../scripts/acceptance-process.ts";
+import { cliTestSurface, runCliEntry } from "../src/cli.ts";
+import { buildChangelogDocument, createChangelog, exportChangeReceipts, readChangeReceipts, writeChangelog } from "../src/index.ts";
+import type { ChangeReceipt, ChangeReceiptDocument, GenerateChangelogOptions } from "../src/index.ts";
+import { commitDatedFixture, fixtureEnvironment, fixtureGitIdentity, gitFixtureDirectory, initGitFixture } from "./git-fixture.ts";
+import { captureConsoleErrors, captureTextStdout, noGitEnvironment, runNodeFixture } from "./support/cli-fixture.ts";
+import { writeChangeReceipts } from "../src/change-receipts.ts";
+import { activateChangelog } from "./support/manifest-activation.ts";
+
+const title = "Bump action from 1 to 2";
+const date = "2026-03-03";
+const mergedAt = `${date}T09:00:00Z`;
+const version = "1.2.0";
+const repo = "https://github.com/example/widgets";
+const row: ChangeReceipt = { title, mergedAt, release: version, prNumber: 12, url: `${repo}/pull/12` };
+const versionOptions = { items: [], version, date };
+const dependencyBullet = `- ${title} ([#12](${repo}/pull/12))`;
+
+function document(...changes: ChangeReceipt[]): ChangeReceiptDocument {
+  return { schemaVersion: 1, changes };
+}
+
+function gitFixture(t: TestContext): { cwd: string; tag(name: string): void; commit(subject: string, time?: string): void } {
+  const cwd = gitFixtureDirectory(t, "pm-receipts-git-");
+  initGitFixture(cwd, ["-b", "main"]);
+  const env = { ...fixtureEnvironment(), ...fixtureGitIdentity };
+  const git = (...args: string[]) => execFileSync("git", args, { cwd, env, maxBuffer: 1024 * 1024, stdio: "pipe" });
+  return {
+    cwd,
+    tag: (name) => { git("tag", name); },
+    commit: (subject, time = mergedAt) => {
+      writeFileSync(join(cwd, "pin"), subject);
+      git("add", "pin");
+      commitDatedFixture(cwd, env, time, subject);
+    },
+  };
+}
+
+test("Git, an exported receipt and their union render identical Markdown in Git order", (t) => {
+  const { cwd, commit, tag } = gitFixture(t);
+  commit("chore: base", "2026-03-01T10:00:00Z");
+  tag("v1.1.0");
+  const file = join(cwd, "receipts.json");
+  assert.deepEqual(exportChangeReceipts(file, { ...versionOptions, gitCwd: cwd }), { changes: 0 });
+  commit("chore(deps): bump lib from 1 to 2", "2026-03-02T10:00:00Z");
+  commit("chore(deps-dev): bump action from 1 to 2 (#12)");
+  commit("fix: an ordinary commit", "2026-03-03T10:00:00Z");
+  tag("v1.2.0");
+  commit("chore(deps): bump later dependency from 1 to 2 (#99)", "2026-03-04T10:00:00Z");
+  const bounds = { ...versionOptions, since: "2026-03-01T10:00:00Z", until: "2026-03-03T10:00:00Z" };
+  const git = { ...bounds, gitCwd: cwd, dependencySinceRef: "v1.1.0", dependencyUntilRef: "v1.2.0", dependencyUpdates: true };
+  assert.match(createChangelog(git, undefined, "2026.12.18").markdown, /Bump lib/);
+  for (const itemUrlBase of [undefined, `${repo}/blob/main/.agents/pm`]) {
+    const source = { ...git, itemUrlBase };
+    assert.deepEqual(exportChangeReceipts(file, source), { changes: 2 });
+    const data = readChangeReceipts(file);
+    assert.deepEqual(data.changes.map(change => change.title), [title, "Bump lib from 1 to 2"]);
+    assert.match(data.changes[1]!.id!, /^git:[0-9a-f]{40,64}$/);
+    const expected = createChangelog(source).markdown;
+    assert.equal(createChangelog({ ...bounds, changeReceipts: data }).markdown, expected);
+    assert.equal(createChangelog({ ...source, changeReceipts: data }).markdown, expected);
+    for (const change of data.changes) change.commit = "123abcd";
+    assert.equal(createChangelog({ ...source, changeReceipts: data }).markdown, expected);
+    assert.match(expected, /### Dependencies\n\n- Bump action/);
+    assert.doesNotMatch(expected, /later dependency|ordinary commit/);
+    assert.throws(() => createChangelog({
+      ...source, changeReceipts: document({ ...data.changes[0]!, title: "Conflicting dependency title" }),
+    }), { code: "change_receipts_conflict" });
+    const combined = createChangelog({
+      ...source, changeReceipts: document(...data.changes, { ...row, url: undefined, prNumber: 50, title: "Bump external dependency" }),
+    }).markdown;
+    assert.equal(combined, expected + "- Bump external dependency (#50)\n");
+  }
+});
+
+test("validates malformed, oversized, duplicate and unsafe receipts before generation", (t) => {
+  const cwd = gitFixtureDirectory(t, "pm-receipts-input-");
+  const file = join(cwd, "changes.json");
+  const checkFile = (input: string | Buffer, code = "change_receipts_invalid") => {
+    writeFileSync(file, input);
+    assert.throws(() => readChangeReceipts(file), { code });
+  };
+  assert.throws(() => readChangeReceipts(file), { code: "change_receipts_invalid" });
+  assert.throws(() => readChangeReceipts(cwd), { code: "change_receipts_invalid" });
+  checkFile("{");
+  checkFile(Buffer.from([0xff]));
+  checkFile(JSON.stringify(document(row)).padEnd(1024 * 1024 + 1, " "));
+  for (const invalid of [null, [], {}, { schemaVersion: 2, changes: [] }, { schemaVersion: 1, changes: 1 },
+    { ...document(row), extra: true }, { ...document(row), changes: Array(2001).fill(row) }]) {
+    checkFile(JSON.stringify(invalid));
+  }
+  for (const invalid of [null, { ...row, extra: true }, { ...row, title: undefined }, { ...row, title: " " },
+    { ...row, title: "x".repeat(1025) }, ...["<img src=x onerror=alert(1)>", "Line\n# Hidden", "Bell\x07", "Bidi\u202e",
+      "Split\u2028", "Split\u2029", "Surrogate\ud800"].map(title => ({ ...row, title })),
+    { ...row, release: "2026/03" }, { ...row, release: 1 },
+    ...[1, "2026-03-03", "2026-02-31T09:00:00Z", "2026-03-03T99:00:00Z"].map(mergedAt => ({ ...row, mergedAt })),
+    { ...row, commit: "wrong" }, { ...row, id: "external:12" }, { ...row, id: " " },
+    { ...row, prNumber: "12" }, { ...row, prNumber: 0 }, { ...row, url: 12 },
+    ...["not a URL", "javascript:alert(1)", "data:text/html,test", "https://example.test/(", "https://example.test/?q=1",
+      "https://example.test/#secret", "https://user:pass@example.test/", "https://example.test",
+      "https://example.test/" + "a".repeat(1030)].map(url => ({ ...row, url })),
+  ]) checkFile(JSON.stringify({ schemaVersion: 1, changes: [invalid] }));
+  checkFile(JSON.stringify(document(row, row)), "change_receipts_duplicate");
+  checkFile(JSON.stringify(document(row, { ...row, title: "Other title" })), "change_receipts_conflict");
+  assert.throws(() => createChangelog({ ...versionOptions, changeReceipts: document(row, row) }), { code: "change_receipts_duplicate" });
+  const many = Array.from({ length: 1_100 }, (_, index) => ({ ...row, url: undefined, prNumber: index + 1, title: "X".repeat(1024) }));
+  assert.throws(() => writeChangeReceipts(file, document(...many)), { code: "change_receipts_invalid" });
+});
+
+test("CRLF JSON parses and shared Markdown escaping keeps titles and links literal", (t) => {
+  const file = join(gitFixtureDirectory(t, "pm-receipts-crlf-"), "changes.json");
+  const changes = document({ ...row, url: "https://forge.example.test/pull/widget)12", title: "Bump *thing* [open](https://elsewhere.test) `pin`" },
+    { title: "Refresh transport pin", id: "review:36", mergedAt, release: "v01.02.0", commit: "123abcd" });
+  writeFileSync(file, JSON.stringify(changes, null, 2).replaceAll("\n", "\r\n") + "\r\n");
+  assert.deepEqual(readChangeReceipts(file), changes);
+  const markdown = createChangelog({ ...versionOptions, changeReceipts: readChangeReceipts(file) }).markdown;
+  const html = marked.parse(markdown, { async: false, gfm: false });
+  assert.match(html, /Bump \*thing\* \[open\]\(https:\/\/elsewhere\.test\) <code>pin<\/code>/);
+  assert.match(html, /href="https:\/\/forge\.example\.test\/pull\/widget%2912"/);
+  assert.doesNotMatch(html, /href="https:\/\/elsewhere\.test|<em>|123abcd/);
+});
+
+test("matches the existing exclusive and inclusive bounds and withholds late historical receipts", (t) => {
+  const old = { heading: "1.2.0 - 2026-03-03", releaseTag: "v1.2.0", since: "2026-03-02T00:00:00Z", sinceExclusive: true, until: mergedAt };
+  const pending = { heading: "1.3.0 - 2026-03-04", releaseTag: "v1.3.0", pending: true as const, since: mergedAt, sinceExclusive: true };
+  const options = { items: [], includeEmpty: true, releaseWindows: [pending, old] };
+  const next = { ...row, prNumber: 13, url: undefined, release: "1.3.0", mergedAt: "2026-03-03T09:00:01Z", title: "Bump next" };
+  const input = document({ ...row, mergedAt: "2026-03-03T09:00:00.999Z" }, next);
+  assert.equal(createChangelog({ ...options, changeReceipts: document(input.changes[0]!) }).markdown, createChangelog(options).markdown);
+  assert.match(createChangelog({ ...options, changeReceipts: input }).markdown, /### Dependencies\n\n- Bump next \(#13\)/);
+  assert.doesNotMatch(createChangelog({ ...options, changeReceipts: input, version, receiptVersionExplicit: false }).markdown, /Bump action/);
+  assert.match(createChangelog({ ...options, changeReceipts: input, version }).markdown, /Bump action/);
+  for (const bad of [{ ...row, release: "1.4.0" }, { ...row, mergedAt: "2026-03-02T00:00:00.500Z" },
+    { ...row, mergedAt: "2026-03-03T09:00:01Z" }]) {
+    assert.throws(() => createChangelog({ ...options, changeReceipts: document(bad) }), { code: "change_receipts_window" });
+  }
+  assert.throws(() => createChangelog({ ...options, groupBy: "release", changeReceipts: input }), { code: "change_receipts_window" });
+  const { cwd, commit, tag } = gitFixture(t);
+  const output = join(cwd, "CHANGELOG.md");
+  writeFileSync(output, "# Changelog\n\n## 1.2.0 - 2026-03-03\n\n### Dependencies\n\n- Published dependency\n");
+  execFileSync("git", ["add", "CHANGELOG.md"], { cwd, env: fixtureEnvironment(), maxBuffer: 1024 * 1024 });
+  commit("chore(deps): bump published package from 1 to 2 (#41)");
+  tag("v1.2.0");
+  const write = { ...options, releaseWindows: [{ ...old, since: undefined }], output, gitCwd: cwd };
+  const baseline = createChangelog(write).markdown;
+  assert.match(baseline, /Bump published package/);
+  assert.equal(createChangelog({ ...write, changeReceipts: document(row) }).markdown, baseline);
+  assert.equal(writeChangelog({ ...write, changeReceipts: document(row), check: true }).markdown, readFileSync(output, "utf8"));
+});
+
+test("receipt in another valid window conflicts with Git attribution", (t) => {
+  const { cwd, commit, tag } = gitFixture(t);
+  commit("chore(deps): bump action from 1 to 2 (#12)");
+  tag("v1.2.0");
+  const options: GenerateChangelogOptions = { items: [], gitCwd: cwd, dependencyUpdates: true, itemUrlBase: repo,
+    releaseWindows: [{ heading: "Unreleased" }, { heading: version, releaseTag: "v1.2.0" }],
+    changeReceipts: document({ ...row, release: "Unreleased" }) };
+  assert.throws(() => createChangelog(options), { code: "change_receipts_window" });
+});
+
+test("a failed staged write leaves the previous export intact and allows a retry", (t) => {
+  const { cwd, commit } = gitFixture(t);
+  commit("chore(deps): bump action from 1 to 2 (#12)");
+  const file = join(cwd, "changes.json");
+  writeFileSync(file, JSON.stringify(document()));
+  const original = readFileSync(file);
+  const nativeWrite = fs.writeFileSync;
+  const mock = t.mock.method(fs, "writeFileSync", (path: fs.PathOrFileDescriptor, data: string | NodeJS.ArrayBufferView) => {
+    nativeWrite(path, String(data).slice(0, 8));
+    throw Object.assign(new Error("interrupted"), { code: "EINTR" });
+  });
+  syncBuiltinESMExports();
+  try {
+    assert.throws(() => exportChangeReceipts(file, { ...versionOptions, gitCwd: cwd }), { code: "change_receipts_write" });
+  } finally { mock.mock.restore(); syncBuiltinESMExports(); }
+  assert.deepEqual(readFileSync(file), original);
+  assert.ok(readdirSync(cwd).every(name => !name.startsWith(".change-receipts-")));
+  assert.deepEqual(exportChangeReceipts(file, { ...versionOptions, gitCwd: cwd }), { changes: 1 });
+  assert.equal(readChangeReceipts(file).changes[0]!.title, title);
+  assert.throws(() => exportChangeReceipts(file, { ...versionOptions, gitCwd: cwd, changeReceipts: document() }), { code: "change_receipts_invalid" });
+  for (const gitCwd of [undefined, join(cwd, "missing")]) {
+    assert.throws(() => exportChangeReceipts(file, { ...versionOptions, gitCwd }), { code: "change_receipts_git" });
+  }
+  assert.throws(() => exportChangeReceipts(join(cwd, "missing", "export.json"), { ...versionOptions, gitCwd: cwd }), { code: "change_receipts_write" });
+});
+
+test("a failed Git log refuses export before replacing the receipt", (t) => {
+  const { cwd, commit } = gitFixture(t);
+  commit("chore(deps): bump action from 1 to 2 (#12)");
+  const file = join(cwd, "changes.json");
+  const original = JSON.stringify(document(row));
+  writeFileSync(file, original);
+  const nativeSpawn = childProcess.spawnSync;
+  const mock = t.mock.method(childProcess, "spawnSync", (bin: string, args: string[], options: childProcess.SpawnSyncOptions) =>
+    args[0] === "log" ? { status: 1 } : nativeSpawn(bin, args, options));
+  syncBuiltinESMExports();
+  try {
+    assert.throws(() => exportChangeReceipts(file, { ...versionOptions, gitCwd: cwd }), { code: "change_receipts_git" });
+    const markdown = createChangelog({ ...versionOptions, gitCwd: cwd, pendingRelease: true, changeReceipts: document(row) }).markdown;
+    assert.ok(markdown.includes(dependencyBullet));
+  } finally { mock.mock.restore(); syncBuiltinESMExports(); }
+  assert.equal(readFileSync(file, "utf8"), original);
+  const missingGit = { ...versionOptions, gitCwd: join(cwd, "missing"), dependencyUpdates: true };
+  assert.doesNotMatch(createChangelog(missingGit).markdown, /### Dependencies/);
+});
+
+test("the standalone CLI emits receipt notes and typed refusals in process", async (t) => {
+  const { cwd, commit } = gitFixture(t);
+  commit("chore(deps): bump action from 1 to 2 (#12)");
+  const file = join(cwd, "changes.json");
+  const input = join(cwd, "items.json");
+  writeFileSync(input, JSON.stringify({ items: [] }));
+  const cli = ["--input", input, "--pm-cwd", cwd, "--version", version, "--date", date];
+  const writes = captureTextStdout(t);
+  const errors: string[] = [];
+  captureConsoleErrors(t, errors);
+  cliTestSurface.printHelp();
+  assert.match(writes.pop()!, /--export-change-receipts/);
+  await cliTestSurface.main([...cli, "--stdout", "--include-empty"]);
+  assert.doesNotMatch(writes.pop()!, /### Dependencies/);
+  await cliTestSurface.main([...cli, "--item-url-base", repo, `--export-change-receipts=${file}`]);
+  assert.deepEqual(JSON.parse(writes.pop()!), { changes: 1 });
+  await cliTestSurface.main([...cli, `--change-receipts=${file}`, "--changelog-json"]);
+  const expected = buildChangelogDocument({ ...versionOptions, changeReceipts: readChangeReceipts(file) });
+  assert.deepEqual(JSON.parse(writes.pop()!), JSON.parse(JSON.stringify(expected)));
+  assert.equal(expected.releases[0]!.dependencies?.[0]?.pr_url, row.url);
+
+  writeFileSync(file, JSON.stringify(document({ ...row, release: "9.0.0" })));
+  const launcher = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
+  const status = process.exitCode;
+  try {
+    await runCliEntry([process.execPath, launcher, ...cli, "--change-receipts", file, "--stdout"]);
+    assert.equal(process.exitCode, 1);
+    assert.equal(JSON.parse(errors.at(-1)!).error.code, "change_receipts_window");
+    process.exitCode = status;
+    await runCliEntry([process.execPath, launcher, ...cli, "--change-receipts", file, "--export-change-receipts", file]);
+    assert.equal(process.exitCode, 1);
+    assert.equal(JSON.parse(errors.at(-1)!).error.code, "change_receipts_invalid");
+    process.exitCode = status;
+    await runCliEntry([process.execPath, launcher, "--unknown-receipt-option"]);
+    assert.match(errors.at(-1)!, /Unknown option/);
+  } finally { process.exitCode = status; }
+  await cliTestSurface.main(["--input", input, "--change-receipts", file, "--version", "9.0.0", "--date", date, "--stdout"]);
+  assert.match(writes.pop()!, /Bump action/);
+  await assert.rejects(cliTestSurface.main([
+    ...cli, "--change-receipts", file, "--group-by", "release", "--dependency-updates", "--stdout",
+  ]), { code: "change_receipts_window" });
+  await assert.rejects(cliTestSurface.main([
+    ...cli, "--export-change-receipts", file, "--group-by", "release", "--dependency-updates",
+  ]), { code: "change_receipts_window" });
+  writeFileSync(file, JSON.stringify(document({ ...row, release: "Unreleased" })));
+  await cliTestSurface.main(["--input", input, "--change-receipts", file, "--no-dependency-updates", "--stdout"]);
+  assert.match(writes.pop()!, /## Unreleased\n\n### Dependencies/);
+  await assert.rejects(cliTestSurface.main(["--milestones", "--change-receipts", file]), { code: "milestone_options" });
+  assert.throws(() => cliTestSurface.parseArgs(["--group-by", "release", "--dependency-updates"]), /reads git release windows/);
+  t.mock.restoreAll();
+});
+
+test("hosted generation and export support the same receipt flags", async (t) => {
+  const { cwd, commit } = gitFixture(t);
+  commit("chore(deps): bump action from 1 to 2 (#12)");
+  const file = join(cwd, "changes.json");
+  const root = join(cwd, ".agents", "pm");
+  await runInit("receipts", { path: root }, { defaults: true, agentGuidance: "skip" });
+  const { commands } = await activateChangelog();
+  for (const mode of ["generate", "export"]) {
+    const run = (options: Record<string, unknown>, json = false) => runRegisteredCommandForTest(commands, {
+      command: `changelog ${mode}`, pmRoot: root, global: { json }, options: { "release-version": version, date, ...options },
+    });
+    writeFileSync(file, JSON.stringify(document(row)));
+    const text = await run({ "change-receipts": file, ...(mode === "generate" && { stdout: true }) });
+    assert.ok((text.result as { changelog: string }).changelog.includes(dependencyBullet));
+    const structured = await run({ "change-receipts": file, format: "json" }, true);
+    assert.match((structured.result as { output: string }).output, mode === "export" ? /### Dependencies/ : /"pr_url"/);
+    const hosted = join(cwd, `${mode}.json`);
+    assert.deepEqual((await run({ "export-change-receipts": hosted, "item-url-base": repo })).result, { changes: 1 });
+    assert.equal(readChangeReceipts(hosted).changes[0]!.url, row.url);
+    writeFileSync(file, JSON.stringify(document({ ...row, release: "9.0.0" })));
+    await assert.rejects(run({ "change-receipts": file }), { code: "change_receipts_window" });
+    await assert.rejects(run({
+      "change-receipts": file, "group-by": "release", "dependency-updates": true,
+    }), { code: "change_receipts_window" });
+    await assert.rejects(run({
+      "export-change-receipts": hosted, "group-by": "release", "dependency-updates": true,
+    }), { code: "change_receipts_window" });
+  }
+  writeFileSync(file, JSON.stringify(document({ ...row, release: "Unreleased" })));
+  await assert.rejects(runRegisteredCommandForTest(commands, {
+    command: "changelog generate", pmRoot: root, options: { milestones: true, "change-receipts": file },
+  }), { code: "milestone_options" });
+  const { result } = await runRegisteredCommandForTest(commands, {
+    command: "changelog generate", pmRoot: root, options: { stdout: true, "change-receipts": file },
+  });
+  assert.match((result as { changelog: string }).changelog, /## Unreleased\n\n### Dependencies/);
+});
+
+test("the packed package writes and checks itemless release notes without Git on PATH", async (t) => {
+  const dir = gitFixtureDirectory(t, "pm-receipts-packed-");
+  const workspace = join(dir, "plain");
+  mkdirSync(workspace);
+  const root = join(dir, "tracker");
+  await runInit("receipts", { path: root }, { defaults: true, agentGuidance: "skip" });
+  const env = { ...fixtureEnvironment(), NPM_CONFIG_USERCONFIG: devNull, npm_config_userconfig: devNull };
+  const npm = selectCommand("npm", ["pack", "--offline", "--ignore-scripts", "--json", "--pack-destination", dir], {
+    platform: process.platform, execPath: process.execPath, npmExecPath: process.env.npm_execpath, exists: existsSync,
+  });
+  const pack = execFileSync(npm.command, npm.args, {
+    env, shell: npm.shell, encoding: "utf8", maxBuffer: 1024 * 1024,
+  });
+  const [{ filename }] = JSON.parse(pack) as { filename: string }[];
+  execFileSync("tar", ["-xzf", join(dir, filename!), "-C", dir], { env, maxBuffer: 1024 * 1024 });
+  const pkg = join(dir, "package");
+  symlinkSync(resolve("node_modules"), join(pkg, "node_modules"), "junction");
+  assert.equal(existsSync(join(workspace, ".git")), false);
+  const file = join(workspace, "changes.json");
+  const output = join(workspace, "CHANGELOG.md");
+  writeFileSync(file, JSON.stringify(document(row)));
+  const args = [join(pkg, "dist", "cli.js"), "--pm-root", root, "--change-receipts", file, "--version", version, "--date", date, "--output", output];
+  const plainEnv = noGitEnvironment(workspace, env);
+  for (const flags of [[], ["--check", "--json"]]) {
+    const result = runNodeFixture([...args, ...flags], workspace, plainEnv, 1024 * 1024);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(readFileSync(output, "utf8"), /## 1\.2\.0 - 2026-03-03\n\n### Dependencies\n\n- Bump action/);
+  }
+  assert.match(readFileSync(output, "utf8"), /\[#12\]\(https:\/\/github\.com\/example\/widgets\/pull\/12\)/);
+  const extension = join(root, "extensions", "pm-changelog");
+  cpSync(pkg, extension, { recursive: true, verbatimSymlinks: true });
+  const host = [resolve("node_modules/@unbrained/pm-cli/dist/cli.js"), "--pm-path", root];
+  const generate = ["changelog", "generate", "--change-receipts", file, "--release-version", version, "--date", date];
+  const toon = runNodeFixture([...host, ...generate, "--summary"], workspace, plainEnv, 1024 * 1024);
+  assert.equal(toon.status, 0, toon.stderr);
+  assert.match((decodeToon(toon.stdout) as { summary: string }).summary, /Bump action/);
+  const json = runNodeFixture([...host, "--json", ...generate, "--format", "json"], workspace, plainEnv, 1024 * 1024);
+  assert.equal(json.status, 0, json.stderr);
+  assert.equal(JSON.parse(json.stdout).document.releases[0].dependencies[0].pr_url, row.url);
+  writeFileSync(file, "{");
+  const refused = runNodeFixture([...host, "--json", ...generate, "--format", "json"], workspace, plainEnv, 1024 * 1024);
+  assert.notEqual(refused.status, 0);
+  assert.match(refused.stderr + refused.stdout, /change_receipts_invalid/);
+});

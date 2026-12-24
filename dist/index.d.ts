@@ -1,4 +1,6 @@
-export { RENDERING_VERSION, PREVIOUS_RENDERING_VERSION, assertRequestedRelease, MissingRequestedReleaseError, buildChangelogDocument, buildPmListArgs, createChangelog, createChangelogSummary, explainChangelogSelection, formatSummaryLine, generateChangelog, IncompleteListAllError, lintChangelogEntries, parseChangelogEntryFrom, mergeChangelog, parseDependencyCommit, parseListAllItemsJson, parsePmItemsJson, readPmItems, resolveGithubOwnerRepo, suggestSemver, writeChangelog, } from "./generator.ts";
+export { RENDERING_VERSION, PREVIOUS_RENDERING_VERSION, assertRequestedRelease, MissingRequestedReleaseError, buildChangelogDocument, buildPmListArgs, createChangelog, createChangelogSummary, explainChangelogSelection, exportChangeReceipts, formatSummaryLine, generateChangelog, IncompleteListAllError, lintChangelogEntries, parseChangelogEntryFrom, mergeChangelog, parseDependencyCommit, parseListAllItemsJson, parsePmItemsJson, readPmItems, resolveGithubOwnerRepo, suggestSemver, writeChangelog, } from "./generator.ts";
+export { ChangeReceiptError, readChangeReceipts } from "./change-receipts.ts";
+export type { ChangeReceipt, ChangeReceiptDocument } from "./change-receipts.ts";
 export { PublishedSectionRelocationError } from "./published-relocations.ts";
 export { ChangelogOmissionError } from "./omission-check.ts";
 export { describeChangelogDrift, formatChangelogDrift } from "./check-diagnostics.ts";

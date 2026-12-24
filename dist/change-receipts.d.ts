@@ -1,0 +1,34 @@
+import { PmCliError } from "@unbrained/pm-cli/sdk";
+type ChangeReceiptErrorCode = "change_receipts_invalid" | "change_receipts_duplicate" | "change_receipts_conflict" | "change_receipts_window" | "change_receipts_git" | "change_receipts_write";
+/** Stable refusal shared by the SDK, standalone CLI and hosted commands. */
+export declare class ChangeReceiptError extends PmCliError {
+    /** Matches the refusal code emitted by both command surfaces. */
+    readonly code: ChangeReceiptErrorCode;
+    /** Report the failed check without repeating file paths or receipt text. */
+    constructor(code: ChangeReceiptErrorCode, message: string);
+}
+/** Submit an asserted dependency change under a release key; commit is informational. */
+export interface ChangeReceipt {
+    title: string;
+    mergedAt: string;
+    release: string;
+    id?: string;
+    prNumber?: number;
+    url?: string;
+    commit?: string;
+}
+/** Rows are in dependency note display order within each release. */
+export interface ChangeReceiptDocument {
+    schemaVersion: 1;
+    changes: ChangeReceipt[];
+}
+/** Identify linked PRs by URL, local PRs by number, and opaque IDs in a separate namespace. */
+export declare function changeIdentity(change: Pick<ChangeReceipt, "id" | "prNumber" | "url">): string;
+/** Validate a closed schema and unique identities before any records are selected. */
+export declare function validateChangeReceipts(value: unknown): ChangeReceiptDocument;
+/** Read at most one byte beyond the limit; reject non-files before reading. */
+export declare function readChangeReceipts(path: string): ChangeReceiptDocument;
+/** Publish a complete document with a same-filesystem atomic replacement. */
+export declare function writeChangeReceipts(path: string, document: ChangeReceiptDocument): void;
+export {};
+//# sourceMappingURL=change-receipts.d.ts.map
