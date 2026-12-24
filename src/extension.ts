@@ -87,9 +87,9 @@ function releaseOutputOptions(
     dependencySinceRef: releaseContext.previousTag,
     dependencyUntilRef: releaseContext.releaseTag,
     dependencyCutoff: untilOption,
+    receiptSince: stringOption(ctx.options, "since", "since"),
     ...(receipts === undefined ? {} : {
       changeReceipts: readChangeReceipts(receipts),
-      receiptSinceExplicit: stringOption(ctx.options, "since", "since") === undefined ? undefined : true,
       receiptVersionExplicit: stringOption(ctx.options, "release-version", "releaseVersion") === undefined ? false : undefined,
     }),
   };

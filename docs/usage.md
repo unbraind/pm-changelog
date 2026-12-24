@@ -1054,14 +1054,12 @@ The file is the author's assertion that the changes merged. The generator
 validates the schema, release attribution and identities. It cannot verify
 a merge. The Git exporter uses the selected commit's committer timestamp as
 the asserted merge time and retains the dependency notes' display order.
-A `git-range` assertion can relax a lower bound derived from a Git tag in
-the current run. All explicit dates still apply. The effective upper bound
-is the earlier of the window end and an explicit dependency cutoff.
-Timestamp bounds are inclusive. With the SDK, use `dependencySinceRef`
-for a tag-derived start and set `receiptSinceExplicit: true` if you also
-supply an explicit `since`. In release history, the tag-derived start comes
-from the preceding tagged window. The file cannot authenticate a selection
-assertion.
+Dates passed with `--since` and `--until` apply to every row, inclusively.
+A `git-range` row may lie outside a window edge that a Git tag defines in the
+current run, because Git selected it by tag and commit dates can be skewed.
+SDK callers pass explicit dates as `receiptSince` and `dependencyCutoff`, and
+tag-derived dates as `since` and `until` or in `releaseWindows`. The file
+cannot authenticate a selection assertion.
 
 Export covers one named release or Unreleased and does not load tracker items.
 It refuses `--all-release-tags`, `--limit`, `--since-version`, and SDK

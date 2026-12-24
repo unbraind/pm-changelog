@@ -28,7 +28,7 @@ export function assertReceiptOptions(input, output, options) {
         if (options.check)
             throw new ChangeReceiptError("change_receipts_invalid", "Receipt export cannot be combined with a read-only check.");
         if (options.allReleaseTags || options.limit !== undefined || options.sinceVersion !== undefined
-            || (options.releaseWindows?.length ?? 0) > 1) {
+            || (options.releaseWindows?.length ?? 0) > 1 || (options.releaseWindows?.length === 0 && options.suppressedPendingRelease)) {
             throw new ChangeReceiptError("change_receipts_window", "Receipt export requires a single version window.");
         }
     }

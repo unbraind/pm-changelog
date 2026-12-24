@@ -254,7 +254,7 @@ async function main(args = process.argv.slice(2)) {
     const filePreview = options.checkPreview
         || (unboundedHistory && options.stdout && options.explicitOutput && options.mode === "replace");
     const dateFromVersion = options.dateFromVersion && options.date === undefined;
-    const explicitSince = options.since !== undefined;
+    const receiptSince = options.since;
     const receiptVersionExplicit = options.version !== undefined;
     if (options.milestones)
         assertTrackerMilestoneOptions([
@@ -266,7 +266,7 @@ async function main(args = process.argv.slice(2)) {
         applyReleaseContext(options);
     if (options.exportChangeReceipts !== undefined) {
         const result = exportChangeReceipts(options.exportChangeReceipts, {
-            ...buildGenerationOptions(options, []), receiptSinceExplicit: explicitSince ? true : undefined,
+            ...buildGenerationOptions(options, []), receiptSince,
         });
         process.stdout.write(stringifyUnicodeOutput(result) + "\n");
         return;
@@ -283,10 +283,10 @@ async function main(args = process.argv.slice(2)) {
         ...(options.changeReceipts === undefined ? {} : {
             changeReceipts: readChangeReceipts(options.changeReceipts),
             receiptVersionExplicit: receiptVersionExplicit ? undefined : false,
-            receiptSinceExplicit: explicitSince ? true : undefined,
+            receiptSince,
         }),
         dateFromVersion,
-        admitLateBacklog: !explicitSince && Boolean(options.dependencySinceRef),
+        admitLateBacklog: receiptSince === undefined && Boolean(options.dependencySinceRef),
         versionDateHeadingTimestamp: options.allReleaseTags ? options.until : undefined,
     };
     const historyDestination = options.explicitOutput && (!options.stdout || filePreview || projectedOutput) ? outputPath : undefined;

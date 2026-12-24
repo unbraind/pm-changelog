@@ -49,7 +49,7 @@ export function changeIdentity(change: Pick<ChangeReceipt, "release" | "id" | "p
 
 /** Apply the shared receipt flag rules before reading an input or writing an export. */
 export function assertReceiptOptions(input: unknown, output: string | undefined,
-  options: Pick<GenerateChangelogOptions, "dependencyUpdates" | "releaseWindows">
+  options: Pick<GenerateChangelogOptions, "dependencyUpdates" | "releaseWindows" | "suppressedPendingRelease">
     & { groupBy?: string; check?: boolean; allReleaseTags?: boolean; limit?: unknown; sinceVersion?: unknown }): void {
   if (input !== undefined && options.dependencyUpdates === false) {
     throw new ChangeReceiptError("change_receipts_invalid", "Receipt input cannot be combined with --no-dependency-updates.");
@@ -58,7 +58,7 @@ export function assertReceiptOptions(input: unknown, output: string | undefined,
     if (input !== undefined) throw new ChangeReceiptError("change_receipts_invalid", "Choose either receipt input or receipt export.");
     if (options.check) throw new ChangeReceiptError("change_receipts_invalid", "Receipt export cannot be combined with a read-only check.");
     if (options.allReleaseTags || options.limit !== undefined || options.sinceVersion !== undefined
-      || (options.releaseWindows?.length ?? 0) > 1) {
+      || (options.releaseWindows?.length ?? 0) > 1 || (options.releaseWindows?.length === 0 && options.suppressedPendingRelease)) {
       throw new ChangeReceiptError("change_receipts_window", "Receipt export requires a single version window.");
     }
   }

@@ -401,7 +401,7 @@ test("review ONn: exact Git range round-trips skewed times and retains the expli
   const receipts = readChangeReceipts(file);
   assert.equal(receipts.changes[0]?.mergedAt, "2026-03-01T10:00:00.000Z");
   assert.equal(createChangelog({ ...bounds, dependencySinceRef: "v1.1.0", changeReceipts: receipts }).markdown, expected);
-  assert.throws(() => createChangelog({ ...git, receiptSinceExplicit: true, changeReceipts: receipts }),
+  assert.throws(() => createChangelog({ ...git, receiptSince: bounds.since, changeReceipts: receipts }),
     { code: "change_receipts_window" });
   const releaseWindows = [
     { heading: version, releaseTag: "v1.2.0", since: bounds.since, sinceExclusive: true, until: mergedAt },
@@ -572,6 +572,48 @@ test("round 2 NV: receipt export refuses history and range selectors before writ
     }), expected);
   }
   assert.equal(readFileSync(output, "utf8"), "previous");
+});
+
+test("round 3: explicit dates bind every row and tag dates only bind rows not selected by Git", async (t) => {
+  const { cwd, commit, tag } = gitFixture(t);
+  commit("chore: base", "2026-03-01T00:00:00Z");
+  tag("v1.1.0");
+  commit("chore(deps): bump early action from 1 to 2 (#12)", "2026-03-02T00:00:00Z");
+  commit("chore(deps): bump late action from 1 to 2 (#13)", "2026-03-09T00:00:00Z");
+  commit("chore: release", mergedAt);
+  tag("v1.2.0");
+  const file = join(cwd, "receipts.json");
+  captureTextStdout(t);
+  const { commands } = await activateChangelog();
+  const flags = ["--version", version, "--since-previous-tag", "--until-release-tag"];
+  const cli = (...extra: string[]) => cliTestSurface.main(["--pm-cwd", cwd, "--no-verify-remote-release-tags", ...flags, "--export-change-receipts", file, ...extra]);
+  const hosted = (mode: string, extra: Record<string, unknown>) => runRegisteredCommandForTest(commands, {
+    command: `changelog ${mode}`, pmRoot: cwd,
+    options: { "release-version": version, "since-previous-tag": true, "until-release-tag": true, "export-change-receipts": file, ...extra },
+  });
+  for (const run of [cli, () => hosted("generate", {}), () => hosted("export", {})]) {
+    await run();
+    assert.deepEqual(readChangeReceipts(file).changes.map(change => change.prNumber), [13, 12], "a commit dated after its tag stays");
+  }
+  const git = { ...versionOptions, gitCwd: cwd, dependencyUpdates: true, dependencySinceRef: "v1.1.0", dependencyUntilRef: "v1.2.0", since: "2026-03-01T00:00:00Z", until: mergedAt };
+  const all = readChangeReceipts(file);
+  assert.equal(createChangelog({ ...git, changeReceipts: all }).markdown, createChangelog(git).markdown);
+  const start = "2026-03-03T00:00:00Z";
+  for (const run of [() => cli("--since", start), () => hosted("generate", { since: start }), () => hosted("export", { since: start })]) {
+    await run();
+    assert.deepEqual(readChangeReceipts(file).changes.map(change => change.prNumber), [13], "an explicit start excludes the earlier commit");
+  }
+  const releaseWindows = [
+    { heading: version, releaseTag: "v1.2.0", since: "2026-03-01T00:00:00Z", sinceExclusive: true, until: mergedAt },
+    { heading: "1.1.0", releaseTag: "v1.1.0", until: "2026-03-01T00:00:00Z" },
+  ];
+  const older = document({ ...row, release: "1.1.0", mergedAt: "2026-02-20T00:00:00Z" });
+  const history = { ...versionOptions, includeEmpty: true, releaseWindows, since: "2026-03-01T00:00:00Z" };
+  assert.doesNotMatch(createChangelog({ ...history, changeReceipts: older }).markdown, /Bump action/, "a published release withholds the row instead of failing");
+  assert.throws(() => createChangelog({ ...history, receiptSince: start, changeReceipts: older }), { code: "change_receipts_window" });
+  writeFileSync(file, "previous");
+  assert.throws(() => exportChangeReceipts(file, { ...versionOptions, gitCwd: cwd, releaseWindows: [], suppressedPendingRelease: version }), { code: "change_receipts_window" });
+  assert.equal(readFileSync(file, "utf8"), "previous");
 });
 
 test("round 2 Ng: single-release export never loads item sources", async (t) => {

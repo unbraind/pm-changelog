@@ -28,7 +28,7 @@ export interface ChangeReceiptDocument {
 /** Scope a linked PR, local PR number, or opaque ID to its normalized release. */
 export declare function changeIdentity(change: Pick<ChangeReceipt, "release" | "id" | "prNumber" | "url">): string;
 /** Apply the shared receipt flag rules before reading an input or writing an export. */
-export declare function assertReceiptOptions(input: unknown, output: string | undefined, options: Pick<GenerateChangelogOptions, "dependencyUpdates" | "releaseWindows"> & {
+export declare function assertReceiptOptions(input: unknown, output: string | undefined, options: Pick<GenerateChangelogOptions, "dependencyUpdates" | "releaseWindows" | "suppressedPendingRelease"> & {
     groupBy?: string;
     check?: boolean;
     allReleaseTags?: boolean;

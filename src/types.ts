@@ -273,8 +273,9 @@ export interface GenerateChangelogOptions extends ChangelogStatusContext {
   changeReceipts?: ChangeReceiptDocument;
   /** False when a command inferred the version rather than naming it explicitly. */
   receiptVersionExplicit?: false;
-  /** True when a single-window receipt import supplies an explicit lower bound alongside a Git ref. */
-  receiptSinceExplicit?: true;
+  /** An explicit lower time bound (the `--since` flag) for every receipt row, the counterpart of
+   * `dependencyCutoff`. A bound derived from a release tag belongs in `since` or a release window. */
+  receiptSince?: string;
   /** Allow the exact calendar-version heading generated before a release tag
    * exists, when a file check can also render the tag-based heading. */
   dateFromVersion?: boolean;

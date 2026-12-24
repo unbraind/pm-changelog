@@ -973,17 +973,17 @@ function applyChangeReceipts(sections: ChangelogSection[], options: GenerateChan
   return sections;
 }
 
-/** All receipt bounds are inclusive, except a Git range may cross a tag-derived start. */
+/** Every row obeys the caller's explicit dates. A `git-range` row, which Git selected by tag, may cross
+ * a window edge that a tag defines, because committer dates inside a range can be skewed. */
 function receiptFitsWindow(change: ChangeReceipt, options: GenerateChangelogOptions, index: number): boolean {
-  const window = options.releaseWindows?.[index];
-  const previous = options.releaseWindows?.[index + 1];
-  const tagStart = window ? window.sinceExclusive && previous?.releaseTag && window.since === previous.until
-    : options.dependencySinceRef && !options.receiptSinceExplicit;
-  const since = tagStart && change.selection === "git-range" ? undefined : (window ?? options).since;
+  const windows = options.releaseWindows?.length ? options.releaseWindows : undefined;
+  const { since, until } = windows?.[index] ?? options;
+  const byTag = change.selection === "git-range";
+  const startTag = windows ? windows[index + 1]?.releaseTag : options.dependencySinceRef;
+  const endTag = windows ? windows[index]!.releaseTag : options.dependencyUntilRef;
   const time = Date.parse(change.mergedAt);
-  return timestampFallsInWindow(time, { since, until: (window ?? options).until })
-    && (!window || timestampFallsInWindow(time, options))
-    && timestampFallsInWindow(time, { until: options.dependencyCutoff });
+  return timestampFallsInWindow(time, { since: options.receiptSince, until: options.dependencyCutoff })
+    && timestampFallsInWindow(time, { since: byTag && startTag ? undefined : since, until: byTag && endTag ? undefined : until });
 }
 
 /** Filter empty sections before applying the release range. A writer can
