@@ -1006,8 +1006,8 @@ and its history untouched in the tracker. Both flags are reported by `--explain`
 | `--explain` | false | Emit item-selection diagnostics (`selection_report`) showing stage counts, exclusion reasons, sample items, completion-timestamp attribution provenance (`attribution_provenance`: authoritative `completed_at` vs inferred fallback counts and sample ids), and actionable hints |
 | `--breaking-changes` | false | Show eligible breaking changes in a dedicated section per release. A linked delivery can qualify through either source record and appears once. SDK contract declarations keep their migration entry. |
 | `--dependency-updates` | false | Add a `### Dependencies` section (listed last) to each release, with one bullet per Dependabot commit (`<type>(deps\|deps-dev): bump …`) between the previous and current release tags; a pending release reads to `HEAD`, and a history-rewritten previous tag falls back to the window's time bounds. A release with no closed items but such commits still gets its version heading. Multiple commits for one squash-merged PR (an extra, empty, commit) render a single entry: generated bullets deduplicate by PR number within the section, keeping the commit that carries the change, while published preserved sections keep their committed bytes. Also emitted in `--changelog-json` and `--summary`, and accepted by `pm changelog export`. PR numbers link to GitHub only when `--item-url-base` is a `https://github.com/<owner>/<repo>/…` URL. Not combinable with `--group-by release` or `milestone` |
-| `--change-receipts <file>` | — | Read asserted dependency changes for the selected version windows. Git keeps its itemless default. Add `--dependency-updates` to include Git notes in every window. |
-| `--export-change-receipts <file>` | — | Write the selected Git dependency changes as a JSON receipt and exit. Requires Git. |
+| `--change-receipts <file>` | — | Read asserted dependency changes for the selected version windows. Git keeps its itemless default. Add `--dependency-updates` to include Git notes in every window. Incompatible with `--no-dependency-updates`. |
+| `--export-change-receipts <file>` | — | Export dependency changes for one version or Unreleased. Requires Git and can run without a tracker. |
 | `--suggest-semver` | false | Print a suggested semver bump (`major`/`minor`/`patch`/`none`) as JSON to stdout; never writes the changelog. Computed from the same visible release sections as the output (respects `--limit`/`--since-version`). Also embedded in `--changelog-json` output |
 | `--body-preview <n>` | - | Append the first N characters of each item's body to its entry (single-lined, truncated with an ellipsis when longer). Loads bodies via `--include-body`; falls back to the item `description` when the body is empty |
 | `--emoji-prefix` | false | Prefix section headings with conventional emoji (`Added 🎉`, `Fixed 🐛`, ...); unknown headings pass through unchanged |
@@ -1040,7 +1040,7 @@ fields are refused. Each row has:
 | `prNumber` and `url` | A positive safe integer and an optional canonical HTTP(S) URL of up to 1,024 characters. No credentials, query or fragment delimiters (including empty ones), or unencoded opening parenthesis. The URL identifies a linked PR. An unlinked PR is identified by its number within the project. |
 | `id` | Instead of `prNumber` and `url`, use a stable identifier of up to 192 characters made of ASCII letters, digits, dots, underscores, colons, slashes or hyphens, beginning with a letter or digit. |
 | `commit` | Optional hexadecimal commit reference, 7 to 64 characters. This field is informational. |
-| `selection` | Optional Git exporter assertion, either `git-range` or `git-time`. Omit this field for hand-written rows to enforce the named window’s timestamp bounds. |
+| `selection` | Optional `git-range` assertion that Git selected the commit by tag reachability. Omit for time-based receipts. |
 
 Use the version and date options you would use for a normal release.
 `--date` labels the heading. `--since` and `--until` bound merge time
@@ -1054,15 +1054,18 @@ The file is the author's assertion that the changes merged. The generator
 validates the schema, release attribution and identities. It cannot verify
 a merge. The Git exporter uses the selected commit's committer timestamp as
 the asserted merge time and retains the dependency notes' display order.
-A `git-range` row asserts that Git included the commit by reachability, so
-the tag dates may fall on either side of its committer time. A `git-time` row
-uses Git's inclusive lower date bound. The assertion cannot be authenticated
-from the file. An explicit single-window cutoff (`--until` or SDK
-`dependencyCutoff`) still applies to either kind of row.
+A `git-range` assertion can relax a lower bound derived from a Git tag in
+the current run. All explicit dates still apply. The effective upper bound
+is the earlier of the window end and an explicit dependency cutoff.
+Timestamp bounds are inclusive. With the SDK, use `dependencySinceRef`
+for a tag-derived start and set `receiptSinceExplicit: true` if you also
+supply an explicit `since`. In release history, the tag-derived start comes
+from the preceding tagged window. The file cannot authenticate a selection
+assertion.
 
-The export includes only the version windows visible with the supplied
-selection, including `--limit` and `--since-version`. Export a single
-release for a build using a single version window.
+Export covers one named release or Unreleased and does not load tracker items.
+It refuses `--all-release-tags`, `--limit`, `--since-version`, and SDK
+`releaseWindows` arrays with more than one window.
 
 ```bash
 pm-changelog --version 1.2.0 --since-previous-tag --until-release-tag \
@@ -1074,11 +1077,10 @@ pm-changelog --version 1.2.0 --date 2026-03-03 \
 
 The export atomically replaces the requested JSON file. It refuses receipt
 input and read-only flags (`--check`, `--check-preview`, and `--check-pending`).
-When importing,
-the existing itemless Git default still applies. Use `--dependency-updates`
-to include Git notes in every window or `--no-dependency-updates` to read
-dependency notes from the file alone. Matching identities and titles appear
-once within each release. The same PR may appear in several releases, such
+When importing, the existing itemless Git default still applies.
+Use `--dependency-updates` to include Git notes in every window. Receipt
+input is incompatible with `--no-dependency-updates`. Matching identities
+and titles appear once within each release. The same PR may appear in several releases, such
 as when it is backported. Git note order comes first, followed by
 rows found only in the file in their file order. Reuse the same
 `--item-url-base` for linked Git PR identities in a combined run. The file

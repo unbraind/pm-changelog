@@ -1,4 +1,5 @@
 import { PmCliError } from "@unbrained/pm-cli/sdk";
+import type { GenerateChangelogOptions } from "./types.ts";
 type ChangeReceiptErrorCode = "change_receipts_invalid" | "change_receipts_duplicate" | "change_receipts_conflict" | "change_receipts_window" | "change_receipts_git" | "change_receipts_write";
 /** Stable refusal shared by the SDK, standalone CLI and hosted commands. */
 export declare class ChangeReceiptError extends PmCliError {
@@ -16,8 +17,8 @@ export interface ChangeReceipt {
     prNumber?: number;
     url?: string;
     commit?: string;
-    /** Assert how Git selected the committer timestamp for this window. */
-    selection?: "git-range" | "git-time";
+    /** Assert selection by Git reachability. Omit for a timestamp-selected row. */
+    selection?: "git-range";
 }
 /** Rows are in dependency note display order within each release. */
 export interface ChangeReceiptDocument {
@@ -27,7 +28,13 @@ export interface ChangeReceiptDocument {
 /** Scope a linked PR, local PR number, or opaque ID to its normalized release. */
 export declare function changeIdentity(change: Pick<ChangeReceipt, "release" | "id" | "prNumber" | "url">): string;
 /** Apply the shared receipt flag rules before reading an input or writing an export. */
-export declare function assertReceiptOptions(input: unknown, output: string | undefined, groupBy?: string, check?: boolean): void;
+export declare function assertReceiptOptions(input: unknown, output: string | undefined, options: Pick<GenerateChangelogOptions, "dependencyUpdates" | "releaseWindows"> & {
+    groupBy?: string;
+    check?: boolean;
+    allReleaseTags?: boolean;
+    limit?: unknown;
+    sinceVersion?: unknown;
+}): void;
 /** Validate a closed schema and unique identities before any records are selected. */
 export declare function validateChangeReceipts(value: unknown): ChangeReceiptDocument;
 /** Read at most one byte beyond the limit; reject non-files before reading. */

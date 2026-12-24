@@ -258,6 +258,8 @@ export interface GenerateChangelogOptions extends ChangelogStatusContext {
     changeReceipts?: ChangeReceiptDocument;
     /** False when a command inferred the version rather than naming it explicitly. */
     receiptVersionExplicit?: false;
+    /** True when a single-window receipt import supplies an explicit lower bound alongside a Git ref. */
+    receiptSinceExplicit?: true;
     /** Allow the exact calendar-version heading generated before a release tag
      * exists, when a file check can also render the tag-based heading. */
     dateFromVersion?: boolean;
@@ -494,7 +496,7 @@ export interface DependencyCommit {
     receiptSource?: {
         commit: string;
         mergedAt: string;
-        selection: "git-range" | "git-time";
+        selection?: "git-range";
     };
 }
 /** A heading and the items rendered beneath it, the intermediate structure

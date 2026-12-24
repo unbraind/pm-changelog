@@ -214,7 +214,7 @@ function readDependencyCommits(gitCwd, range, renderingVersion, receiptMode) {
         if (!parsed)
             continue;
         if (source)
-            parsed.receiptSource = { commit: source[0], mergedAt: new Date(source[1]).toISOString(), selection: exactRange ? "git-range" : "git-time" };
+            parsed.receiptSource = { commit: source[0], mergedAt: new Date(source[1]).toISOString(), selection: exactRange ? "git-range" : undefined };
         commits.push(parsed);
         if (dedupe) {
             trees.push(fields[0]);
@@ -710,9 +710,9 @@ export function assertRequestedRelease(options, allowPublished = false) {
  * shared prevents agent-facing formats from drifting when visibility rules
  * evolve.
  */
-function selectChangelogSections(options, renderingVersion = RENDERING_VERSION, projection = "entries", receiptMode) {
+function selectChangelogSections(options, renderingVersion = RENDERING_VERSION, projection = "entries") {
     const items = filterItems(options, renderingVersion);
-    const sourceSections = buildEnrichedSections(items, options, renderingVersion, receiptMode);
+    const sourceSections = buildEnrichedSections(items, options, renderingVersion);
     const projected = projection === "entries" && RENDERING_PROFILES[renderingVersion].linkedDeliveries ? projectLinkedDeliveries(sourceSections, options.items, options) : sourceSections;
     const sections = annotateLateReleaseDeclarations(sourceSections, projected, options, renderingVersion);
     const candidateSections = selectCandidateSections(sections, options, renderingVersion);
@@ -765,21 +765,21 @@ function lateReleaseFields(item) {
     return item.late_declared_release === undefined ? {} : { late_declared_release: item.late_declared_release };
 }
 /** Build the same dependency-aware windows for rendering, item lists and diagnostics. */
-function buildEnrichedSections(items, options, renderingVersion = RENDERING_VERSION, receiptMode) {
+function buildEnrichedSections(items, options, renderingVersion = RENDERING_VERSION) {
     const sections = buildSections(items, options, renderingVersion);
-    assertReceiptOptions(options.changeReceipts, undefined, options.groupBy);
+    assertReceiptOptions(options.changeReceipts, undefined, options);
     const changes = options.changeReceipts === undefined ? undefined : validateChangeReceipts(options.changeReceipts).changes;
     if (changes?.length) {
         const explicit = options.dependencyUpdates === true;
         const gitCwd = explicit ? requireReceiptGit(options) : options.gitCwd;
-        const gitSections = gitCwd && options.dependencyUpdates !== false
+        const gitSections = gitCwd
             ? enrichSectionsWithDependencyCommits(sections, options, gitCwd, renderingVersion, explicit ? "required" : "optional")
             : sections;
         return applyChangeReceipts(gitSections, options, changes);
     }
     // The itemless default preserves sections already committed at release tags.
     if (options.dependencyUpdates !== false && options.gitCwd) {
-        return enrichSectionsWithDependencyCommits(sections, options, options.gitCwd, renderingVersion, receiptMode);
+        return enrichSectionsWithDependencyCommits(sections, options, options.gitCwd, renderingVersion);
     }
     return sections;
 }
@@ -789,19 +789,6 @@ function requireReceiptGit(options) {
         throw new ChangeReceiptError("change_receipts_git", "A Git checkout with commits is required.");
     }
     return options.gitCwd;
-}
-/** Receipt files annotate version windows selected by the normal generator. */
-function receiptWindows(sections, options) {
-    return sections.map((section, index) => {
-        const multi = isInReleaseWindowMode(options);
-        const window = multi ? options.releaseWindows[index] : options;
-        const cutoff = multi ? undefined : options.dependencyCutoff;
-        const release = sectionVersionKey(section.heading) ?? "Unreleased";
-        const published = "heading" in window
-            ? Boolean(window.releaseTag && !window.pending) : Boolean(options.dependencyUntilRef);
-        const named = options.receiptVersionExplicit !== false && !!options.version && normalizeReleaseKey(options.version) === release;
-        return { section, window, cutoff, release, withheld: published && !named };
-    });
 }
 /** Describe the canonical Git note in the receipt vocabulary. */
 function gitChangeReceipt(change, release, github) {
@@ -815,27 +802,24 @@ function gitChangeReceipt(change, release, github) {
 }
 /** Export the existing Git selection as an atomic, reviewable input file. */
 export function exportChangeReceipts(path, options) {
-    assertReceiptOptions(options.changeReceipts, path, options.groupBy, options.check || options.checkPending || options.checkPreview);
-    const gitCwd = requireReceiptGit(options);
-    const { visibleSections } = selectChangelogSections({ ...options, dependencyUpdates: true, gitCwd }, RENDERING_VERSION, "entries", "required");
+    assertReceiptOptions(options.changeReceipts, path, { ...options, check: options.check || options.checkPending || options.checkPreview });
+    const candidate = { heading: options.releaseWindows?.[0]?.heading ?? buildVersionHeading(options.version, options.date), items: [] };
+    const [section] = enrichSectionsWithDependencyCommits([candidate], { ...options, dependencyUpdates: true }, requireReceiptGit(options), RENDERING_VERSION, "required");
+    const release = sectionVersionKey(section.heading) ?? "Unreleased";
     const github = resolveGithubOwnerRepo(options.itemUrlBase ?? "");
-    const changes = visibleSections.flatMap(({ heading, dependencyCommits }) => (dependencyCommits ?? []).map(change => gitChangeReceipt(change, sectionVersionKey(heading) ?? "Unreleased", github)));
+    const changes = (section.dependencyCommits ?? []).map(change => gitChangeReceipt(change, release, github))
+        .filter(change => receiptFitsWindow(change, options, 0));
     writeChangeReceipts(path, { schemaVersion: 1, changes });
     return { changes: changes.length };
 }
 /** Join sources before rendering, keeping Git order followed by receipt-only rows. */
 function applyChangeReceipts(sections, options, changes) {
-    const windows = receiptWindows(sections, options);
-    const byRelease = new Map(windows.map(window => [normalizeReleaseKey(window.release), window]));
+    const byRelease = new Map(sections.map(({ heading }, index) => [normalizeReleaseHeadingKey(heading), index]));
     const github = resolveGithubOwnerRepo(options.itemUrlBase ?? "");
-    const selected = new Map();
     const gitChanges = new Map();
-    for (const { section, release } of windows) {
-        if (!section.dependencyCommits)
-            continue;
-        const commits = section.dependencyCommits.map(commit => ({ ...commit }));
-        selected.set(section, commits);
-        for (const commit of commits) {
+    for (const section of sections) {
+        const release = sectionVersionKey(section.heading) ?? "Unreleased";
+        for (const commit of section.dependencyCommits ?? []) {
             const identity = changeIdentity(gitChangeReceipt(commit, release, github));
             const matches = gitChanges.get(identity) ?? [];
             matches.push(commit);
@@ -843,8 +827,8 @@ function applyChangeReceipts(sections, options, changes) {
         }
     }
     for (const change of changes) {
-        const target = byRelease.get(normalizeReleaseKey(change.release));
-        if (!target || !receiptFitsWindow(change, target)) {
+        const index = byRelease.get(normalizeReleaseKey(change.release));
+        if (index === undefined || !receiptFitsWindow(change, options, index)) {
             throw new ChangeReceiptError("change_receipts_window", "A change is outside its named release window.");
         }
         const git = gitChanges.get(changeIdentity(change));
@@ -855,23 +839,27 @@ function applyChangeReceipts(sections, options, changes) {
             match.prUrl = change.url;
             continue;
         }
-        if (target.withheld)
+        const window = options.releaseWindows?.[index];
+        const published = window ? window.releaseTag && !window.pending : options.dependencyUntilRef;
+        if (published && (options.receiptVersionExplicit === false || normalizeReleaseKey(options.version ?? "") !== normalizeReleaseKey(change.release)))
             continue;
-        const list = selected.get(target.section) ?? [];
-        list.push({ subject: change.title, description: change.title, prNumber: change.prNumber, prUrl: change.url ?? null });
-        selected.set(target.section, list);
+        (sections[index].dependencyCommits ??= []).push({
+            subject: change.title, description: change.title, prNumber: change.prNumber, prUrl: change.url ?? null,
+        });
     }
-    return sections.map(section => {
-        const commits = selected.get(section);
-        return commits ? { ...section, dependencyCommits: commits } : section;
-    });
+    return sections;
 }
-/** Exact Git ranges ignore derived dates, while an explicit cutoff always applies. */
-function receiptFitsWindow(change, target) {
-    const { window, cutoff } = target;
-    const bounds = change.selection === "git-range" ? { until: cutoff }
-        : { ...window, sinceExclusive: change.selection !== "git-time" && "sinceExclusive" in window && window.sinceExclusive, until: cutoff ?? window.until };
-    return timestampFallsInWindow(Date.parse(change.mergedAt), bounds);
+/** All receipt bounds are inclusive, except a Git range may cross a tag-derived start. */
+function receiptFitsWindow(change, options, index) {
+    const window = options.releaseWindows?.[index];
+    const previous = options.releaseWindows?.[index + 1];
+    const tagStart = window ? window.sinceExclusive && previous?.releaseTag && window.since === previous.until
+        : options.dependencySinceRef && !options.receiptSinceExplicit;
+    const since = tagStart && change.selection === "git-range" ? undefined : (window ?? options).since;
+    const time = Date.parse(change.mergedAt);
+    return timestampFallsInWindow(time, { since, until: (window ?? options).until })
+        && (!window || timestampFallsInWindow(time, options))
+        && timestampFallsInWindow(time, { until: options.dependencyCutoff });
 }
 /** Filter empty sections before applying the release range. A writer can
  * reserve an empty prepared heading's slot to decide whether it owns that block. */
@@ -1387,7 +1375,7 @@ function splitChangelogBom(markdown) {
         : { bom: "", markdown };
 }
 /** Remove rendered dependency subsections without touching neighboring prose or fenced examples. */
-function withoutPublishedDependencyNotes(markdown, only) {
+function withoutPublishedDependencyNotes(markdown) {
     if (!markdown.includes("Dependencies"))
         return markdown;
     const { blocks, shift } = parseMarkdownBlocks(markdown);
@@ -1398,10 +1386,6 @@ function withoutPublishedDependencyNotes(markdown, only) {
     for (const [index, heading] of headings.entries()) {
         if (heading.depth <= 2) {
             inRelease = heading.depth === 2;
-            if (inRelease && only) {
-                const label = markdown.slice(heading.position.start.offset + shift, heading.position.end.offset + shift).replace(/^##[ \t]+/u, "");
-                inRelease = only.has(normalizeReleaseHeadingKey(atxHeadingText(label)));
-            }
             continue;
         }
         const label = heading.children[0];
@@ -1425,9 +1409,7 @@ function withoutPublishedDependencyNotes(markdown, only) {
 }
 /** Strip dependency notes only when this write uses a published release block. */
 function filterPublishedDependencyNotes(markdown, options, plan) {
-    return options.dependencyUpdates === false && plan?.published.size
-        ? withoutPublishedDependencyNotes(markdown, options.changeReceipts?.changes.length ? plan.published : undefined)
-        : markdown;
+    return options.dependencyUpdates === false && plan?.published.size ? withoutPublishedDependencyNotes(markdown) : markdown;
 }
 /** Recover the full write options when a publication is projected to a smaller range. */
 function unscopedPublicationOptions(options) {

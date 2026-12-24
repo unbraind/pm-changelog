@@ -58,8 +58,8 @@ const releaseContextFlags = [
   { long: "--since-previous-tag", description: "Derive --since from the previous git tag" },
   { long: "--until", value_name: "date", description: "Include items changed on or before this date" },
   { long: "--until-release-tag", description: "Derive --until from the current release tag when it exists" },
-  { long: "--change-receipts", value_name: "file", description: "Read asserted dependency changes from a JSON file" },
-  { long: "--export-change-receipts", value_name: "file", description: "Write Git dependency changes to a receipt file and exit" },
+  { long: "--change-receipts", value_name: "file", description: "Read asserted changes from JSON. Incompatible with --no-dependency-updates" },
+  { long: "--export-change-receipts", value_name: "file", description: "Export Git dependency changes for one release or Unreleased without reading tracker items" },
 ];
 
 /** Flags with the same spelling and help in generate and export. */
@@ -89,6 +89,7 @@ function releaseOutputOptions(
     dependencyCutoff: untilOption,
     ...(receipts === undefined ? {} : {
       changeReceipts: readChangeReceipts(receipts),
+      receiptSinceExplicit: stringOption(ctx.options, "since", "since") === undefined ? undefined : true,
       receiptVersionExplicit: stringOption(ctx.options, "release-version", "releaseVersion") === undefined ? false : undefined,
     }),
   };
@@ -373,7 +374,12 @@ export default defineExtension({
         const checkOptions = { check, checkPending, failOnOmitted: booleanOption(ctx.options, "fail-on-omitted", "failOnOmitted") };
         const groupByOption = stringOption(ctx.options, "group-by", "groupBy") ?? "version";
         const receiptOutput = stringOption(ctx.options, "export-change-receipts", "exportChangeReceipts");
-        assertReceiptOptions(stringOption(ctx.options, "change-receipts", "changeReceipts"), receiptOutput, groupByOption, check);
+        const allReleaseTags = booleanOption(ctx.options, "all-release-tags", "allReleaseTags");
+        const dependencyUpdates = refuseDependencyGrouping(ctx.options, groupByOption);
+        assertReceiptOptions(stringOption(ctx.options, "change-receipts", "changeReceipts"), receiptOutput, {
+          groupBy: groupByOption, check, dependencyUpdates, allReleaseTags, limit: ctx.options.limit,
+          sinceVersion: stringOption(ctx.options, "since-version", "sinceVersion"),
+        });
         const modeOption = (ctx.options["mode"] as string | undefined) ?? "replace";
 
         // Throw (with a numeric exitCode) rather than returning { error }: the
@@ -406,7 +412,6 @@ export default defineExtension({
         assertOmissionCheckApplicable(checkOptions, !projectedOutput && (!stdout || checkPreview));
         const limitValue = parseLimitOption(ctx.options);
         const groupBy: ChangelogGroupBy = groupByOption;
-        const dependencyUpdates = refuseDependencyGrouping(ctx.options, groupBy);
         const sectionBy: ChangelogSectionBy = sectionByOption;
         const mode: "replace" | "prepend" = modeOption;
 
@@ -421,7 +426,6 @@ export default defineExtension({
           ...["all-release-tags", "since-previous-tag", "until-release-tag", "release-version-from-package", "release-version", "date", "date-fallback", "date-from-version", "since", "until", "dependency-updates", "change-receipts", "export-change-receipts", "respect-item-release"].map((key) => ctx.options[key] ?? ctx.options[key.replace(/-([a-z])/g, (_, character: string) => character.toUpperCase())]),
           groupBy !== "version",
         ]);
-        const allReleaseTags = booleanOption(ctx.options, "all-release-tags", "allReleaseTags");
         const releaseVersion = stringOption(ctx.options, "release-version", "releaseVersion");
         const titleOption = stringOption(ctx.options, "title", "title");
         const dateOption = stringOption(ctx.options, "date", "date");
@@ -440,6 +444,8 @@ export default defineExtension({
           until: untilOption,
           untilReleaseTag: booleanOption(ctx.options, "until-release-tag", "untilReleaseTag"),
         }));
+        const releaseOptions = releaseOutputOptions(ctx, dependencyUpdates, releaseContext, untilOption);
+        if (receiptOutput !== undefined) return exportChangeReceipts(receiptOutput, { items: [], ...releaseContext, ...releaseOptions });
         // Same policy as the CLI: forward the resolved windows and the
         // suppressed pending release (so items declaring that version land
         // under `Unreleased`, not an older real release), spelling an empty
@@ -496,7 +502,7 @@ export default defineExtension({
           suggestSemver: booleanOption(ctx.options, "suggest-semver", "suggestSemver"),
           includeEmpty: booleanOption(ctx.options, "include-empty", "includeEmpty"),
           includeLinks: booleanOption(ctx.options, "include-links", "includeLinks"),
-          ...releaseOutputOptions(ctx, dependencyUpdates, releaseContext, untilOption),
+          ...releaseOptions,
         };
         withChangelogHistory(generationOptions, ctx.options, explicitOutput);
         if (milestones) {
@@ -515,7 +521,6 @@ export default defineExtension({
             throw new PmCliError(`Cannot verify release membership: ${String(error)}`, EXIT_CODE.GENERIC_FAILURE);
           }
         }
-        if (receiptOutput !== undefined) return exportChangeReceipts(receiptOutput, generationOptions);
         // Keep the full-file history exception for Markdown previews, as in the CLI.
         const fullFileHistory = allReleaseTags && (!stdout || checkPreview) && !projectedOutput
           && limitValue === undefined && generationOptions.sinceVersion === undefined;
@@ -788,8 +793,8 @@ export default defineExtension({
         throw new PmCliError("--group-by must be 'version', 'release', or 'milestone'", EXIT_CODE.USAGE);
       }
       const receiptOutput = stringOption(ctx.options, "export-change-receipts", "exportChangeReceipts");
-      assertReceiptOptions(stringOption(ctx.options, "change-receipts", "changeReceipts"), receiptOutput, groupByOption);
       const dependencyUpdates = refuseDependencyGrouping(ctx.options, groupByOption);
+      assertReceiptOptions(stringOption(ctx.options, "change-receipts", "changeReceipts"), receiptOutput, { groupBy: groupByOption, dependencyUpdates });
       const releaseNotes = booleanOption(ctx.options, "release-notes", "releaseNotes");
       const releaseVersion = stringOption(ctx.options, "release-version", "releaseVersion");
       const sinceOption = stringOption(ctx.options, "since", "since");
@@ -809,6 +814,9 @@ export default defineExtension({
         untilReleaseTag: booleanOption(ctx.options, "until-release-tag", "untilReleaseTag"),
       }));
 
+      if (receiptOutput !== undefined) return exportChangeReceipts(receiptOutput, {
+        items: [], ...releaseContext, ...releaseOutputOptions(ctx, dependencyUpdates, releaseContext, untilOption),
+      });
       const items = await listWorkspaceItemMetadata(ctx.pm_root);
       const generationOptions: GenerateChangelogOptions = {
         items,
@@ -831,7 +839,6 @@ export default defineExtension({
       withChangelogHistory(generationOptions, ctx.options, outputPath);
       const lateRecordedClosures = await resolveLateRecordedClosures(generationOptions, ctx.pm_root);
       Object.assign(generationOptions, { lateRecordedClosures });
-      if (receiptOutput !== undefined) return exportChangeReceipts(receiptOutput, generationOptions);
       withRequestedReleaseDiagnostics(() => assertRequestedRelease(generationOptions, true), "export");
       const generated = withTagHistoryDiagnostics(() => createChangelogExport(generationOptions));
       const receipt = { ...reportOmissions(generated), ...publishedSectionReceipt(generated.publishedSectionOverrides, generated.publishedSectionOmittedItems) };

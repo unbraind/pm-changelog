@@ -114,9 +114,12 @@ in the optional Breaking Changes group.
 
 These rules need only tracker data, so stdin and plain tracker directories work
 without Git. Tag-derived windows and the commit source for dependency notes
-require Git. Use a [dependency change receipt](usage.md#dependency-change-receipts)
-with an explicit version and date bounds to carry dependency notes into a build
-without Git.
+require Git. A [dependency change receipt](usage.md#dependency-change-receipts)
+carries dependency notes into a build without Git. Export one version or
+Unreleased from the checkout with Git. The export can run without a tracker
+and refuses history selection and check flags. On import, explicit date
+bounds still apply and `--no-dependency-updates` is incompatible with
+receipt input.
 Generation does not mutate tracker evidence or existing tags. Prepend mode retains
 older release sections; full regeneration deliberately reclassifies historical rows.
 

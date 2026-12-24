@@ -18,14 +18,21 @@ export function changeIdentity(change) {
     return `${normalizeReleaseKey(change.release)}\0${identity}`;
 }
 /** Apply the shared receipt flag rules before reading an input or writing an export. */
-export function assertReceiptOptions(input, output, groupBy, check) {
+export function assertReceiptOptions(input, output, options) {
+    if (input !== undefined && options.dependencyUpdates === false) {
+        throw new ChangeReceiptError("change_receipts_invalid", "Receipt input cannot be combined with --no-dependency-updates.");
+    }
     if (output !== undefined) {
         if (input !== undefined)
             throw new ChangeReceiptError("change_receipts_invalid", "Choose either receipt input or receipt export.");
-        if (check)
+        if (options.check)
             throw new ChangeReceiptError("change_receipts_invalid", "Receipt export cannot be combined with a read-only check.");
+        if (options.allReleaseTags || options.limit !== undefined || options.sinceVersion !== undefined
+            || (options.releaseWindows?.length ?? 0) > 1) {
+            throw new ChangeReceiptError("change_receipts_window", "Receipt export requires a single version window.");
+        }
     }
-    if ((input !== undefined || output !== undefined) && groupBy && groupBy !== "version") {
+    if ((input !== undefined || output !== undefined) && options.groupBy && options.groupBy !== "version") {
         throw new ChangeReceiptError("change_receipts_window", "Change receipts require version grouping.");
     }
 }
@@ -52,7 +59,7 @@ function validChange(row) {
     if (!record(row) || Object.keys(row).some(key => !ROW_KEYS.has(key)))
         return false;
     const { title, id, prNumber, url, release, mergedAt, commit, selection } = row;
-    if (selection !== undefined && selection !== "git-range" && selection !== "git-time")
+    if (selection !== undefined && selection !== "git-range")
         return false;
     if (typeof title !== "string" || title.length > 1024 || !title.trim() || /<[a-z!/?]|[\p{Cc}\p{Bidi_Control}\p{Cs}\p{Zl}\p{Zp}]/iu.test(title))
         return false;

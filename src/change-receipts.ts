@@ -2,6 +2,7 @@ import { normalizeReleaseKey } from "./release-context.ts";
 import { EXIT_CODE, PmCliError } from "@unbrained/pm-cli/sdk";
 import { closeSync, constants, fstatSync, mkdtempSync, openSync, readSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import type { GenerateChangelogOptions } from "./types.ts";
 
 const MAX_BYTES = 1024 * 1024;
 const MAX_CHANGES = 2000;
@@ -30,8 +31,8 @@ export interface ChangeReceipt {
   prNumber?: number;
   url?: string;
   commit?: string;
-  /** Assert how Git selected the committer timestamp for this window. */
-  selection?: "git-range" | "git-time";
+  /** Assert selection by Git reachability. Omit for a timestamp-selected row. */
+  selection?: "git-range";
 }
 
 /** Rows are in dependency note display order within each release. */
@@ -47,12 +48,21 @@ export function changeIdentity(change: Pick<ChangeReceipt, "release" | "id" | "p
 }
 
 /** Apply the shared receipt flag rules before reading an input or writing an export. */
-export function assertReceiptOptions(input: unknown, output: string | undefined, groupBy?: string, check?: boolean): void {
+export function assertReceiptOptions(input: unknown, output: string | undefined,
+  options: Pick<GenerateChangelogOptions, "dependencyUpdates" | "releaseWindows">
+    & { groupBy?: string; check?: boolean; allReleaseTags?: boolean; limit?: unknown; sinceVersion?: unknown }): void {
+  if (input !== undefined && options.dependencyUpdates === false) {
+    throw new ChangeReceiptError("change_receipts_invalid", "Receipt input cannot be combined with --no-dependency-updates.");
+  }
   if (output !== undefined) {
     if (input !== undefined) throw new ChangeReceiptError("change_receipts_invalid", "Choose either receipt input or receipt export.");
-    if (check) throw new ChangeReceiptError("change_receipts_invalid", "Receipt export cannot be combined with a read-only check.");
+    if (options.check) throw new ChangeReceiptError("change_receipts_invalid", "Receipt export cannot be combined with a read-only check.");
+    if (options.allReleaseTags || options.limit !== undefined || options.sinceVersion !== undefined
+      || (options.releaseWindows?.length ?? 0) > 1) {
+      throw new ChangeReceiptError("change_receipts_window", "Receipt export requires a single version window.");
+    }
   }
-  if ((input !== undefined || output !== undefined) && groupBy && groupBy !== "version") {
+  if ((input !== undefined || output !== undefined) && options.groupBy && options.groupBy !== "version") {
     throw new ChangeReceiptError("change_receipts_window", "Change receipts require version grouping.");
   }
 }
@@ -81,7 +91,7 @@ function record(value: unknown): value is Record<string, unknown> {
 function validChange(row: unknown): row is ChangeReceipt {
   if (!record(row) || Object.keys(row).some(key => !ROW_KEYS.has(key))) return false;
   const { title, id, prNumber, url, release, mergedAt, commit, selection } = row;
-  if (selection !== undefined && selection !== "git-range" && selection !== "git-time") return false;
+  if (selection !== undefined && selection !== "git-range") return false;
   if (typeof title !== "string" || title.length > 1024 || !title.trim() || /<[a-z!/?]|[\p{Cc}\p{Bidi_Control}\p{Cs}\p{Zl}\p{Zp}]/iu.test(title)) return false;
   if (typeof release !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9.+-]{0,127}$/.test(release) || !validTimestamp(mergedAt)) return false;
   if (commit !== undefined && (typeof commit !== "string" || !/^[0-9a-f]{7,64}$/i.test(commit))) return false;
