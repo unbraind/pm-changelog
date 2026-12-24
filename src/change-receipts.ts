@@ -66,7 +66,7 @@ function record(value: unknown): value is Record<string, unknown> {
 function validChange(row: unknown): row is ChangeReceipt {
   if (!record(row) || Object.keys(row).some(key => !ROW_KEYS.has(key))) return false;
   const { title, id, prNumber, url, release, mergedAt, commit } = row;
-  if (typeof title !== "string" || title.length > 1024 || !title.trim() || /[<\p{Cc}\p{Bidi_Control}\p{Cs}\p{Zl}\p{Zp}]/u.test(title)) return false;
+  if (typeof title !== "string" || title.length > 1024 || !title.trim() || /<[a-z!/?]|[\p{Cc}\p{Bidi_Control}\p{Cs}\p{Zl}\p{Zp}]/iu.test(title)) return false;
   if (typeof release !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9.+-]{0,127}$/.test(release) || !validTimestamp(mergedAt)) return false;
   if (commit !== undefined && (typeof commit !== "string" || !/^[0-9a-f]{7,64}$/i.test(commit))) return false;
   if (id !== undefined) return typeof id === "string" && /^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,191}$/.test(id)

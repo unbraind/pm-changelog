@@ -38,7 +38,7 @@ function validChange(row) {
     if (!record(row) || Object.keys(row).some(key => !ROW_KEYS.has(key)))
         return false;
     const { title, id, prNumber, url, release, mergedAt, commit } = row;
-    if (typeof title !== "string" || title.length > 1024 || !title.trim() || /[<\p{Cc}\p{Bidi_Control}\p{Cs}\p{Zl}\p{Zp}]/u.test(title))
+    if (typeof title !== "string" || title.length > 1024 || !title.trim() || /<[a-z!/?]|[\p{Cc}\p{Bidi_Control}\p{Cs}\p{Zl}\p{Zp}]/iu.test(title))
         return false;
     if (typeof release !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9.+-]{0,127}$/.test(release) || !validTimestamp(mergedAt))
         return false;

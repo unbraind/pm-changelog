@@ -1034,7 +1034,7 @@ fields are refused. Each row has:
 
 | Field | Value |
 | --- | --- |
-| `title` | Display title, up to 1,024 UTF-16 code units. Raw HTML openers (`<`), control characters, line separators and bidi controls are refused. The existing dependency renderer escapes Markdown. |
+| `title` | Display title, up to 1,024 UTF-16 code units. HTML and autolink openers (`<` before a letter, `!`, `/` or `?`), control characters, line separators and bidi controls are refused. The existing dependency renderer escapes Markdown. |
 | `mergedAt` | UTC timestamp, such as `2026-03-03T09:00:00Z`. Milliseconds are optional. |
 | `release` | Version key of up to 128 characters, or `Unreleased`. Tag aliases normalize the same way as item release keys. |
 | `prNumber` and `url` | A positive safe integer and an optional canonical HTTP(S) URL of up to 1,024 characters. No credentials, query, fragment or unencoded opening parenthesis. The URL identifies a linked PR. An unlinked PR is identified by its number within the project. |

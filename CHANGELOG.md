@@ -18,6 +18,10 @@
 
 ## Unreleased
 
+### Added
+
+- Accept immutable merged-change receipts for dependency-only release notes without git ([pmc-portable-change-receipts](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/features/pmc-portable-change-receipts.toon))
+
 ### Fixed
 
 - Authenticate CI release lookups and continue merged releases from their tag ([pmc-pm-changelog-ci-token-continuation](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-pm-changelog-ci-token-continuation.toon))

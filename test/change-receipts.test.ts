@@ -101,7 +101,7 @@ test("validates malformed, oversized, duplicate and unsafe receipts before gener
     checkFile(JSON.stringify(invalid));
   }
   for (const invalid of [null, { ...row, extra: true }, { ...row, title: undefined }, { ...row, title: " " },
-    { ...row, title: "x".repeat(1025) }, ...["<img src=x onerror=alert(1)>", "Line\n# Hidden", "Bell\x07", "Bidi\u202e",
+    { ...row, title: "x".repeat(1025) }, ...["<img src=x onerror=alert(1)>", "</p>", "<!-- hidden", "<?php", "Line\n# Hidden", "Bell\x07", "Bidi\u202e",
       "Split\u2028", "Split\u2029", "Surrogate\ud800"].map(title => ({ ...row, title })),
     { ...row, release: "2026/03" }, { ...row, release: 1 },
     ...[1, "2026-03-03", "2026-02-31T09:00:00Z", "2026-03-03T99:00:00Z"].map(mergedAt => ({ ...row, mergedAt })),
@@ -193,6 +193,16 @@ test("a failed staged write leaves the previous export intact and allows a retry
     assert.throws(() => exportChangeReceipts(file, { ...versionOptions, gitCwd }), { code: "change_receipts_git" });
   }
   assert.throws(() => exportChangeReceipts(join(cwd, "missing", "export.json"), { ...versionOptions, gitCwd: cwd }), { code: "change_receipts_write" });
+});
+
+test("a version range in a Git title survives export and import", (t) => {
+  const { cwd, commit } = gitFixture(t);
+  commit("chore(deps): bump setuptools requirement from <70 to <71 (#12)");
+  const file = join(cwd, "changes.json");
+  assert.deepEqual(exportChangeReceipts(file, { ...versionOptions, gitCwd: cwd }), { changes: 1 });
+  const fromGit = createChangelog({ ...versionOptions, gitCwd: cwd, dependencyUpdates: true }).markdown;
+  assert.match(fromGit, /from <70 to <71/);
+  assert.equal(createChangelog({ ...versionOptions, changeReceipts: readChangeReceipts(file) }).markdown, fromGit);
 });
 
 test("a failed Git log refuses export before replacing the receipt", (t) => {
