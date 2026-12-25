@@ -300,6 +300,7 @@ export function resolveReleaseTagWindowResolution(options = {}) {
                 : formatTagVersion(tag.name),
             releaseTag: tag.name,
             ...(tag.pending ? { pending: true } : {}),
+            ...(tag.tagged ? { revision: "HEAD" } : {}),
             since: previous?.timestamp,
             sinceExclusive: Boolean(previous),
             until: tag.pending && !tag.tagged ? undefined : tag.timestamp,
@@ -617,7 +618,7 @@ function verifyRemoteReleaseTags(cwd, remote, pattern, packageRelease) {
     const differences = [];
     const descendants = [];
     let unclassified = false;
-    let releaseAtHead;
+    const releaseAtHead = [];
     for (const [name, target] of mismatches) {
         const label = name.length > 128 ? `${name.slice(0, 128)}…` : name;
         // The existing local target of a moved tag can still affect this checkout.
@@ -626,7 +627,7 @@ function verifyRemoteReleaseTags(cwd, remote, pattern, packageRelease) {
         else if (ancestry.get(target) === "head" && packageRelease
             && sameVersion(name, packageRelease.name)
             && (packageRelease.pending || local.get(packageRelease.name) === target))
-            releaseAtHead ??= name;
+            releaseAtHead.push(name);
         else if (ancestry.get(target) === "descendant")
             descendants.push(label);
         else {
@@ -643,7 +644,8 @@ function verifyRemoteReleaseTags(cwd, remote, pattern, packageRelease) {
         throw new StaleReleaseTagsError(remote, differences, unclassified, advisory);
     if (advisory)
         console.error(`Warning: ${advisory}`);
-    return releaseAtHead;
+    // Several spellings can name HEAD. Prefer the one that local tags would yield.
+    return releaseAtHead.sort(compareSameInstantTagNames)[0];
 }
 /**
  * Total deterministic comparator for ReleaseTag pairs. Contract:

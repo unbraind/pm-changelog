@@ -257,7 +257,7 @@ export declare class MissingChangelogHistoryError extends Error {
 }
 /** Resolve history independently of the destination, allowing legacy in-place custom changelogs. */
 export declare function resolveChangelogHistory(options: GenerateChangelogOptions, requested: string | undefined, output: string | undefined): string;
-/** Name the commit of a release. An accepted remote tag has no local ref, but it names HEAD. */
+/** Name the Git revision that holds a release. */
 export declare function releaseRevision(window: ChangelogReleaseWindow | undefined): string | undefined;
 /** Render a changelog and return only its markdown. Convenience wrapper over
  * {@link createChangelog} for callers that do not need the selected sections. */

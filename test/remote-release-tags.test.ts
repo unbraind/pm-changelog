@@ -10,7 +10,7 @@ import { PmCliError, runCreate, runInit } from "@unbrained/pm-cli/sdk";
 import { runRegisteredCommandForTest } from "@unbrained/pm-cli/sdk/testing";
 import { decode } from "@toon-format/toon";
 import { cliTestSurface, runCliEntry } from "../src/cli.ts";
-import { StaleReleaseTagsError } from "../src/index.ts";
+import { createChangelog, StaleReleaseTagsError } from "../src/index.ts";
 import { remoteTagProbeDiagnostic } from "../src/remote-tag-probe.ts";
 import extension from "../src/extension.ts";
 import { childEnvironment } from "./support/child-environment.ts";
@@ -142,6 +142,29 @@ test("#626 a HEAD tag that differs only in case is the package release", async t
   git("tag", "-d", tag);
   await generate("--release-version-from-package");
   assert.equal(readFileSync(output, "utf8"), tagged);
+});
+
+test("#626 aliases of the HEAD release yield the heading that local tags yield", async t => {
+  const { generate, git, tag, output } = packageHeadFixture(t, "2026.12.10-rc.1", "v2026.12.10-RC.1");
+  git("tag", "--no-sign", "v2026.12.10-rc.1");
+  git("push", "--quiet", "--tags", "origin");
+  await generate("--release-version-from-package");
+  const tagged = readFileSync(output, "utf8");
+  git("tag", "-d", tag, "v2026.12.10-rc.1");
+  await generate("--release-version-from-package");
+  assert.equal(readFileSync(output, "utf8"), tagged);
+});
+
+test("#626 a pending window that names an existing tag reads that tag, not HEAD", t => {
+  const { git, tag, cwd, env } = packageHeadFixture(t);
+  commitDatedFixture(cwd, { ...env, ...fixtureGitIdentity }, "2026-12-10T13:00:00Z", "chore(deps): bump example from 1.0.0 to 1.0.1 (#7)",
+    ["-c", "commit.gpgsign=false"]);
+  assert.notEqual(git("rev-parse", "HEAD"), git("rev-parse", `${tag}^{commit}`));
+  const { markdown } = createChangelog({ items: [], includeEmpty: true, dependencyUpdates: true, gitCwd: cwd, releaseWindows: [
+    { heading: "2026.12.10", releaseTag: tag, pending: true, since: "2026-12-09T12:00:00Z", sinceExclusive: true, until: "2026-12-10T12:30:00Z" },
+    { heading: "2026.12.9", releaseTag: "v2026.12.9", until: "2026-12-09T12:00:00Z" },
+  ] });
+  assert.doesNotMatch(markdown, /example/u);
 });
 
 test("#626 a HEAD release older than another tag keeps its place", async t => {

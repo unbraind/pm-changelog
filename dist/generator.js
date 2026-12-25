@@ -390,9 +390,9 @@ export function resolveChangelogHistory(options, requested, output) {
     }
     throw new MissingChangelogHistoryError(requested ?? "CHANGELOG.md");
 }
-/** Name the commit of a release. An accepted remote tag has no local ref, but it names HEAD. */
+/** Name the Git revision that holds a release. */
 export function releaseRevision(window) {
-    return window?.pending && window.until ? "HEAD" : window?.releaseTag;
+    return window?.revision ?? window?.releaseTag;
 }
 /** Whether the changelog in the tag already contains this version's heading. */
 function hasCommittedReleaseSection(gitCwd, tag, heading, changelogPath, renderingVersion = RENDERING_VERSION) {
