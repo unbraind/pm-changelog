@@ -20,6 +20,7 @@
 
 ### Fixed
 
+- List a pull request that closed several issues once ([pmc-closing-pull-request-once](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-closing-pull-request-once.toon))
 - Repair CI Deep lifecycle runtime and nested npm execution ([pmc-deep-1206](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-deep-1206.toon)) (recorded late, declared release v2026.12.07)
 - Roll the release workflow pin back to PM Ops 2026.11.27 until the planner accepts this repository's changelog hooks ([pmc-402p](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-402p.toon)) (recorded late, declared release v2026.12.12)
 - Keep a published close when an import corrects its clock ([pmc-import-close-time-625](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-import-close-time-625.toon))

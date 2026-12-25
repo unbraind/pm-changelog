@@ -125,7 +125,7 @@ test("#517 omission checks keep the default bytes and report the same refusal on
     const result = standalone("--check", "--json");
     const expected = { output: f.output, mode: "replace", action: "unchanged", changed: false,
       itemCount: 2, warnings: [warning], excluded_non_change_count: 0, bytes: 91, check: true,
-      rendering_version: "2026.12.22", previous_rendering_version: "2026.12.19",
+      rendering_version: "2026.12.26", previous_rendering_version: "2026.12.22",
       published_section_omitted_items: [{ version: "2026.11.19", ids: ["released-late-pin"] }] };
     assert.deepEqual([result.status, result.stdout, result.stderr],
       [0, JSON.stringify(expected) + "\n", `Warning: ${warning}\n`]);

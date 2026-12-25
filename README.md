@@ -281,6 +281,11 @@ this order for a done, GitHub-imported bug report under Fixed.
    `Delivered by #<number> "<title>" (merged as <7–40 hex digits>)`.
 3. The item title.
 
+When one pull request closed several issues, its title describes them all. Markdown
+then lists it once, followed by the references of every issue. The entry shows the
+metadata of the first one. Issues stay separate when `--include-links` or
+`--body-preview` adds text of their own. JSON and `--summary` keep one row per issue.
+
 Automatic rendering uses only these sources. pm has no changelog summary field,
 so no summary is used. An explicit `--entry-from title` selects the item title.
 After tagging, release-note output uses the automatic wording when the published

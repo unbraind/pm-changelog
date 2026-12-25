@@ -1,0 +1,38 @@
+id: pmc-closing-pull-request-once
+title: List a pull request that closed several issues once
+description: Imported issues are described by the title of the pull request that closed them. A pull request that closes several issues therefore repeats the same sentence once per issue. pm-ops 2026.12.24 lists one sentence three times.
+type: Issue
+status: closed
+priority: 2
+tags[2]: changelog,rendering
+created_at: "2026-12-25T13:12:31.654Z"
+updated_at: "2026-12-25T14:34:33.263Z"
+deadline: "2026-12-27T00:00:00.000Z"
+closed_at: "2026-12-25T14:34:33.237Z"
+completed_at: "2026-12-25T14:34:33.237Z"
+author: claude-orchestrator
+estimated_minutes: 120
+acceptance_criteria: "Fresh sections list the pull request once with every reference. Published sections keep their bytes. Issues closed by different pull requests, and entries with an item link or body preview of their own, stay separate. JSON keeps one row per issue."
+severity: medium
+repro_steps: Import two issues that the same pull request closed and generate the changelog.
+resolution: Fresh Markdown sections group the closed issues of one pull request. Published sections and JSON output keep their form; the rendering version is 2026.12.26.
+expected_result: "One line per pull request, with a link to each closed issue."
+actual_result: "305 rendering, drift and title tests pass. Changelogs of the fleet stay byte-identical, except for the merged lines in pm-rust."
+component: src/generator.ts
+files[7]{path,scope}:
+  docs/usage.md,project
+  README.md,project
+  src/generator.ts,project
+  test/check-generator-drift.test.ts,project
+  test/cli-coverage.test.ts,project
+  test/fixed-entry-titles.test.ts,project
+  test/released-rendering.test.ts,project
+tests[1]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
+  node --test test/fixed-entry-titles.test.ts,project,600,claude-orchestrator,"2026-12-25T14:33:30.883Z",local_mutation,fix/list-a-closing-pull-request-once
+docs[2]{path,scope}:
+  docs/usage.md,project
+  README.md,project
+close_reason: "Fixed duplicate changelog lines: a pull request that closed several issues now gets one entry with every reference."
+github_number: 632
+github_url: "https://github.com/unbraind/pm-changelog/issues/632"
+body: GitHub issue #632.
