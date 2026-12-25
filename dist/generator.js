@@ -1641,13 +1641,15 @@ function labelLookup(options, version = RENDERING_VERSION) {
 function labelPrefixPart(part, markdown, shift) {
     return part.type === "text" ? part.value : markdown.slice(part.position.start.offset + shift, part.position.end.offset + shift);
 }
-/** Read the prose of a parsed note without its emphasis and link markers. A code span keeps its backticks. */
-function noteProse(node) {
+/** Read the prose of a parsed note without link markers. A code span keeps its backticks, and emphasis what `marker` returns. */
+function noteProse(node, marker) {
     if (node.type === "text")
         return node.value;
     if (node.type === "inlineCode")
         return `\`${node.value}\``;
-    return "children" in node ? node.children.map(noteProse).join("") : "";
+    const prose = "children" in node ? node.children.map(child => noteProse(child, marker)).join("") : "";
+    const emphasis = node.type === "emphasis" || node.type === "strong" || node.type === "delete" ? marker(node) : "";
+    return emphasis + prose + emphasis;
 }
 /** Read actual release bullets and resolve reference links in document order, per section. */
 function emittedItemReferences(markdown, sections, labels, entryReferences, requireCertainLabels = false, rendered, onEntry) {
@@ -1670,7 +1672,7 @@ function emittedItemReferences(markdown, sections, labels, entryReferences, requ
             const refs = rendered?.(entry, shift) ?? bulletItemReferences(entry, markdown, shift, identifier => (targets ??= releaseReferenceTargets(markdown, sections)).get(section.index)?.get(identifier)?.url, labels, requireCertainLabels);
             for (const ref of refs)
                 emitted.add(ref);
-            onEntry?.(refs, noteProse(entry), section.index);
+            onEntry?.(refs, [noteProse(entry, () => ""), noteProse(entry, node => markdown.slice(node.position.start.offset + shift, node.children[0].position.start.offset + shift))], section.index);
             entryReferences?.set(entry.position.start.offset + shift, refs);
         }
     }
@@ -2816,13 +2818,14 @@ function noteRecordLookup(items, notes, options, version) {
                 byReference.set(ref, [record]);
         }
     }
-    /** Resolve each reference to the records that share the most references with the note, then the longest title it starts with. */
+    /** Resolve each reference to the records that share the most references with the note, then the longest title it
+     * starts with. The note comes with and without its emphasis markers, because titles can differ in them alone. */
     function fromReferences(references, note) {
         const named = [...references].flatMap(ref => byReference.has(ref) ? [byReference.get(ref)] : []);
         const matches = new Map();
         for (const record of named.flat())
             matches.set(record, (matches.get(record) ?? 0) + 1);
-        return named.map(group => strongestRecords(strongestRecords(group, record => matches.get(record)), record => Math.max(...titles(record).map(title => note.startsWith(title) ? title.length : 0))));
+        return named.map(group => strongestRecords(strongestRecords(group, record => matches.get(record)), record => Math.max(...titles(record).map(title => note.some(text => text.startsWith(title)) ? title.length : 0))));
     }
     /** Find the record behind a rendered entry. The entry of a linked pair lacks the delivery's own links but keeps its other fields. */
     function fromEntry(entry) {
@@ -2836,16 +2839,16 @@ function noteRecordLookup(items, notes, options, version) {
     };
     return { fromEntry, fromNote };
 }
-/** Prepend keeps the sections that already stand, so a record it does not add
- * to one of them is no loss. A note that stood before and disappears is. */
-function verifyReleasedEntries(sources, notes, markdown, options, version, { readSections }) {
-    const lookup = noteRecordLookup(filterItemsByStatus(options, version).filter(item => item.id), notes, options, version);
-    /** Collect the records of every note, keeping ambiguous notes apart by their references. */
-    const read = (document, excludedKey) => {
+/** Read the records behind the notes of a document. */
+function listedRecordReader(notes, options, version) {
+    let lookup;
+    const records = () => lookup ??= noteRecordLookup(filterItemsByStatus(options, version).filter(item => item.id), notes, options, version);
+    /** Collect the records of every note in the chosen sections. */
+    const read = (document, readSections, sectionKeys, excludedKey) => {
         const certain = new Set();
         const ambiguous = new Map();
-        changelogItemReferences(document, options, version, readSections, undefined, excludedKey, notes, (references, note) => {
-            for (const group of lookup.fromNote(references, note)) {
+        changelogItemReferences(document, options, version, readSections, sectionKeys, excludedKey, notes, (references, note) => {
+            for (const group of records().fromNote(references, note)) {
                 if (group.length === 1)
                     certain.add(group[0]);
                 else if (group.length)
@@ -2854,20 +2857,12 @@ function verifyReleasedEntries(sources, notes, markdown, options, version, { rea
         });
         return { certain, ambiguous };
     };
-    const expected = new Set();
-    const standing = new Map();
-    for (const source of new Set(sources)) {
-        if (source === undefined)
-            continue;
-        const previous = read(options.dependencyUpdates === false ? withoutPublishedDependencyNotes(source) : source, UNRELEASED_HEADING_KEY);
-        for (const record of previous.certain)
-            expected.add(record);
-        for (const [note, group] of previous.ambiguous)
-            standing.set(note, group);
-    }
-    if (!expected.size && !standing.size)
-        return;
-    const after = read(markdown);
+    return { read, fromEntry: (entry) => records().fromEntry(entry) };
+}
+/** Find the closed records whose standing notes are gone from the later document. */
+function lostRecords(sources, after, options) {
+    const expected = new Set(sources.flatMap(source => [...source.certain]));
+    const standing = new Map(sources.flatMap(source => [...source.ambiguous]));
     const listed = new Set(after.certain);
     // An ambiguous note that already stood only covers itself. It cannot replace another note that disappeared.
     for (const [note, group] of after.ambiguous)
@@ -2879,7 +2874,15 @@ function verifyReleasedEntries(sources, notes, markdown, options, version, { rea
         if (!after.ambiguous.has(note) && !group.some(record => listed.has(record)))
             lost.push(...group);
     }
-    const missing = lost.filter(record => isDoneStatus(record, options)).map(record => record.id);
+    return lost.filter(record => isDoneStatus(record, options));
+}
+/** Prepend keeps the sections that already stand, so a record it does not add
+ * to one of them is no loss. A note that stood before and disappears is. */
+function verifyReleasedEntries(sources, { read }, markdown, options, { readSections }) {
+    const standing = [...new Set(sources)].filter(source => source !== undefined).map(source => read(options.dependencyUpdates === false ? withoutPublishedDependencyNotes(source) : source, readSections, undefined, UNRELEASED_HEADING_KEY));
+    if (!standing.some(({ certain, ambiguous }) => certain.size || ambiguous.size))
+        return;
+    const missing = lostRecords(standing, read(markdown, readSections), options).map(record => record.id);
     assertNoReleasedOmissions([...new Set(missing)]);
 }
 /** Protect eligible closed items from disappearing during a release cut.
@@ -2889,12 +2892,12 @@ function verifyReleasedEntries(sources, notes, markdown, options, version, { rea
  * command leaves behind (the written output, or the checked file) under its
  * pending, prepared or tag-published section. Only the renderer's own
  * selection can lose a note; an item excluded on purpose is not one. */
-function verifyUnreleasedEntries(baseline, sections, merged, options, renderingVersion, checkedMarkdown, notes) {
+function verifyUnreleasedEntries(baseline, sections, merged, options, renderingVersion, checkedMarkdown, { read, fromEntry }) {
     const heading = pendingChangelogHeading(options);
     if (!heading)
         return;
     const pendingKeys = new Set([UNRELEASED_HEADING_KEY]);
-    const refs = (document, keys) => changelogItemReferences(document, options, renderingVersion, releaseBlockReader(options.title, renderingVersion, keys), keys, undefined, notes);
+    const listed = (document, keys) => read(document, releaseBlockReader(options.title, renderingVersion, keys), keys);
     const sources = new Set([baseline.markdown, baseline.destination].filter((source) => source !== undefined));
     if (options.gitCwd && options.changelogPath) {
         for (const ref of new Set(["HEAD", committedChangelogBase(options.gitCwd)])) {
@@ -2903,11 +2906,8 @@ function verifyUnreleasedEntries(baseline, sections, merged, options, renderingV
                 sources.add(committed);
         }
     }
-    const pending = new Set();
-    for (const source of sources)
-        for (const ref of refs(source, pendingKeys))
-            pending.add(ref);
-    if (!pending.size)
+    const pending = [...sources].map(source => listed(source, pendingKeys));
+    if (!pending.some(({ certain, ambiguous }) => certain.size || ambiguous.size))
         return;
     const retainedKeys = new Set([...pendingKeys, normalizeReleaseHeadingKey(heading), ...merged.published?.keys() ?? []]);
     if (merged.retainedBlocks?.size) {
@@ -2917,8 +2917,10 @@ function verifyUnreleasedEntries(baseline, sections, merged, options, renderingV
                 retainedKeys.add(block.key);
         }
     }
-    const retained = refs(merged.markdown, retainedKeys);
-    const checked = checkedMarkdown === undefined ? retained : refs(checkedMarkdown, retainedKeys);
+    const lost = new Set([merged.markdown, checkedMarkdown].filter(document => document !== undefined)
+        .flatMap(document => lostRecords(pending, listed(document, retainedKeys), options)));
+    if (!lost.size)
+        return;
     const byStatus = filterItemsByStatus(options, renderingVersion);
     // A tag-derived lower bound still permits recovery of a previously pending close.
     const bounds = { since: options.admitLateBacklog ? undefined : options.since, until: options.until };
@@ -2937,11 +2939,7 @@ function verifyUnreleasedEntries(baseline, sections, merged, options, renderingV
     }
     const missing = new Set();
     for (const item of eligible) {
-        if (!item.id || scopedOut.has(item) || !isDoneStatus(item, options))
-            continue;
-        const references = itemReferences(item);
-        if (references.some(ref => pending.has(ref))
-            && !(references.some(ref => retained.has(ref)) && references.some(ref => checked.has(ref))))
+        if (item.id && !scopedOut.has(item) && fromEntry(item).some(record => lost.has(record)))
             missing.add(item.id);
     }
     assertNoUnreleasedOmissions([...missing], heading);
@@ -2952,8 +2950,8 @@ function verifyUnreleasedEntries(baseline, sections, merged, options, renderingV
 export function writeChangelog(options, renderingVersion = RENDERING_VERSION) {
     assertOmissionCheckApplicable(options, renderingVersion === RENDERING_VERSION);
     const output = resolve(options.output ?? "CHANGELOG.md");
-    const notes = options.mode === "prepend" ? { bullets: new Map(), written: new Map() } : undefined;
-    const generated = renderTrackerChangelog(options, notes && (claim => recordRenderedNote(notes, claim)), renderingVersion);
+    const notes = { bullets: new Map(), written: new Map() };
+    const generated = renderTrackerChangelog(options, options.mode === "prepend" ? claim => recordRenderedNote(notes, claim) : undefined, renderingVersion);
     const { destination, source, bom, markdown: existing } = readChangelogBaseline(options, output);
     const checking = Boolean(options.check || options.checkPending);
     const currentFile = RENDERING_PROFILES[renderingVersion].metadataFirst && existing !== undefined;
@@ -2967,9 +2965,10 @@ export function writeChangelog(options, renderingVersion = RENDERING_VERSION) {
         : merged.action;
     const pendingOnly = options.check && !options.checkPending && changed && !merged.referenceDrift
         && acceptedPendingDrift(splitChangelogBom(destination).markdown, merged, options, renderingVersion);
-    verifyUnreleasedEntries({ markdown: existing, destination }, generated.sections, merged, options, renderingVersion, pendingOnly && !options.checkPreview ? destination : undefined, notes);
-    if (notes) {
-        verifyReleasedEntries([existing, splitChangelogBom(destination).markdown], notes, content, options, renderingVersion, merged);
+    const records = listedRecordReader(notes, options, renderingVersion);
+    verifyUnreleasedEntries({ markdown: existing, destination }, generated.sections, merged, options, renderingVersion, pendingOnly && !options.checkPreview ? destination : undefined, records);
+    if (options.mode === "prepend") {
+        verifyReleasedEntries([existing, splitChangelogBom(destination).markdown], records, content, options, merged);
     }
     options.validateMarkdown?.(markdown);
     if (!checking && !options.checkPreview) {

@@ -457,7 +457,7 @@ async function main(args = process.argv.slice(2)) {
         return;
     }
     const preview = usesDestination
-        ? writeChangelog({ ...generationOptions, output: outputPath, mode: options.mode, ...checkOptions, check: filePreview, checkPreview: true })
+        ? writeChangelog({ ...generationOptions, output: outputPath, mode: options.mode, ...checkOptions, check: filePreview, checkPending: filePreview && checkOptions.checkPending, checkPreview: true })
         : undefined;
     const final = preview ?? createChangelog(generationOptions);
     appendPublishedSectionHints(selectionReport, final.publishedSectionOmittedItems);

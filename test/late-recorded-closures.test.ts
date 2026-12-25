@@ -2471,11 +2471,39 @@ test("#624 a standing note of one record cannot replace the lost note of a relat
   // A code span is part of the title.
   assertRefused([issueRecord(1, "first-id", { title: "Run" }), issueRecord(2, "second-id", { title: "`Run`", tags: ["gh:example/project#1"] })],
     `- Run ([#1](${url(1)})), documented`, `- \`Run\` ([#1](${url(1)})), documented`, { itemRefStyle: "github" });
+  // Titles can differ in their emphasis alone, inside or outside a link.
+  for (const [plain, marked] of [["Fix cache", "Fix **cache**"], ["Fix cache", "_Fix_ cache"], ["Fix *cache*", "Fix **cache**"]] as const) {
+    for (const [frozen, lost] of [[plain, marked], [marked, plain]] as const) {
+      const records = [issueRecord(1, "first-id", { title: frozen }), issueRecord(2, "second-id", { title: lost, tags: ["gh:example/project#1"] })];
+      assertRefused(records, `- ${frozen} ([#1](${url(1)})), documented`, `- ${lost} ([#1](${url(1)})), documented`, { itemRefStyle: "github" });
+      assertRefused(records, `- [${frozen}](${url(1)}), documented`, `- [${lost}](${url(1)}), documented`, { itemRefStyle: "github" });
+    }
+  }
   // Brackets in a title differ from a link around it.
   assertRefused([issueRecord(1, "first-id", { title: "[Run]" }), issueRecord(2, "second-id", { title: "Run", tags: ["gh:example/project#1"] })],
     "- [Run] (first-id)", `- [Run](${url(1)}), documented`, { itemRefStyle: "github" });
   // A note that could belong to either record already stood before.
   assertRefused(shared, "- Older words (shared-id)", "- Item 2 (shared-id)");
+});
+
+test("#624 a note of the same issue cannot hide a pending note that a frozen release omits", t => {
+  const { cwd, git, env, history, output } = publicationFixture(t, "pm-related-pending-");
+  const url = "https://github.com/example/project/issues/1";
+  const released = `## 2.0.0\n\n- Other fix (second-id)\n`;
+  writeFileSync(history, `${attributionTitle}${released}`);
+  git("add", "HISTORY.md");
+  commitDatedFixture(cwd, env, firstTag, "Publish the related note");
+  git("-c", "tag.gpgsign=false", "tag", "v2.0.0");
+  const related = issueRecord(1, "second-id", { title: "Other fix", release: undefined });
+  const options = (items: PmItem[]): WriteChangelogOptions => ({ items, mode: "prepend", output, changelogPath: history, gitCwd: cwd,
+    releaseWindows: [{ heading: "3.0.0", since: firstTag, pending: true }, { heading: "2.0.0", releaseTag: "v2.0.0", until: firstTag }] });
+  const standing = `${attributionTitle}## Unreleased\n\n- First fix ([#1](${url}))\n\n${released}`;
+  writeFileSync(output, standing);
+  assert.throws(() => writeChangelog(options([issueRecord(1, "first-id", { title: "First fix", release: undefined }), related])),
+    { code: "unreleased_item_omitted", message: /first-id/u });
+  assert.equal(readFileSync(output, "utf8"), standing);
+  // The related record alone loses nothing.
+  assert.ok(writeChangelog(options([related])).markdown.includes("- Other fix (second-id)"));
 });
 
 test("#624 a prepend that changes nothing accepts the notes of related records", t => {

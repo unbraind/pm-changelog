@@ -2,7 +2,7 @@ import type { ChangelogDocument, ChangelogSelectionReport } from "../src/types.t
 import { expectedFixtureChangelog, runCliWithStatus, writeRegressionFixture } from "./support/cli-regression-fixture.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -55,6 +55,18 @@ test("CLI default render is byte-identical to the recorded baseline", () => {
   const input = writeFixture();
   const out = runCli(["--input", input, "--version", "1.2.0", "--date", "2026-05-28", "--stdout"]);
   assert.equal(out, BASELINE);
+});
+
+test("#624 a prepend preview prints what the write stores, also with check flags", () => {
+  const input = writeFixture();
+  const output = join(mkdtempSync(join(tmpdir(), "pm-changelog-preview-")), "CHANGELOG.md");
+  const standing = "# Changelog\n\n## 1.2.0 - 2026-05-28\n\nNo changes.\n";
+  const args = ["--input", input, "--version", "1.2.0", "--date", "2026-05-28", "--mode", "prepend", "--output", output];
+  writeFileSync(output, standing);
+  const previews = [[], ["--check"], ["--check-pending"]].map(flags => runCli([...args, "--stdout", ...flags]));
+  assert.equal(readFileSync(output, "utf-8"), standing);
+  runCli(args);
+  for (const preview of previews) assert.equal(preview, readFileSync(output, "utf-8"));
 });
 
 test("CLI opt-in flags only change output when present", () => {
