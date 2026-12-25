@@ -16,6 +16,13 @@
 
 > Release note (issue 588): an item id counts as listed when the changelog references any of its selected tracker records. Publication checks with `--fail-on-omitted`, including SDK write checks, now pass where the last-record rule falsely reported an omission.
 
+## Unreleased
+
+### Fixed
+
+- Let a changelog check pass when its release is tagged while it runs ([pmc-head-release-tag-626](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-head-release-tag-626.toon))
+- Keep a published close when an import corrects its clock ([pmc-import-close-time-625](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-import-close-time-625.toon))
+
 ## 2026.12.25 - 2026-12-25
 
 ### Fixed

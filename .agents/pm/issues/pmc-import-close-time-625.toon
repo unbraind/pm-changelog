@@ -1,0 +1,38 @@
+id: pmc-import-close-time-625
+title: Keep a published close when an import corrects its clock
+description: A status-preserving import changes closure timestamps and reasons. Timestamp-only matching can split the same close into a historical record and an Unreleased duplicate.
+type: Issue
+status: closed
+priority: 2
+tags[1]: "gh:unbraind/pm-changelog#625"
+created_at: "2026-12-24T16:32:58.251Z"
+updated_at: "2026-12-25T02:37:52.078Z"
+deadline: "2026-12-31T16:32:58.251Z"
+closed_at: "2026-12-25T02:37:52.046Z"
+completed_at: "2026-12-25T02:37:52.046Z"
+author: codex-sol
+estimated_minutes: 240
+acceptance_criteria: Extend the seeded model with a genuine import history record and prove preservation before and after the tag date plus real reclose controls.
+severity: medium
+repro_steps: "Publish a tracked close, import replacement completion fields without a status patch, and render full tag history again."
+resolution: Closes that differ only by an import correction are matched to the published note
+expected_result: A corrected completion time lists nothing again
+actual_result: "The seeded model and the committed draft case pass, including real reclose controls"
+component: changelog
+comments[4]{created_at,author,text}:
+  "2026-12-24T16:33:45.605Z",codex-sol,Verified the upstream history shape contains a closing status transition followed by a statusless import. Prepared a seeded model with replacement closure timings and reason. Reuse the existing publication resolver and require the selected published note plus the tagged closed snapshot.
+  "2026-12-24T16:58:02.195Z",codex-sol,"Six linked tests passed. The seeded import replaces completed_at, closed_at and close_reason with no status patch. All four before-cut and after-cut rows preserve the published bytes, the reopen controls retain the new occurrence, and an unselected draft cannot hide the corrected close. The older build failed the seeded acceptance cases."
+  "2026-12-24T17:04:53.196Z",codex-sol,"All pre-commit gates passed, including full changelog regeneration and the subsequent changelog check with links. The combined focused run also passed all seventeen regressions across the three changes."
+  "2026-12-24T17:22:57.167Z",codex-sol,Broader coverage encountered the same fenced-heading omission on the supplied base and the final source. Tracked independently in pmc-fenced-profile-omission.
+files[3]{path,scope}:
+  src/generator.ts,project
+  src/release-membership.ts,project
+  test/late-recorded-closures.test.ts,project
+tests[1]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-name-pattern=#625 test/late-recorded-closures.test.ts,project,600,codex-sol,"2026-12-24T16:53:04.300Z",local_mutation,perf/parse-tags-once
+docs[1]{path,scope}:
+  docs/release.md,project
+close_reason: "Fixed the repeated note: a later import that only corrects the completion time keeps the published close, and a real reopen and close still counts as a new one."
+github_number: 625
+github_url: "https://github.com/unbraind/pm-changelog/issues/625"
+body: ""

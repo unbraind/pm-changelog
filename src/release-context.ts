@@ -47,7 +47,12 @@ export interface ReleaseTagHistoryOptions {
   /** Optional Git glob; the default accepts version tags with or without v. */
   tagPattern?: string;
   /** Enable the command surfaces' remote preflight. Omit for local-only SDK use. */
-  remoteVerification?: { remote?: string };
+  remoteVerification?: {
+    remote?: string;
+    /** The tag of the version being checked may be missing locally while it names HEAD. A release can publish it
+     * after the check started, and the check then ends as it would have before. */
+    acceptHeadRelease?: boolean;
+  };
   /**
    * Include release tags that a rebase or history rewrite orphaned. Those tags
    * are reachable from neither direction; excluding them collapses their items
@@ -387,7 +392,10 @@ export function resolveReleaseTagWindowResolution(
 ): ReleaseTagWindowResolution {
   const cwd = resolve(options.cwd ?? process.cwd());
   assertReleaseTagHistory({ cwd, requiredBy: ["--all-release-tags"] });
-  if (options.remoteVerification) verifyRemoteReleaseTags(cwd, options.remoteVerification.remote ?? "origin", options.tagPattern);
+  if (options.remoteVerification) {
+    const { remote = "origin", acceptHeadRelease } = options.remoteVerification;
+    verifyRemoteReleaseTags(cwd, remote, options.tagPattern, acceptHeadRelease && options.pendingRelease !== false ? options.pendingVersion : undefined);
+  }
   const tags = listReleaseTags(cwd, options.tagPattern, options.includeOrphaned);
   const pending = resolvePendingReleaseTag(options, tags);
   // `pendingRelease: false` asserts no release is being cut, so an untagged
@@ -681,7 +689,7 @@ function runRemoteTagProbe(cwd: string, args: string[], env: NodeJS.ProcessEnv) 
   });
 }
 
-type TagAncestry = "descendant" | "other" | "unknown";
+type TagAncestry = "head" | "descendant" | "other" | "unknown";
 
 /** Test missing tag targets against HEAD, obtaining only unavailable objects from the remote. */
 function classifyMissingTagTargets(cwd: string, remote: string, targets: Set<string>, env: NodeJS.ProcessEnv): Map<string, TagAncestry> {
@@ -700,7 +708,7 @@ function classifyMissingTagTargets(cwd: string, remote: string, targets: Set<str
   }
   const ancestry = new Map<string, TagAncestry>();
   for (const target of targets) {
-    if (target === head) ancestry.set(target, "other");
+    if (target === head) ancestry.set(target, "head");
     else if (missing.has(target) && !fetched) ancestry.set(target, "unknown");
     else {
       const { status } = spawnSync("git", ["merge-base", "--is-ancestor", head, target], {
@@ -712,8 +720,9 @@ function classifyMissingTagTargets(cwd: string, remote: string, targets: Set<str
   return ancestry;
 }
 
-/** Compare raw ref names before reachability, alias folding or window limits hide them. */
-function verifyRemoteReleaseTags(cwd: string, remote: string, pattern: string | undefined): void {
+/** Compare raw ref names before reachability, alias folding or window limits hide them. A missing tag of `headVersion`
+ * is accepted when it names HEAD. */
+function verifyRemoteReleaseTags(cwd: string, remote: string, pattern: string | undefined, headVersion?: string): void {
   if (!runGit(cwd, ["remote", "get-url", "--", remote])) {
     console.error("Warning: Release tag set was not verified because the selected remote is not configured.");
     return;
@@ -755,6 +764,8 @@ function verifyRemoteReleaseTags(cwd: string, remote: string, pattern: string | 
     const label = name.length > 128 ? `${name.slice(0, 128)}…` : name;
     // The existing local target of a moved tag can still affect this checkout.
     if (local.has(name)) differences.push(`${label} (different target)`);
+    else if (ancestry.get(target) === "head" && headVersion !== undefined
+      && formatTagVersion(name).toLowerCase() === formatTagVersion(headVersion).toLowerCase()) continue;
     else if (ancestry.get(target) === "descendant") descendants.push(label);
     else {
       const unknown = ancestry.get(target) === "unknown";

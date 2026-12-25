@@ -39,6 +39,9 @@ export interface ReleaseTagHistoryOptions {
     /** Enable the command surfaces' remote preflight. Omit for local-only SDK use. */
     remoteVerification?: {
         remote?: string;
+        /** The tag of the version being checked may be missing locally while it names HEAD. A release can publish it
+         * after the check started, and the check then ends as it would have before. */
+        acceptHeadRelease?: boolean;
     };
     /**
      * Include release tags that a rebase or history rewrite orphaned. Those tags

@@ -341,6 +341,7 @@ export default defineExtension({
                         groupBy !== "version",
                     ]);
                 const releaseVersion = stringOption(ctx.options, "release-version", "releaseVersion");
+                const versionFromPackage = booleanOption(ctx.options, "release-version-from-package", "releaseVersionFromPackage");
                 const titleOption = stringOption(ctx.options, "title", "title");
                 const dateOption = stringOption(ctx.options, "date", "date");
                 const dateFallback = stringOption(ctx.options, "date-fallback", "dateFallback");
@@ -350,7 +351,7 @@ export default defineExtension({
                 const releaseContext = milestones ? {} : withReleaseContextDiagnostics(() => resolveReleaseContext({
                     cwd: ctx.pm_root,
                     version: releaseVersion,
-                    versionFromPackage: booleanOption(ctx.options, "release-version-from-package", "releaseVersionFromPackage"),
+                    versionFromPackage,
                     dateFallback,
                     dateFromVersion,
                     since: sinceOption,
@@ -371,7 +372,8 @@ export default defineExtension({
                         cwd: ctx.pm_root,
                         tagPattern: stringOption(ctx.options, "release-tag-pattern", "releaseTagPattern"),
                         remoteVerification: booleanOption(ctx.options, "no-verify-remote-release-tags", "noVerifyRemoteReleaseTags")
-                            ? undefined : { remote: stringOption(ctx.options, "remote", "remote") },
+                            ? undefined : { remote: stringOption(ctx.options, "remote", "remote"),
+                            acceptHeadRelease: check && versionFromPackage && releaseVersion === undefined },
                         includeOrphaned: true,
                         pendingVersion: releaseContext.version,
                         pendingTimestamp: untilOption ?? dateOption ?? releaseContext.date,

@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import test, { type TestContext } from "node:test";
 import { fromMarkdown } from "mdast-util-from-markdown";
-import { commitImportedItem, getHistoryPath, readHistorySnapshot, PmClient, readSettings, runInit, runRestore, runUpdate } from "@unbrained/pm-cli/sdk";
+import { appendHistoryEntry, commitImportedItem, createHistoryEntry, getHistoryPath, parseItemDocument, readHistorySnapshot, PmClient, readSettings, runInit, runRestore, runUpdate, serializeItemDocument } from "@unbrained/pm-cli/sdk";
 import { ChangelogOmissionError, createReleaseMilestone, DirectoryReleaseMilestoneStore, readTrackerReleaseSnapshot, resolveGitReleaseHistory, resolveReleaseTagWindows } from "../src/index.ts";
 import { buildChangelogDocument, createChangelog, destinationReleaseMembership, explainChangelogSelection, publishedChangelogItems, sourceReleaseSections, writeChangelog } from "../src/generator.ts";
 import { cliTestSurface } from "../src/cli.ts";
@@ -2016,6 +2016,133 @@ test("#624 seeded close precedence model checks pairwise states", t => {
       }
     }
   }
+});
+
+const correctedClosePreview = [...attributionFull, "--mode=replace", "--output=CHANGELOG.md", "--stdout", "--no-verify-remote-release-tags"];
+
+/** Model the GitHub import's replace operations on the three closure fields. */
+async function importCorrectedClose(pmRoot: string, id: string, completed: string, reason = "Imported closing reason"): Promise<void> {
+  const path = join(pmRoot, "tasks", id + ".toon");
+  const { schema } = await readSettings(pmRoot);
+  const before = parseItemDocument(readFileSync(path, "utf8"), { schema });
+  const after = { ...before, metadata: { ...before.metadata, completed_at: completed, closed_at: completed,
+    close_reason: reason } };
+  const entry = createHistoryEntry({ op: "import", before, after, nowIso: recordedAt, author: "fixture" });
+  assert.deepEqual(entry.patch.map(({ op, path }) => [op, path]).sort(), [
+    ["replace", "/metadata/close_reason"], ["replace", "/metadata/closed_at"], ["replace", "/metadata/completed_at"],
+  ]);
+  writeFileSync(path, serializeItemDocument(after, { schema }));
+  await appendHistoryEntry(getHistoryPath(pmRoot, id), entry);
+}
+
+test("#625 seeded close model preserves the published occurrence after a statusless import", async t => {
+  const seed = 0x625dec;
+  const rows = [
+    { beforeCut: true, reopen: false },
+    { beforeCut: false, reopen: false },
+    { beforeCut: true, reopen: true },
+    { beforeCut: false, reopen: true },
+  ];
+  for (let index = 0; index < rows.length; index++) {
+    const { beforeCut, reopen } = rows[(seed + index * 3) % rows.length]!;
+    await t.test(`seed ${seed}, clock ${beforeCut ? "before" : "after"} cut, reopened ${reopen}`, async row => {
+      const f = await attributionFixture(row, "2021.12.2");
+      const id = "late-corrected";
+      const published = attributionTitle + "## 2021.12.2 - 2021-12-02\n\n### Other\n\n- Published title (late-corrected)\n";
+      await importItem(f.pmRoot, id, "Original tracker title", true);
+      writeFileSync(f.output, published);
+      f.publish("v2021.12.2", firstTag);
+      row.mock.timers.setTime(Date.parse(recordedAt));
+      await importCorrectedClose(f.pmRoot, id, beforeCut ? "2021-12-02T09:00:00Z" : secondTag);
+      row.mock.timers.reset();
+      f.commit(recordedAt);
+      const corrected = f.cli(...correctedClosePreview);
+      assert.equal(corrected.status, 0, corrected.stderr);
+      assert.equal(corrected.stdout, published);
+      if (!reopen) return;
+      row.mock.timers.enable({ apis: ["Date"], now: new Date(latestNote) });
+      await runUpdate(id, { status: "open", title: "Genuinely reclosed work" }, { path: f.pmRoot, author: "fixture" });
+      await f.close(id, latestNote);
+      row.mock.timers.reset();
+      f.commit(latestNote);
+      const reclosed = f.cli(...correctedClosePreview);
+      assert.equal(reclosed.status, 0, reclosed.stderr);
+      assert.ok(reclosed.stdout.endsWith(published.slice(attributionTitle.length)), reclosed.stdout);
+      assert.match(reclosed.stdout, /## Unreleased\n[\s\S]*Genuinely reclosed work/u);
+      assert.equal(reclosed.stdout.match(/\(late-corrected\)/gu)?.length, 2, reclosed.stdout);
+    });
+  }
+});
+
+test("#625 a changed close time that the history does not record counts as a new close", async t => {
+  const f = await attributionFixture(t, "2021.12.2");
+  const id = "late-corrected";
+  await importItem(f.pmRoot, id, "Original tracker title", true);
+  const published = "## 2021.12.2 - 2021-12-02\n\n### Other\n\n- Published title (late-corrected)\n";
+  writeFileSync(f.output, attributionTitle + published);
+  f.publish("v2021.12.2", firstTag);
+  const history = readFileSync(getHistoryPath(f.pmRoot, id));
+  t.mock.timers.setTime(Date.parse(recordedAt));
+  await importCorrectedClose(f.pmRoot, id, secondTag);
+  writeFileSync(getHistoryPath(f.pmRoot, id), history);
+  t.mock.timers.reset();
+  f.commit(recordedAt);
+  const result = f.cli(...correctedClosePreview);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, attributionTitle + "## Unreleased\n\n### Other\n\n- Original tracker title (late-corrected)\n\n" + published);
+});
+
+test("#625 a corrected close stays published when its event clock runs after every tag", async t => {
+  const f = await attributionFixture(t, "2021.12.4");
+  t.mock.timers.setTime(Date.parse(recordedAt));
+  await importItem(f.pmRoot, "late-corrected", "Original tracker title", true);
+  const first = "## 2021.12.2 - 2021-12-02\n\n### Other\n\n- Published title (late-corrected)\n";
+  writeFileSync(f.output, attributionTitle + first);
+  f.publish("v2021.12.2", firstTag);
+  const published = "## 2021.12.4 - 2021-12-04\n\nNo changes.\n\n" + first;
+  writeFileSync(f.output, attributionTitle + published);
+  f.publish("v2021.12.4", "2021-12-04T10:00:00Z");
+  t.mock.timers.setTime(Date.parse(latestNote));
+  await importCorrectedClose(f.pmRoot, "late-corrected", "2021-12-03T10:00:00Z");
+  await importItem(f.pmRoot, "late-other", "Work recorded late", true);
+  t.mock.timers.reset();
+  f.commit(latestNote);
+  const result = f.cli(...correctedClosePreview);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, attributionTitle + "## Unreleased\n\n### Other\n\n- Work recorded late (late-other)\n\n" + published);
+});
+
+test("#625 a published item stays in JSON when its correction names a duplicate", async t => {
+  const f = await attributionFixture(t, "2021.12.2");
+  const id = "late-corrected";
+  await importItem(f.pmRoot, id, "Original tracker title", true);
+  writeFileSync(f.output, attributionTitle + "## 2021.12.2 - 2021-12-02\n\n### Other\n\n- Published title (late-corrected)\n");
+  f.publish("v2021.12.2", firstTag);
+  t.mock.timers.setTime(Date.parse(recordedAt));
+  await importCorrectedClose(f.pmRoot, id, secondTag, "duplicate");
+  t.mock.timers.reset();
+  f.commit(recordedAt);
+  const result = f.cli(...correctedClosePreview, "--json");
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(JSON.parse(result.stdout).itemCount, 1);
+});
+
+for (const section of ["\n\nNo changes.\n", ""]) test(`#625 a committed draft cannot hide the corrected close, tag ${section ? "with an empty" : "without a"} section`, async t => {
+  const f = await attributionFixture(t, "2021.12.2");
+  const id = "late-corrected";
+  const heading = "## 2021.12.2 - 2021-12-02";
+  await importItem(f.pmRoot, id, "Original tracker title", true);
+  writeFileSync(f.output, attributionTitle + (section && heading + section));
+  f.publish("v2021.12.2", firstTag);
+  t.mock.timers.setTime(Date.parse(recordedAt));
+  await importCorrectedClose(f.pmRoot, id, secondTag);
+  t.mock.timers.reset();
+  writeFileSync(f.output, attributionTitle + heading + "\n\n- Draft title (late-corrected)\n");
+  f.commit(recordedAt);
+  const result = f.cli(...correctedClosePreview);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /## Unreleased\n[\s\S]*Original tracker title \(late-corrected\)/u);
+  if (section) assert.doesNotMatch(result.stdout, /Draft title/u);
 });
 
 test("#624 seeded standing first closes with missing completion and changed pins", () => {
