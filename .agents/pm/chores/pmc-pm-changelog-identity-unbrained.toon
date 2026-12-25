@@ -2,12 +2,18 @@ id: pmc-pm-changelog-identity-unbrained
 title: Use the unbrained commit identity
 description: "Apply the 2026-11-19 owner decision to tracked fixtures, documentation, and PM history. Verify identity mapping and package gates."
 type: Chore
-status: open
+status: closed
 priority: 2
 tags: []
 created_at: "2026-11-19T11:32:27.013Z"
-updated_at: "2026-11-19T12:04:08.111Z"
+updated_at: "2026-12-25T10:40:51.119Z"
+closed_at: "2026-12-25T10:40:51.091Z"
+completed_at: "2026-11-19T13:29:16.000Z"
 author: codex-sol
+release: v2026.11.20
+resolution: "Maintainers got the approved identity in fixtures and tracker history, with mapping and package checks recorded."
+expected_result: The acceptance criteria of this item are met on main.
+actual_result: "Checked on main on 2026-12-23: test/proof-baseline.test.ts:85; test/release-rendering-attribution.test.ts:30"
 comments[3]{created_at,author,text}:
   "2026-11-19T11:32:37.099Z",codex-sol,The owner selected unbrained as the fleet commit name and retained the existing noreply address. Verify package checks and reseal affected PM histories.
   "2026-11-19T11:49:12.288Z",codex-sol,The grouped test command reached its timeout during the portable proof suite after the other tests finished. The portable proof suite is running separately with a longer allowance.
@@ -24,4 +30,5 @@ tests[3]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,
   npm run typecheck,project,600,codex-sol,"2026-11-19T11:35:32.955Z",local_mutation,chore/commit-identity-unbrained
   node --test --test-concurrency=2 test/check-generator-drift.test.ts test/identity-audit.test.ts test/proof-baseline.test.ts test/release-boundary-round9.test.ts test/release-rendering-attribution.test.ts test/rendering-release-boundary.test.ts test/rendering-release-registry.test.ts,project,600,codex-sol,"2026-11-19T11:36:02.501Z",local_mutation,chore/commit-identity-unbrained
   node --test test/proof-baseline.test.ts,project,1500,codex-sol,"2026-11-19T11:47:21.359Z",local_mutation,chore/commit-identity-unbrained
+close_reason: "Maintainers got the approved identity in fixtures and tracker history, with mapping and package checks recorded."
 body: ""

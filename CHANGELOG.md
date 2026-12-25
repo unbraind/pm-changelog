@@ -20,8 +20,15 @@
 
 ### Fixed
 
-- Let a changelog check pass when its release is tagged while it runs ([pmc-head-release-tag-626](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-head-release-tag-626.toon))
+- Repair CI Deep lifecycle runtime and nested npm execution ([pmc-deep-1206](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-deep-1206.toon)) (recorded late, declared release v2026.12.07)
+- Roll the release workflow pin back to PM Ops 2026.11.27 until the planner accepts this repository's changelog hooks ([pmc-402p](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-402p.toon)) (recorded late, declared release v2026.12.12)
 - Keep a published close when an import corrects its clock ([pmc-import-close-time-625](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-import-close-time-625.toon))
+- Let a changelog check pass when its release is tagged while it runs ([pmc-head-release-tag-626](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-head-release-tag-626.toon))
+
+### Other
+
+- Adopt the released reusable Daily Release caller ([pmc-pm-changelog-release-caller-rollout](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/tasks/pmc-pm-changelog-release-caller-rollout.toon)) (recorded late, declared release v2026.11.16)
+- Use the unbrained commit identity ([pmc-pm-changelog-identity-unbrained](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/chores/pmc-pm-changelog-identity-unbrained.toon)) (recorded late, declared release v2026.11.20)
 
 ## 2026.12.25 - 2026-12-25
 

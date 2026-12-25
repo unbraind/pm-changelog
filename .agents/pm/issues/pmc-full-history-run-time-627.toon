@@ -6,7 +6,7 @@ status: closed
 priority: 2
 tags[2]: "gh:627",performance
 created_at: "2026-12-24T22:01:13.731Z"
-updated_at: "2026-12-24T22:01:20.547Z"
+updated_at: "2026-12-25T10:42:26.666Z"
 closed_at: "2026-12-24T22:01:20.529Z"
 completed_at: "2026-12-24T22:01:20.529Z"
 author: codex
@@ -21,4 +21,6 @@ files[3]{path,scope}:
   src/release-membership.ts,project
   test/release-membership.test.ts,project
 close_reason: "A full-history run parses each tagged changelog once, looks up late closes side by side and reads each shared schema document once"
+github_number: 627
+github_url: "https://github.com/unbraind/pm-changelog/issues/627"
 body: ""

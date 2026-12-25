@@ -2,11 +2,17 @@ id: pmc-u60d
 title: Adopt verified own-tag headings in pm-jev after package release
 description: ""
 type: Task
-status: open
+status: closed
 priority: 2
 tags[1]: "gh:unbraind/pm-jev#199"
 created_at: "2026-12-17T04:28:10.194Z"
-updated_at: "2026-12-17T04:28:10.194Z"
+updated_at: "2026-12-25T10:40:57.215Z"
+closed_at: "2026-12-25T10:40:57.191Z"
+completed_at: "2026-12-17T12:17:52.000Z"
 author: codex-agent
+resolution: Superseded by unbraind/pm-jev#201. Jev adopted declarative own-tag headings in PR 201 and verified them with the published section bodies.
+expected_result: The acceptance criteria of this item are met on main.
+actual_result: "Checked on main on 2026-12-23: src/generator.ts:1857; docs/usage.md:518; .agents/pm/tasks/pmc-u60d.toon"
+close_reason: Superseded by unbraind/pm-jev#201. Jev adopted declarative own-tag headings in PR 201 and verified them with the published section bodies.
 github_url: "https://github.com/unbraind/pm-jev/issues/199"
 body: "pm-jev currently rewrites reviewed headings in scripts/pm-changelog.ts. Once the package publishes support from unbraind/pm-changelog#536, verify that the declarative body and heading tag pair preserves the current changelog and then remove the corresponding wrapper rewrite in pm-jev."
