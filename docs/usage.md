@@ -376,6 +376,10 @@ A moved same-name tag still refuses because its local target can affect the
 output. Missing tags at HEAD, in its history, or on diverged history also
 refuse with `release_tags_stale`. Local-only tags are accepted.
 
+A check has one exception. With `--release-version-from-package`, a missing tag
+at HEAD that names the package version is accepted, because a release can push
+its tag while the check runs. Generation still needs the tag.
+
 If a missing tag's target object is unavailable locally, verification requests
 the missing object ID with its ancestry from the selected remote. One fetch
 has a five-second transport deadline and leaves refs and `FETCH_HEAD` intact.

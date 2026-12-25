@@ -20,7 +20,7 @@
 
 ### Fixed
 
-- Accept the current package release tag at HEAD ([pmc-head-release-tag-626](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-head-release-tag-626.toon))
+- Let a changelog check pass when its release is tagged while it runs ([pmc-head-release-tag-626](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-head-release-tag-626.toon))
 - Keep a published close when an import corrects its clock ([pmc-import-close-time-625](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-import-close-time-625.toon))
 
 ## 2026.12.25 - 2026-12-25

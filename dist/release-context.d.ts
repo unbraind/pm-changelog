@@ -39,8 +39,9 @@ export interface ReleaseTagHistoryOptions {
     /** Enable the command surfaces' remote preflight. Omit for local-only SDK use. */
     remoteVerification?: {
         remote?: string;
-        /** The pending version was read from the package on this checkout. */
-        versionFromPackage?: boolean;
+        /** The tag of the version being checked may be missing locally while it names HEAD. A release can publish it
+         * after the check started, and the check then ends as it would have before. */
+        acceptHeadRelease?: boolean;
     };
     /**
      * Include release tags that a rebase or history rewrite orphaned. Those tags
@@ -76,8 +77,6 @@ export interface ReleaseTag {
     timestamp: string;
     /** Whether this entry represents the release being cut before its tag exists. */
     pending?: boolean;
-    /** The remote already has this pending release's tag at HEAD. */
-    tagged?: boolean;
 }
 /** Stable identifier for the incomplete-tag-history failure. Callers match on
  * this rather than on message text, so the wording stays free to change. */

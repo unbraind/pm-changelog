@@ -857,7 +857,7 @@ function applyReleaseContext(options) {
     options.dependencyCutoff = options.until;
     if (options.allReleaseTags) {
         const cwd = options.pmCwd ? resolve(options.pmCwd) : process.cwd();
-        const versionFromPackage = options.versionFromPackage && options.version === undefined;
+        const acceptHeadRelease = options.check && options.versionFromPackage && options.version === undefined;
         const context = resolveReleaseContext({
             cwd,
             version: options.version,
@@ -869,7 +869,7 @@ function applyReleaseContext(options) {
         const resolution = resolveReleaseTagWindowResolution({
             cwd,
             tagPattern: options.releaseTagPattern,
-            remoteVerification: options.noVerifyRemoteReleaseTags ? undefined : { remote: options.remote, versionFromPackage },
+            remoteVerification: options.noVerifyRemoteReleaseTags ? undefined : { remote: options.remote, acceptHeadRelease },
             includeOrphaned: true,
             pendingVersion: options.version,
             pendingTimestamp: options.until ?? options.date ?? context.date,

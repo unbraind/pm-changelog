@@ -373,7 +373,7 @@ export default defineExtension({
                         tagPattern: stringOption(ctx.options, "release-tag-pattern", "releaseTagPattern"),
                         remoteVerification: booleanOption(ctx.options, "no-verify-remote-release-tags", "noVerifyRemoteReleaseTags")
                             ? undefined : { remote: stringOption(ctx.options, "remote", "remote"),
-                            versionFromPackage: versionFromPackage && releaseVersion === undefined },
+                            acceptHeadRelease: check && versionFromPackage && releaseVersion === undefined },
                         includeOrphaned: true,
                         pendingVersion: releaseContext.version,
                         pendingTimestamp: untilOption ?? dateOption ?? releaseContext.date,

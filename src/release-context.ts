@@ -49,8 +49,9 @@ export interface ReleaseTagHistoryOptions {
   /** Enable the command surfaces' remote preflight. Omit for local-only SDK use. */
   remoteVerification?: {
     remote?: string;
-    /** The pending version was read from the package on this checkout. */
-    versionFromPackage?: boolean;
+    /** The tag of the version being checked may be missing locally while it names HEAD. A release can publish it
+     * after the check started, and the check then ends as it would have before. */
+    acceptHeadRelease?: boolean;
   };
   /**
    * Include release tags that a rebase or history rewrite orphaned. Those tags
@@ -87,8 +88,6 @@ export interface ReleaseTag {
   timestamp: string;
   /** Whether this entry represents the release being cut before its tag exists. */
   pending?: boolean;
-  /** The remote already has this pending release's tag at HEAD. */
-  tagged?: boolean;
 }
 
 /** Stable identifier for the incomplete-tag-history failure. Callers match on
@@ -393,6 +392,10 @@ export function resolveReleaseTagWindowResolution(
 ): ReleaseTagWindowResolution {
   const cwd = resolve(options.cwd ?? process.cwd());
   assertReleaseTagHistory({ cwd, requiredBy: ["--all-release-tags"] });
+  if (options.remoteVerification) {
+    const { remote = "origin", acceptHeadRelease } = options.remoteVerification;
+    verifyRemoteReleaseTags(cwd, remote, options.tagPattern, acceptHeadRelease && options.pendingRelease !== false ? options.pendingVersion : undefined);
+  }
   const tags = listReleaseTags(cwd, options.tagPattern, options.includeOrphaned);
   const pending = resolvePendingReleaseTag(options, tags);
   // `pendingRelease: false` asserts no release is being cut, so an untagged
@@ -402,22 +405,8 @@ export function resolveReleaseTagWindowResolution(
   // a no-op when no pending release would exist anyway (no version given, or
   // the version is already tagged), so healthy repos see no change.
   const suppressPending = options.pendingRelease === false && pending !== undefined;
-  if (options.remoteVerification) {
-    const current = suppressPending ? undefined : pending ?? tags[0];
-    const packageRelease = options.remoteVerification.versionFromPackage && current
-      && sameVersion(current.name, options.pendingVersion ?? "") && sameVersion(current.name, committedPackageVersion(cwd) ?? "")
-      ? current : undefined;
-    // The remote tag names HEAD, so the release ends there, as with a local tag.
-    const tagAtHead = verifyRemoteReleaseTags(cwd, options.remoteVerification.remote ?? "origin", options.tagPattern, packageRelease);
-    if (tagAtHead !== undefined && pending) {
-      pending.name = tagAtHead;
-      pending.timestamp = runGit(cwd, ["log", "-1", "--format=%cI", "HEAD"])!;
-      pending.tagged = true;
-    }
-  }
   const suppressedPendingRelease = suppressPending && pending ? pending.name : undefined;
   const orderedTags = pending && !suppressPending ? [pending, ...tags] : tags;
-  if (pending?.tagged) orderedTags.sort(compareReleaseTags);
   if (orderedTags.length === 0) {
     if (suppressPending && options.includeUnreleased !== false) {
       // Zero tags and the pending release suppressed: nothing has ever been
@@ -436,7 +425,7 @@ export function resolveReleaseTagWindowResolution(
 
   const windows: ChangelogReleaseWindow[] = [];
   const leadingTag = orderedTags[0];
-  if (options.includeUnreleased !== false && (!leadingTag.pending || leadingTag.tagged)) {
+  if (options.includeUnreleased !== false && !leadingTag.pending) {
     windows.push({
       heading: "Unreleased",
       since: leadingTag.timestamp,
@@ -453,10 +442,9 @@ export function resolveReleaseTagWindowResolution(
         : formatTagVersion(tag.name),
       releaseTag: tag.name,
       ...(tag.pending ? { pending: true } : {}),
-      ...(tag.tagged ? { revision: "HEAD" } : {}),
       since: previous?.timestamp,
       sinceExclusive: Boolean(previous),
-      until: tag.pending && !tag.tagged ? undefined : tag.timestamp,
+      until: tag.pending ? undefined : tag.timestamp,
     });
   }
 
@@ -539,13 +527,6 @@ function readPackageVersion(cwd: string, stopBoundary: string | undefined): stri
 /** Compare two version or tag spellings. */
 function sameVersion(left: string, right: string): boolean {
   return formatTagVersion(left).toLowerCase() === formatTagVersion(right).toLowerCase();
-}
-
-/** Read the package version that HEAD records, ignoring uncommitted edits. */
-function committedPackageVersion(cwd: string): string | undefined {
-  const manifest = findPackageJson(cwd, undefined);
-  const text = manifest && runGit(dirname(manifest), ["show", "HEAD:./package.json"]);
-  return text ? (JSON.parse(text) as { version?: string }).version : undefined;
 }
 
 /** Walk upward for the nearest package.json, so the command works from a
@@ -744,12 +725,12 @@ function classifyMissingTagTargets(cwd: string, remote: string, targets: Set<str
   return ancestry;
 }
 
-/** Compare raw ref names before reachability, alias folding or window limits hide them.
- * Returns the remote name of the package release when its tag is only missing locally. */
-function verifyRemoteReleaseTags(cwd: string, remote: string, pattern: string | undefined, packageRelease?: ReleaseTag): string | undefined {
+/** Compare raw ref names before reachability, alias folding or window limits hide them. A missing tag of `headVersion`
+ * is accepted when it names HEAD and no local spelling of that version names another commit. */
+function verifyRemoteReleaseTags(cwd: string, remote: string, pattern: string | undefined, headVersion?: string): void {
   if (!runGit(cwd, ["remote", "get-url", "--", remote])) {
     console.error("Warning: Release tag set was not verified because the selected remote is not configured.");
-    return undefined;
+    return;
   }
   // Ask Git to apply a user-supplied glob to the tag ref and its peeled variant.
   const patterns = pattern === undefined ? [] : [`refs/tags/${pattern}`, `refs/tags/${pattern}^{}`];
@@ -765,7 +746,7 @@ function verifyRemoteReleaseTags(cwd: string, remote: string, pattern: string | 
     // Git's stderr can contain URLs or credential-helper diagnostics. Never relay it.
     const detail = !listed.error && listed.status === REMOTE_TAG_WATCHDOG_STATUS ? remoteTagProbeDiagnostic(listed.stdout) : "";
     console.error(`Warning: Release tag set was not verified because Git could not read tags from the selected remote.${detail}`);
-    return undefined;
+    return;
   }
   const localRefs = spawnSync("git", ["show-ref", "--tags", "--dereference"], {
     cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
@@ -774,7 +755,7 @@ function verifyRemoteReleaseTags(cwd: string, remote: string, pattern: string | 
   // that a tag is missing, even if the remote listing itself succeeded.
   if (localRefs.error || (localRefs.status !== 0 && localRefs.status !== 1)) {
     console.error("Warning: Release tag set was not verified because Git could not read local tags.");
-    return undefined;
+    return;
   }
   const local = tagTargets(localRefs.stdout);
   const mismatches = [...tagTargets(listed.stdout)]
@@ -784,14 +765,12 @@ function verifyRemoteReleaseTags(cwd: string, remote: string, pattern: string | 
   const differences: string[] = [];
   const descendants: string[] = [];
   let unclassified = false;
-  const releaseAtHead: string[] = [];
   for (const [name, target] of mismatches) {
     const label = name.length > 128 ? `${name.slice(0, 128)}…` : name;
     // The existing local target of a moved tag can still affect this checkout.
     if (local.has(name)) differences.push(`${label} (different target)`);
-    else if (ancestry.get(target) === "head" && packageRelease
-      && sameVersion(name, packageRelease.name)
-      && (packageRelease.pending || local.get(packageRelease.name) === target)) releaseAtHead.push(name);
+    else if (ancestry.get(target) === "head" && headVersion !== undefined && sameVersion(name, headVersion)
+      && [...local].every(([other, commit]) => commit === target || !sameVersion(other, headVersion))) continue;
     else if (ancestry.get(target) === "descendant") descendants.push(label);
     else {
       const unknown = ancestry.get(target) === "unknown";
@@ -804,8 +783,6 @@ function verifyRemoteReleaseTags(cwd: string, remote: string, pattern: string | 
     : "";
   if (differences.length > 0) throw new StaleReleaseTagsError(remote, differences, unclassified, advisory);
   if (advisory) console.error(`Warning: ${advisory}`);
-  // Several spellings can name HEAD. Prefer the one that local tags would yield.
-  return releaseAtHead.sort(compareSameInstantTagNames)[0];
 }
 
 /**

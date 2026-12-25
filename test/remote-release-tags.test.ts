@@ -10,7 +10,7 @@ import { PmCliError, runCreate, runInit } from "@unbrained/pm-cli/sdk";
 import { runRegisteredCommandForTest } from "@unbrained/pm-cli/sdk/testing";
 import { decode } from "@toon-format/toon";
 import { cliTestSurface, runCliEntry } from "../src/cli.ts";
-import { createChangelog, StaleReleaseTagsError } from "../src/index.ts";
+import { StaleReleaseTagsError } from "../src/index.ts";
 import { remoteTagProbeDiagnostic } from "../src/remote-tag-probe.ts";
 import extension from "../src/extension.ts";
 import { childEnvironment } from "./support/child-environment.ts";
@@ -108,132 +108,77 @@ function packageHeadFixture(t: TestContext, version = "2026.12.10", tag = "v2026
   return { ...fixture, tag };
 }
 
-test("#626 a missing HEAD tag still bounds the release at HEAD", async t => {
-  const { generate, git, tag, output, cwd } = packageHeadFixture(t);
-  const input = join(cwd, "items.json");
-  const later = { id: "later-work", title: "Finish later work", status: "closed", type: "Task", completed_at: "2026-12-11T10:00:00Z" };
-  writeFileSync(input, JSON.stringify([...JSON.parse(readFileSync(input, "utf8")), later]));
-  await generate(...packageHeadFlags);
-  const tagged = readFileSync(output, "utf8");
-  assert.match(tagged, /## Unreleased\n[\s\S]*Finish later work[\s\S]*## 2026\.12\.10 - 2026-12-10/u);
-  git("tag", "-d", tag);
-  await generate(...packageHeadFlags);
-  assert.equal(readFileSync(output, "utf8"), tagged);
-});
+const checkHeadFlags = [...packageHeadFlags, "--check"];
 
-test("#626 an uncommitted package version cannot vouch for a tag at HEAD", async t => {
-  const { generate, git, tag, cwd } = packageHeadFixture(t, "2026.12.9");
-  git("tag", "-d", tag);
-  writeFileSync(join(cwd, "package.json"), JSON.stringify({ version: "2026.12.10" }));
-  await assert.rejects(() => generate(...packageHeadFlags), isStale(tag));
-  git("rm", "--quiet", "--cached", "package.json");
-  git("-c", "commit.gpgsign=false", "commit", "--quiet", "--amend", "--no-edit", "--allow-empty");
-  git("tag", "--no-sign", tag);
-  git("push", "--quiet", "--force", "origin", `refs/tags/${tag}`);
-  git("tag", "-d", tag);
-  await assert.rejects(() => generate(...packageHeadFlags), isStale(tag));
-});
+/** A failed check reports through the exit code, not through an error. */
+async function assertCheckPasses(check: () => Promise<unknown>) {
+  const before = process.exitCode;
+  process.exitCode = 0;
+  try {
+    await check();
+    assert.equal(process.exitCode, 0, "the check must find no difference");
+  } finally {
+    process.exitCode = before;
+  }
+}
 
-test("#626 a HEAD tag that differs only in case is the package release", async t => {
-  const { generate, git, tag, output } = packageHeadFixture(t, "2026.12.10-rc.1", "v2026.12.10-RC.1");
-  await generate("--release-version-from-package");
-  const tagged = readFileSync(output, "utf8");
-  assert.match(tagged, /## 2026\.12\.10-RC\.1 - /u);
-  git("tag", "-d", tag);
-  await generate("--release-version-from-package");
-  assert.equal(readFileSync(output, "utf8"), tagged);
-});
-
-test("#626 aliases of the HEAD release yield the heading that local tags yield", async t => {
-  const { generate, git, tag, output, upstream } = packageHeadFixture(t, "2026.12.10-rc.1", "v2026.12.10-RC.1");
-  // Packed refs let names that differ only in case coexist on every file system.
-  const pack = () => { git("pack-refs", "--all"); git("--git-dir", upstream, "pack-refs", "--all"); };
-  pack();
-  git("tag", "--no-sign", "v2026.12.10-rc.1");
-  git("push", "--quiet", "--tags", "origin");
-  pack();
-  await generate("--release-version-from-package");
-  const tagged = readFileSync(output, "utf8");
-  // One transaction would lock both names at once, which such a file system refuses.
-  for (const name of [tag, "v2026.12.10-rc.1"]) git("tag", "-d", name);
-  await generate("--release-version-from-package");
-  assert.equal(readFileSync(output, "utf8"), tagged);
-});
-
-test("#626 a pending window that names an existing tag reads that tag, not HEAD", t => {
-  const { git, tag, cwd, env } = packageHeadFixture(t);
-  commitDatedFixture(cwd, { ...env, ...fixtureGitIdentity }, "2026-12-10T13:00:00Z", "chore(deps): bump example from 1.0.0 to 1.0.1 (#7)",
-    ["-c", "commit.gpgsign=false"]);
-  assert.notEqual(git("rev-parse", "HEAD"), git("rev-parse", `${tag}^{commit}`));
-  const { markdown } = createChangelog({ items: [], includeEmpty: true, dependencyUpdates: true, gitCwd: cwd, releaseWindows: [
-    { heading: "2026.12.10", releaseTag: tag, pending: true, since: "2026-12-09T12:00:00Z", sinceExclusive: true, until: "2026-12-10T12:30:00Z" },
-    { heading: "2026.12.9", releaseTag: "v2026.12.9", until: "2026-12-09T12:00:00Z" },
-  ] });
-  assert.doesNotMatch(markdown, /example/u);
-});
-
-test("#626 a HEAD release older than another tag keeps its place", async t => {
-  const { generate, git, tag, output, cwd, env } = packageHeadFixture(t);
-  git("checkout", "--quiet", "--detach", "HEAD^");
-  commitDatedFixture(cwd, { ...env, ...fixtureGitIdentity }, "2026-12-11T12:00:00Z", "Side release", ["-c", "commit.gpgsign=false"]);
-  git("tag", "--no-sign", "v2026.12.11");
-  git("push", "--quiet", "--tags", "origin");
-  git("checkout", "--quiet", "main");
-  await generate(...packageHeadFlags);
-  const tagged = readFileSync(output, "utf8");
-  git("tag", "-d", tag);
-  await generate(...packageHeadFlags);
-  assert.equal(readFileSync(output, "utf8"), tagged);
-});
-
-test("#626 a remote tag on HEAD leaves the package release byte-identical", async t => {
+test("#626 a check passes when its release is tagged while it runs", async t => {
   const { generate, git, tag, output } = packageHeadFixture(t);
   await generate(...packageHeadFlags);
-  const tagged = readFileSync(output);
+  const tagged = readFileSync(output, "utf8");
+  assert.match(tagged, /^## 2026\.12\.10 - 2026-12-10$/mu);
   git("tag", "-d", tag);
+  await assertCheckPasses(() => generate(...checkHeadFlags));
+  await assertCheckPasses(() => generate(...packageHeadFlags, "--check-pending"));
+  assert.equal(git("tag", "--list", tag), "", "a check must not fetch tags");
+  assert.equal(readFileSync(output, "utf8"), tagged);
+});
+
+test("#626 a write still needs the release tag, so it cannot replace published notes", async t => {
+  const { generate, git, tag, output } = packageHeadFixture(t);
   await generate(...packageHeadFlags);
-  await generate(...packageHeadFlags, "--check-pending");
-  assert.deepEqual(readFileSync(output), tagged);
-  assert.equal(git("tag", "--list", tag), "");
+  const edited = readFileSync(output, "utf8").replace("Deliver item 10-1", "Describe item 10-1 by hand");
+  writeFileSync(output, edited);
+  git("tag", "-d", tag);
+  await assert.rejects(() => generate(...packageHeadFlags), isStale(tag));
+  assert.equal(readFileSync(output, "utf8"), edited);
+});
+
+test("#626 a check accepts a HEAD tag that differs only in case", async t => {
+  const { generate, git, tag } = packageHeadFixture(t, "2026.12.10-rc.1", "v2026.12.10-RC.1");
+  git("tag", "-d", tag);
+  // The release writes its changelog before its tag exists.
+  await generate("--release-version-from-package", "--no-verify-remote-release-tags");
+  await assertCheckPasses(() => generate("--release-version-from-package", "--check"));
 });
 
 for (const aliasAtHead of [true, false]) {
-  test(`#626 ${aliasAtHead ? "accepts" : "refuses"} a release alias on ${aliasAtHead ? "HEAD" : "an older commit"}`, async t => {
-    const { generate, git, tag, output } = packageHeadFixture(t);
+  test(`#626 a check ${aliasAtHead ? "accepts" : "refuses"} a local release alias on ${aliasAtHead ? "HEAD" : "an older commit"}`, async t => {
+    const { generate, git, tag } = packageHeadFixture(t);
     await generate(...packageHeadFlags);
-    const tagged = readFileSync(output);
     git("tag", "--no-sign", "2026.12.10", aliasAtHead ? "HEAD" : "HEAD^");
     git("tag", "-d", tag);
-    if (!aliasAtHead) await assert.rejects(() => generate(...packageHeadFlags), isStale(tag));
-    else {
-      await generate(...packageHeadFlags);
-      assert.deepEqual(readFileSync(output), tagged);
-    }
+    if (aliasAtHead) await assertCheckPasses(() => generate(...checkHeadFlags));
+    else await assert.rejects(() => generate(...checkHeadFlags), isStale(tag));
   });
 }
 
-test("#626 refuses a missing HEAD tag for a different version", async t => {
-  const { generate, git, tag } = packageHeadFixture(t, "2026.12.11");
-  git("tag", "-d", tag);
-  await assert.rejects(() => generate(...packageHeadFlags), isStale(tag));
-});
+for (const [reason, version, flags] of [
+  ["for a different version", "2026.12.11", checkHeadFlags],
+  ["when the version is supplied explicitly", "2026.12.10", ["--release-version=2026.12.10", ...checkHeadFlags]],
+  ["when the pending release is suppressed", "2026.12.10", [...checkHeadFlags, "--no-pending-release"]],
+] as const) {
+  test(`#626 a check refuses a missing HEAD tag ${reason}`, async t => {
+    const { generate, git, tag } = packageHeadFixture(t, version);
+    git("tag", "-d", tag);
+    await assert.rejects(() => generate(...flags), isStale(tag));
+  });
+}
 
-test("#626 refuses a missing HEAD tag when the version is supplied explicitly", async t => {
-  const { generate, git, tag } = packageHeadFixture(t);
-  git("tag", "-d", tag);
-  await assert.rejects(() => generate("--release-version=2026.12.10", ...packageHeadFlags), isStale(tag));
-});
-
-test("#626 refuses a missing HEAD tag when the pending package release is suppressed", async t => {
-  const { generate, git, tag } = packageHeadFixture(t);
-  git("tag", "-d", tag);
-  await assert.rejects(() => generate(...packageHeadFlags, "--no-pending-release"), isStale(tag));
-});
-
-test("#626 still refuses other missing tags alongside the package release", async t => {
+test("#626 a check refuses other missing tags beside the release", async t => {
   const { generate, git, tag } = packageHeadFixture(t);
   git("tag", "-d", tag, "v2026.12.9");
-  await assert.rejects(() => generate(...packageHeadFlags), (error: unknown) => {
+  await assert.rejects(() => generate(...checkHeadFlags), (error: unknown) => {
     assert.ok(error instanceof StaleReleaseTagsError);
     assert.match(error.message, /v2026\.12\.9 \(missing\)/u);
     assert.doesNotMatch(error.message, /v2026\.12\.10/u);
@@ -241,10 +186,10 @@ test("#626 still refuses other missing tags alongside the package release", asyn
   });
 });
 
-test("#626 still refuses a moved tag even when the remote target is the package release at HEAD", async t => {
+test("#626 a check refuses a moved tag even when its remote target is HEAD", async t => {
   const { generate, git, tag } = packageHeadFixture(t);
   git("tag", "--no-sign", "-f", tag, "HEAD^");
-  await assert.rejects(() => generate(...packageHeadFlags), isStale(`${tag} (different target)`));
+  await assert.rejects(() => generate(...checkHeadFlags), isStale(`${tag} (different target)`));
 });
 
 test("refuses generation and checks with a moved release tag", async (t) => {
@@ -738,26 +683,23 @@ async function hostReleaseFixture(t: TestContext) {
   return { ...fixture, run };
 }
 
-test("#626 the host command reads tracker evidence of a release whose tag is only on the remote", async t => {
+test("#626 a host check passes when its release is tagged while it runs", async t => {
   const { cwd, output, git, tag, run } = await hostReleaseFixture(t);
-  const pmRoot = join(cwd, ".agents/pm");
-  const deliver = (id: string, completedAt: string) => runCreate({ id, title: `Deliver ${id}`, type: "Task", status: "closed",
-    completedAt, closeReason: "Implemented", createMode: "progressive" }, { path: pmRoot });
   writeFileSync(join(cwd, "package.json"), JSON.stringify({ version: "2026.12.10" }));
-  await deliver("shipped", "2026-12-10T10:00:00Z");
+  await runCreate({ id: "shipped", title: "Deliver shipped", type: "Task", status: "closed", completedAt: "2026-12-10T10:00:00Z",
+    closeReason: "Implemented", createMode: "progressive" }, { path: join(cwd, ".agents/pm") });
   git("add", "package.json", ".agents");
-  commitDatedFixture(cwd, { ...fixtureEnvironment(), ...fixtureGitIdentity }, "2026-12-10T12:30:00Z", "chore(deps): bump example from 1.0.0 to 1.0.1 (#7)",
+  commitDatedFixture(cwd, { ...fixtureEnvironment(), ...fixtureGitIdentity }, "2026-12-10T12:30:00Z", "Package release",
     ["-c", "commit.gpgsign=false"]);
   git("tag", "--no-sign", "-f", tag);
   git("push", "--quiet", "--force", "--tags", "origin", "main");
-  await deliver("later", "2026-12-11T10:00:00Z");
-  await deliver("late-recorded", "2026-12-10T11:00:00Z");
-  const release = { "release-version-from-package": true, "date-from-version": true, "include-empty": true, "dependency-updates": true };
+  const release = { "release-version-from-package": true, "date-from-version": true };
   await run(false, false, undefined, release);
   const tagged = readFileSync(output, "utf8");
-  assert.match(tagged, /## Unreleased\n[\s\S]*Deliver later[\s\S]*## 2026\.12\.10 - 2026-12-10\n[\s\S]*Deliver shipped/u);
+  assert.match(tagged, /^## 2026\.12\.10 - 2026-12-10\n[\s\S]*Deliver shipped/mu);
   git("tag", "-d", tag);
-  await run(false, false, undefined, release);
+  await run(true, false, undefined, release);
+  await assert.rejects(() => run(false, false, undefined, release), /release tags are stale/u);
   assert.equal(readFileSync(output, "utf8"), tagged);
 });
 

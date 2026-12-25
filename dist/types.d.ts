@@ -127,8 +127,6 @@ export interface ChangelogReleaseWindow {
     trackerMilestone?: true;
     /** This window represents a prepared release without a matching Git tag. */
     pending?: true;
-    /** Git revision that holds this release when `releaseTag` has no local ref. */
-    revision?: string;
     since?: string;
     sinceExclusive?: boolean;
     until?: string;
