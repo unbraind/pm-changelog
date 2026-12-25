@@ -473,6 +473,11 @@ export function resolveChangelogHistory(options: GenerateChangelogOptions, reque
   throw new MissingChangelogHistoryError(requested ?? "CHANGELOG.md");
 }
 
+/** Name the commit of a release. An accepted remote tag has no local ref, but it names HEAD. */
+export function releaseRevision(window: ChangelogReleaseWindow | undefined): string | undefined {
+  return window?.pending && window.until ? "HEAD" : window?.releaseTag;
+}
+
 /** Whether the changelog in the tag already contains this version's heading. */
 function hasCommittedReleaseSection(gitCwd: string, tag: string | undefined, heading: string, changelogPath: string | undefined, renderingVersion: RenderingVersion = RENDERING_VERSION): boolean {
   if (!tag) return false;
@@ -548,11 +553,11 @@ function enrichSectionsWithDependencyCommits(
       // every-item-counts behaviour.
       const sectionItems = window.releaseTag ? itemsClosedAtOrBeforeTag(section.items, window) : section.items;
       const itemlessDefault = sectionItems.length === 0 && Boolean(window.releaseTag) &&
-        (window.until === undefined || hasCommittedReleaseSection(gitCwd, window.releaseTag, section.heading, options.changelogPath, renderingVersion));
+        (window.until === undefined || hasCommittedReleaseSection(gitCwd, releaseRevision(window), section.heading, options.changelogPath, renderingVersion));
       if (!options.dependencyUpdates && !itemlessDefault) return section;
       const commits = readDependencyCommits(gitCwd, {
-        sinceRef: windows[index + 1]?.releaseTag,
-        untilRef: window.releaseTag,
+        sinceRef: releaseRevision(windows[index + 1]),
+        untilRef: releaseRevision(window),
         sinceTimestamp: window.since,
         untilTimestamp: window.until,
       }, renderingVersion, receiptMode);

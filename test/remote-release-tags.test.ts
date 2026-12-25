@@ -6,7 +6,7 @@ import { delimiter, join, resolve } from "node:path";
 import { once } from "node:events";
 import { pathToFileURL } from "node:url";
 import test, { type TestContext } from "node:test";
-import { PmCliError, runInit } from "@unbrained/pm-cli/sdk";
+import { PmCliError, runCreate, runInit } from "@unbrained/pm-cli/sdk";
 import { runRegisteredCommandForTest } from "@unbrained/pm-cli/sdk/testing";
 import { decode } from "@toon-format/toon";
 import { cliTestSurface, runCliEntry } from "../src/cli.ts";
@@ -135,9 +135,27 @@ test("#626 an uncommitted package version cannot vouch for a tag at HEAD", async
 });
 
 test("#626 a HEAD tag that differs only in case is the package release", async t => {
-  const { generate, git, tag } = packageHeadFixture(t, "2026.12.10-rc.1", "v2026.12.10-RC.1");
+  const { generate, git, tag, output } = packageHeadFixture(t, "2026.12.10-rc.1", "v2026.12.10-RC.1");
+  await generate("--release-version-from-package");
+  const tagged = readFileSync(output, "utf8");
+  assert.match(tagged, /## 2026\.12\.10-RC\.1 - /u);
   git("tag", "-d", tag);
   await generate("--release-version-from-package");
+  assert.equal(readFileSync(output, "utf8"), tagged);
+});
+
+test("#626 a HEAD release older than another tag keeps its place", async t => {
+  const { generate, git, tag, output, cwd, env } = packageHeadFixture(t);
+  git("checkout", "--quiet", "--detach", "HEAD^");
+  commitDatedFixture(cwd, { ...env, ...fixtureGitIdentity }, "2026-12-11T12:00:00Z", "Side release", ["-c", "commit.gpgsign=false"]);
+  git("tag", "--no-sign", "v2026.12.11");
+  git("push", "--quiet", "--tags", "origin");
+  git("checkout", "--quiet", "main");
+  await generate(...packageHeadFlags);
+  const tagged = readFileSync(output, "utf8");
+  git("tag", "-d", tag);
+  await generate(...packageHeadFlags);
+  assert.equal(readFileSync(output, "utf8"), tagged);
 });
 
 test("#626 a remote tag on HEAD leaves the package release byte-identical", async t => {
@@ -692,19 +710,27 @@ async function hostReleaseFixture(t: TestContext) {
   return { ...fixture, run };
 }
 
-test("#626 the host command also accepts the package release tagged at HEAD", async t => {
+test("#626 the host command reads tracker evidence of a release whose tag is only on the remote", async t => {
   const { cwd, output, git, tag, run } = await hostReleaseFixture(t);
+  const pmRoot = join(cwd, ".agents/pm");
+  const deliver = (id: string, completedAt: string) => runCreate({ id, title: `Deliver ${id}`, type: "Task", status: "closed",
+    completedAt, closeReason: "Implemented", createMode: "progressive" }, { path: pmRoot });
   writeFileSync(join(cwd, "package.json"), JSON.stringify({ version: "2026.12.10" }));
-  git("add", "package.json");
-  commitDatedFixture(cwd, { ...fixtureEnvironment(), ...fixtureGitIdentity }, "2026-12-10T12:30:00Z", "Package release", ["-c", "commit.gpgsign=false"]);
+  await deliver("shipped", "2026-12-10T10:00:00Z");
+  git("add", "package.json", ".agents");
+  commitDatedFixture(cwd, { ...fixtureEnvironment(), ...fixtureGitIdentity }, "2026-12-10T12:30:00Z", "chore(deps): bump example from 1.0.0 to 1.0.1 (#7)",
+    ["-c", "commit.gpgsign=false"]);
   git("tag", "--no-sign", "-f", tag);
   git("push", "--quiet", "--force", "--tags", "origin", "main");
-  const release = { "release-version-from-package": true, "date-from-version": true, "include-empty": true };
+  await deliver("later", "2026-12-11T10:00:00Z");
+  await deliver("late-recorded", "2026-12-10T11:00:00Z");
+  const release = { "release-version-from-package": true, "date-from-version": true, "include-empty": true, "dependency-updates": true };
   await run(false, false, undefined, release);
-  const tagged = readFileSync(output);
+  const tagged = readFileSync(output, "utf8");
+  assert.match(tagged, /## Unreleased\n[\s\S]*Deliver later[\s\S]*## 2026\.12\.10 - 2026-12-10\n[\s\S]*Deliver shipped/u);
   git("tag", "-d", tag);
   await run(false, false, undefined, release);
-  assert.deepEqual(readFileSync(output), tagged);
+  assert.equal(readFileSync(output, "utf8"), tagged);
 });
 
 test("the host extension shares stale refusal, recovery, remote selection and the opt-out", async (t) => {

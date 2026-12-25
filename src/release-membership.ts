@@ -7,7 +7,7 @@ import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } 
 import { getHistoryPath, parseItemDocument, readHistorySnapshot, readSettingsWithMetadata, SETTINGS_DEFAULTS, type HistoryEntry } from "@unbrained/pm-cli/sdk";
 
 import { defaultDoneStatuses, isDoneStatus, isNonChangeClosure, normalizeChangelogStatus } from "./closure-policy.ts";
-import { destinationReleaseMembership, firstParentTags, getStringField, getSuppressedPendingRelease, gitLines, normalizeReleaseKey, publishedChangelogItems, releaseWindowPins, shortTag, sourceReleaseSections, timestampAtOrBeforeTag, toSecond } from "./generator.ts";
+import { destinationReleaseMembership, firstParentTags, getStringField, getSuppressedPendingRelease, gitLines, normalizeReleaseKey, publishedChangelogItems, releaseRevision, releaseWindowPins, shortTag, sourceReleaseSections, timestampAtOrBeforeTag, toSecond } from "./generator.ts";
 import type { StandingCloseNote } from "./generator.ts";
 import { resolveReleaseTagWindows } from "./release-context.ts";
 import type { GenerateChangelogOptions, PmItem, WriteChangelogOptions } from "./types.ts";
@@ -425,7 +425,7 @@ async function resolveGitReleaseEvidence(
       continue;
     }
     const ids = new Set(preserveHistory ? currentItems.keys() : candidates.map((item) => item.id!));
-    const tree = execFileSync("git", ["ls-tree", "-r", "-z", window.releaseTag, "--", "."], {
+    const tree = execFileSync("git", ["ls-tree", "-r", "-z", releaseRevision(window)!, "--", "."], {
       cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"],
     });
     const blobs = new Map<string, ReleaseItemBlob>();

@@ -5,7 +5,7 @@ import { availableParallelism, tmpdir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { getHistoryPath, parseItemDocument, readHistorySnapshot, readSettingsWithMetadata, SETTINGS_DEFAULTS } from "@unbrained/pm-cli/sdk";
 import { defaultDoneStatuses, isDoneStatus, isNonChangeClosure, normalizeChangelogStatus } from "./closure-policy.js";
-import { destinationReleaseMembership, firstParentTags, getStringField, getSuppressedPendingRelease, gitLines, normalizeReleaseKey, publishedChangelogItems, releaseWindowPins, shortTag, sourceReleaseSections, timestampAtOrBeforeTag, toSecond } from "./generator.js";
+import { destinationReleaseMembership, firstParentTags, getStringField, getSuppressedPendingRelease, gitLines, normalizeReleaseKey, publishedChangelogItems, releaseRevision, releaseWindowPins, shortTag, sourceReleaseSections, timestampAtOrBeforeTag, toSecond } from "./generator.js";
 import { resolveReleaseTagWindows } from "./release-context.js";
 /** Map values with a bounded number of calls under way, keeping their order. */
 async function mapConcurrently(values, map) {
@@ -386,7 +386,7 @@ async function resolveGitReleaseEvidence(options, pmRoot, preserveHistory, candi
             continue;
         }
         const ids = new Set(preserveHistory ? currentItems.keys() : candidates.map((item) => item.id));
-        const tree = execFileSync("git", ["ls-tree", "-r", "-z", window.releaseTag, "--", "."], {
+        const tree = execFileSync("git", ["ls-tree", "-r", "-z", releaseRevision(window), "--", "."], {
             cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"],
         });
         const blobs = new Map();
