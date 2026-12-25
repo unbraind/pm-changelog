@@ -154,7 +154,8 @@ test("#626 aliases of the HEAD release yield the heading that local tags yield",
   pack();
   await generate("--release-version-from-package");
   const tagged = readFileSync(output, "utf8");
-  git("tag", "-d", tag, "v2026.12.10-rc.1");
+  // One transaction would lock both names at once, which such a file system refuses.
+  for (const name of [tag, "v2026.12.10-rc.1"]) git("tag", "-d", name);
   await generate("--release-version-from-package");
   assert.equal(readFileSync(output, "utf8"), tagged);
 });

@@ -2074,6 +2074,44 @@ test("#625 seeded close model preserves the published occurrence after a statusl
   }
 });
 
+test("#625 a changed close time that the history does not record counts as a new close", async t => {
+  const f = await attributionFixture(t, "2021.12.2");
+  const id = "late-corrected";
+  await importItem(f.pmRoot, id, "Original tracker title", true);
+  const published = "## 2021.12.2 - 2021-12-02\n\n### Other\n\n- Published title (late-corrected)\n";
+  writeFileSync(f.output, attributionTitle + published);
+  f.publish("v2021.12.2", firstTag);
+  const history = readFileSync(getHistoryPath(f.pmRoot, id));
+  t.mock.timers.setTime(Date.parse(recordedAt));
+  await importCorrectedClose(f.pmRoot, id, secondTag);
+  writeFileSync(getHistoryPath(f.pmRoot, id), history);
+  t.mock.timers.reset();
+  f.commit(recordedAt);
+  const result = f.cli(...correctedClosePreview);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, attributionTitle + "## Unreleased\n\n### Other\n\n- Original tracker title (late-corrected)\n\n" + published);
+});
+
+test("#625 a corrected close stays published when its event clock runs after every tag", async t => {
+  const f = await attributionFixture(t, "2021.12.4");
+  t.mock.timers.setTime(Date.parse(recordedAt));
+  await importItem(f.pmRoot, "late-corrected", "Original tracker title", true);
+  const first = "## 2021.12.2 - 2021-12-02\n\n### Other\n\n- Published title (late-corrected)\n";
+  writeFileSync(f.output, attributionTitle + first);
+  f.publish("v2021.12.2", firstTag);
+  const published = "## 2021.12.4 - 2021-12-04\n\nNo changes.\n\n" + first;
+  writeFileSync(f.output, attributionTitle + published);
+  f.publish("v2021.12.4", "2021-12-04T10:00:00Z");
+  t.mock.timers.setTime(Date.parse(latestNote));
+  await importCorrectedClose(f.pmRoot, "late-corrected", "2021-12-03T10:00:00Z");
+  await importItem(f.pmRoot, "late-other", "Work recorded late", true);
+  t.mock.timers.reset();
+  f.commit(latestNote);
+  const result = f.cli(...correctedClosePreview);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, attributionTitle + "## Unreleased\n\n### Other\n\n- Work recorded late (late-other)\n\n" + published);
+});
+
 test("#625 a published item stays in JSON when its correction names a duplicate", async t => {
   const f = await attributionFixture(t, "2021.12.2");
   const id = "late-corrected";

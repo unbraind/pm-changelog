@@ -288,7 +288,11 @@ export async function resolveGitReleaseHistory(options, pmRoot, destinationClosu
         }, pmRoot)
         : undefined);
     const evidence = await resolveGitReleaseEvidence({ ...options, lateRecordedClosures }, pmRoot, true, undefined, destinationClosures);
-    return lateRecordedClosures?.size && evidence.lateRecordedClosures === undefined ? { ...evidence, lateRecordedClosures } : evidence;
+    return lateRecordedClosures?.size ? { ...evidence, lateRecordedClosures } : evidence;
+}
+/** Read when an item was completed, or NaN when it records no time. */
+function completionTime(item) {
+    return Date.parse(item.completed_at ?? item.closed_at ?? "");
 }
 /** A restore replays an occurrence. It cannot record a new close. */
 function recordsClose(entry, wasDone, done) {
@@ -302,10 +306,11 @@ async function correctedCompletionTimes(pmRoot, item, options) {
     const statuses = new Set(defaultDoneStatuses(options));
     const previous = new Set();
     const clocks = new Map();
+    const clock = () => Date.parse(clocks.get("/metadata/completed_at") ?? clocks.get("/metadata/closed_at") ?? "");
     let done = false;
     let closed = false;
     for (const entry of entries) {
-        const before = Date.parse(clocks.get("/metadata/completed_at") ?? clocks.get("/metadata/closed_at") ?? "");
+        const before = clock();
         const wasDone = done;
         for (const patch of entry.patch) {
             if (patch.path === "/metadata/status")
@@ -317,7 +322,7 @@ async function correctedCompletionTimes(pmRoot, item, options) {
             else
                 clocks.delete(patch.path);
         }
-        const after = Date.parse(clocks.get("/metadata/completed_at") ?? clocks.get("/metadata/closed_at") ?? "");
+        const after = clock();
         if (recordsClose(entry, wasDone, done)) {
             previous.clear();
             closed = true;
@@ -325,8 +330,7 @@ async function correctedCompletionTimes(pmRoot, item, options) {
         else if (done && wasDone && closed && !Object.is(before, after))
             previous.add(before);
     }
-    const timestamp = Date.parse(clocks.get("/metadata/completed_at") ?? clocks.get("/metadata/closed_at") ?? "");
-    return done && Object.is(timestamp, Date.parse(item.completed_at ?? item.closed_at ?? "")) ? previous : new Set();
+    return done && Object.is(clock(), completionTime(item)) ? previous : new Set();
 }
 /** Read tag evidence once for placement and optional prior occurrences. */
 async function resolveGitReleaseEvidence(options, pmRoot, preserveHistory, candidateIds, destinationClosures) {
@@ -343,7 +347,7 @@ async function resolveGitReleaseEvidence(options, pmRoot, preserveHistory, candi
         .map(item => [item.id, placements.get(item) ?? null]));
     destinationReleaseMembership.set(assignments, placements);
     const historical = [];
-    const seen = new Set(options.items.map((item) => `${item.id}\0${Date.parse(item.completed_at ?? item.closed_at ?? "")}`));
+    const seen = new Set(options.items.map((item) => `${item.id}\0${completionTime(item)}`));
     const parsedBySchema = new Map();
     const schemaBlobs = new Map();
     const currentItems = new Map(options.items.filter((item) => item.id
@@ -451,9 +455,9 @@ async function resolveGitReleaseEvidence(options, pmRoot, preserveHistory, candi
                 const current = currentItems.get(id);
                 const completion = tagged.completed_at ?? tagged.closed_at;
                 const currentCompletion = current.completed_at ?? current.closed_at;
-                const time = Date.parse(completion ?? "");
+                const time = completionTime(tagged);
                 if (isDoneStatus(current, options) && !isNonChangeClosure(current, options) && tagged.status === current.status?.toLowerCase()
-                    && !Object.is(time, Date.parse(currentCompletion ?? ""))) {
+                    && !Object.is(time, completionTime(current))) {
                     let corrected = correctedCloses.get(current);
                     if (!corrected) {
                         corrected = await correctedCompletionTimes(pmRoot, current, options);
@@ -506,11 +510,8 @@ async function resolveGitReleaseEvidence(options, pmRoot, preserveHistory, candi
         assignments.set(item.id, null);
     result.items.push(...historical.filter(item => {
         const current = currentItems.get(item.id);
-        return !standingCorrections.get(current)?.has(Date.parse(item.completed_at ?? item.closed_at));
+        return !standingCorrections.get(current)?.has(completionTime(item));
     }));
-    if (standingCorrections.size && options.lateRecordedClosures?.size) {
-        result.lateRecordedClosures = new Map([...options.lateRecordedClosures].filter(([item]) => !standingCorrections.has(item)));
-    }
     return result;
 }
 /**
