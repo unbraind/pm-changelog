@@ -873,10 +873,11 @@ function selectCandidateSections(sections, options, renderingVersion = RENDERING
         || (section.dependencyCommits?.length ?? 0) > 0
         || (options.includeEmpty && (RENDERING_PROFILES[renderingVersion].emptyUnreleased || sectionVersionKey(section.heading) !== undefined)));
 }
-/** Select the classifier for a fresh section or a historical reconstruction. */
+/** Select the classifier for a fresh section or a historical reconstruction. Since 2026.12.22 an
+ * untagged section follows the rules of its own contract, also after a later contract replaced it. */
 function categoryVersionForSection(heading, version, tag) {
     return RENDERING_PROFILES[version].metadataFirst && sectionVersionKey(heading) !== undefined
-        && (version !== RENDERING_VERSION || tag !== undefined) ? "2026.11.29" : version;
+        && (compareVersionStrings(version, "2026.12.22") < 0 || tag !== undefined) ? "2026.11.29" : version;
 }
 /** Profiles that render imported Fixed entries from the closing change's PR
  * title: every contract at or after 2026.12.18, the release that introduced
@@ -5314,9 +5315,10 @@ function importedClosingPr(reason) {
 function fleetClosingPr(reason) {
     if (typeof reason !== "string")
         return undefined;
-    const match = reason.match(/^Delivered by (#[1-9]\d*) "(.+?)" \(merged as [0-9a-fA-F]{7,40}\)/u);
+    const match = reason.match(/^Delivered by (#[1-9]\d*) "(.+?)" \(merged as ([0-9a-fA-F]{7,40})\)/u);
     const title = match && toSingleLine(match[2]);
-    return title ? { title, key: match[1] } : undefined;
+    // The receipt names no repository. The merge commit tells equal numbers of two repositories apart.
+    return title ? { title, key: `${match[1]}@${match[3].toLowerCase()}` } : undefined;
 }
 /** Prefer a recorded closing PR title, from the importer field or the same receipt
  * an older importer left in `close_reason`, and fall back to the report title. */
@@ -5339,7 +5341,7 @@ function groupClosedIssues(items, options, renderingVersion, entries) {
         const published = entries && publishedEntryForItem(item, options, renderingVersion, entries)?.text;
         const ownText = (options.includeLinks && formatLink(item.url)) || formatBodyPreview(item, options);
         const key = pullRequest === undefined || ownText || readContractChange(item) || (entries && published === undefined) ? item
-            : JSON.stringify([pullRequest, resolveEntryTitle(item, options, renderingVersion), item.late_declared_release, published]);
+            : JSON.stringify([pullRequest, resolveEntryTitle(item, options, renderingVersion), formatItemMetadata(item, options), item.late_declared_release, published]);
         const group = groups.get(key);
         if (group)
             group.push(item);
@@ -5416,7 +5418,10 @@ function formatItemTitle(item, options, renderingVersion = RENDERING_VERSION) {
  * enabled options asked for. */
 function formatItem(item, options, renderingVersion = RENDERING_VERSION, others = []) {
     const title = formatItemTitle(item, options, renderingVersion);
-    const id = [item, ...others].map(source => formatEntryReferences(source, options)).join("");
+    const references = [item, ...others].map(source => formatEntryReferences(source, options));
+    // Checks read labels only directly behind the title, so labels precede links when a style falls back for some issues.
+    const isLink = (reference) => reference.startsWith(" ([");
+    const id = [...references.filter(reference => !isLink(reference)), ...references.filter(isLink)].join("");
     const metadata = formatItemMetadata(item, options);
     const link = options.includeLinks ? formatLink(item.url) : "";
     const preview = formatBodyPreview(item, options);

@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import test, { type TestContext } from "node:test";
 import { listAllComplete, runFiles, schemaAddField } from "@unbrained/pm-cli/sdk";
-import { buildChangelogDocument, createChangelog, createChangelogExport, createChangelogSummary, PREVIOUS_RENDERING_VERSION, writeChangelog } from "../src/generator.ts";
+import { buildChangelogDocument, createChangelog, createChangelogExport, createChangelogSummary, PREVIOUS_RENDERING_VERSION, writeChangelog, type RenderingVersion } from "../src/generator.ts";
 import type { GenerateChangelogOptions, PmItem, WriteChangelogOptions } from "../src/types.ts";
 import { resolveReleaseTagWindows } from "../src/release-context.ts";
 import { commitDatedFixture, fixtureEnvironment, fixtureGitIdentity, initGitFixture, textGitFixture } from "./git-fixture.ts";
@@ -381,4 +381,51 @@ test("a published title that ends in parentheses is not read as references of an
   const document = buildChangelogDocument({ items, gitCwd: cwd, dependencyUpdates: false, releaseWindows: resolveReleaseTagWindows({ cwd }) });
   const titles = document.releases.flatMap(release => release.sections.flatMap(section => section.items.map(item => [item.id, item.title])));
   assert.deepEqual(titles.sort(), [["example-a", "Report 1"], ["example-b", "Open files"]]);
+});
+
+test("equal pull request numbers and titles of different merges stay separate", () => {
+  const receipt = (commit: string) => `Delivered by #42 "Fix tests" (merged as ${commit})`;
+  const items = closedIssues(["example-a", 1, receipt("a1b2c3d")], ["example-b", 2, receipt("d4e5f60")], ["example-c", 3, receipt("A1B2C3D")]);
+  const bullets = createChangelog({ items, dependencyUpdates: false }).markdown.split("\n").filter(line => line.startsWith("- "));
+  assert.deepEqual(bullets.sort(), ["- Fix tests (example-a) (example-c)", "- Fix tests (example-b)"]);
+});
+
+test("the shared entry shows no metadata that only one of its issues has", () => {
+  const [first, second, third] = closedIssues(["example-a", 1, closedBy(42, prTitle)], ["example-b", 2, closedBy(42, prTitle)], ["example-c", 3, closedBy(42, prTitle)]);
+  const options: GenerateChangelogOptions = { items: [{ ...first!, priority: 1 }, { ...second!, priority: 2 }, { ...third!, priority: 1 }], dependencyUpdates: false };
+  const count = (extra: Partial<GenerateChangelogOptions>) => createChangelog({ ...options, ...extra }).markdown.match(/^- /gmu)?.length;
+  assert.equal(count({}), 1);
+  assert.equal(count({ includeMetadata: true }), 2);
+});
+
+test("labels precede links when only some issues of a pull request have a GitHub reference", async t => {
+  const { cwd } = await trackerFixture(t, "pm-closed-mixed-", "example");
+  const items = closedIssues(["example-a", 1, closedBy(42, prTitle)], ["example-b", 2, closedBy(42, prTitle)], ["example-c", 3, closedBy(42, prTitle)])
+    .map(item => item.id === "example-b" ? { ...item, tags: ["gh:example/project#2"] } : item);
+  const options: GenerateChangelogOptions = { items, dependencyUpdates: false, itemRefStyle: "github" };
+  const markdown = createChangelog(options).markdown;
+  assert.match(markdown, /\(example-a\) \(example-c\) \(\[#2\]\(https:\/\/github\.com\/example\/project\/issues\/2\)\)$/mu);
+  const env = { ...fixtureEnvironment(), ...fixtureGitIdentity };
+  initGitFixture(cwd, ["-b", "main"]);
+  const git = textGitFixture(cwd, env);
+  const outputPath = join(cwd, "CHANGELOG.md");
+  writeFileSync(outputPath, createChangelog({ ...options, version: "1.0.0", date: "2026-12-03" }).markdown);
+  git("add", "CHANGELOG.md");
+  commitDatedFixture(cwd, env, "2026-12-03T00:00:00Z", "Release 1.0.0");
+  git("tag", "v1.0.0");
+  const result = writeChangelog({ ...options, gitCwd: cwd, releaseWindows: resolveReleaseTagWindows({ cwd }), output: outputPath, mode: "replace" });
+  assert.equal(result.changed, false);
+  assert.deepEqual(result.publishedSectionOmittedItems ?? [], [], "the check finds every reference of the shared entry");
+});
+
+test("an untagged section keeps the category rules of the 2026.12.22 contract", async t => {
+  const item = { id: "example-a", title: "Read docs/security.md", type: "Task", status: "closed", completed_at: date, closed_at: date } as PmItem;
+  const { cwd } = await trackerFixture(t, "pm-untagged-category-", "example");
+  const heading = (version?: RenderingVersion) => {
+    const output = join(cwd, `${version ?? "current"}.md`);
+    writeChangelog({ items: [item], dependencyUpdates: false, version: "1.0.0", date: "2026-12-03", output, mode: "replace" }, version);
+    return readFileSync(output, "utf8").match(/^### .+/mu)?.[0];
+  };
+  assert.equal(heading("2026.12.22"), heading());
+  assert.notEqual(heading("2026.12.19"), heading());
 });

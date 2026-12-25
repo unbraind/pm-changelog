@@ -37,7 +37,7 @@ function legacyProfileEdits(from: string, to: string) {
 
 /** The standalone proof and PR CI share the same literal edits. */
 export const generatorDriftMutations = [
-  { name: "ignore-published-entry-prefixes", path: "src/generator.ts", from: 'prefixes.some(prefix => entry.text.startsWith(prefix))', to: 'false',
+  { name: "ignore-published-entry-prefixes", path: "src/generator.ts", from: 'entry.text.startsWith(start) && referencedBehindTitle(entry.text.slice(start.length), references, options)', to: 'false',
     pattern: "^repeated IDs in Security", test: "test/release-categories.test.ts" },
   { name: "always-classify-mirror-with-current-rules", path: "src/generator.ts", from: 'classify(mirror, false) : undefined', to: 'classifyItem(mirror, options) : undefined',
     pattern: "^semver uses the historical classifier", test: "test/release-categories.test.ts" },
