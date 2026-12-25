@@ -6,7 +6,7 @@ status: closed
 priority: 2
 tags[1]: "gh:unbraind/pm-changelog#619"
 created_at: "2026-12-24T08:17:27.066Z"
-updated_at: "2026-12-24T19:09:28.713Z"
+updated_at: "2026-12-25T02:37:37.386Z"
 deadline: "2026-12-25T08:17:27.066Z"
 closed_at: "2026-12-24T08:59:46.805Z"
 completed_at: "2026-12-24T08:59:46.805Z"
@@ -47,4 +47,6 @@ tests[5]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,
 docs[1]{path,scope}:
   docs/usage.md,project
 close_reason: Fixed duplicate and lost late closes when a limited prepend uses a separate history file
+github_number: 619
+github_url: "https://github.com/unbraind/pm-changelog/issues/619"
 body: Compare the destination notes with the published history before deciding where to place a late close.

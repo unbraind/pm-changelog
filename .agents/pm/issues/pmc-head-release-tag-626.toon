@@ -2,19 +2,22 @@ id: pmc-head-release-tag-626
 title: Accept the current package release tag at HEAD
 description: The remote check refuses a missing tag at HEAD even when the package already supplies the current release version.
 type: Issue
-status: in_progress
+status: closed
 priority: 2
 tags[1]: "gh:unbraind/pm-changelog#626"
 created_at: "2026-12-24T16:31:46.575Z"
-updated_at: "2026-12-24T16:51:06.955Z"
+updated_at: "2026-12-25T02:37:55.738Z"
 deadline: "2026-12-31T16:31:46.575Z"
+closed_at: "2026-12-25T02:37:55.684Z"
+completed_at: "2026-12-25T02:37:55.684Z"
 author: codex-sol
 estimated_minutes: 240
 acceptance_criteria: "Compare bytes with the tag present and prove distinct, unused, suppressed, stale and moved tags remain refusals."
 severity: medium
 repro_steps: Clone a fixture release with a real remote and remove its local tag.
-expected_result: Accept the matching package release and preserve the rendered bytes.
-actual_result: The preflight reports release_tags_stale for the matching tag at HEAD.
+resolution: The remote check accepts a missing tag only when it names the package release at HEAD
+expected_result: A release run passes while its own commit is tagged
+actual_result: "The output is byte-identical with and without the tag, and eight refusal cases still refuse"
 component: changelog
 comments[3]{created_at,author,text}:
   "2026-12-24T16:32:42.234Z",codex-sol,"Verified the HEAD classification in the supplied base. Prepared real local-remote fixtures for both command surfaces and byte comparison, with controls for explicit versions, suppressed pending releases, older aliases, other missing tags and moved refs."
@@ -29,4 +32,7 @@ tests[1]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,
   node --test --test-name-pattern=#626 test/remote-release-tags.test.ts,project,600,codex-sol,"2026-12-24T16:37:05.993Z",local_mutation,perf/parse-tags-once
 docs[1]{path,scope}:
   docs/release.md,project
+close_reason: "Fixed the refusal: a remote tag of the package's own release at HEAD no longer fails the check. Other missing, moved or older tags are still refused."
+github_number: 626
+github_url: "https://github.com/unbraind/pm-changelog/issues/626"
 body: ""

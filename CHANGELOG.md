@@ -20,6 +20,8 @@
 
 ### Fixed
 
+- Accept the current package release tag at HEAD ([pmc-head-release-tag-626](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-head-release-tag-626.toon))
+- Keep a published close when an import corrects its clock ([pmc-import-close-time-625](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-import-close-time-625.toon))
 - A full-history run reads every tagged changelog twice and waits for one git lookup after another ([pmc-full-history-run-time-627](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-full-history-run-time-627.toon))
 - Preserve late closes in limited prepend with separate changelog history ([pmc-pm-changelog-limited-prepend-history](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-pm-changelog-limited-prepend-history.toon))
 
