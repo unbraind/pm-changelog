@@ -1852,7 +1852,7 @@ function emittedItemReferences(markdown: string, sections: readonly { index: num
   entryReferences?: Map<number, Set<string>>,
   requireCertainLabels = false,
   rendered?: (entry: ListItem, shift: number) => Set<string> | undefined,
-  onEntry?: (references: ReadonlySet<string>, note: string, section: number) => void,
+  onEntry?: (references: ReadonlySet<string>, note: { text: string; source: string }, section: number) => void,
 ): ReadonlyMap<number, Set<string>> {
   const { blocks, shift } = parseMarkdownBlocks(markdown, entryReferences !== undefined);
   const references = new Map<number, Set<string>>();
@@ -1870,7 +1870,7 @@ function emittedItemReferences(markdown: string, sections: readonly { index: num
       const refs = rendered?.(entry, shift) ?? bulletItemReferences(entry, markdown, shift, identifier =>
         (targets ??= releaseReferenceTargets(markdown, sections)).get(section.index)?.get(identifier)?.url, labels, requireCertainLabels);
       for (const ref of refs) emitted.add(ref);
-      onEntry?.(refs, noteText(entry), section.index);
+      onEntry?.(refs, { text: noteText(entry), source: markdown.slice(entry.position!.start.offset! + shift, entry.position!.end.offset! + shift) }, section.index);
       entryReferences?.set(entry.position!.start.offset! + shift, refs);
     }
   }
@@ -3053,7 +3053,7 @@ function renderedNoteReferences(markdown: string, { bullets }: RenderedNotes) {
 /** Index eligible release bullets by item identity, with the document's own reference definitions. */
 function changelogItemReferences(markdown: string, options: GenerateChangelogOptions, renderingVersion: RenderingVersion,
   readSections: ReleaseBlockReader, sectionKeys?: ReadonlySet<string>, excludedKey?: string, notes?: RenderedNotes,
-  onEntry?: (references: ReadonlySet<string>, note: string) => void): Set<string> {
+  onEntry?: (references: ReadonlySet<string>, note: { text: string; source: string }) => void): Set<string> {
   const blocks = readSections(markdown)
     .filter(block => block.key && block.key !== excludedKey && (!sectionKeys || sectionKeys.has(block.key)));
   const rendered = notes && renderedNoteReferences(markdown, notes);
@@ -3095,10 +3095,10 @@ function noteRecordLookup(items: readonly PmItem[], notes: RenderedNotes, option
     for (const record of named.flat()) matches.set(record, (matches.get(record) ?? 0) + 1);
     return named.map(group => strongestRecords(group, record => matches.get(record)!));
   }
-  /** Narrow candidates to the longest title that the note starts with. Only letters and digits count, because
-   * markup can differ for the same title. Titles that differ in nothing else stay ambiguous. */
+  /** Narrow candidates to the longest title that the note starts with. Markup characters do not count, because
+   * they can differ for the same title. Titles that differ in nothing else stay ambiguous. */
   function fromTitle(candidates: PmItem[], note: string): PmItem[] {
-    const plain = (text: string): string => text.replace(/[^\p{L}\p{N}]/gu, "");
+    const plain = (text: string): string => text.replace(/[\\`*_~#]/gu, "").trim();
     const text = plain(note);
     return strongestRecords(candidates, record => Math.max(...titles(record).map(plain).map(title => text.startsWith(title) ? title.length : 0)));
   }
@@ -3122,8 +3122,10 @@ interface ListedRecords {
   certain: Set<PmItem>;
   /** Records that a title picks among the candidates of a shared reference. */
   titled: Set<PmItem>;
-  /** The candidates of each note that references alone do not identify. */
-  shared: PmItem[][][];
+  /** Records that a note can be about, after its title has narrowed the candidates. */
+  possible: Set<PmItem>;
+  /** The candidates of each note that references alone do not identify, by its source. Copies count once. */
+  shared: Map<string, PmItem[][]>;
 }
 
 /** Read the records behind the notes of a document. */
@@ -3132,15 +3134,16 @@ function listedRecordReader(notes: RenderedNotes, options: GenerateChangelogOpti
   const records = () => lookup ??= noteRecordLookup(filterItemsByStatus(options, version).filter(item => item.id), notes, options, version);
   /** Collect the records of every note in the chosen sections. */
   const read = (document: string, readSections: ReleaseBlockReader, sectionKeys?: ReadonlySet<string>, excludedKey?: string): ListedRecords => {
-    const listed: ListedRecords = { certain: new Set(), titled: new Set(), shared: [] };
+    const listed: ListedRecords = { certain: new Set(), titled: new Set(), possible: new Set(), shared: new Map() };
     changelogItemReferences(document, options, version, readSections, sectionKeys, excludedKey, notes, (references, note) => {
       const groups = records().fromNote(references);
       for (const group of groups) if (group.length === 1) listed.certain.add(group[0]!);
       const shared = groups.filter(group => group.length > 1);
       if (!shared.length) return;
-      listed.shared.push(shared);
+      listed.shared.set(note.source.trimEnd(), shared);
       for (const group of shared) {
-        const titled = records().fromTitle(group, note);
+        const titled = records().fromTitle(group, note.text);
+        for (const record of titled) listed.possible.add(record);
         if (titled.length === 1) listed.titled.add(titled[0]!);
       }
     });
@@ -3154,12 +3157,11 @@ function listedRecordReader(notes: RenderedNotes, options: GenerateChangelogOpti
  * must still be listed. And records that share a reference must keep as many notes as they had, because the text
  * of a note cannot always tell which of them it was about. */
 function lostRecords(standing: ListedRecords, before: ListedRecords, after: ListedRecords, options: GenerateChangelogOptions): PmItem[] {
-  const possible = new Set([...after.certain, ...after.titled, ...after.shared.flat(2)]);
-  const lost = [...standing.certain, ...standing.titled].filter(record => !possible.has(record));
+  const lost = [...standing.certain, ...standing.titled].filter(record => !after.certain.has(record) && !after.possible.has(record));
   /** Count the notes that can be about one of these records. */
   const count = (document: ListedRecords, group: ReadonlySet<PmItem>): number => [...document.certain].filter(record => group.has(record)).length
-    + document.shared.filter(note => note.some(records => records.some(record => group.has(record)))).length;
-  for (const group of standing.shared.flat()) {
+    + [...document.shared.values()].filter(note => note.some(records => records.some(record => group.has(record)))).length;
+  for (const group of [...standing.shared.values()].flat()) {
     const closed = new Set(group.filter(record => isDoneStatus(record, options)));
     if (count(after, closed) >= Math.min(count(before, closed), closed.size)) continue;
     const missing = [...closed].filter(record => !after.certain.has(record) && !after.titled.has(record));
@@ -3169,7 +3171,7 @@ function lostRecords(standing: ListedRecords, before: ListedRecords, after: List
 }
 
 /** Whether a document lists any record at all. */
-const listsRecords = ({ certain, shared }: ListedRecords): boolean => certain.size > 0 || shared.length > 0;
+const listsRecords = ({ certain, shared }: ListedRecords): boolean => certain.size > 0 || shared.size > 0;
 
 /** Prepend keeps the sections that already stand, so a record it does not add
  * to one of them is no loss. A note that stood before and disappears is. */

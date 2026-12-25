@@ -1668,7 +1668,7 @@ function emittedItemReferences(markdown, sections, labels, entryReferences, requ
             const refs = rendered?.(entry, shift) ?? bulletItemReferences(entry, markdown, shift, identifier => (targets ??= releaseReferenceTargets(markdown, sections)).get(section.index)?.get(identifier)?.url, labels, requireCertainLabels);
             for (const ref of refs)
                 emitted.add(ref);
-            onEntry?.(refs, noteText(entry), section.index);
+            onEntry?.(refs, { text: noteText(entry), source: markdown.slice(entry.position.start.offset + shift, entry.position.end.offset + shift) }, section.index);
             entryReferences?.set(entry.position.start.offset + shift, refs);
         }
     }
@@ -2822,10 +2822,10 @@ function noteRecordLookup(items, notes, options, version) {
             matches.set(record, (matches.get(record) ?? 0) + 1);
         return named.map(group => strongestRecords(group, record => matches.get(record)));
     }
-    /** Narrow candidates to the longest title that the note starts with. Only letters and digits count, because
-     * markup can differ for the same title. Titles that differ in nothing else stay ambiguous. */
+    /** Narrow candidates to the longest title that the note starts with. Markup characters do not count, because
+     * they can differ for the same title. Titles that differ in nothing else stay ambiguous. */
     function fromTitle(candidates, note) {
-        const plain = (text) => text.replace(/[^\p{L}\p{N}]/gu, "");
+        const plain = (text) => text.replace(/[\\`*_~#]/gu, "").trim();
         const text = plain(note);
         return strongestRecords(candidates, record => Math.max(...titles(record).map(plain).map(title => text.startsWith(title) ? title.length : 0)));
     }
@@ -2847,7 +2847,7 @@ function listedRecordReader(notes, options, version) {
     const records = () => lookup ??= noteRecordLookup(filterItemsByStatus(options, version).filter(item => item.id), notes, options, version);
     /** Collect the records of every note in the chosen sections. */
     const read = (document, readSections, sectionKeys, excludedKey) => {
-        const listed = { certain: new Set(), titled: new Set(), shared: [] };
+        const listed = { certain: new Set(), titled: new Set(), possible: new Set(), shared: new Map() };
         changelogItemReferences(document, options, version, readSections, sectionKeys, excludedKey, notes, (references, note) => {
             const groups = records().fromNote(references);
             for (const group of groups)
@@ -2856,9 +2856,11 @@ function listedRecordReader(notes, options, version) {
             const shared = groups.filter(group => group.length > 1);
             if (!shared.length)
                 return;
-            listed.shared.push(shared);
+            listed.shared.set(note.source.trimEnd(), shared);
             for (const group of shared) {
-                const titled = records().fromTitle(group, note);
+                const titled = records().fromTitle(group, note.text);
+                for (const record of titled)
+                    listed.possible.add(record);
                 if (titled.length === 1)
                     listed.titled.add(titled[0]);
             }
@@ -2872,12 +2874,11 @@ function listedRecordReader(notes, options, version) {
  * must still be listed. And records that share a reference must keep as many notes as they had, because the text
  * of a note cannot always tell which of them it was about. */
 function lostRecords(standing, before, after, options) {
-    const possible = new Set([...after.certain, ...after.titled, ...after.shared.flat(2)]);
-    const lost = [...standing.certain, ...standing.titled].filter(record => !possible.has(record));
+    const lost = [...standing.certain, ...standing.titled].filter(record => !after.certain.has(record) && !after.possible.has(record));
     /** Count the notes that can be about one of these records. */
     const count = (document, group) => [...document.certain].filter(record => group.has(record)).length
-        + document.shared.filter(note => note.some(records => records.some(record => group.has(record)))).length;
-    for (const group of standing.shared.flat()) {
+        + [...document.shared.values()].filter(note => note.some(records => records.some(record => group.has(record)))).length;
+    for (const group of [...standing.shared.values()].flat()) {
         const closed = new Set(group.filter(record => isDoneStatus(record, options)));
         if (count(after, closed) >= Math.min(count(before, closed), closed.size))
             continue;
@@ -2887,7 +2888,7 @@ function lostRecords(standing, before, after, options) {
     return lost.filter(record => isDoneStatus(record, options));
 }
 /** Whether a document lists any record at all. */
-const listsRecords = ({ certain, shared }) => certain.size > 0 || shared.length > 0;
+const listsRecords = ({ certain, shared }) => certain.size > 0 || shared.size > 0;
 /** Prepend keeps the sections that already stand, so a record it does not add
  * to one of them is no loss. A note that stood before and disappears is. */
 function verifyReleasedEntries(sources, { read }, markdown, options, { readSections }) {

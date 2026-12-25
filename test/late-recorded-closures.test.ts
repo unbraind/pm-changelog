@@ -2499,6 +2499,26 @@ test("#624 titles that look alike as Markdown keep their own notes", t => {
   }
 });
 
+test("#624 a restored note of a related record cannot replace a dropped one, and a removed copy is no loss", t => {
+  const { cwd, git, env, history, output } = publicationFixture(t, "pm-restored-note-");
+  // The words after the link mark an edited note. The renderer recognizes only its own text.
+  const note = (title: string) => `- ${title} ([#1](https://github.com/example/project/issues/1)), documented`;
+  const document = (second: string, first: string) => `${attributionTitle}## 2.0.0\n\n${second}\n\n## 1.0.0\n\n${first}\n`;
+  for (const [index, [one, two, dropped]] of [["First fix", "Second fix", "- Second fix (second-id)"],
+    ["Accept ab", "Accept a-b", note("Accept a-b")], ["First fix", "Second fix", undefined]].entries()) {
+    writeFileSync(history, document("No changes.", note(one!)));
+    git("add", "HISTORY.md");
+    commitDatedFixture(cwd, env, firstTag, `Publish restored note ${index}`);
+    for (const tag of ["v1.0.0", "v2.0.0"]) git("-c", "tag.gpgsign=false", "tag", "-f", tag);
+    const items = [issueRecord(1, "first-id", { title: one! }), issueRecord(1, "second-id", { title: two!, release: "v2.0.0" })];
+    const write = () => writeChangelog({ items, mode: "prepend", output, changelogPath: history, gitCwd: cwd, limit: 2, itemRefStyle: "github",
+      releaseWindows: [{ heading: "2.0.0", releaseTag: "v2.0.0", since: firstTag, until: firstTag }, { heading: "1.0.0", releaseTag: "v1.0.0", until: firstTag }] });
+    writeFileSync(output, dropped ? document(dropped, "No changes.") : document(note(one!), note(one!)));
+    if (dropped) assert.throws(write, { code: "released_item_omitted", message: /second-id/u }, dropped);
+    else assert.ok(write().markdown.includes(document("No changes.", note(one!)).slice(attributionTitle.length)));
+  }
+});
+
 test("#624 another spelling of the same emphasis names the same record", t => {
   const { cwd, git, env, history, output } = publicationFixture(t, "pm-emphasis-spelling-");
   const note = (title: string) => `${attributionTitle}## 1.0.0\n\n- ${title} ([#1](https://github.com/example/project/issues/1)), documented\n`;
