@@ -95,11 +95,50 @@ test("refuses generation and checks with a missing newest release tag", async (t
 const packageHeadFlags = ["--release-version-from-package", "--date-from-version"];
 
 /** Advertise the current checkout's release from a real remote. */
-function packageHeadFixture(t: TestContext, version = "2026.12.10") {
+function packageHeadFixture(t: TestContext, version = "2026.12.10", tag = "v2026.12.10") {
   const fixture = releaseFixture(t);
-  writeFileSync(join(fixture.cwd, "package.json"), JSON.stringify({ version }));
-  return fixture;
+  const { cwd, env, git } = fixture;
+  writeFileSync(join(cwd, "package.json"), JSON.stringify({ version }));
+  git("add", "package.json");
+  commitDatedFixture(cwd, { ...env, ...fixtureGitIdentity }, "2026-12-10T12:30:00Z", "Package release", ["-c", "commit.gpgsign=false"]);
+  git("tag", "-d", fixture.tag);
+  git("push", "--quiet", "origin", `:refs/tags/${fixture.tag}`);
+  git("tag", "--no-sign", "-a", tag, "-m", "Release");
+  git("push", "--quiet", "--tags", "origin", "main");
+  return { ...fixture, tag };
 }
+
+test("#626 a missing HEAD tag still bounds the release at HEAD", async t => {
+  const { generate, git, tag, output, cwd } = packageHeadFixture(t);
+  const input = join(cwd, "items.json");
+  const later = { id: "later-work", title: "Finish later work", status: "closed", type: "Task", completed_at: "2026-12-11T10:00:00Z" };
+  writeFileSync(input, JSON.stringify([...JSON.parse(readFileSync(input, "utf8")), later]));
+  await generate(...packageHeadFlags);
+  const tagged = readFileSync(output, "utf8");
+  assert.match(tagged, /## Unreleased\n[\s\S]*Finish later work[\s\S]*## 2026\.12\.10 - 2026-12-10/u);
+  git("tag", "-d", tag);
+  await generate(...packageHeadFlags);
+  assert.equal(readFileSync(output, "utf8"), tagged);
+});
+
+test("#626 an uncommitted package version cannot vouch for a tag at HEAD", async t => {
+  const { generate, git, tag, cwd } = packageHeadFixture(t, "2026.12.9");
+  git("tag", "-d", tag);
+  writeFileSync(join(cwd, "package.json"), JSON.stringify({ version: "2026.12.10" }));
+  await assert.rejects(() => generate(...packageHeadFlags), isStale(tag));
+  git("rm", "--quiet", "--cached", "package.json");
+  git("-c", "commit.gpgsign=false", "commit", "--quiet", "--amend", "--no-edit", "--allow-empty");
+  git("tag", "--no-sign", tag);
+  git("push", "--quiet", "--force", "origin", `refs/tags/${tag}`);
+  git("tag", "-d", tag);
+  await assert.rejects(() => generate(...packageHeadFlags), isStale(tag));
+});
+
+test("#626 a HEAD tag that differs only in case is the package release", async t => {
+  const { generate, git, tag } = packageHeadFixture(t, "2026.12.10-rc.1", "v2026.12.10-RC.1");
+  git("tag", "-d", tag);
+  await generate("--release-version-from-package");
+});
 
 test("#626 a remote tag on HEAD leaves the package release byte-identical", async t => {
   const { generate, git, tag, output } = packageHeadFixture(t);
@@ -656,6 +695,10 @@ async function hostReleaseFixture(t: TestContext) {
 test("#626 the host command also accepts the package release tagged at HEAD", async t => {
   const { cwd, output, git, tag, run } = await hostReleaseFixture(t);
   writeFileSync(join(cwd, "package.json"), JSON.stringify({ version: "2026.12.10" }));
+  git("add", "package.json");
+  commitDatedFixture(cwd, { ...fixtureEnvironment(), ...fixtureGitIdentity }, "2026-12-10T12:30:00Z", "Package release", ["-c", "commit.gpgsign=false"]);
+  git("tag", "--no-sign", "-f", tag);
+  git("push", "--quiet", "--force", "--tags", "origin", "main");
   const release = { "release-version-from-package": true, "date-from-version": true, "include-empty": true };
   await run(false, false, undefined, release);
   const tagged = readFileSync(output);

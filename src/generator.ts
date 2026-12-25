@@ -4261,7 +4261,7 @@ export function publishedChangelogItems(options: WriteChangelogOptions,
       const heading = releaseHeadings.get(sectionKey) ?? null;
       const windowTime = cutoffs.get(sectionKey);
       const provenance = block.evidence?.tag ? "tag" : committed ? "committed" : documentDestination ? "destination" : "draft";
-      const selected = block.evidence === undefined ? undefined : true;
+      const selected = block.evidence?.tag === undefined ? undefined : true;
       const historyTag = committed ? releaseTags.get(block.key!) : undefined;
       const placement = documentDestination === "placement";
       const findOrigin = block.evidence?.tag || !cutoffs.has(block.key!) ? occurrences : undefined;

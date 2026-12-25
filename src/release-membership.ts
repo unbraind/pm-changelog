@@ -6,7 +6,7 @@ import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } 
 
 import { getHistoryPath, parseItemDocument, readHistorySnapshot, readSettingsWithMetadata, SETTINGS_DEFAULTS, type HistoryEntry } from "@unbrained/pm-cli/sdk";
 
-import { defaultDoneStatuses, isDoneStatus, normalizeChangelogStatus } from "./closure-policy.ts";
+import { defaultDoneStatuses, isDoneStatus, isNonChangeClosure, normalizeChangelogStatus } from "./closure-policy.ts";
 import { destinationReleaseMembership, firstParentTags, getStringField, getSuppressedPendingRelease, gitLines, normalizeReleaseKey, publishedChangelogItems, releaseWindowPins, shortTag, sourceReleaseSections, timestampAtOrBeforeTag, toSecond } from "./generator.ts";
 import type { StandingCloseNote } from "./generator.ts";
 import { resolveReleaseTagWindows } from "./release-context.ts";
@@ -479,7 +479,7 @@ async function resolveGitReleaseEvidence(
         const completion = tagged.completed_at ?? tagged.closed_at;
         const currentCompletion = current.completed_at ?? current.closed_at;
         const time = Date.parse(completion ?? "");
-        if (isDoneStatus(current, options) && tagged.status === current.status?.toLowerCase()
+        if (isDoneStatus(current, options) && !isNonChangeClosure(current, options) && tagged.status === current.status?.toLowerCase()
           && !Object.is(time, Date.parse(currentCompletion ?? ""))) {
           let corrected = correctedCloses.get(current);
           if (!corrected) {

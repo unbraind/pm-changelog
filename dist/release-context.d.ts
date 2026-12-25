@@ -76,6 +76,8 @@ export interface ReleaseTag {
     timestamp: string;
     /** Whether this entry represents the release being cut before its tag exists. */
     pending?: boolean;
+    /** The remote already has this pending release's tag at HEAD. */
+    tagged?: boolean;
 }
 /** Stable identifier for the incomplete-tag-history failure. Callers match on
  * this rather than on message text, so the wording stays free to change. */
