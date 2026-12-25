@@ -3095,10 +3095,10 @@ function noteRecordLookup(items: readonly PmItem[], notes: RenderedNotes, option
     for (const record of named.flat()) matches.set(record, (matches.get(record) ?? 0) + 1);
     return named.map(group => strongestRecords(group, record => matches.get(record)!));
   }
-  /** Narrow candidates to the longest title that the note starts with. Markup characters do not count, because
+  /** Narrow candidates to the longest title that the note starts with. Markup and extra spaces do not count, because
    * they can differ for the same title. Titles that differ in nothing else stay ambiguous. */
   function fromTitle(candidates: PmItem[], note: string): PmItem[] {
-    const plain = (text: string): string => text.replace(/[\\`*_~#]/gu, "").trim();
+    const plain = (text: string): string => text.replace(/\[([^\]]*)\]\([^)]*\)/gu, "$1").replace(/[\\`*_~#]/gu, "").replace(/\s+/gu, " ").trim();
     const text = plain(note);
     return strongestRecords(candidates, record => Math.max(...titles(record).map(plain).map(title => text.startsWith(title) ? title.length : 0)));
   }
@@ -3124,7 +3124,7 @@ interface ListedRecords {
   titled: Set<PmItem>;
   /** Records that a note can be about, after its title has narrowed the candidates. */
   possible: Set<PmItem>;
-  /** The candidates of each note that references alone do not identify, by its source. Copies count once. */
+  /** The candidates of each note that references alone do not identify, by its source. Copies count once if their title names one record. */
   shared: Map<string, PmItem[][]>;
 }
 
@@ -3140,11 +3140,12 @@ function listedRecordReader(notes: RenderedNotes, options: GenerateChangelogOpti
       for (const group of groups) if (group.length === 1) listed.certain.add(group[0]!);
       const shared = groups.filter(group => group.length > 1);
       if (!shared.length) return;
-      listed.shared.set(note.source.trimEnd(), shared);
-      for (const group of shared) {
-        const titled = records().fromTitle(group, note.text);
-        for (const record of titled) listed.possible.add(record);
-        if (titled.length === 1) listed.titled.add(titled[0]!);
+      const titled = shared.map(group => records().fromTitle(group, note.text));
+      const named = titled.every(group => group.length === 1);
+      listed.shared.set(note.source.trimEnd() + (named ? "" : "\n" + listed.shared.size), shared);
+      for (const group of titled) {
+        for (const record of group) listed.possible.add(record);
+        if (group.length === 1) listed.titled.add(group[0]!);
       }
     });
     return listed;
