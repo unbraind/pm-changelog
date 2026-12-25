@@ -3389,8 +3389,19 @@ function markdownParserOptions(source) {
             }],
     };
 }
-/** Parse CommonMark blocks, retaining UTF-16 offsets into the original source. */
-function parseMarkdownBlocks(markdown, footnotes = false) {
+/** The last document read and its blocks. The scan over the release tags asks for each large changelog twice in a row. */
+let lastParsed;
+/** Parse CommonMark blocks, retaining UTF-16 offsets into the original source. Callers only read the blocks. */
+function parseMarkdownBlocks(markdown, withFootnotes = false) {
+    // Text without a footnote label reads the same with and without the extension.
+    const footnotes = withFootnotes && markdown.includes("[^");
+    lastParsed = lastParsed?.markdown === markdown && lastParsed.footnotes === footnotes
+        ? lastParsed
+        : { markdown, footnotes, parsed: parseMarkdown(markdown, footnotes) };
+    return lastParsed.parsed;
+}
+/** Parse within the work limits that keep pathological input from exhausting the process. */
+function parseMarkdown(markdown, footnotes) {
     // Micromark materializes events for each blank line even when no blocks
     // separate them. Bound pathological runs before allocating those events.
     for (const breaks of markdown.matchAll(/[\r\n]+/gu)) {
@@ -3689,7 +3700,7 @@ export function publishedChangelogItems(options, windows = options.releaseWindow
             if (!findOrigin || !refs.some(ref => reopenedRefs.has(ref)))
                 continue;
             const copies = new Map();
-            for (const entry of readRelocationEntries(markdown)) {
+            for (const entry of readRelocationEntries(markdown, undefined, parseMarkdownBlocks(markdown, true).blocks)) {
                 if (entry.offset < block.index || entry.offset >= block.end)
                     continue;
                 const matching = [...entryRefs.get(entry.offset) ?? []].filter(ref => reopenedRefs.has(ref) && refs.includes(ref));
@@ -3774,7 +3785,7 @@ function publishedBulletOrigins(options, path, releases, keys) {
             if (!documents.has(candidate.tag)) {
                 const document = readCommittedBlocks(cwd, `refs/tags/${candidate.tag}`, path, RENDERING_VERSION, options.title, keys);
                 const fingerprints = new Map();
-                for (const entry of document ? readRelocationEntries(document.markdown) : []) {
+                for (const entry of document ? readRelocationEntries(document.markdown, undefined, parseMarkdownBlocks(document.markdown, true).blocks) : []) {
                     const section = document.blocks.find(block => entry.offset >= block.index && entry.offset < block.end);
                     if (!section)
                         continue;

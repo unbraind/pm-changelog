@@ -16,6 +16,12 @@
 
 > Release note (issue 588): an item id counts as listed when the changelog references any of its selected tracker records. Publication checks with `--fail-on-omitted`, including SDK write checks, now pass where the last-record rule falsely reported an omission.
 
+## Unreleased
+
+### Fixed
+
+- A full-history run reads every tagged changelog twice and waits for one git lookup after another ([pmc-full-history-run-time-627](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-full-history-run-time-627.toon))
+
 ## 2026.12.24 - 2026-12-24
 
 ### Added

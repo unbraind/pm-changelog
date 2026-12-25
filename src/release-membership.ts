@@ -1,7 +1,7 @@
 import { withTeardown } from "./teardown.ts";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import { getHistoryPath, parseItemDocument, readHistorySnapshot, readSettingsWithMetadata, SETTINGS_DEFAULTS, type HistoryEntry } from "@unbrained/pm-cli/sdk";
@@ -10,6 +10,28 @@ import { defaultDoneStatuses, isDoneStatus, normalizeChangelogStatus } from "./c
 import { firstParentTags, getStringField, gitLines, normalizeReleaseKey, publishedChangelogItems, shortTag, sourceReleaseSections, toSecond } from "./generator.ts";
 import { resolveReleaseTagWindows } from "./release-context.ts";
 import type { GenerateChangelogOptions, PmItem, WriteChangelogOptions } from "./types.ts";
+
+/** A close whose clocks do not settle on their own when it reached the release branch. */
+interface LateClose {
+  item: PmItem;
+  transition: HistoryEntry;
+  reopened: boolean;
+  publishedAt: number | undefined;
+  /** Set when the tracker clock already puts the close after its cut. */
+  timestamp: string | undefined;
+  /** The cut Git is asked about, when its answer can still move the close. */
+  cut: { tag: string; time: number } | undefined;
+}
+
+/** Map values with a bounded number of calls under way, keeping their order. */
+async function mapConcurrently<Value, Result>(values: readonly Value[], map: (value: Value) => Promise<Result>): Promise<Result[]> {
+  const results: Result[] = [];
+  const queue = values.entries();
+  /** Take the next value until none is left. */
+  const work = async (): Promise<void> => { for (const [index, value] of queue) results[index] = await map(value); };
+  await Promise.all(Array.from({ length: Math.min(8, availableParallelism()) }, work));
+  return results;
+}
 
 /** Read the transition that actually recorded each backdated completion. A
  * comment, repair note or later import that leaves status unchanged is not a
@@ -43,6 +65,7 @@ export async function resolveLateRecordedClosures(
   const recorded = new Map<PmItem, string>();
   const reopenLandings = new Map<PmItem, { time: number; commit?: string }>();
   const doneStatuses = new Set(defaultDoneStatuses(options));
+  const closes: LateClose[] = [];
   for (const item of options.items) {
     if (!item.id || !isDoneStatus(item, options)) continue;
     const completion = toSecond(Date.parse(item.completed_at ?? item.closed_at ?? ""));
@@ -82,8 +105,8 @@ export async function resolveLateRecordedClosures(
     const closeTime = toSecond(Date.parse(transition.ts));
     // Keep the existing closure-clock rule for deliberately backfilled records
     // whose completed_at and closed_at fall in different release windows.
-    let timestamp = closeTime > cutoff ? transition.ts : undefined;
-    let landedAt: { time: number; commit?: string } = { time: Date.parse(transition.ts) };
+    const timestamp = closeTime > cutoff ? transition.ts : undefined;
+    let cut: LateClose["cut"];
     if (timestamp === undefined && boundary?.window.releaseTag && !boundary.window.trackerMilestone
       && (closeTime <= boundary.time || (!clockBoundary && declared === boundary
         && completion <= boundary.time && external > boundary.time))) {
@@ -95,19 +118,22 @@ export async function resolveLateRecordedClosures(
         : releaseLine.has(shortTag(boundary.window.releaseTag)) ? boundary : boundaries.find(
           ({ window, time }) => boundary.time <= time && releaseLine.has(shortTag(window.releaseTag ?? "")),
         );
-      if (reachable) {
-        const landing = firstParentCloseTime(pmRoot, historyPath, reachable.window.releaseTag!, transition, reopened);
-        if (landing !== undefined) {
-          landedAt = landing;
-          timestamp = new Date(Math.max(landing.time, (reachable.time + 1) * 1000)).toISOString();
-        }
-      }
+      if (reachable) cut = { tag: reachable.window.releaseTag!, time: reachable.time };
     }
+    closes.push({ item, transition, reopened, publishedAt, timestamp, cut });
+  }
+  // Every lookup reads the first-parent history of one file, so they do not
+  // depend on each other. A tracker can hold hundreds of them.
+  const landings = await mapConcurrently(closes, async ({ item, transition, reopened, cut }) =>
+    cut && firstParentCloseTime(pmRoot, getHistoryPath(pmRoot, item.id!), cut.tag, transition, reopened));
+  for (const [index, { item, transition, reopened, publishedAt, cut, ...close }] of closes.entries()) {
+    const landing = landings[index];
+    const timestamp = landing ? new Date(Math.max(landing.time, (cut!.time + 1) * 1000)).toISOString() : close.timestamp;
     // A retained destination's display date is provisional for a reclose.
     const needsOccurrence = reopened && options.gitCwd && tagged && destinationItems.has(item);
     if (timestamp === undefined || (!needsOccurrence && Date.parse(timestamp) <= (publishedAt ?? -Infinity))) continue;
     recorded.set(item, timestamp);
-    if (reopened) reopenLandings.set(item, landedAt);
+    if (reopened) reopenLandings.set(item, landing ?? { time: Date.parse(transition.ts) });
   }
   if (recorded.size && options.gitCwd && windows.some(window => window.releaseTag && !window.pending && !window.trackerMilestone)) {
     // Keep candidate closures in their provisional placement while the writer
@@ -138,19 +164,21 @@ export async function resolveLateRecordedClosures(
  * precede the tag when its branch was merged after the release. Search for the
  * event's hash for first closes. A reclose uses the count of status events
  * at that timestamp so redaction of earlier history cannot redate it. */
-function firstParentCloseTime(pmRoot: string, historyPath: string, tag: string, event: HistoryEntry, reopened: boolean): { time: number; commit: string } | undefined {
+async function firstParentCloseTime(pmRoot: string, historyPath: string, tag: string, event: HistoryEntry, reopened: boolean): Promise<{ time: number; commit: string } | undefined> {
   const identity = event.record_hash !== undefined
     ? `"record_hash"[[:space:]]*:[[:space:]]*"${event.record_hash}"`
     : `"after_hash"[[:space:]]*:[[:space:]]*"${event.after_hash}"`;
   const pickaxe = reopened
     ? ["--pickaxe-regex", `-S"ts"[[:space:]]*:[[:space:]]*${JSON.stringify(event.ts).replaceAll(".", "[.]")}[^\n]*"/metadata/status"`]
     : [`-G${identity}`];
-  const landed = spawnSync("git", ["log", "--first-parent", "--ancestry-path", "--reverse", "--format=%H %ct",
-    "--no-ext-diff", "--no-textconv", ...pickaxe, `${tag}..HEAD`, "--", relative(pmRoot, historyPath)], {
-    cwd: pmRoot, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
+  // A lookup Git refuses leaves the close to its clocks.
+  const landed = await new Promise<string>((done) => {
+    execFile("git", ["log", "--first-parent", "--ancestry-path", "--reverse", "--format=%H %ct",
+      "--no-ext-diff", "--no-textconv", ...pickaxe, `${tag}..HEAD`, "--", relative(pmRoot, historyPath)], {
+      cwd: pmRoot, encoding: "utf8",
+    }, (error, stdout) => done(error ? "" : stdout));
   });
-  if (landed.status !== 0) return undefined;
-  const [firstCommit] = landed.stdout.trim().split("\n", 1);
+  const [firstCommit] = landed.trim().split("\n", 1);
   if (!firstCommit) return undefined;
   const [commit, timestamp] = firstCommit.split(" ");
   return { time: Number(timestamp) * 1000, commit: commit! };
@@ -253,6 +281,7 @@ async function resolveGitReleaseEvidence(
   const historical: PmItem[] = [];
   const seen = new Set(options.items.map((item) => `${item.id}\0${Date.parse(item.completed_at ?? item.closed_at ?? "")}`));
   const parsedBySchema = new Map<string, Map<string, PmItem>>();
+  const schemaBlobs = new Map<string, Buffer>();
   const currentItems = new Map(options.items.filter((item) => item.id
     && getStringField(item, "release") === undefined).map((item) => [item.id!, item]));
   const result = { items: [...options.items], releaseMembership: assignments };
@@ -317,7 +346,7 @@ async function resolveGitReleaseEvidence(
     if (!hasTrackerItems) continue;
     const taggedItems = new Map<string, PmItem>();
     if (blobs.size > 0) {
-      const schema = await readTaggedSchema(cwd, trackerPath, treeObjects);
+      const schema = await readTaggedSchema(cwd, trackerPath, treeObjects, schemaBlobs);
       const schemaKey = JSON.stringify(schema);
       let cache = parsedBySchema.get(schemaKey);
       if (!cache) { cache = new Map(); parsedBySchema.set(schemaKey, cache); }
@@ -373,15 +402,23 @@ async function resolveGitReleaseEvidence(
  * Current checkout rules must never reject valid historical item metadata.
  * Relative schema files may live elsewhere in the repository; paths escaping
  * it cannot provide versioned evidence and are refused before filesystem access.
+ * Neighboring tags mostly share these documents, so their content is kept.
  */
 async function readTaggedSchema(
   cwd: string,
   trackerPath: string,
   treeObjects: ReadonlyMap<string, string>,
+  blobs: Map<string, Buffer>,
 ): Promise<typeof SETTINGS_DEFAULTS.schema> {
+  /** Read a blob once, however many tags hold it: its hash names its content. */
+  const readBlob = (hash: string): Buffer => {
+    let content = blobs.get(hash);
+    if (!content) { content = execFileSync("git", ["cat-file", "blob", hash], { cwd }); blobs.set(hash, content); }
+    return content;
+  };
   const settingsHash = treeObjects.get(trackerPath ? `${trackerPath}/settings.json` : "settings.json");
   if (!settingsHash) return SETTINGS_DEFAULTS.schema;
-  const content = execFileSync("git", ["cat-file", "blob", settingsHash], { cwd, encoding: "utf8" });
+  const content = readBlob(settingsHash).toString("utf8");
   const raw: unknown = JSON.parse(content);
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new Error("Invalid tagged settings document");
   const schema = (raw as Record<string, unknown>).schema;
@@ -406,7 +443,7 @@ async function readTaggedSchema(
       const hash = treeObjects.get(withinRepository.split(sep).join("/"));
       if (!hash) continue;
       mkdirSync(dirname(target), { recursive: true });
-      writeFileSync(target, execFileSync("git", ["cat-file", "blob", hash], { cwd }));
+      writeFileSync(target, readBlob(hash));
     }
     const loaded = await readSettingsWithMetadata(root);
     const failures = loaded.warnings.filter((warning) => !warning.startsWith("runtime_schema_bootstrap_created:")

@@ -269,6 +269,38 @@ test("historical inline and file-backed schemas survive current schema evolution
   deepEqual([...(await resolveGitReleaseMembership({ ...options, releaseWindows: resolveReleaseTagWindows({ cwd: root }) }, pmRoot))], [["pm-test", "2026.9.12 - 2026-09-12"]]);
 });
 
+test("tags that share their schema documents read each of them once", async (t) => {
+  const root = createRepository();
+  t.after(() => removeGitFixture(root));
+  const pmRoot = join(root, ".agents/pm");
+  mkdirSync(join(pmRoot, "schema"), { recursive: true });
+  writeFileSync(join(pmRoot, "schema/statuses.json"), JSON.stringify({ statuses: SETTINGS_DEFAULTS.schema.statuses }));
+  const tags = [10, 11, 12].map((day) => ({ tag: `v2026.9.${day}`, date: `2026-09-${day}T07:00:00Z` }));
+  for (const { tag, date } of tags) {
+    writeFileSync(join(root, "source.txt"), tag);
+    git(root, ["add", "."]);
+    git(root, ["commit", "-m", tag], date);
+    git(root, ["tag", tag]);
+  }
+  const trace = join(root, ".git", "membership.trace");
+  const saved = process.env.GIT_TRACE;
+  t.after(() => { if (saved === undefined) delete process.env.GIT_TRACE; else process.env.GIT_TRACE = saved; });
+  const releaseWindows = resolveReleaseTagWindows({ cwd: root });
+  process.env.GIT_TRACE = trace;
+  const membership = await resolveGitReleaseMembership({
+    items: [{ id: "pm-test", title: "Current completion", status: "closed", completed_at: "2026-09-10T05:00:00Z" }], releaseWindows,
+  }, pmRoot);
+  delete process.env.GIT_TRACE;
+  // Every tag still shows the item open, so each of them is read.
+  deepEqual([...membership], [["pm-test", "Unreleased"]]);
+  const calls = readFileSync(trace, "utf8");
+  equal(calls.match(/git ls-tree/gu)?.length, tags.length);
+  for (const path of [".agents/pm/settings.json", ".agents/pm/schema/statuses.json"]) {
+    const hash = git(root, ["rev-parse", `HEAD:${path}`]);
+    equal(calls.split(`cat-file blob ${hash}`).length - 1, 1, `${path} is read once`);
+  }
+});
+
 test("historical schema evidence fails closed for malformed documents and escaping paths", async (t) => {
   const root = createRepository();
   t.after(() => removeGitFixture(root));
