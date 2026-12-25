@@ -3,9 +3,10 @@ import type { ChangelogCheckOptions, PublishedSectionOmittedItems } from "./type
 
 /** Failure details shared by the SDK and the command output encodings. */
 interface OmissionCheckReceipt {
-  code: "closed_item_omitted" | "fail_on_omitted_requires_check" | "unreleased_item_omitted";
+  code: "closed_item_omitted" | "fail_on_omitted_requires_check" | "released_item_omitted" | "unreleased_item_omitted";
   exit_code: number;
   message: string;
+  remedy?: string;
   warnings?: readonly string[];
   published_section_omitted_items?: readonly PublishedSectionOmittedItems[];
 }
@@ -114,5 +115,16 @@ export function assertNoUnreleasedOmissions(items: readonly string[], heading: s
     code: "unreleased_item_omitted",
     exit_code: EXIT_CODE.GENERIC_FAILURE,
     message: `Unreleased entries missing from ${JSON.stringify(heading)}: ${items.map(id => JSON.stringify(id)).join(", ")}.`,
+  });
+}
+
+/** Refuse a prepend that would leave a selected or previously listed closed item without a note. */
+export function assertNoReleasedOmissions(items: readonly string[]): void {
+  if (!items.length) return;
+  throw new ChangelogOmissionError({
+    code: "released_item_omitted",
+    exit_code: EXIT_CODE.GENERIC_FAILURE,
+    message: `Prepend would leave these closed items without a release note: ${items.map(id => JSON.stringify(id)).join(", ")}.`,
+    remedy: "Narrow the release range with --limit or --since-version to retain the existing section, select a published section that contains the note, or pin the item to the next prepared release.",
   });
 }

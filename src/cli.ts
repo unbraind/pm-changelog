@@ -378,6 +378,7 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
     && options.limit === undefined && options.sinceVersion === undefined;
   const filePreview = options.checkPreview
     || (unboundedHistory && options.stdout && options.explicitOutput && options.mode === "replace");
+  const usesDestination = !projectedOutput && (!options.stdout || filePreview || options.mode === "prepend");
   const dateFromVersion = options.dateFromVersion && options.date === undefined;
   const receiptSince = options.since;
   const receiptVersionExplicit = options.version !== undefined;
@@ -412,7 +413,7 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
     admitLateBacklog: receiptSince === undefined && Boolean(options.dependencySinceRef),
     versionDateHeadingTimestamp: options.allReleaseTags ? options.until : undefined,
   };
-  const historyDestination = options.explicitOutput && (!options.stdout || filePreview || projectedOutput) ? outputPath : undefined;
+  const historyDestination = options.explicitOutput && (usesDestination || projectedOutput) ? outputPath : undefined;
   generationOptions.changelogPath = resolveChangelogHistory(generationOptions, options.historyPath, historyDestination);
   if ((!options.input && !options.stdin) || options.pmRoot) {
     generationOptions.statusRegistry = resolveRuntimeStatusRegistry((await readSettings(trackerRoot)).schema);
@@ -421,13 +422,10 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
     const history = resolveTrackerReleaseHistory(await readReleaseMilestones(new DirectoryReleaseMilestoneStore(milestoneRoot)), items, generationOptions.statusRegistry);
     Object.assign(generationOptions, history);
   }
-  const destinationClosures = new Set<PmItem>();
+  const destinationClosures = new Map<PmItem, string | null>();
   if (!options.input && !options.stdin) {
-    // The destination is publication evidence whenever the output keeps its
-    // sections: a file write, a file preview, or a prepend preview that merges it.
-    const publicationDestination = !projectedOutput && (!options.stdout || filePreview || options.mode === "prepend") ? outputPath : undefined;
-    generationOptions.lateRecordedClosures = await resolveLateRecordedClosures({ ...generationOptions, mode: !options.stdout || filePreview ? options.mode : undefined },
-      trackerRoot, publicationDestination, destinationClosures);
+    generationOptions.lateRecordedClosures = await resolveLateRecordedClosures({ ...generationOptions, mode: usesDestination ? options.mode : undefined },
+      trackerRoot, usesDestination ? outputPath : undefined, destinationClosures);
   }
   if (options.allReleaseTags && !options.input && !options.stdin) {
     Object.assign(generationOptions, await resolveGitReleaseHistory(
@@ -580,22 +578,13 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
     return;
   }
 
-  const preview = filePreview
-    ? writeChangelog({ ...generationOptions, output: outputPath, mode: options.mode, ...checkOptions, check: true, checkPreview: true })
+  const preview = usesDestination
+    ? writeChangelog({ ...generationOptions, output: outputPath, mode: options.mode, ...checkOptions, check: filePreview, checkPending: filePreview && checkOptions.checkPending, checkPreview: true })
     : undefined;
-  const generated = preview ?? createChangelog(generationOptions);
-  const planned = preview ?? (options.mode === "prepend" && generated.publishedSectionOverrides
-    ? writeChangelog({ ...generationOptions, output: outputPath, mode: options.mode, check: true, checkPreview: true })
-    : undefined);
-  const final = planned ?? generated;
+  const final = preview ?? createChangelog(generationOptions);
   appendPublishedSectionHints(selectionReport, final.publishedSectionOmittedItems);
   const receipt = publishedSectionReceipt(final.publishedSectionOverrides, final.publishedSectionOmittedItems);
-  const existing = !planned && options.mode === "prepend" && existsSync(outputPath)
-    ? readFileSync(outputPath, "utf-8")
-    : undefined;
-  const merged = planned ?? (options.mode === "prepend"
-    ? mergeChangelog(existing, generated.markdown, { title: options.title })
-    : { markdown: generated.markdown, action: "replaced" as const, changed: true });
+  const merged = preview ?? { markdown: final.markdown, action: "replaced" as const, changed: true };
 
   validateMarkdown?.(merged.markdown);
   for (const warning of final.warnings ?? []) console.error(`Warning: ${warning}`);
@@ -607,8 +596,8 @@ async function main(args: string[] = process.argv.slice(2)): Promise<void> {
       action: merged.action,
       changed: merged.changed,
       warnings: final.warnings,
-      itemCount: generated.itemCount,
-      excludedNonChangeCount: generated.excludedNonChangeCount,
+      itemCount: final.itemCount,
+      excludedNonChangeCount: final.excludedNonChangeCount,
       bytes: Buffer.byteLength(merged.markdown, "utf-8"),
     }, outputPath, selectionReport);
     Object.assign(summary, receipt);
