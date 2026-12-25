@@ -428,11 +428,23 @@ export declare class IncompleteListAllError extends Error {
  * @throws {IncompleteListAllError} when the SDK cannot certify intact delivery.
  * @throws {SyntaxError} when the answer is not valid JSON. */
 export declare function parseListAllItemsJson(raw: string): PmItem[];
+/** Resolve declared release identities to the same windows during discovery and rendering. */
+export declare function releaseWindowPins(windows: readonly ChangelogReleaseWindow[], suppressedPendingRelease?: string): ReadonlyMap<string, string>;
+/** Return the explicit suppression identity, or the non-enumerable identity
+ * carried by an array returned directly from `resolveReleaseTagWindows`.
+ * Explicit generator input wins so copied/serialized arrays remain supported
+ * through `resolveReleaseTagWindowResolution`. */
+export declare function getSuppressedPendingRelease(options: GenerateChangelogOptions): string | undefined;
 /** Supply uncombined source occurrences while Git verifies each record's release membership. */
 export declare function sourceReleaseSections(options: GenerateChangelogOptions): ChangelogSection[];
 export { normalizeReleaseKey };
+type DestinationReleaseMembership = WeakMap<ReadonlyMap<string, string | null>, ReadonlyMap<PmItem, string | null>>;
+/** The placement of each record that the release resolver supplied. It takes precedence over a new-entry pin. */
+export declare const destinationReleaseMembership: DestinationReleaseMembership;
 /** Convert epoch milliseconds to the whole-second granularity of release windows. */
 export declare function toSecond(ms: number): number;
+/** An inclusive tag cutoff covers the full second used by Git. */
+export declare function timestampAtOrBeforeTag(value: number, tag: number): boolean;
 /** Order two release headings, pinning a `fallback` heading (the unset
  * `Unreleased` bucket) ahead of every versioned release, then newest-first by
  * version. Exported for direct testing because the comparator's fallback and
@@ -458,14 +470,28 @@ interface MarkdownHeadingMatch {
 /** Read top-level ATX and setext headings with their original source bounds.
  * Historical profiles retain their original unindented ATX spelling. */
 export declare function findMarkdownHeadings(markdown: string, marker: "#" | "##" | "both", renderingVersion?: RenderingVersion): MarkdownHeadingMatch[];
+/** A standing note and the cut that supplied its evidence. Null means the heading has no release window.
+ * `shared` marks a match by an issue link alone, where every note with that link names a record by its id. */
+export type StandingCloseNote = {
+    heading: string | null;
+    provenance: "tag" | "committed" | "draft" | "destination";
+    time: number;
+    windowTime?: number;
+    tag?: string;
+    placement?: boolean;
+    origin?: number;
+    sectionKey?: string;
+    shared?: boolean;
+};
 /** Find the latest released occurrence of each item mentioned in release
  * bullets. Tag or milestone cutoffs take precedence over a display date. */
 export declare function publishedChangelogItems(options: WriteChangelogOptions, windows?: readonly ChangelogReleaseWindow[], verifyTagged?: boolean, reopenedItems?: ReadonlySet<PmItem>, { destination }?: {
     destination?: string;
 }): {
     items: ReadonlyMap<PmItem, number>;
-    destinationItems: ReadonlySet<PmItem>;
+    destinationItems: ReadonlyMap<PmItem, string | null>;
     untaggedOrigins: ReadonlyMap<PmItem, number>;
+    standing: ReadonlyMap<PmItem, readonly StandingCloseNote[]>;
     cutTags: ReadonlyMap<PmItem, ReadonlySet<string>>;
     newestDate: string | undefined;
 };

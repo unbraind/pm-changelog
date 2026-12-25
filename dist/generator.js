@@ -18,7 +18,7 @@ import { inspectCompleteListResult, resolveCompletionTimestamp } from "@unbraine
 import { certifyCompleteListResult } from "@unbrained/pm-cli/sdk/runtime";
 import { isNonChangeClosure, needsNeutralClosure, countNonChangeClosures, isDoneStatus, normalizeChangelogStatus, defaultDoneStatuses } from "./closure-policy.js";
 import { builtinItemFolder, encodeItemPathSegment, resolveItemFolder } from "./item-links.js";
-import { assertNoChangelogOmissions, assertNoUnreleasedOmissions, assertOmissionCheckApplicable } from "./omission-check.js";
+import { assertNoChangelogOmissions, assertNoReleasedOmissions, assertNoUnreleasedOmissions, assertOmissionCheckApplicable } from "./omission-check.js";
 /** Rendering contract revision. Bump on every output-affecting change and retain
  * the preceding rules in this shared pipeline for exact check diagnostics. */
 export const RENDERING_VERSION = "2026.12.22";
@@ -425,15 +425,10 @@ function hasCommittedReleaseSection(gitCwd, tag, heading, changelogPath, renderi
 function itemsClosedAtOrBeforeTag(items, window) {
     if (window.until === undefined)
         return items;
-    const untilSecond = toSecond(Date.parse(window.until));
+    const until = Date.parse(window.until);
     return items.filter((item) => {
         const closure = item.closed_at ?? itemTimestamp(item);
-        if (!closure)
-            return false;
-        const value = Date.parse(closure);
-        if (Number.isNaN(value))
-            return false;
-        return toSecond(value) <= untilSecond;
+        return closure !== undefined && timestampAtOrBeforeTag(Date.parse(closure), until);
     });
 }
 /** Attach Dependabot commits on opt-in, or to pending releases and tagged
@@ -1153,22 +1148,24 @@ function toDocumentItem(item, options) {
  */
 export function mergeChangelog(existingMarkdown, generatedMarkdown, options = {}, renderingVersion = RENDERING_VERSION) {
     const { bom, markdown } = splitChangelogBom(existingMarkdown);
-    const merged = mergeChangelogContent(markdown, generatedMarkdown, options, renderingVersion);
+    const { readSections: _readSections, ...merged } = mergeChangelogContent(markdown, generatedMarkdown, options, renderingVersion);
     return { ...merged, markdown: bom + merged.markdown };
 }
 /** Splice releases using offsets within the document content. */
 function mergeChangelogContent(existingMarkdown, generatedMarkdown, options, renderingVersion) {
     const existing = existingMarkdown === undefined ? undefined : trimMarkdownEnd(existingMarkdown, renderingVersion);
     const generated = trimMarkdownEnd(generatedMarkdown, renderingVersion);
+    const releaseSections = extractReleaseSections(generated, renderingVersion, configuredTitleEnd(generated, options.title, renderingVersion));
+    const knownKeys = new Set(releaseSections.map(section => section.key));
+    const readSections = releaseBlockReader(options.title, renderingVersion, knownKeys);
     if (!existing) {
         return {
             markdown: generated + "\n",
             action: "created",
             changed: true,
+            readSections,
         };
     }
-    const releaseSections = extractReleaseSections(generated, renderingVersion, configuredTitleEnd(generated, options.title, renderingVersion));
-    const knownKeys = new Set(releaseSections.map(section => section.key));
     const initial = !RENDERING_PROFILES[renderingVersion].modernMarkdown ? { markdown: existing, blocks: undefined }
         : omitEmptyUnreleasedSections(existing, renderingVersion, configuredTitleEnd(existing, options.title, renderingVersion), knownKeys);
     let next = initial.markdown;
@@ -1178,6 +1175,7 @@ function mergeChangelogContent(existingMarkdown, generatedMarkdown, options, ren
             markdown: next + "\n",
             action,
             changed: next !== existing,
+            readSections,
         };
     }
     let preamblePrefix = configuredTitleEnd(next, options.title, renderingVersion);
@@ -1199,7 +1197,7 @@ function mergeChangelogContent(existingMarkdown, generatedMarkdown, options, ren
         // Resolve the boundaries once for this snapshot. Each candidate splice
         // uses the same offsets until one of them changes the document.
         const initialBlocks = index === 0 && next === initial.markdown ? initial.blocks : undefined;
-        const blocks = initialBlocks ?? changelogBlocks(next, renderingVersion, preamblePrefix, knownKeys);
+        const blocks = initialBlocks ?? readSections(next);
         const replaced = replaceReleaseSection(next, releaseSection.key, replacement, renderingVersion, blocks);
         if (replaced.replaced) {
             next = replaced.markdown;
@@ -1230,6 +1228,7 @@ function mergeChangelogContent(existingMarkdown, generatedMarkdown, options, ren
         markdown: next,
         action,
         changed: !sameChangelogText(next, existing + "\n"),
+        readSections,
     };
 }
 /** Build the canonical, unbounded `pm list` argv used to read a workspace.
@@ -1474,14 +1473,15 @@ function planChangelogMerge(existing, generated, options, renderingVersion, chec
         assertRestoredReferences(result.markdown, options, renderingVersion, releases);
         result.publishedSectionOverrides = releases.overrides;
     }
+    const readSections = result.readSections ?? releaseBlockReader(options.title, renderingVersion, new Set(releases?.headings.keys()));
     if (usesPublicationOverrides(renderingVersion) && releases?.headings.size) {
-        const omissions = changelogOmittedItems(result.markdown, generated.sections, options, releases);
+        const omissions = changelogOmittedItems(result.markdown, generated.sections, options, releases, renderingVersion, readSections);
         if (omissions.published.length)
             result = { ...result, publishedSectionOmittedItems: omissions.published };
         if (omissions.warnings.length)
-            return { ...result, warnings: omissions.warnings, published: releases.published };
+            return { ...result, readSections, warnings: omissions.warnings, published: releases.published };
     }
-    return { ...result, published: releases?.published };
+    return { ...result, readSections, published: releases?.published };
 }
 /** Identify override blocks that were included in this merge. */
 function appliedOverrideKeys(releases) {
@@ -1518,7 +1518,7 @@ function recordOmissionCandidate(candidates, id, item, reason) {
  * and ids within each receipt row are sorted lexicographically. Otherwise
  * they retain their visit order. Receipt rows group exactly the warned ids
  * by preserved release. */
-function changelogOmittedItems(markdown, sections, options, releases) {
+function changelogOmittedItems(markdown, sections, options, releases, version, readSections) {
     // Every record of an id contributes its references and its reason.
     const selectedRecords = new Map();
     const receiptCandidates = new Map();
@@ -1559,8 +1559,7 @@ function changelogOmittedItems(markdown, sections, options, releases) {
     const candidateIds = [...selectedRecords].filter(([, candidate]) => candidate.reasons.size).map(([id]) => id);
     if (!candidateIds.length)
         return { warnings: [], published: [] };
-    const blocks = changelogBlocks(markdown, RENDERING_VERSION, configuredTitleEnd(markdown, options.title, RENDERING_VERSION), new Set(releases.headings.keys())).filter(block => block.key);
-    const emitted = new Set([...emittedItemReferences(markdown, blocks, labelLookup(options)).values()].flatMap(references => [...references]));
+    const emitted = changelogItemReferences(markdown, options, version, readSections);
     const warnings = [];
     const warned = new Set();
     const seenSourceIds = new Set();
@@ -1577,7 +1576,7 @@ function changelogOmittedItems(markdown, sections, options, releases) {
         const { items, reasons } = selectedRecords.get(id);
         // Paired delivery copies retain the same id references and can strip
         // provenance tags. Rechecking a copy cannot add a new reference match.
-        if ([...items].some(item => itemReferences(item).some(ref => emitted.has(ref))))
+        if ([...items].some(item => itemIsListed(item, emitted)))
             continue;
         warned.add(id);
         warnings.push(`closed_item_omitted: ${JSON.stringify(id)} appears in no section because ${[...reasons].sort().join("; ")}. Check its release assignment.`);
@@ -1590,13 +1589,21 @@ function changelogOmittedItems(markdown, sections, options, releases) {
     }
     return { warnings, published };
 }
+/** The label and the tracker link name a record by its id. */
+function recordReferences(id) {
+    return [`label:${id}`, `toon:${encodeItemPathSegment(id)}`];
+}
 /** Match label, tracker link and GitHub reference styles used by the renderer. */
 function itemReferences(item) {
-    const refs = [`label:${item.id}`, `toon:${encodeItemPathSegment(item.id)}`];
+    const refs = recordReferences(item.id);
     const source = parseGithubProvenance(item.tags);
     if (source)
         refs.push(`https://github.com/${source.owner}/${source.repo}/issues/${source.number}`);
     return refs;
+}
+/** A release bullet can identify a tracker item through any of its rendered references. */
+function itemIsListed(item, references) {
+    return itemReferences(item).some(reference => references.has(reference));
 }
 /** Recognize decoded labels for known items and cache their rendered titles. */
 function labelLookup(options, version = RENDERING_VERSION) {
@@ -1634,8 +1641,16 @@ function labelLookup(options, version = RENDERING_VERSION) {
 function labelPrefixPart(part, markdown, shift) {
     return part.type === "text" ? part.value : markdown.slice(part.position.start.offset + shift, part.position.end.offset + shift);
 }
+/** Read the prose of a parsed note without its emphasis and link markers. A code span keeps its backticks. */
+function noteProse(node) {
+    if (node.type === "text")
+        return node.value;
+    if (node.type === "inlineCode")
+        return `\`${node.value}\``;
+    return "children" in node ? node.children.map(noteProse).join("") : "";
+}
 /** Read actual release bullets and resolve reference links in document order, per section. */
-function emittedItemReferences(markdown, sections, labels, entryReferences, requireCertainLabels = false) {
+function emittedItemReferences(markdown, sections, labels, entryReferences, requireCertainLabels = false, rendered, onEntry) {
     const { blocks, shift } = parseMarkdownBlocks(markdown, entryReferences !== undefined);
     const references = new Map();
     let targets;
@@ -1652,9 +1667,10 @@ function emittedItemReferences(markdown, sections, labels, entryReferences, requ
         const emitted = references.get(section.index) ?? new Set();
         references.set(section.index, emitted);
         for (const entry of node.children) {
-            const refs = bulletItemReferences(entry, markdown, shift, identifier => (targets ??= releaseReferenceTargets(markdown, sections)).get(section.index)?.get(identifier)?.url, labels, requireCertainLabels);
+            const refs = rendered?.(entry, shift) ?? bulletItemReferences(entry, markdown, shift, identifier => (targets ??= releaseReferenceTargets(markdown, sections)).get(section.index)?.get(identifier)?.url, labels, requireCertainLabels);
             for (const ref of refs)
                 emitted.add(ref);
+            onEntry?.(refs, noteProse(entry), section.index);
             entryReferences?.set(entry.position.start.offset + shift, refs);
         }
     }
@@ -1713,6 +1729,11 @@ function bulletItemReferences(entry, markdown, shift, definitionUrl, labels, req
         refs.add(id ? `toon:${id}` : url);
     }
     return refs;
+}
+/** Reuse the merge's release keys and preamble matching when reading its output. */
+function releaseBlockReader(title, version, knownKeys, preamble) {
+    return markdown => changelogBlocks(markdown, version, preamble !== undefined && markdown.startsWith(preamble)
+        ? preamble.length : configuredTitleEnd(markdown, title, version), knownKeys);
 }
 /** Run a read-only Git listing; a failed one, such as an unknown tag or no Git at all, lists nothing. */
 export function gitLines(gitCwd, args) {
@@ -2725,6 +2746,142 @@ export function regenerationClearsCheck(existing, expected, options) {
     const checked = planChangelogMerge(written, generated, options, RENDERING_VERSION, true);
     return !checked.changed || (!options.checkPending && acceptedPendingDrift(written, checked, options, RENDERING_VERSION) !== undefined);
 }
+/** Record the exact bullet and references emitted for each tracker entry. */
+function recordRenderedNote(notes, source) {
+    if (source.kind !== "item")
+        return;
+    const declaration = source.items[0].late_declared_release;
+    const bullet = declaration === undefined ? source.claim
+        : source.claim.slice(0, -formatLateReleaseMarker(toSingleLine(declaration)).length);
+    const references = notes.bullets.get(bullet) ?? new Set();
+    const written = notes.written.get(references) ?? new Set();
+    for (const item of source.items) {
+        if (!item.id)
+            continue;
+        for (const ref of itemReferences(item))
+            references.add(ref);
+        written.add(item);
+    }
+    notes.written.set(references, written);
+    notes.bullets.set(bullet, references);
+    notes.bullets.set(source.claim, references);
+}
+/** Use render provenance at a release list entry's opening line. Historic
+ * bullets without a matching render still use their own Markdown references. */
+function renderedNoteReferences(markdown, { bullets }) {
+    return (entry, shift) => {
+        const start = entry.position.start.offset + shift;
+        const line = markdown.slice(start, entry.position.end.offset + shift).split(/\r\n?|\n/u, 1)[0];
+        const exact = bullets.get(line);
+        if (exact)
+            return exact;
+        const marker = lateReleaseMarker(markdown, entry, shift);
+        return marker && bullets.get(line.slice(0, marker.start - start));
+    };
+}
+/** Index eligible release bullets by item identity, with the document's own reference definitions. */
+function changelogItemReferences(markdown, options, renderingVersion, readSections, sectionKeys, excludedKey, notes, onEntry) {
+    const blocks = readSections(markdown)
+        .filter(block => block.key && block.key !== excludedKey && (!sectionKeys || sectionKeys.has(block.key)));
+    const rendered = notes && renderedNoteReferences(markdown, notes);
+    return new Set([...emittedItemReferences(markdown, blocks, labelLookup(options, renderingVersion), undefined, false, rendered, onEntry)
+            .values()].flatMap(set => [...set]));
+}
+/** Keep the records that reach the highest score. */
+function strongestRecords(records, score) {
+    const best = Math.max(...records.map(score));
+    return records.filter(record => score(record) === best);
+}
+/** Resolve the records a note stands for. Records can share an id or an issue
+ * link, so each result lists the candidates that match the note best. Records
+ * that also share their titles have the same note, and the first one stands for them. */
+function noteRecordLookup(items, notes, options, version) {
+    /** The titles a note can carry: the tracker title and the one its section renders. */
+    const titles = (item) => [toSingleLine(item.title), resolveEntryTitle(projectFixedEntryTitle(item, options), options, version)];
+    /** Everything that a reader can tell apart in the notes of two records. */
+    const identity = (item) => JSON.stringify([itemReferences(item), titles(item)]);
+    const records = new Map();
+    for (const item of [...items].sort((a, b) => Number(isDoneStatus(b, options)) - Number(isDoneStatus(a, options)))) {
+        const key = identity(item);
+        if (!records.has(key))
+            records.set(key, item);
+    }
+    const byReference = new Map();
+    for (const record of records.values()) {
+        for (const ref of itemReferences(record)) {
+            const named = byReference.get(ref);
+            if (named)
+                named.push(record);
+            else
+                byReference.set(ref, [record]);
+        }
+    }
+    /** Resolve each reference to the records that share the most references with the note, then the longest title it starts with. */
+    function fromReferences(references, note) {
+        const named = [...references].flatMap(ref => byReference.has(ref) ? [byReference.get(ref)] : []);
+        const matches = new Map();
+        for (const record of named.flat())
+            matches.set(record, (matches.get(record) ?? 0) + 1);
+        return named.map(group => strongestRecords(strongestRecords(group, record => matches.get(record)), record => Math.max(...titles(record).map(title => note.startsWith(title) ? title.length : 0))));
+    }
+    /** Find the record behind a rendered entry. The entry of a linked pair lacks the delivery's own links but keeps its other fields. */
+    function fromEntry(entry) {
+        const record = records.get(identity(entry));
+        return record ? [record] : strongestRecords([...records.values()].filter(({ id }) => id === entry.id), candidate => Object.entries(candidate).filter(([field, value]) => Reflect.get(entry, field) === value).length);
+    }
+    /** Prefer the entries the renderer wrote over the references in the text. */
+    const fromNote = (references, note) => {
+        const written = notes.written.get(references);
+        return written ? [...written].map(fromEntry) : fromReferences(references, note);
+    };
+    return { fromEntry, fromNote };
+}
+/** Prepend keeps the sections that already stand, so a record it does not add
+ * to one of them is no loss. A note that stood before and disappears is. */
+function verifyReleasedEntries(sources, notes, markdown, options, version, { readSections }) {
+    const lookup = noteRecordLookup(filterItemsByStatus(options, version).filter(item => item.id), notes, options, version);
+    /** Collect the records of every note, keeping ambiguous notes apart by their references. */
+    const read = (document, excludedKey) => {
+        const certain = new Set();
+        const ambiguous = new Map();
+        changelogItemReferences(document, options, version, readSections, undefined, excludedKey, notes, (references, note) => {
+            for (const group of lookup.fromNote(references, note)) {
+                if (group.length === 1)
+                    certain.add(group[0]);
+                else if (group.length)
+                    ambiguous.set([...references].sort().join("\n"), group);
+            }
+        });
+        return { certain, ambiguous };
+    };
+    const expected = new Set();
+    const standing = new Map();
+    for (const source of new Set(sources)) {
+        if (source === undefined)
+            continue;
+        const previous = read(options.dependencyUpdates === false ? withoutPublishedDependencyNotes(source) : source, UNRELEASED_HEADING_KEY);
+        for (const record of previous.certain)
+            expected.add(record);
+        for (const [note, group] of previous.ambiguous)
+            standing.set(note, group);
+    }
+    if (!expected.size && !standing.size)
+        return;
+    const after = read(markdown);
+    const listed = new Set(after.certain);
+    // An ambiguous note that already stood only covers itself. It cannot replace another note that disappeared.
+    for (const [note, group] of after.ambiguous)
+        if (!standing.has(note))
+            for (const record of group)
+                listed.add(record);
+    const lost = [...expected].filter(record => !listed.has(record));
+    for (const [note, group] of standing) {
+        if (!after.ambiguous.has(note) && !group.some(record => listed.has(record)))
+            lost.push(...group);
+    }
+    const missing = lost.filter(record => isDoneStatus(record, options)).map(record => record.id);
+    assertNoReleasedOmissions([...new Set(missing)]);
+}
 /** Protect eligible closed items from disappearing during a release cut.
  * A note that stood in Unreleased in any document the command treats as its
  * own state (the merge baseline, the destination, and the changelog at HEAD
@@ -2732,17 +2889,12 @@ export function regenerationClearsCheck(existing, expected, options) {
  * command leaves behind (the written output, or the checked file) under its
  * pending, prepared or tag-published section. Only the renderer's own
  * selection can lose a note; an item excluded on purpose is not one. */
-function verifyUnreleasedEntries(baseline, sections, merged, options, renderingVersion, checkedMarkdown) {
+function verifyUnreleasedEntries(baseline, sections, merged, options, renderingVersion, checkedMarkdown, notes) {
     const heading = pendingChangelogHeading(options);
     if (!heading)
         return;
     const pendingKeys = new Set([UNRELEASED_HEADING_KEY]);
-    const titleForLabel = labelLookup(options, renderingVersion);
-    const refs = (document, sectionKeys) => {
-        const titleEnd = configuredTitleEnd(document, options.title, renderingVersion);
-        const blocks = changelogBlocks(document, renderingVersion, titleEnd, sectionKeys).filter(block => block.key && sectionKeys.has(block.key));
-        return new Set([...emittedItemReferences(document, blocks, titleForLabel).values()].flatMap(set => [...set]));
-    };
+    const refs = (document, keys) => changelogItemReferences(document, options, renderingVersion, releaseBlockReader(options.title, renderingVersion, keys), keys, undefined, notes);
     const sources = new Set([baseline.markdown, baseline.destination].filter((source) => source !== undefined));
     if (options.gitCwd && options.changelogPath) {
         for (const ref of new Set(["HEAD", committedChangelogBase(options.gitCwd)])) {
@@ -2800,22 +2952,27 @@ function verifyUnreleasedEntries(baseline, sections, merged, options, renderingV
 export function writeChangelog(options, renderingVersion = RENDERING_VERSION) {
     assertOmissionCheckApplicable(options, renderingVersion === RENDERING_VERSION);
     const output = resolve(options.output ?? "CHANGELOG.md");
-    const generated = renderTrackerChangelog(options, undefined, renderingVersion);
+    const notes = options.mode === "prepend" ? { bullets: new Map(), written: new Map() } : undefined;
+    const generated = renderTrackerChangelog(options, notes && (claim => recordRenderedNote(notes, claim)), renderingVersion);
     const { destination, source, bom, markdown: existing } = readChangelogBaseline(options, output);
     const checking = Boolean(options.check || options.checkPending);
     const currentFile = RENDERING_PROFILES[renderingVersion].metadataFirst && existing !== undefined;
     const merged = planChangelogMerge(existing, generated, options, renderingVersion, checking);
     assertNoChangelogOmissions(options, merged.warnings, merged.publishedSectionOmittedItems);
-    const markdown = bom + (currentFile && !merged.changed ? existing : merged.markdown);
+    const content = currentFile && !merged.changed ? existing : merged.markdown;
+    const markdown = bom + content;
     const changed = source ? destination === undefined || !sameChangelogText(destination, markdown) || Boolean(merged.referenceDrift) : merged.changed;
     const action = source
         ? destination === undefined ? "created" : changed ? (options.mode === "prepend" ? "inserted" : "replaced") : "unchanged"
         : merged.action;
     const pendingOnly = options.check && !options.checkPending && changed && !merged.referenceDrift
         && acceptedPendingDrift(splitChangelogBom(destination).markdown, merged, options, renderingVersion);
-    verifyUnreleasedEntries({ markdown: existing, destination }, generated.sections, merged, options, renderingVersion, pendingOnly && !options.checkPreview ? destination : undefined);
+    verifyUnreleasedEntries({ markdown: existing, destination }, generated.sections, merged, options, renderingVersion, pendingOnly && !options.checkPreview ? destination : undefined, notes);
+    if (notes) {
+        verifyReleasedEntries([existing, splitChangelogBom(destination).markdown], notes, content, options, renderingVersion, merged);
+    }
     options.validateMarkdown?.(markdown);
-    if (!checking) {
+    if (!checking && !options.checkPreview) {
         writeFileSync(output, markdown, "utf-8");
     }
     return {
@@ -2968,11 +3125,27 @@ function replaceChangelog(existingMarkdown, generatedMarkdown) {
         changed,
     };
 }
+/** Resolve declared release identities to the same windows during discovery and rendering. */
+export function releaseWindowPins(windows, suppressedPendingRelease) {
+    const pins = new Map();
+    for (const window of windows) {
+        if (!window.releaseTag)
+            continue;
+        const key = normalizeReleaseKey(window.releaseTag);
+        if (key && !pins.has(key))
+            pins.set(key, window.heading);
+    }
+    const suppressedKey = normalizeSuppressedReleaseKey(suppressedPendingRelease);
+    const unreleased = windows.find(window => !window.releaseTag);
+    if (suppressedKey && unreleased && !pins.has(suppressedKey))
+        pins.set(suppressedKey, unreleased.heading);
+    return pins;
+}
 /** Return the explicit suppression identity, or the non-enumerable identity
  * carried by an array returned directly from `resolveReleaseTagWindows`.
  * Explicit generator input wins so copied/serialized arrays remain supported
  * through `resolveReleaseTagWindowResolution`. */
-function getSuppressedPendingRelease(options) {
+export function getSuppressedPendingRelease(options) {
     const windows = options.releaseWindows;
     return options.suppressedPendingRelease ?? windows?.[SUPPRESSED_PENDING_RELEASE];
 }
@@ -3162,17 +3335,7 @@ function assignItemsToReleaseWindows(items, windows, suppressedPendingRelease, r
     const buckets = new Map();
     for (const window of windows)
         buckets.set(window.heading, []);
-    const releaseIndex = new Map();
-    for (const window of windows) {
-        if (!window.releaseTag)
-            continue;
-        const key = normalizeReleaseKey(window.releaseTag);
-        if (!key || releaseIndex.has(key))
-            continue;
-        releaseIndex.set(key, window.heading);
-    }
-    const unreleasedHeading = windows.find((window) => !window.releaseTag)?.heading;
-    const suppressedKey = normalizeSuppressedReleaseKey(suppressedPendingRelease);
+    const releaseIndex = releaseWindowPins(windows, suppressedPendingRelease);
     const remaining = [];
     for (const item of items) {
         const recorded = lateRecordedClosures?.get(item);
@@ -3183,22 +3346,13 @@ function assignItemsToReleaseWindows(items, windows, suppressedPendingRelease, r
                 buckets.get(mutable.heading).push(item);
             continue;
         }
-        const releaseField = getStringField(item, "release");
-        const key = releaseField ? normalizeReleaseKey(releaseField) : "";
-        const heading = key ? releaseIndex.get(key) : undefined;
-        if (heading) {
+        const heading = releaseIndex.get(normalizeReleaseKey(getStringField(item, "release") ?? ""));
+        if (heading && recordPlacement(item, releaseMembership) === undefined) {
             buckets.get(heading).push(item);
             continue;
         }
-        // Only a declaration naming the suppressed pending release is re-routed:
-        // the caller removed that window deliberately, so the declaration must
-        // not fall into an older release its timestamp happens to intersect.
-        if (key && suppressedKey && key === suppressedKey && unreleasedHeading) {
-            buckets.get(unreleasedHeading).push(item);
-            continue;
-        }
-        if (item.id && releaseMembership?.has(item.id)) {
-            const membershipHeading = releaseMembership.get(item.id);
+        const membershipHeading = gitPlacement(item, releaseMembership);
+        if (membershipHeading !== undefined) {
             if (membershipHeading !== null) {
                 const bucket = buckets.get(membershipHeading);
                 if (!bucket)
@@ -3226,9 +3380,24 @@ function normalizeSuppressedReleaseKey(suppressed) {
     return suppressed ? normalizeReleaseKey(suppressed) : "";
 }
 export { normalizeReleaseKey };
+/** The placement of each record that the release resolver supplied. It takes precedence over a new-entry pin. */
+export const destinationReleaseMembership = new WeakMap();
+/** The placement that the destination or published history fixed for this record alone. */
+function recordPlacement(item, membership) {
+    return membership && destinationReleaseMembership.get(membership)?.get(item);
+}
+/** The window that Git evidence gives a record: its own placement first, then the evidence for its id. */
+function gitPlacement(item, membership) {
+    const placed = recordPlacement(item, membership);
+    return placed === undefined && item.id ? membership?.get(item.id) : placed;
+}
 /** Convert epoch milliseconds to the whole-second granularity of release windows. */
 export function toSecond(ms) {
     return Math.floor(ms / 1000);
+}
+/** An inclusive tag cutoff covers the full second used by Git. */
+export function timestampAtOrBeforeTag(value, tag) {
+    return toSecond(value) <= toSecond(tag);
 }
 /** Whether a completion timestamp falls inside a window, at the
  * whole-second granularity release-tag boundaries use. Comparing the raw
@@ -3238,16 +3407,14 @@ export function toSecond(ms) {
  * the entire boundary second. */
 function timestampFallsInWindow(value, window) {
     const since = window.since ? Date.parse(window.since) : undefined;
-    const until = window.until ? Date.parse(window.until) : undefined;
+    const until = window.until ? Date.parse(window.until) : NaN;
     if (since !== undefined) {
         const sinceSecond = toSecond(since);
         const valueSecond = toSecond(value);
         if (window.sinceExclusive ? valueSecond <= sinceSecond : valueSecond < sinceSecond)
             return false;
     }
-    if (until !== undefined && toSecond(value) > toSecond(until))
-        return false;
-    return true;
+    return Number.isNaN(until) || timestampAtOrBeforeTag(value, until);
 }
 /** Keep items whose completion timestamp falls inside a window. Items with no
  * usable timestamp survive only an entirely unbounded window, so an undated
@@ -3591,16 +3758,16 @@ function retainedPublicationSections(sections, merge) {
 export function publishedChangelogItems(options, windows = options.releaseWindows ?? [], verifyTagged = false, reopenedItems = new Set(), { destination } = {}) {
     const items = new Map();
     const cutTags = new Map();
-    const destinationItems = new Set();
+    const destinationItems = new Map();
+    const standing = new Map();
     const untaggedOrigins = new Map();
     const path = options.changelogPath && resolve(options.gitCwd ?? process.cwd(), options.changelogPath);
     // The restoration planner can use the tag's default CHANGELOG.md even
     // when the caller supplied no local history file.
     if (!path && !verifyTagged)
-        return { items, destinationItems, untaggedOrigins, cutTags, newestDate: undefined };
+        return { items, destinationItems, standing, untaggedOrigins, cutTags, newestDate: undefined };
     const existing = path && localChangelog(path);
-    const output = path && destination && !stagedChangelogSource(options, destination)
-        ? resolve(options.gitCwd ?? process.cwd(), destination) : undefined;
+    const output = path && destination && resolve(options.gitCwd ?? process.cwd(), destination);
     const releases = windows.filter(window => window.releaseTag && !window.pending);
     const tagHistory = releases.some(window => !window.trackerMilestone) || options.dependencySinceRef || options.dependencyUntilRef;
     const committed = path && options.gitCwd && tagHistory ? readCommittedChangelog(options.gitCwd, "HEAD", path) : undefined;
@@ -3615,11 +3782,14 @@ export function publishedChangelogItems(options, windows = options.releaseWindow
     const releaseBlocks = (markdown) => changelogBlocks(markdown, RENDERING_VERSION, configuredTitleEnd(markdown, options.title, RENDERING_VERSION), keys)
         .filter(block => block.key && block.key !== pendingKey
         && (keys.has(block.key) || /^\d+(?:\.\d+)+(?:[-+][\w.+-]+)?$/u.test(block.key)));
-    const documents = [...sources].map(markdown => ({ markdown, sections: releaseBlocks(markdown) }));
-    const destinationMarkdown = output && output !== path && (options.mode === "prepend" || preservesPublishedBlocks(options))
-        ? localChangelog(output) : undefined;
+    const documents = [...sources].map(markdown => ({ markdown, sections: releaseBlocks(markdown),
+        committed: markdown === committed }));
+    const releaseWindowMode = isInReleaseWindowMode(options);
+    const windowedPrepend = releaseWindowMode && options.mode === "prepend";
+    const baseline = output && (windowedPrepend || (output !== path && (options.mode === "prepend" || preservesPublishedBlocks(options))))
+        ? readChangelogBaseline(options, output) : undefined;
+    const destinationMarkdown = windowedPrepend ? baseline?.markdown : baseline?.source ? undefined : baseline?.destination;
     if (destinationMarkdown !== undefined) {
-        const releaseWindowMode = isInReleaseWindowMode(options);
         let markdown = destinationMarkdown;
         if (options.dependencyUpdates === false && destinationMarkdown.includes("Dependencies")) {
             // Which releases a windowed write selects depends on the notes this
@@ -3630,16 +3800,14 @@ export function publishedChangelogItems(options, windows = options.releaseWindow
         }
         const sections = releaseBlocks(markdown);
         if (releaseWindowMode) {
-            documents.push({ markdown, sections: sections.filter(block => !keys.has(block.key)), destination: "retained" });
-            // Keep tagged prepend evidence as history. Only untagged destination
-            // notes may short-circuit membership when an older tagged section is rebuilt.
-            if (options.mode === "prepend") {
-                documents.push({ markdown, sections: sections.filter(block => keys.has(block.key)), destination: "evidence" });
-            }
+            // Attribute a proven note to its existing window before selecting releases.
+            // The writer can render it there or retain the entire out-of-range block.
+            documents.push({ markdown, sections: windowedPrepend ? sections : sections.filter(block => !keys.has(block.key)),
+                destination: "placement" });
         }
         else {
             documents.push({ markdown,
-                sections: sections.filter(block => block.key !== normalizeReleaseHeadingKey(options.version ?? "")), destination: "retained" });
+                sections: sections.filter(block => block.key !== normalizeReleaseHeadingKey(options.version ?? "")), destination: "placement" });
         }
     }
     if (verifyTagged && path) {
@@ -3650,7 +3818,7 @@ export function publishedChangelogItems(options, windows = options.releaseWindow
         for (const block of plan.published.values()) {
             for (const evidence of block.publicationEvidence) {
                 const { markdown } = evidence;
-                documents.push({ markdown, sections: [{ ...block, evidence, index: 0, end: markdown.length }] });
+                documents.push({ markdown, sections: [{ ...block, evidence, index: 0, end: markdown.length }], committed: true });
             }
         }
     }
@@ -3658,24 +3826,52 @@ export function publishedChangelogItems(options, windows = options.releaseWindow
         documents.push(...writerPublicationDocuments(options, destination, releaseBlocks));
     const dates = [];
     const references = new Map();
-    const destinationReferences = new Set();
+    const standingReferences = new Map();
+    const releaseHeadings = new Map(releases.map(window => [normalizeReleaseHeadingKey(window.heading), window.heading]));
+    const releaseTags = new Map(releases.filter(window => !window.trackerMilestone)
+        .map(window => [normalizeReleaseHeadingKey(window.heading), shortTag(window.releaseTag)]));
     const untaggedReferences = new Map();
     const referenceCutTags = new Map();
     const titles = labelLookup(options);
     const undatedReferences = new Set();
     /** Keep unknown publication times available for first closes only in the writer-based lookup. */
-    const recordReference = (reference, cutoff) => {
-        if (!path && !Number.isFinite(cutoff))
+    const recordReference = (reference, note) => {
+        if (!path && !Number.isFinite(note.time))
             undatedReferences.add(reference);
         else
-            references.set(reference, Math.max(references.get(reference) ?? -Infinity, cutoff));
+            references.set(reference, Math.max(references.get(reference) ?? -Infinity, note.time));
+        const notes = standingReferences.get(reference) ?? [];
+        notes.push(note);
+        standingReferences.set(reference, notes);
     };
+    // Every reference that a note can carry for the record it names by id.
+    const knownRecords = new Map();
+    for (const item of options.items) {
+        if (!item.id)
+            continue;
+        const own = itemReferences(item);
+        for (const name of recordReferences(item.id))
+            knownRecords.set(name, new Set([...knownRecords.get(name) ?? [], ...own]));
+    }
     const reopenedRefs = new Set([...reopenedItems].flatMap(itemReferences));
     const occurrences = reopenedRefs.size ? publishedBulletOrigins(options, path, releases, keys) : undefined;
-    for (const { markdown, sections, destination: documentDestination } of documents) {
+    for (const { markdown, sections, destination: documentDestination, committed } of documents) {
         const entryRefs = new Map();
-        const emitted = emittedItemReferences(markdown, sections, titles, occurrences ? entryRefs : undefined, documentDestination !== undefined);
+        // An issue link stands for any record of the issue, unless its note names one of them by id.
+        const openLinks = new Set();
+        const emitted = emittedItemReferences(markdown, sections, titles, occurrences ? entryRefs : undefined, documentDestination !== undefined, undefined, (refs, _note, section) => {
+            for (const ref of refs) {
+                if (![...refs].some(name => knownRecords.get(name)?.has(ref)))
+                    openLinks.add(`${section}\0${ref}`);
+            }
+        });
         for (const block of sections) {
+            const sectionKey = block.key;
+            const heading = releaseHeadings.get(sectionKey) ?? null;
+            const windowTime = cutoffs.get(sectionKey);
+            const provenance = block.evidence?.tag ? "tag" : committed ? "committed" : documentDestination ? "destination" : "draft";
+            const historyTag = committed ? releaseTags.get(block.key) : undefined;
+            const placement = documentDestination === "placement";
             const findOrigin = block.evidence?.tag || !cutoffs.has(block.key) ? occurrences : undefined;
             const date = / - (\d{4}-\d{2}-\d{2})$/u.exec(block.heading)?.[1];
             const endOfDay = Date.parse(`${date ?? ""}T23:59:59.999Z`);
@@ -3683,7 +3879,7 @@ export function publishedChangelogItems(options, windows = options.releaseWindow
                 dates.push(date);
             const bound = block.evidence?.tag
                 ? tagTimes.get(normalizeReleaseKey(block.evidence.tag))
-                : cutoffs.get(block.key);
+                : windowTime;
             // Without a release clock, a date denotes a whole day. An undated
             // published entry is still evidence, but cannot prove a later occurrence.
             const committedAt = bound !== undefined && Number.isFinite(bound) ? bound
@@ -3691,11 +3887,10 @@ export function publishedChangelogItems(options, windows = options.releaseWindow
             const refs = [...emitted.get(block.index) ?? []].filter(ref => !block.references || block.references.has(ref));
             for (const reference of refs) {
                 block.unmatched?.delete(reference);
-                if (documentDestination === "retained")
-                    destinationReferences.add(reference);
                 if (findOrigin && reopenedRefs.has(reference))
                     continue;
-                recordReference(reference, committedAt);
+                recordReference(reference, { heading, sectionKey, provenance, time: committedAt, windowTime, tag: block.evidence?.tag ?? historyTag, placement,
+                    shared: !knownRecords.has(reference) && !openLinks.has(`${block.index}\0${reference}`) });
             }
             if (!findOrigin || !refs.some(ref => reopenedRefs.has(ref)))
                 continue;
@@ -3717,7 +3912,7 @@ export function publishedChangelogItems(options, windows = options.releaseWindow
                 for (const ref of matching) {
                     const cutoff = origin?.time ?? committedAt;
                     const tag = origin?.tag ?? block.evidence?.tag;
-                    recordReference(ref, cutoff);
+                    recordReference(ref, { heading, sectionKey, provenance, time: cutoff, windowTime, tag: tag ?? historyTag, placement, origin: origin?.time });
                     if (tag) {
                         const key = `${ref}\0${cutoff}`;
                         const tags = referenceCutTags.get(key) ?? new Set();
@@ -3735,8 +3930,12 @@ export function publishedChangelogItems(options, windows = options.releaseWindow
         if (!item.id)
             continue;
         const refs = itemReferences(item);
-        if (refs.some(ref => destinationReferences.has(ref)))
-            destinationItems.add(item);
+        const notes = refs.flatMap(ref => standingReferences.get(ref) ?? []);
+        if (notes.length)
+            standing.set(item, notes);
+        const destinationNote = notes.find(note => note.placement);
+        if (destinationNote)
+            destinationItems.set(item, destinationNote.heading);
         const latest = !reopenedItems.has(item) && refs.some(ref => undatedReferences.has(ref))
             ? Infinity : Math.max(...refs.map(ref => references.get(ref) ?? -Infinity));
         if (latest > -Infinity)
@@ -3748,7 +3947,7 @@ export function publishedChangelogItems(options, windows = options.releaseWindow
         if (untagged > -Infinity)
             untaggedOrigins.set(item, untagged);
     }
-    return { items, destinationItems, untaggedOrigins, cutTags, newestDate: dates.sort().at(-1) };
+    return { items, destinationItems, standing, untaggedOrigins, cutTags, newestDate: dates.sort().at(-1) };
 }
 /** Find when a bullet occurrence now standing in a document was first
  * published on the release line. A tag holds the occurrence when its changelog
@@ -3876,14 +4075,14 @@ function updateChangelogBlocks(existing, generated, mode, title, version, prepar
     // Once the last release is removed, an unchanged multiline title can still
     // have level-one headings of its own before any surviving appendices.
     const existingTitle = configuredTitleBounds(existing, title, version);
-    const preamblePrefix = existing.startsWith(preambleText) ? preambleText.length : existingTitle?.end ?? 0;
     const titlePending = existingTitle?.pending;
     const preparedHeading = preparedBlock && atxHeadingText(preparedBlock.heading);
     const prepared = incoming.find(section => section.heading === preparedHeading);
     const draftKey = prepared?.key ?? (preparedBlock?.selectedEmpty ? normalizeReleaseHeadingKey(preparedHeading) : undefined);
     const windowOrder = new Map(orderedWindows?.map((window, index) => [normalizeReleaseHeadingKey(atxHeadingText(window.heading)), index]));
-    const knownKeys = new Set([...incoming.map(section => section.key), draftKey, ...windowOrder.keys()]);
-    const previous = changelogBlocks(existing, version, preamblePrefix, knownKeys);
+    const knownKeys = new Set([...incoming.map(section => section.key), draftKey, ...windowOrder.keys(), ...headings.keys()]);
+    const readSections = releaseBlockReader(title, version, knownKeys, preambleText);
+    const previous = readSections(existing);
     if (!previous.length && !titlePending && !publishedBlocks.size) {
         if (mode === "replace")
             return replaceChangelog(existing, generated);
@@ -4058,7 +4257,7 @@ function updateChangelogBlocks(existing, generated, mode, title, version, prepar
     if (verifyRestoredLinks) {
         // The preamble can shadow a newly inserted or replaced tag block. Compare
         // the assembled output so the first operation reports the effective links.
-        const blocks = changelogBlocks(markdown, version, preamble.length, knownKeys);
+        const blocks = readSections(markdown);
         const targets = releaseReferenceTargets(markdown, blocks);
         for (const block of blocks) {
             if (block.key !== undefined && overridden.has(block.key)
@@ -4068,7 +4267,7 @@ function updateChangelogBlocks(existing, generated, mode, title, version, prepar
         }
     }
     const changed = markdown !== existing || referenceDrift.length > 0;
-    return { markdown, retainedBlocks, changed, action: changed ? action : "unchanged",
+    return { markdown, retainedBlocks, readSections, changed, action: changed ? action : "unchanged",
         ...(referenceDrift.length && { referenceDrift }) };
 }
 /** Omit pending notes using the selected writer's heading boundaries.
@@ -4878,11 +5077,11 @@ function buildAttributionProvenance(items, options) {
     const inferredSources = {};
     const inferredCandidates = [];
     for (const item of items) {
-        if (isPlacedByReleaseDeclaration(item, options)) {
+        if (recordPlacement(item, options.releaseMembership) === undefined && isPlacedByReleaseDeclaration(item, options)) {
             releasePinned++;
             continue;
         }
-        if (isInReleaseWindowMode(options) && item.id && options.releaseMembership?.has(item.id)) {
+        if (isInReleaseWindowMode(options) && gitPlacement(item, options.releaseMembership) !== undefined) {
             releaseMembership++;
             continue;
         }

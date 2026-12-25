@@ -1,0 +1,14 @@
+id: pmc-pm-changelog-retained-prepend-duplicates
+title: Investigate duplicate closes in retained out-of-range prepend sections
+description: A same-file SDK prepend with limit 1 retains a provisional note in the older release while generating the same on-time close in the selected newer release. A minimal writer probe returned two notes on origin/main and on the review branch. This case does not require separate history files.
+type: Issue
+status: open
+priority: 2
+tags: []
+created_at: "2026-12-24T10:09:33.943Z"
+updated_at: "2026-12-24T10:09:33.943Z"
+deadline: "2026-12-31T10:09:33.943Z"
+author: codex-agent
+estimated_minutes: 60
+acceptance_criteria: Resolve the conflicting draft note once or return a typed conflict while preserving distinct released reclosures and the selected range.
+body: ""

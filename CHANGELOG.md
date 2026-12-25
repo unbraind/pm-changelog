@@ -21,6 +21,7 @@
 ### Fixed
 
 - A full-history run reads every tagged changelog twice and waits for one git lookup after another ([pmc-full-history-run-time-627](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-full-history-run-time-627.toon))
+- Preserve late closes in limited prepend with separate changelog history ([pmc-pm-changelog-limited-prepend-history](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-pm-changelog-limited-prepend-history.toon))
 
 ## 2026.12.24 - 2026-12-24
 

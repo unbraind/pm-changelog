@@ -1,0 +1,20 @@
+id: pmc-prepend-block-forming-labels
+title: Recognize rendered item labels in block-forming titles
+description: "The single-release marker-only check in test/late-recorded-closures.test.ts generates a note for retry and then fails with released_item_omitted on both 2784dba3 and the round 7 build. The same test passes on origin main. The selected ID is rendered in a Markdown construct such as a nested list or quote. This predates the round 7 section-recognition, reference grouping, and pending-pin changes."
+type: Issue
+status: canceled
+priority: 2
+tags: []
+created_at: "2026-12-24T17:05:04.834Z"
+updated_at: "2026-12-24T17:47:32.069Z"
+deadline: "2027-01-07T17:05:04.834Z"
+author: codex-agent
+estimated_minutes: 60
+acceptance_criteria: "Recognize the renderer’s item reference on the opening line of block-forming titles. Keep omission detection for labels inside unrelated nested prose, quotes, and code. Pass the existing marker-only drift test and maintain publishable Markdown bytes."
+comments[1]{created_at,author,text}:
+  "2026-12-24T17:47:23.097Z",codex-agent,"Duplicate of pmc-pm-changelog-limited-prepend-history. The tests pass on origin main, and round 8 folds the repair into PR 624."
+files[2]{path,scope}:
+  test/late-recorded-closures.test.ts,project
+  src/generator.ts,project
+close_reason: Duplicate of pmc-pm-changelog-limited-prepend-history
+body: ""

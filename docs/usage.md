@@ -895,6 +895,30 @@ both the prepared section and Unreleased. The diagnostic names the missing items
 The check uses Unreleased from the working changelog, HEAD, and the branch's
 recorded base. It can detect the omission even after a draft has been committed.
 
+Prepend writes and standalone Markdown previews use the same release merge.
+Release sections outside the selected range still provide publication evidence
+when they survive in the output. If a committed note for a first close already
+stands in the merge baseline, it keeps its release even if the tracker names a
+different release or lacks a completion time. For other placements, a matching
+release pin takes precedence, followed by history for the occurrence and normal
+Git or tracker placement. A history note establishes publication
+when a tag or the committed base contains it and its release cut includes the
+completion. A tag cut includes its whole boundary second. A late close without
+stronger evidence can keep the destination's release assignment, but a draft
+note cannot override a pin to the next prepared release. An existing
+note in an unlisted release can stay there without another note in the selected
+range. The writer settles placement before filtering empty sections and applying
+the release range. The final merged text must keep the closed items in the
+selected render and eligible closed items already listed in the destination
+or staged history. The check uses the merge's release headings and accepts a
+rendered reference from either record when they share an item ID. A frozen
+published block supplies the notes for its release. Tracker entries absent
+from that block use the advisory below. If a required note
+is missing, prepend refuses with `released_item_omitted` and exit code 1.
+To retain the note, narrow the release range with `--limit` or
+`--since-version`, select a published section containing it, or pin the item to
+the next prepared release.
+
 When a selected closed item names an already-published release and appears
 nowhere in the resulting changelog, `closed_item_omitted` identifies the item,
 the release and the reason. Full, unbounded tag history also warns if a

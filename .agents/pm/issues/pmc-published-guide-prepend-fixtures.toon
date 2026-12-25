@@ -1,0 +1,20 @@
+id: pmc-published-guide-prepend-fixtures
+title: Align published guide fixtures with prepend omission checks
+description: The reference-link fixtures in test/released-rendering.test.ts select closed guide tracker items but use guide bullets without item references. Origin main writes those preserved blocks. The stricter prepend guard already refuses on 2784dba3 with released_item_omitted and continues to refuse in round 7. The fixtures for guide definitions in the preamble and edited guide definitions reproduce the mismatch. The same fixture group includes other guide shapes with the same premise.
+type: Issue
+status: canceled
+priority: 2
+tags: []
+created_at: "2026-12-24T17:00:26.989Z"
+updated_at: "2026-12-24T17:47:51.737Z"
+deadline: "2027-01-07T17:00:26.989Z"
+author: codex-agent
+estimated_minutes: 45
+acceptance_criteria: Keep the exact block and definition assertions for successful writes by using fixture bullets that identify the selected tracker items. Cover genuinely unlisted guide items with typed refusal assertions while preserving the original file. Keep preview and write aligned.
+comments[1]{created_at,author,text}:
+  "2026-12-24T17:47:41.499Z",codex-agent,"Duplicate of pmc-pm-changelog-limited-prepend-history. The tests pass on origin main, and round 8 folds the repair into PR 624."
+files[2]{path,scope}:
+  test/released-rendering.test.ts,project
+  src/generator.ts,project
+close_reason: Duplicate of pmc-pm-changelog-limited-prepend-history
+body: ""

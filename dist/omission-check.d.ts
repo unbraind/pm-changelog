@@ -1,9 +1,10 @@
 import type { ChangelogCheckOptions, PublishedSectionOmittedItems } from "./types.ts";
 /** Failure details shared by the SDK and the command output encodings. */
 interface OmissionCheckReceipt {
-    code: "closed_item_omitted" | "fail_on_omitted_requires_check" | "unreleased_item_omitted";
+    code: "closed_item_omitted" | "fail_on_omitted_requires_check" | "released_item_omitted" | "unreleased_item_omitted";
     exit_code: number;
     message: string;
+    remedy?: string;
     warnings?: readonly string[];
     published_section_omitted_items?: readonly PublishedSectionOmittedItems[];
 }
@@ -53,5 +54,7 @@ export declare function assertOmissionCheckApplicable(options: ChangelogCheckOpt
 export declare function assertNoChangelogOmissions(options: ChangelogCheckOptions, warnings: readonly string[] | undefined, omitted?: readonly PublishedSectionOmittedItems[]): void;
 /** Refuse a release cut that would lose a tracked entry from Unreleased. */
 export declare function assertNoUnreleasedOmissions(items: readonly string[], heading: string): void;
+/** Refuse a prepend that would leave a selected or previously listed closed item without a note. */
+export declare function assertNoReleasedOmissions(items: readonly string[]): void;
 export {};
 //# sourceMappingURL=omission-check.d.ts.map

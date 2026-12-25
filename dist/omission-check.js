@@ -81,4 +81,15 @@ export function assertNoUnreleasedOmissions(items, heading) {
         message: `Unreleased entries missing from ${JSON.stringify(heading)}: ${items.map(id => JSON.stringify(id)).join(", ")}.`,
     });
 }
+/** Refuse a prepend that would leave a selected or previously listed closed item without a note. */
+export function assertNoReleasedOmissions(items) {
+    if (!items.length)
+        return;
+    throw new ChangelogOmissionError({
+        code: "released_item_omitted",
+        exit_code: EXIT_CODE.GENERIC_FAILURE,
+        message: `Prepend would leave these closed items without a release note: ${items.map(id => JSON.stringify(id)).join(", ")}.`,
+        remedy: "Narrow the release range with --limit or --since-version to retain the existing section, select a published section that contains the note, or pin the item to the next prepared release.",
+    });
+}
 //# sourceMappingURL=omission-check.js.map

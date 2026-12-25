@@ -8,9 +8,10 @@ import test, { type TestContext } from "node:test";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { commitImportedItem, getHistoryPath, readHistorySnapshot, PmClient, readSettings, runInit, runRestore, runUpdate } from "@unbrained/pm-cli/sdk";
 import { ChangelogOmissionError, createReleaseMilestone, DirectoryReleaseMilestoneStore, readTrackerReleaseSnapshot, resolveGitReleaseHistory, resolveReleaseTagWindows } from "../src/index.ts";
-import { buildChangelogDocument, createChangelog, publishedChangelogItems, sourceReleaseSections, writeChangelog } from "../src/generator.ts";
+import { buildChangelogDocument, createChangelog, destinationReleaseMembership, explainChangelogSelection, publishedChangelogItems, sourceReleaseSections, writeChangelog } from "../src/generator.ts";
+import { cliTestSurface } from "../src/cli.ts";
 import { publicationEntryFingerprint, readRelocationEntries } from "../src/published-relocations.ts";
-import { resolveLateRecordedClosures } from "../src/release-membership.ts";
+import { resolveLateRecordedClosures, selectClosePlacement } from "../src/release-membership.ts";
 import extension from "../src/extension.ts";
 import { childEnvironment } from "./support/child-environment.ts";
 import { activateChangelogFixture, decodeReport, readRegisteredReport, runNodeFixture } from "./support/cli-fixture.ts";
@@ -265,16 +266,16 @@ async function startLateFixture(t: TestContext, cwd: string, pmRoot: string): Pr
 }
 
 /** Store a real pm import, including its creation or completed transition event. */
-async function importItem(pmRoot: string, id: string, title: string, closed = false, release?: string): Promise<void> {
+async function importItem(pmRoot: string, id: string, title: string, closed = false, release?: string, includeCloseTimes = true): Promise<void> {
   const settings = await readSettings(pmRoot);
-  const closedFields = closed ? { closed_at: oldClose, completed_at: oldClose, close_reason: "Implemented" } : {};
+  const closedFields = closed && includeCloseTimes ? { closed_at: oldClose, completed_at: oldClose, close_reason: "Implemented" } : {};
   const outcome = await commitImportedItem({
     pmRoot, id, itemPath: join(pmRoot, "tasks", id + ".toon"), settings, author: "fixture",
     message: "Import fixture", conflictWarningPrefix: "fixture",
     document: {
       metadata: {
         id, title, description: "", type: "Task", status: closed ? "closed" : "open", tags: [], release, priority: 2,
-        created_at: "2021-11-30T10:00:00Z", updated_at: oldClose, ...closedFields,
+        created_at: "2021-11-30T10:00:00Z", updated_at: includeCloseTimes ? oldClose : new Date().toISOString(), ...closedFields,
       },
       body: "",
     },
@@ -420,7 +421,7 @@ test("a closure merged after the tag follows Unreleased into the prepared releas
   const publishedSection = "## 2021.12.2 - 2021-12-02\n\n### Fixed\n\n- Already shipped ([late-shipped][original])\n\n[original]: https://example.invalid/pm/tasks/late-shipped.toon\n";
   const history = "# Changelog\n\n" + publishedSection;
   const version = "2021.12.6";
-  const env = fixtureEnvironment();
+  const env = { ...fixtureEnvironment(), ...fixtureGitIdentity };
   const git = (...args: string[]) => execFileSync("git", args, { cwd, env: childEnvironment(env), stdio: "pipe" });
   const baseArgs = ["--pm-root=.agents/pm", "--respect-item-release", "--include-empty"];
   const fullArgs = ["--all-release-tags", "--no-verify-remote-release-tags", "--release-version-from-package", "--output=CHANGELOG.md"];
@@ -705,7 +706,7 @@ test("the published header date wins even when only the tag date differs", async
   const cwd = gitFixtureDirectory(t, "pm-closure-header-");
   const pmRoot = join(cwd, ".agents/pm");
   const output = join(cwd, "CHANGELOG.md");
-  const env = fixtureEnvironment();
+  const env = { ...fixtureEnvironment(), ...fixtureGitIdentity };
   const draftHeading = "## 2021.12.4 - 2021-12-04";
   const content = "# Changelog\n\n" + draftHeading + "\n\nNo changes.\n";
   const cli = (...args: string[]) => spawnSync(process.execPath, [resolve("src/cli.ts"), "--pm-root=.agents/pm",
@@ -776,7 +777,7 @@ test("destination labels survive non-paragraph titles without a prepared version
   writeFileSync(destination, "# Changelog\n\n## 2021.12.2 - 2021-12-02\n\n- Old title (rule)\n- Former title (empty)\n");
   const publication = publishedChangelogItems({ items, changelogPath: join(cwd, "HISTORY.md") },
     [], false, new Set(), { destination });
-  assert.deepEqual([...publication.destinationItems], items);
+  assert.deepEqual([...publication.destinationItems], items.map(item => [item, null]));
   assert.deepEqual([...publication.items], items.map(item => [item, Date.parse("2021-12-02T23:59:59.999Z")]));
 });
 
@@ -1003,7 +1004,7 @@ test("release preparation preserves a reclosed entry in an untagged section afte
   const cwd = gitFixtureDirectory(t, "pm-untagged-close-");
   const pmRoot = join(cwd, ".agents/pm");
   const output = join(cwd, "CHANGELOG.md");
-  const env = fixtureEnvironment();
+  const env = { ...fixtureEnvironment(), ...fixtureGitIdentity };
   const git = textGitFixture(cwd, env);
   const id = "late-untagged";
   const bullet = "- Published close (late-untagged)";
@@ -1201,7 +1202,7 @@ test("late release declarations reach Markdown, the SDK and both host formats", 
   const cwd = gitFixtureDirectory(t, "pm-late-declaration-");
   const pmRoot = join(cwd, ".agents/pm");
   const output = join(cwd, "CHANGELOG.md");
-  const env = fixtureEnvironment();
+  const env = { ...fixtureEnvironment(), ...fixtureGitIdentity };
   const git = textGitFixture(cwd, env);
   await startLateFixture(t, cwd, pmRoot);
   writeFileSync(output, "# Changelog\n\n" + releaseOne);
@@ -1413,7 +1414,7 @@ const attributionFull = ["--all-release-tags", "--include-empty", "--release-ver
 async function attributionFixture(t: TestContext, version = "2021.12.7") {
   const cwd = gitFixtureDirectory(t, "pm-release-attribution-");
   const pmRoot = join(cwd, ".agents/pm");
-  const env = fixtureEnvironment();
+  const env = { ...fixtureEnvironment(), ...fixtureGitIdentity };
   const git = textGitFixture(cwd, env);
   await startLateFixture(t, cwd, pmRoot);
   writeFileSync(join(cwd, "package.json"), JSON.stringify({ version }));
@@ -1720,14 +1721,13 @@ test("#618 tagged occurrence evidence takes precedence over the displayed day", 
 });
 
 /** Set up a late first close whose release tag does not publish its note. */
-/** Capture a representative release boundary with the requested history at its tag. */
-async function destinationLateCloseFixture(t: TestContext, release?: string) {
+async function destinationLateCloseFixture(t: TestContext, release?: string, historySection = "") {
   const id = "late-review";
   const f = await attributionFixture(t, "2021.12.8");
   await importItem(f.pmRoot, id, "Late review close", false, release);
   writeFileSync(f.output, attributionTitle);
   const history = join(f.cwd, "HISTORY.md");
-  writeFileSync(history, attributionTitle);
+  writeFileSync(history, attributionTitle + historySection);
   f.git("add", "HISTORY.md");
   f.publish("v2021.12.2", firstTag);
   t.mock.timers.setTime(Date.parse(recordedAt));
@@ -1740,13 +1740,1020 @@ async function destinationLateCloseFixture(t: TestContext, release?: string) {
   return f;
 }
 
+const destinationLateCloseNote = "## 2021.12.2 - 2021-12-02\n\n### Other\n\n- Late review close (late-review)\n";
+const destinationLateCloseEmpty = "## 2021.12.2 - 2021-12-02\n\nNo changes.\n";
+const destinationLateCloseArgs = ["--mode=prepend", "--history-path=HISTORY.md", "--output=output.md"];
+
+/** Use the standalone command in-process against the same real tracker and Git repository. */
+function destinationRenderer(t: TestContext, f: { cwd: string; pmRoot: string }) {
+  return async (output: string, stdout: boolean, ...args: string[]) => {
+    let markdown = "";
+    const write = process.stdout.write.bind(process.stdout);
+    const capture = t.mock.method(process.stdout, "write", (chunk: string | Uint8Array) => {
+      if (typeof chunk !== "string") return write(chunk);
+      markdown += chunk;
+      return true;
+    });
+    const diagnostics = t.mock.method(console, "error", () => undefined);
+    try {
+      await cliTestSurface.main([`--pm-root=${f.pmRoot}`, `--pm-cwd=${f.cwd}`, `--output=${output}`, "--mode=prepend",
+        "--respect-item-release", "--no-verify-remote-release-tags", ...(stdout ? ["--stdout"] : []), ...args]);
+    } finally {
+      capture.mock.restore();
+      diagnostics.mock.restore();
+    }
+    return stdout ? markdown : readFileSync(output, "utf8");
+  };
+}
+
+test("#619 stdout prepend counts a late first close in the retained tagged destination once", async t => {
+  const f = await destinationLateCloseFixture(t, "v2021.12.2");
+  const output = join(f.cwd, "output.md");
+  const prior = attributionTitle + destinationLateCloseNote;
+  writeFileSync(output, prior);
+  const result = f.cli(...attributionFull, ...destinationLateCloseArgs, "--limit=1", "--stdout");
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout.match(/\(late-review\)/gu)?.length, 1, result.stdout);
+  assert.ok(result.stdout.endsWith(destinationLateCloseNote), result.stdout);
+  assert.equal(readFileSync(output, "utf8"), prior);
+  const render = destinationRenderer(t, f);
+  assert.equal(await render(output, true, ...attributionFull, "--history-path=HISTORY.md", "--limit=1"), result.stdout);
+});
+
+test("#619 file prepend refuses to replace the only late close note with an empty tag section", async t => {
+  const f = await destinationLateCloseFixture(t, "v2021.12.2", destinationLateCloseEmpty);
+  const output = join(f.cwd, "output.md");
+  const prior = attributionTitle + destinationLateCloseNote;
+  writeFileSync(output, prior);
+  const result = f.cli(...attributionFull, ...destinationLateCloseArgs, "--limit=2");
+  assert.equal(result.status, 1, result.stderr);
+  const receipt = JSON.parse(result.stderr.trim().split("\n").at(-1)!);
+  assert.equal(receipt.code, "released_item_omitted");
+  assert.equal(receipt.exit_code, 1);
+  assert.match(receipt.message, /late-review/u);
+  assert.match(receipt.remedy, /--limit.*--since-version/u);
+  const render = destinationRenderer(t, f);
+  await assert.rejects(render(output, false, ...attributionFull, "--history-path=HISTORY.md", "--limit=2"), { code: receipt.code });
+  await assert.rejects(render(output, true, ...attributionFull, "--no-dependency-updates", "--history-path=HISTORY.md", "--limit=2"), { code: receipt.code });
+  assert.equal(readFileSync(output, "utf8"), prior);
+  const narrower = await render(output, false, ...attributionFull, "--history-path=HISTORY.md", "--limit=1");
+  assert.ok(narrower.endsWith(destinationLateCloseNote), narrower);
+});
+
+test("#619 the retained tagged note settles membership for an unpinned late close after a rename", async t => {
+  const f = await destinationLateCloseFixture(t);
+  const output = join(f.cwd, "output.md");
+  await runUpdate("late-review", { title: "Renamed close" }, { path: f.pmRoot, author: "fixture" });
+  await importItem(f.pmRoot, "other-item", "Renamed close", false);
+  t.mock.timers.enable({ apis: ["Date"], now: new Date(recordedAt) });
+  await f.close("other-item", recordedAt);
+  t.mock.timers.reset();
+  const render = destinationRenderer(t, f);
+  const prior = attributionTitle + destinationLateCloseNote;
+  writeFileSync(output, prior);
+  const args = [...attributionFull, "--history-path=HISTORY.md", "--limit=1"];
+  const preview = await render(output, true, ...args);
+  assert.equal(readFileSync(output, "utf8"), prior);
+  assert.equal(await render(output, false, ...args), preview);
+  assert.equal(preview.match(/\(late-review\)/gu)?.length, 1, preview);
+  assert.ok(preview.endsWith(destinationLateCloseNote), preview);
+  assert.match(preview, /^- Renamed close \(other-item\)$/mu);
+});
+
+test("#619 prepend covers bounded, unbounded and missing-file destinations in either output form", async t => {
+  const f = await destinationLateCloseFixture(t, "v2021.12.2");
+  const history = join(f.cwd, "HISTORY.md");
+  const separate = join(f.cwd, "output.md");
+  const prior = attributionTitle + destinationLateCloseNote;
+  const untagged = attributionFull.filter(flag => flag !== "--all-release-tags");
+  const render = destinationRenderer(t, f);
+  const historyFlag = (path: string) => `--history-path=${relative(f.cwd, path)}`;
+  const cases = [
+    { name: "limit 1, no empty releases", output: separate, source: history, args: ["--all-release-tags", "--limit=1"] },
+    { name: "limit 2", output: separate, source: history, args: [...attributionFull, "--limit=2"] },
+    { name: "no limit", output: separate, source: history, args: attributionFull },
+    { name: "no tag windows", output: separate, source: history, args: [...untagged, "--limit=1"] },
+    { name: "same history and output", output: f.output, source: f.output, args: [...attributionFull, "--limit=1"] },
+    { name: "missing output", output: separate, source: history, args: [...attributionFull, "--limit=1"], missing: "output" },
+    { name: "history missing from worktree only", output: separate, source: history, args: [...attributionFull, "--limit=1"], missing: "history" },
+  ];
+  for (const { name, output, source, args, missing } of cases) {
+    await t.test(name, async () => {
+      writeFileSync(history, attributionTitle);
+      if (missing === "history") rmSync(history);
+      if (missing === "output") rmSync(output, { force: true });
+      else writeFileSync(output, prior);
+      const preview = await render(output, true, ...args, historyFlag(source));
+      if (missing === "output") assert.throws(() => readFileSync(output), { code: "ENOENT" });
+      else assert.equal(readFileSync(output, "utf8"), prior);
+      const written = await render(output, false, ...args, historyFlag(source));
+      assert.equal(written.match(/\(late-review\)/gu)?.length, 1, written);
+      assert.equal(preview.match(/\(late-review\)/gu)?.length, 1, preview);
+      assert.equal(written, preview);
+    });
+  }
+  for (const stdout of [true, false]) {
+    await assert.rejects(render(separate, stdout, ...attributionFull, "--limit=0"), /--limit must be a positive integer/u);
+    await assert.rejects(render(separate, stdout, ...attributionFull, "--history-path=missing.md"),
+      { code: "MISSING_CHANGELOG_HISTORY" });
+  }
+});
+
+test("#619 retaining a tagged close leaves a later reclose eligible", async t => {
+  const { cwd } = await reviewCloseFixture(t, true, true);
+  const pmRoot = join(cwd, ".agents/pm");
+  const output = join(cwd, "output.md");
+  const original = "## 2021.12.4 - 2021-12-04\n\n- Original note (late-review)\n";
+  writeFileSync(output, attributionTitle + original);
+  const render = destinationRenderer(t, { cwd, pmRoot });
+  const args = [...attributionFull, "--history-path=HISTORY.md", "--limit=1"];
+  const preview = await render(output, true, ...args);
+  assert.equal(await render(output, false, ...args), preview);
+  assert.equal(preview.match(/^- Late review close \(late-review\)$/gmu)?.length, 1, preview);
+  assert.ok(preview.endsWith(original), preview);
+});
+
+/** Record a first close after two cuts, while keeping its completion date in the older release. */
+async function reviewPrependSelectionFixture(t: TestContext, otherItem: boolean) {
+  const f = await attributionFixture(t, "2021.12.8");
+  await importItem(f.pmRoot, "late-review", "Late review close");
+  if (otherItem) await importItem(f.pmRoot, "other-item", "Other shipped close", true);
+  writeFileSync(f.output, attributionTitle);
+  writeFileSync(join(f.cwd, "HISTORY.md"), attributionTitle);
+  f.git("add", "HISTORY.md");
+  f.publish("v2021.12.2", firstTag);
+  writeFileSync(join(f.cwd, "release-marker"), "Second cut\n");
+  f.git("add", "release-marker");
+  f.publish("v2021.12.4", secondTag);
+  await f.close("late-review", recordedAt, oldClose);
+  t.mock.timers.reset();
+  f.commit(recordedAt);
+  return f;
+}
+
+test("#624 empty recent windows do not hide the older selected destination note", async t => {
+  const f = await reviewPrependSelectionFixture(t, true);
+  const output = join(f.cwd, "output.md");
+  const prior = attributionTitle + destinationLateCloseNote;
+  const render = destinationRenderer(t, f);
+  for (const range of ["--limit=1", "--limit=2", "--since-version=2021.12.2"]) {
+    for (const stdout of [true, false]) {
+      await t.test(`${range} ${stdout ? "stdout" : "write"}`, async () => {
+        writeFileSync(output, prior);
+        const markdown = await render(output, stdout, "--all-release-tags", "--history-path=HISTORY.md", range);
+        assert.equal(markdown.match(/\(late-review\)/gu)?.length, 1, markdown);
+        assert.equal(markdown.match(/\(other-item\)/gu)?.length, 1, markdown);
+        assert.doesNotMatch(markdown, /^## Unreleased$/mu);
+      });
+    }
+  }
+});
+
+/** Load the real tracker records after renaming the late closure. */
+async function renamedReviewPrependFixture(t: TestContext, otherItem: boolean) {
+  const f = await reviewPrependSelectionFixture(t, otherItem);
+  await runUpdate("late-review", { title: "Renamed review close" }, { path: f.pmRoot, author: "fixture" });
+  const { items } = await readTrackerReleaseSnapshot(f.pmRoot);
+  const releaseWindows = resolveReleaseTagWindows({ cwd: f.cwd });
+  const late = items.find(item => item.id === "late-review")!;
+  return { ...f, items, releaseWindows, late };
+}
+
+test("#624 a late close makes its own release visible", async t => {
+  const f = await renamedReviewPrependFixture(t, false);
+  const { late, releaseWindows } = f;
+  const legacy = await resolveGitReleaseHistory({ items: [late], releaseWindows }, f.pmRoot, new Set([late]));
+  assert.equal(legacy.releaseMembership.get(late.id!), null);
+  const output = join(f.cwd, "output.md");
+  writeFileSync(output, attributionTitle + destinationLateCloseNote);
+  const render = destinationRenderer(t, f);
+  const markdown = await render(output, false, "--all-release-tags", "--history-path=HISTORY.md", "--limit=1");
+  assert.match(markdown, /## 2021\.12\.2[^\n]*\n\n### Other\n\n- Renamed review close \(late-review\)/u);
+});
+
+test("#624 seeded close precedence model checks pairwise states", t => {
+  const seed = 0x624dec;
+  const cwd = gitFixtureDirectory(t, "pm-close-model-");
+  const output = join(cwd, "CHANGELOG.md");
+  const separate = join(cwd, "HISTORY.md");
+  const first = "2021.12.2 - 2021-12-02";
+  const second = "2021.12.4 - 2021-12-04";
+  const outsideHeading = "2021.11.29 - 2021-11-29";
+  const windows = [{ heading: second, releaseTag: "v2021.12.4", until: secondTag },
+    { heading: first, releaseTag: "v2021.12.2", until: firstTag },
+    { heading: "2021.11.30 - 2021-11-30", releaseTag: "v2021.11.30", until: "2021-11-30T10:00:00Z" }];
+  const current: PmItem = { id: "model-close", title: "Current close", status: "closed", completed_at: "2021-12-03T10:00:00Z" };
+  const previous: PmItem = { ...current, title: "Previous close", completed_at: oldClose, release: "v2021.12.2" };
+  const block = (heading: string, title: string) => "## " + heading + "\n\n- " + title + " (model-close)\n";
+  const unchanged = "## 2021.11.28 - 2021-11-28\n\n- Earlier published entry\n";
+  const completion = Date.parse(current.completed_at!);
+
+  // Distinct nonzero binary masks give every pair of binary values in thirty-two rows.
+  // Cross those rows with three choices for the location of the draft note.
+  for (const draftKind of ["right", "wrong", "absent"] as const) {
+    for (let index = 0; index < 32; index++) {
+      const state = (seed + index * 5) & 31;
+      const bit = (mask: number) => [...(state & mask).toString(2)].filter(value => value === "1").length % 2 === 1;
+      const late = bit(1);
+      const knownHistory = bit(2);
+      const reopened = bit(4);
+      const pinned = bit(8);
+      const emptyWindow = bit(3);
+      const bounded = bit(5);
+      const includeEmpty = bit(10);
+      const sameHistory = bit(12);
+      const source = bit(16) ? "draft" : bit(7) ? "tag" : "committed";
+      const older = bit(9);
+      const outside = bit(17);
+      const copied = bit(20);
+      const pin = pinned ? (late ? second : first) : undefined;
+      const mention = knownHistory ? (older ? first : second) : undefined;
+      const history = source !== "draft" && !older ? mention : undefined;
+      const established = pin ?? history ?? second;
+      const draft = draftKind === "right" ? established : draftKind === "wrong" ? (established === first ? second : first) : undefined;
+      const outsideDraft = outside && draft !== undefined && !pin && !history;
+      const destinationHeading = outsideDraft ? outsideHeading : draft;
+      // Independent oracle. The ordinary placement is the second window; an unplaced late close uses the draft if available.
+      let expected: string | null = second;
+      if (pin) expected = pin;
+      else if (history) expected = history;
+      else if (outsideDraft) expected = null;
+      else if (late && draft) expected = draft;
+      const context = ["seed", seed, "row", state, "draft", draftKind].join(" ");
+      try {
+        const time = Date.parse(older && !copied ? firstTag : secondTag);
+        const windowTime = Date.parse(older ? firstTag : secondTag);
+        const evidence = mention ? [{ heading: mention, provenance: source, time, windowTime, containsClose: true } as const] : [];
+        const destination = draft ? [{ heading: outsideDraft ? null : draft, provenance: "destination" as const,
+          time: Date.parse(secondTag), placement: true, containsClose: true }] : [];
+        const selected = selectClosePlacement({ pin, completion, late, notes: [...evidence, ...destination] });
+        assert.equal(selected.published, Boolean(history || outsideDraft || (late && draft)));
+        const placement = selected.heading === undefined ? second : selected.heading;
+        assert.equal(placement, expected);
+        const items = reopened ? [current, previous] : [current];
+        const prior = attributionTitle + (destinationHeading ? block(destinationHeading, current.title!) : "") + unchanged;
+        writeFileSync(output, prior);
+        writeFileSync(separate, attributionTitle + (outsideDraft ? block(outsideHeading, current.title!)
+          : history ? block(history, current.title!) : "") + unchanged);
+        const base = { items, output, mode: "prepend", releaseWindows: emptyWindow ? windows : windows.slice(0, 2),
+          limit: bounded ? 2 : undefined, includeEmpty, changelogPath: sameHistory ? output : separate,
+          releaseMembership: new Map([[current.id!, placement]]) } as const;
+        const preview = writeChangelog({ ...base, checkPreview: true });
+        assert.equal(readFileSync(output, "utf8"), prior);
+        const written = writeChangelog({ ...base, items: [...items].reverse() });
+        assert.equal(written.markdown, preview.markdown);
+        assert.equal(written.markdown.split("Current close (model-close)").length - 1, 1, written.markdown);
+        assert.equal(written.markdown.split("Previous close (model-close)").length - 1, reopened ? 1 : 0, written.markdown);
+        const actualWindow = written.markdown.split("- Current close (model-close)")[0]!.split("\n")
+          .filter(line => line.startsWith("## ")).at(-1);
+        assert.equal(actualWindow, "## " + (expected ?? outsideHeading));
+        assert.ok(written.markdown.endsWith(unchanged));
+        const repeated = writeChangelog(base);
+        assert.equal(repeated.changed, false);
+        assert.equal(repeated.markdown, written.markdown);
+      } catch (error) {
+        throw new Error(context, { cause: error });
+      }
+    }
+  }
+});
+
+test("#624 seeded standing first closes with missing completion and changed pins", () => {
+  const seed = 0x624dec;
+  const heading = "2021.12.2 - 2021-12-02";
+  const sectionKey = "2021.12.2";
+  const cut = Date.parse(firstTag);
+  const cases = [undefined, heading, "2021.12.4 - 2021-12-04"].flatMap(pin =>
+    [0, 1, 2, 3, 4, 5, 6, 7].map(bits => ({ pin, bits })));
+  for (let index = 0; index < cases.length; index++) {
+    const { pin, bits } = cases[(seed + index * 5) % cases.length]!;
+    const missing = Boolean(bits & 1);
+    const reopened = Boolean(bits & 2);
+    const committed = Boolean(bits & 4);
+    const expected = committed && !reopened;
+    const note = { heading, sectionKey, time: cut, containsClose: true };
+    const actual = selectClosePlacement({
+      pin, completion: missing ? NaN : cut + 3_600_000, late: true, reopened,
+      notes: [{ ...note, provenance: committed ? "committed" : "draft" },
+        { ...note, provenance: "destination", placement: true }],
+    });
+    assert.deepEqual(actual, { heading: expected ? heading : pin, published: expected },
+      `seed ${seed}, missing completion ${missing}, reopened ${reopened}, committed ${committed}, pin ${pin}`);
+  }
+});
+
+test("#624 seeded model crosses the merge baseline with the tag second", t => {
+  const seed = 0x624dec;
+  const cwd = gitFixtureDirectory(t, "pm-close-baseline-model-");
+  const output = join(cwd, "CHANGELOG.md");
+  const separate = join(cwd, "HISTORY.md");
+  const heading = "2021.12.2 - 2021-12-02";
+  const releaseWindows = [{ heading: "Unreleased", since: firstTag, sinceExclusive: true },
+    { heading, releaseTag: "v2021.12.2", until: firstTag }];
+  const env = { ...fixtureEnvironment(), ...fixtureGitIdentity };
+  const git = textGitFixture(cwd, env);
+  initGitFixture(cwd, ["-b", "main"]);
+  const emptyPublished = attributionTitle + `## ${heading}\n\nNo changes.\n`;
+  writeFileSync(separate, emptyPublished);
+  git("add", "HISTORY.md");
+  commitDatedFixture(cwd, env, firstTag, "Publish the empty release");
+  git("-c", "tag.gpgsign=false", "tag", "v2021.12.2");
+  const rows = [0, 1, 2, 3, 4, 5].flatMap(flags => [-1, 500, 1000].map(offset => ({ flags, offset })));
+  for (let index = 0; index < rows.length; index++) {
+    const { flags, offset } = rows[(seed + index * 5) % rows.length]!;
+    const stagedDraft = flags >= 4;
+    const separateHistory = stagedDraft || Boolean(flags & 2);
+    const limit = !stagedDraft && flags & 1 ? 2 : undefined;
+    const staged = separateHistory && limit === undefined;
+    const changelogPath = separateHistory ? separate : output;
+    const completeByCut = offset < 1000;
+    const completion = Date.parse(firstTag) + offset;
+    const item = { id: "model-boundary", title: "Current close", status: "closed", completed_at: new Date(completion).toISOString() };
+    const prior = attributionTitle + `## ${heading}\n\n- ${completeByCut ? "Current close" : "Earlier mention"} (${item.id})\n\n`;
+    const anchorHeading = "## 2021.11.29 - 2021-11-29";
+    const baseline = prior + anchorHeading + "\n\n- Earlier published entry\n";
+    writeFileSync(output, staged ? attributionTitle : baseline);
+    writeFileSync(separate, staged ? baseline : attributionTitle);
+    const items = [item, { title: "Anonymous close", status: "closed", completed_at: item.completed_at },
+      { ...item, id: "model-open", title: "Open entry", status: "open" }];
+    const options: WriteChangelogOptions = { items, output, changelogPath, releaseWindows, mode: "prepend",
+      includeEmpty: true, includeStatuses: ["closed", "open"], limit, gitCwd: stagedDraft ? cwd : undefined };
+    try {
+      const { standing } = publishedChangelogItems(options, releaseWindows, false, undefined, { destination: output });
+      const selection = selectClosePlacement({ completion, late: true,
+        notes: (standing.get(item) ?? []).map(note => ({ ...note, containsClose: true })) });
+      assert.equal(selection.heading, completeByCut ? heading : undefined);
+      const bucket = sourceReleaseSections(options).find(section => section.items.includes(item));
+      assert.equal(bucket?.heading, completeByCut ? heading : "Unreleased");
+      if (stagedDraft && completeByCut) {
+        // A claimed placement with no fresh bullet must still survive in the merged baseline.
+        const request = flags === 5 ? { ...options, releaseMembership: new Map([[item.id, null]]) } : options;
+        const error = { code: "released_item_omitted", message: /model-boundary/u };
+        assert.throws(() => writeChangelog({ ...request, checkPreview: true }), error);
+        assert.throws(() => writeChangelog(request), error);
+        assert.equal(readFileSync(output, "utf8"), attributionTitle);
+        assert.equal(readFileSync(separate, "utf8"), baseline);
+        if (flags === 4) {
+          writeFileSync(separate, emptyPublished);
+          rmSync(output);
+          // With no standing note the tagged body is the only selected copy.
+          assert.equal(writeChangelog(request).markdown, emptyPublished);
+        }
+        continue;
+      }
+      const preview = writeChangelog({ ...options, checkPreview: true });
+      const written = writeChangelog(options);
+      assert.equal(preview.markdown, written.markdown);
+      assert.equal(written.markdown.split(`Current close (${item.id})`).length - 1, 1);
+      assert.match(written.markdown, /Earlier published entry/u);
+      assert.equal(writeChangelog(options).changed, false);
+    } catch (error) {
+      throw new Error(`seed ${seed}, history ${separateHistory ? "separate" : "same"}, limit ${limit ?? "all"}, offset ${offset}`, { cause: error });
+    }
+  }
+  writeFileSync(output, attributionTitle);
+  const empty = writeChangelog({ items: [], output, mode: "prepend", checkPreview: true });
+  assert.equal(empty.markdown.trimEnd(), attributionTitle.trimEnd());
+});
+
+/** Publish the same item's second-release note, with an optional earlier shipped close. */
+async function reviewPublicationPrecedenceFixture(t: TestContext, reopened: boolean) {
+  const f = await attributionFixture(t, "2021.12.8");
+  const id = "late-review";
+  await importItem(f.pmRoot, id, "First release note", reopened);
+  const history = join(f.cwd, "HISTORY.md");
+  writeFileSync(f.output, attributionTitle);
+  writeFileSync(history, attributionTitle);
+  f.git("add", "HISTORY.md");
+  f.publish("v2021.12.2", firstTag);
+  if (reopened) await runUpdate(id, { status: "open" }, { path: f.pmRoot, author: "fixture" });
+  await runUpdate(id, { title: "Second release note" }, { path: f.pmRoot, author: "fixture" });
+  // The reclose's event clock predates the first cut, but Git lands it between the two releases.
+  await f.close(id, reopened ? "2021-12-01T12:00:00Z" : "2021-12-03T10:00:00Z",
+    reopened ? "2021-12-01T11:00:00Z" : "2021-12-03T10:00:00Z");
+  t.mock.timers.reset();
+  f.commit("2021-12-03T11:00:00Z");
+  writeFileSync(history, attributionTitle + "## 2021.12.4 - 2021-12-04\n\n- Second release note (late-review)\n");
+  f.git("add", "HISTORY.md");
+  f.publish("v2021.12.4", secondTag);
+  const output = join(f.cwd, "output.md");
+  const draftTitle = reopened ? "First release note" : "Second release note";
+  const prior = attributionTitle + `## 2021.12.2 - 2021-12-02\n\n- ${draftTitle} (late-review)\n`;
+  return { ...f, output, prior };
+}
+
+for (const reopened of [false, true]) {
+  test(`#624 release precedence for ${reopened ? "a published reclose" : "an on-time close"}`, async t => {
+    const f = await reviewPublicationPrecedenceFixture(t, reopened);
+    writeFileSync(f.output, f.prior);
+    const render = destinationRenderer(t, f);
+    const args = [...attributionFull, "--history-path=HISTORY.md", "--limit=3"];
+    const preview = await render(f.output, true, ...args);
+    assert.equal(await render(f.output, false, ...args), preview);
+    assert.equal(preview.match(/Second release note \(late-review\)/gu)?.length, 1, preview);
+    assert.equal(preview.match(/\(late-review\)/gu)?.length, reopened ? 2 : 1, preview);
+    if (reopened) assert.match(preview, /## 2021\.12\.2[^\n]*\n\n(?:### Other\n\n)?- First release note \(late-review\)/u);
+    else {
+      writeFileSync(f.output, f.prior);
+      const withoutHistory = await render(f.output, true, ...attributionFull, "--history-path=CHANGELOG.md", "--limit=3");
+      assert.match(withoutHistory, /## 2021\.12\.4[^\n]*\n\n### Other\n\n- Second release note \(late-review\)/u);
+      assert.equal(withoutHistory.match(/\(late-review\)/gu)?.length, 1, withoutHistory);
+    }
+  });
+}
+
+/** Record three real release cuts around the same tracked item. */
+async function reviewStandingNotesFixture(t: TestContext, scenario: "draft" | "old" | "outside") {
+  const f = await attributionFixture(t, "2021.12.8");
+  const id = "late-review";
+  const history = join(f.cwd, "HISTORY.md");
+  const note = (version: string, title = "Released note") =>
+    `## ${version} - 2021-12-${version.split(".").at(-1)!.padStart(2, "0")}\n\n- ${title} (${id})\n\n`;
+  await importItem(f.pmRoot, id, "Released note", scenario === "outside");
+  writeFileSync(f.output, attributionTitle);
+  const first = scenario === "old" ? note("2021.12.2", "Premature mention") : "";
+  writeFileSync(history, attributionTitle + first);
+  f.git("add", "HISTORY.md");
+  f.publish("v2021.12.2", firstTag);
+  const marker = join(f.cwd, "release-marker");
+  writeFileSync(marker, "Second cut\n");
+  f.git("add", "release-marker");
+  if (scenario === "draft") {
+    await f.close(id, "2021-12-03T10:00:00Z");
+    writeFileSync(history, attributionTitle + note("2021.12.4"));
+    f.git("add", "HISTORY.md");
+  }
+  f.publish("v2021.12.4", secondTag);
+  if (scenario === "draft") {
+    writeFileSync(marker, "Third cut\n");
+    f.git("add", "release-marker");
+    f.publish("v2021.12.6", "2021-12-06T09:00:00Z");
+    writeFileSync(history, attributionTitle + note("2021.12.6") + note("2021.12.4"));
+  } else if (scenario === "old") {
+    await f.close(id, recordedAt, "2021-12-03T10:00:00Z");
+  }
+  t.mock.timers.reset();
+  const output = join(f.cwd, "output.md");
+  const prior = attributionTitle + note(scenario === "outside" ? "2021.12.1" : "2021.12.4");
+  writeFileSync(output, prior);
+  return { ...f, output, prior };
+}
+
+for (const scenario of ["draft", "old", "outside"] as const) {
+  test(`#624 round 3 ${scenario} standing note`, async t => {
+    const f = await reviewStandingNotesFixture(t, scenario);
+    const render = destinationRenderer(t, f);
+    const args = [...attributionFull, "--history-path=HISTORY.md", "--limit=4"];
+    const markdown = await render(f.output, true, ...args);
+    assert.equal(readFileSync(f.output, "utf8"), f.prior);
+    const written = await render(f.output, false, ...args);
+    assert.equal(written, markdown);
+    const matches = [...markdown.matchAll(/^## (.+)$|^- Released note \(late-review\)$/gmu)];
+    let heading = "";
+    const placements: string[] = [];
+    for (const match of matches) {
+      if (match[1]) heading = match[1];
+      else placements.push(heading.split(" - ")[0]!);
+    }
+    assert.deepEqual(placements, [scenario === "outside" ? "2021.12.1" : "2021.12.4"]);
+    if (scenario === "old") assert.match(markdown, /^- Premature mention \(late-review\)$/mu);
+    assert.equal(await render(f.output, false, ...args), markdown);
+  });
+}
+
+for (const scenario of ["staged baseline", "tag second"] as const) {
+  test(`#624 round 4 ${scenario} keeps a late close once`, async t => {
+    const f = await attributionFixture(t);
+    const id = "late-review";
+    const staged = scenario === "staged baseline";
+    const historyPath = join(f.cwd, "HISTORY.md");
+    const output = join(f.cwd, "output.md");
+    const heading = staged ? "2021.12.3 - 2021-12-03" : "2021.12.2 - 2021-12-02";
+    const note = `## ${heading}\n\n- Late close (${id})\n\n`;
+    const tagSection = staged ? "## 2021.12.2 - 2021-12-02\n\nNo changes.\n\n" : note;
+    await importItem(f.pmRoot, id, "Late close");
+    writeFileSync(f.output, attributionTitle + tagSection);
+    writeFileSync(historyPath, attributionTitle + tagSection);
+    f.git("add", "HISTORY.md");
+    f.publish("v2021.12.2", firstTag);
+    await f.close(id, recordedAt, staged ? oldClose : firstTag.replace("Z", ".500Z"));
+    t.mock.timers.reset();
+    writeFileSync(staged ? historyPath : output, attributionTitle + note);
+    const render = destinationRenderer(t, f);
+    const args = ["--all-release-tags", "--include-empty", "--history-path=HISTORY.md", ...(staged ? [] : ["--limit=1"])];
+    const preview = await render(output, true, ...args);
+    const written = await render(output, false, ...args);
+    assert.deepEqual([preview, written].map(markdown => {
+      const current = markdown.slice(0, markdown.indexOf(`- Late close (${id})`));
+      return [markdown.match(/\(late-review\)/gu)?.length, current.match(/^## (.+)$/gmu)?.at(-1)];
+    }), [[1, `## ${heading}`], [1, `## ${heading}`]], `Preview\n${preview}\nWrite\n${written}`);
+    assert.equal(preview, written);
+    assert.equal(await render(output, false, ...args), written);
+  });
+}
+
+test("#624 round 5 staged tagged draft refuses before writing and can be recovered", async t => {
+  const f = await destinationLateCloseFixture(t, undefined, destinationLateCloseEmpty);
+  const history = join(f.cwd, "HISTORY.md");
+  const output = join(f.cwd, "output.md");
+  writeFileSync(history, attributionTitle + destinationLateCloseNote);
+  writeFileSync(output, attributionTitle);
+  const render = destinationRenderer(t, f);
+  const args = ["--all-release-tags", "--include-empty", "--history-path=HISTORY.md"];
+  for (const stdout of [true, false]) {
+    await assert.rejects(render(output, stdout, ...args), error =>
+      error instanceof ChangelogOmissionError && error.code === "released_item_omitted"
+      && error.receipt.exit_code === 1 && /late-review/u.test(error.message));
+    assert.equal(readFileSync(output, "utf8"), attributionTitle);
+  }
+  const preview = await render(output, true, ...args, "--limit=1");
+  assert.match(preview, /## Unreleased\n\n### Other\n\n- Late review close \(late-review\)/u);
+  assert.equal(preview.match(/\(late-review\)/gu)?.length, 1);
+  assert.equal(await render(output, false, ...args, "--limit=1"), preview);
+  assert.equal(readFileSync(history, "utf8"), attributionTitle + destinationLateCloseNote);
+});
+
+for (const scenario of ["missing completion", "a different release pin", "a pending release pin", "missing completion and no pin"] as const) {
+  test(`#624 round 6 committed standing note with ${scenario}`, async t => {
+    const f = await attributionFixture(t, "2021.12.8");
+    const id = "late-review";
+    const tagBlock = (version: string, text = "No changes.") =>
+      `## ${version} - 2021-12-${version.at(-1)!.padStart(2, "0")}\n\n${text}\n\n`;
+    const old = tagBlock("2021.12.2");
+    const middle = tagBlock("2021.12.4");
+    const newest = tagBlock("2021.12.6");
+    writeFileSync(f.output, attributionTitle + old);
+    f.publish("v2021.12.2", firstTag);
+    writeFileSync(f.output, attributionTitle + middle + old);
+    f.publish("v2021.12.4", secondTag);
+    writeFileSync(f.output, attributionTitle + newest + middle + old);
+    f.publish("v2021.12.6", recordedAt);
+    t.mock.timers.setTime(Date.parse(latestNote));
+    const missingCompletion = scenario.startsWith("missing completion");
+    const pin = { "missing completion": "2021.12.2", "a different release pin": "v2021.12.6",
+      "a pending release pin": "v2021.12.8", "missing completion and no pin": undefined }[scenario];
+    await importItem(f.pmRoot, id, "Published correction", missingCompletion, pin, !missingCompletion);
+    if (!missingCompletion) {
+      await f.close(id, latestNote, "2021-12-02T10:42:35Z");
+    }
+    t.mock.timers.reset();
+    const render = destinationRenderer(t, f);
+    const args = [...attributionFull, "--limit=2"];
+    if (scenario === "missing completion and no pin") {
+      const unpublished = await render(f.output, true, ...args);
+      assert.match(unpublished, /## 2021\.12\.8[^\n]*\n\n### Other\n\n- Published correction \(late-review\)/u);
+      assert.equal(unpublished.match(/\(late-review\)/gu)?.length, 1, unpublished);
+    }
+    const standing = tagBlock("2021.12.2", `- Published correction (${id})`);
+    writeFileSync(f.output, attributionTitle + newest + middle + standing);
+    f.commit(latestNote);
+    const preview = await render(f.output, true, ...args);
+    assert.equal(preview.match(/\(late-review\)/gu)?.length, 1, preview);
+    assert.ok(preview.endsWith(standing), preview);
+    assert.equal(await render(f.output, false, ...args), preview);
+    if (scenario === "a pending release pin") {
+      const withoutPending = await render(f.output, true, ...args, "--no-pending-release");
+      assert.equal(withoutPending.match(/\(late-review\)/gu)?.length, 1, withoutPending);
+      assert.ok(withoutPending.endsWith(standing), withoutPending);
+    }
+  });
+}
+
+test("#624 committed on-time first closes need no Git landing search", async t => {
+  const f = await attributionFixture(t, "2021.12.8");
+  await importItem(f.pmRoot, "late-review", "Late review close", true, "v2021.12.2");
+  writeFileSync(f.output, attributionTitle + destinationLateCloseNote);
+  f.publish("v2021.12.2", firstTag);
+  t.mock.timers.reset();
+  const trace = join(f.cwd, "git-trace.jsonl");
+  const priorTrace = process.env.GIT_TRACE2_EVENT;
+  process.env.GIT_TRACE2_EVENT = trace;
+  try {
+    const render = destinationRenderer(t, f);
+    const markdown = await render(f.output, true, ...attributionFull, "--limit=2");
+    assert.equal(markdown.match(/\(late-review\)/gu)?.length, 1, markdown);
+  } finally {
+    if (priorTrace === undefined) delete process.env.GIT_TRACE2_EVENT;
+    else process.env.GIT_TRACE2_EVENT = priorTrace;
+  }
+  const searches = readFileSync(trace, "utf8").trim().split("\n").map(line => JSON.parse(line) as { event: string; argv?: string[] })
+    .filter(({ event, argv }) => event === "start" && argv?.includes("log") && argv.includes("--ancestry-path"));
+  assert.equal(searches.length, 0);
+});
+
+test("#624 a single tagged prepend retains its published copy when a new close missed the cut", async t => {
+  const f = await attributionFixture(t, "2021.12.4");
+  await importItem(f.pmRoot, "late-review", "Recorded after the tag", false, "v2021.12.4");
+  const old = "## 2021.12.2 - 2021-12-02\n\nNo changes.\n\n";
+  const latest = "## 2021.12.4 - 2021-12-04\n\nNo changes.\n\n";
+  writeFileSync(f.output, attributionTitle + old);
+  f.publish("v2021.12.2", firstTag);
+  const published = attributionTitle + latest + old;
+  writeFileSync(f.output, published);
+  f.publish("v2021.12.4", secondTag);
+  await f.close("late-review", recordedAt, "2021-12-03T10:00:00Z");
+  t.mock.timers.reset();
+  f.commit(recordedAt);
+  const render = destinationRenderer(t, f);
+  const args = ["--since-previous-tag", "--until-release-tag", "--release-version-from-package", "--date-from-version", "--include-empty"];
+  assert.equal(await render(f.output, true, ...args), published);
+  assert.equal(await render(f.output, false, ...args), published);
+  const withDraft = published.replace(latest, latest.replace("No changes.", "- Recorded after the tag (late-review)"));
+  writeFileSync(f.output, withDraft);
+  await assert.rejects(render(f.output, false, ...args), { code: "released_item_omitted", message: /late-review/u });
+  assert.equal(readFileSync(f.output, "utf8"), withDraft);
+});
+
+test("#624 round 7 recognizes Next after the title and an introductory heading", async t => {
+  const f = await attributionFixture(t);
+  const title = "Release notes";
+  const prior = "# Release notes\n\n# Introduction\n\n## 1.0.0\n\nNo changes.\n";
+  writeFileSync(f.output, prior);
+  f.publish("v1.0.0", firstTag);
+  await importItem(f.pmRoot, "late-review", "Next release note", true);
+  t.mock.timers.reset();
+  const { items } = await readTrackerReleaseSnapshot(f.pmRoot);
+  const options: WriteChangelogOptions = { items: [...items], mode: "prepend", title, version: "Next", gitCwd: f.cwd, output: f.output };
+  const preview = writeChangelog({ ...options, checkPreview: true });
+  assert.match(preview.markdown, /## Next\n\n### Other\n\n- Next release note \(late-review\)/u);
+  assert.equal(writeChangelog(options).markdown, preview.markdown);
+});
+
+test("#624 round 7 accepts either tracker record's reference for the same ID", async t => {
+  const f = await attributionFixture(t);
+  const id = "late-review";
+  await importItem(f.pmRoot, id, "Published note", true, "v2021.12.2");
+  await runUpdate(id, { tags: "gh:example/project#1" }, { path: f.pmRoot, author: "fixture" });
+  const readItem = async () => (await readTrackerReleaseSnapshot(f.pmRoot)).items.find(item => item.id === id)!;
+  const first = await readItem();
+  const published = attributionTitle + "## 2021.12.2 - 2021-12-02\n\n- [Published note](https://github.com/example/project/issues/1)\n";
+  writeFileSync(f.output, published);
+  f.publish("v2021.12.2", firstTag);
+  await runUpdate(id, { tags: "gh:example/project#2" }, { path: f.pmRoot, author: "fixture" });
+  const second = await readItem();
+  t.mock.timers.reset();
+  assert.deepEqual(first.tags, ["gh:example/project#1"]);
+  assert.deepEqual(second.tags, ["gh:example/project#2"]);
+  const output = join(f.cwd, "output.md");
+  const options: WriteChangelogOptions = { items: [first, second], mode: "prepend", output, changelogPath: f.output, gitCwd: f.cwd,
+    releaseWindows: resolveReleaseTagWindows({ cwd: f.cwd, includeUnreleased: false }), limit: 1 };
+  const preview = writeChangelog({ ...options, checkPreview: true });
+  assert.equal(preview.markdown, published);
+  assert.equal(writeChangelog({ ...options, items: [second, first] }).markdown, published);
+});
+
+test("#624 round 7 a draft in an older section cannot override a pending release pin", async t => {
+  const f = await destinationLateCloseFixture(t, "v2021.12.8", destinationLateCloseEmpty);
+  const output = join(f.cwd, "output.md");
+  writeFileSync(output, attributionTitle + destinationLateCloseNote);
+  const render = destinationRenderer(t, f);
+  const args = [...attributionFull, "--history-path=HISTORY.md", "--limit=2"];
+  const preview = await render(output, true, ...args);
+  assert.match(preview, /## 2021\.12\.8[^\n]*\n\n### Other\n\n- Late review close \(late-review\)/u);
+  assert.equal(preview.match(/\(late-review\)/gu)?.length, 1, preview);
+  assert.equal(await render(output, false, ...args), preview);
+});
+
+/** Start a repository whose published changelog and destination are separate files. */
+function publicationFixture(t: TestContext, prefix: string) {
+  const cwd = gitFixtureDirectory(t, prefix);
+  const env = { ...fixtureEnvironment(), ...fixtureGitIdentity };
+  const git = textGitFixture(cwd, env);
+  initGitFixture(cwd, ["-b", "main"]);
+  const history = join(cwd, "HISTORY.md");
+  const output = join(cwd, "CHANGELOG.md");
+  return { cwd, env, git, history, output };
+}
+
+/** Publish two releases whose second one is empty, for records that share an id or an issue. */
+function relatedNotesFixture(t: TestContext) {
+  const { cwd, env, git, history, output } = publicationFixture(t, "pm-related-notes-");
+  let publications = 0;
+  /** Freeze the first release with this note, then check that dropping the second release's note is refused. */
+  function assertRefused(items: PmItem[], frozen: string, lost: string, extra: Partial<WriteChangelogOptions> = {}) {
+    const older = `## 1.0.0\n\n${frozen}\n`;
+    writeFileSync(history, `${attributionTitle}## 2.0.0\n\nNo changes.\n\n${older}`);
+    git("add", "HISTORY.md");
+    commitDatedFixture(cwd, env, firstTag, `Publish fixture ${++publications}`);
+    for (const tag of ["v1.0.0", "v2.0.0"]) git("-c", "tag.gpgsign=false", "tag", "-f", tag);
+    const options: WriteChangelogOptions = { items, mode: "prepend", output, changelogPath: history, gitCwd: cwd, limit: 2,
+      releaseWindows: [{ heading: "2.0.0", releaseTag: "v2.0.0", since: firstTag, until: firstTag },
+        { heading: "1.0.0", releaseTag: "v1.0.0", until: firstTag }], ...extra };
+    const standing = `${attributionTitle}## 2.0.0\n\n${lost}\n\n${older}`;
+    writeFileSync(output, standing);
+    assert.throws(() => writeChangelog(options), { code: "released_item_omitted" }, lost);
+    assert.equal(readFileSync(output, "utf8"), standing);
+    // Without that note nothing is lost, also when the frozen note carries the shared label.
+    for (const listed of [frozen, `${frozen} (shared-id)`]) {
+      writeFileSync(output, `${attributionTitle}## 1.0.0\n\n${listed}\n`);
+      assert.ok(writeChangelog(options).markdown.includes(frozen), listed);
+    }
+  }
+  return assertRefused;
+}
+
+/** One closed record per issue and release. */
+function issueRecord(issue: number, id: string, fields: Partial<PmItem> = {}): PmItem {
+  return { id, title: `Item ${issue}`, status: "closed", completed_at: oldClose, release: `v${issue}.0.0`, tags: [`gh:example/project#${issue}`], ...fields };
+}
+
+test("#624 a standing note of one record cannot replace the lost note of a related record", t => {
+  const assertRefused = relatedNotesFixture(t);
+  const url = (issue: number) => `https://github.com/example/project/issues/${issue}`;
+  const shared = [issueRecord(1, "shared-id"), issueRecord(2, "shared-id")];
+  assertRefused(shared, `- [Item 1](${url(1)})`, `- [Item 2](${url(2)})`, { itemRefStyle: "github" });
+  // The surviving note links the open record. The lost one names the closed record by its title.
+  assertRefused([issueRecord(1, "shared-id", { status: "open", completed_at: undefined }), shared[1]!],
+    `- Older words ([#1](${url(1)}))`, "- Item 2, now faster (shared-id)", { includeStatuses: ["open", "closed"] });
+  // Both records came from one issue, which the surviving note does not link.
+  assertRefused([issueRecord(1, "first-id"), issueRecord(2, "second-id", { tags: ["gh:example/project#1"] })],
+    "- First note (first-id)", `- [Item 2 in short](${url(1)})`, { itemRefStyle: "github" });
+  // A code span is part of the title.
+  assertRefused([issueRecord(1, "first-id", { title: "Run" }), issueRecord(2, "second-id", { title: "`Run`", tags: ["gh:example/project#1"] })],
+    `- Run ([#1](${url(1)})), documented`, `- \`Run\` ([#1](${url(1)})), documented`, { itemRefStyle: "github" });
+  // Brackets in a title differ from a link around it.
+  assertRefused([issueRecord(1, "first-id", { title: "[Run]" }), issueRecord(2, "second-id", { title: "Run", tags: ["gh:example/project#1"] })],
+    "- [Run] (first-id)", `- [Run](${url(1)}), documented`, { itemRefStyle: "github" });
+  // A note that could belong to either record already stood before.
+  assertRefused(shared, "- Older words (shared-id)", "- Item 2 (shared-id)");
+});
+
+test("#624 a prepend that changes nothing accepts the notes of related records", t => {
+  const { cwd, git, env, history, output } = publicationFixture(t, "pm-related-reruns-");
+  const link = "https://github.com/example/project/issues/1";
+  const frozen = `- Repair cache ([#1](${link}))`;
+  writeFileSync(history, `${attributionTitle}## 1.0.0\n\n${frozen}\n`);
+  git("add", "HISTORY.md");
+  commitDatedFixture(cwd, env, firstTag, "Publish the first note");
+  git("-c", "tag.gpgsign=false", "tag", "v1.0.0");
+  const pending = { release: undefined, completed_at: "2026-02-01T00:00:00.000Z" };
+  const titled = (title: string, tag = "gh:example/project#1") => ({ title, tags: [tag] });
+  const report = (issue: number) => ({ title: "The cache fails", type: "Issue", author: "pm-github", files: [{ path: "src/cache.ts" }],
+    github_url: `https://github.com/example/project/issues/${issue}`,
+    github_close_reason: 'Closed on GitHub as completed on 2026-02-01; closing PR https://github.com/example/project/pull/9 ("Keep the cache")' });
+  const cases: [PmItem[], Partial<WriteChangelogOptions>][] = [
+    // Two reports share an id and a title. Only their issue links differ, or nothing does.
+    [[issueRecord(1, "shared-id", { ...pending, ...report(1) }), issueRecord(2, "shared-id", { ...pending, ...report(2) })], { version: "2.0.0", itemRefStyle: "github" }],
+    [[1, 2].map(() => issueRecord(1, "shared-id", { ...pending, ...report(1) })), { version: "2.0.0", itemRefStyle: "github" }],
+    // Prose after a note can name another record of the same issue.
+    [[issueRecord(1, "first-id", titled("Repair cache")), issueRecord(1, "second-id", titled("Repair cache after restart"))],
+      { releaseWindows: [{ heading: "1.0.0", releaseTag: "v1.0.0", until: firstTag }], includeStatuses: ["open", "closed"] }],
+  ];
+  for (const [index, [items, extra]] of cases.entries()) {
+    writeFileSync(output, `${attributionTitle}## 1.0.0\n\n${frozen}. See also Repair cache after restart.\n`);
+    const options: WriteChangelogOptions = { items, mode: "prepend", output, changelogPath: history, gitCwd: cwd, ...extra };
+    const { markdown } = writeChangelog(options);
+    assert.ok(markdown.includes(frozen), `case ${index}`);
+    assert.equal(writeChangelog(options).markdown, markdown, `case ${index}`);
+  }
+});
+
+/** Freeze one release and keep a draft of the next one in the destination. */
+function draftNoteFixture(t: TestContext) {
+  const { cwd, git, env, history, output } = publicationFixture(t, "pm-draft-note-");
+  const released = "## 1.0.0\n\n- Repair cache (shared-id)\n";
+  writeFileSync(history, attributionTitle + released);
+  git("add", "HISTORY.md");
+  commitDatedFixture(cwd, env, firstTag, "Publish the first note");
+  git("-c", "tag.gpgsign=false", "tag", "v1.0.0");
+  const pending = { release: undefined, completed_at: "2026-02-01T00:00:00.000Z" };
+  /** Rewrite the draft from these records after it held one hand-written note. */
+  const rewrite = (items: PmItem[], note: string): string => {
+    writeFileSync(output, `${attributionTitle}## 2.0.0\n\n### Added\n\n${note}\n\n${released}`);
+    const options: WriteChangelogOptions = { items, mode: "prepend", output, changelogPath: history, gitCwd: cwd,
+      releaseWindows: [{ heading: "2.0.0", releaseTag: "v2.0.0", pending: true, since: firstTag, sinceExclusive: true, until: "2026-03-01T00:00:00Z" },
+        { heading: "1.0.0", releaseTag: "v1.0.0", until: firstTag }] };
+    const { markdown } = writeChangelog(options);
+    assert.ok(markdown.includes(released));
+    assert.equal(writeChangelog(options).markdown, markdown);
+    return markdown;
+  };
+  return { pending, rewrite };
+}
+
+test("#624 a draft note stands for the pair that replaces it, not for another record with its id", t => {
+  const { pending, rewrite } = draftNoteFixture(t);
+  const delivery = issueRecord(2, "shared-id", { ...pending, title: "Rebuild the cache", type: "Feature" });
+  const report = issueRecord(2, "report-id", { ...pending, title: "The cache fails", type: "Issue", author: "pm-github", github_number: 2,
+    github_url: "https://github.com/example/project/issues/2", dependencies: [{ id: "shared-id", kind: "related" }] });
+  assert.match(rewrite([issueRecord(1, "shared-id", { title: "Repair cache" }), delivery, report], "- Rebuild the cache (shared-id)"),
+    /- Rebuild the cache \(shared-id\) \(report-id\)/u);
+});
+
+test("#624 a draft note of one of two records needs either of them in the new draft", t => {
+  const { pending, rewrite } = draftNoteFixture(t);
+  const note = "- Older words ([#3](https://github.com/example/project/issues/3))";
+  const first = issueRecord(3, "first-id", pending);
+  const second = issueRecord(3, "second-id", pending);
+  assert.match(rewrite([first, second], note), /\(first-id\)[^]*\(second-id\)/u);
+  // The published release lists neither record, so no note is left for them.
+  const published = { release: "1.0.0" };
+  assert.throws(() => rewrite([{ ...first, ...published }, { ...second, ...published }], note),
+    { code: "released_item_omitted", message: /"first-id", "second-id"/u });
+});
+
+test("#624 placements belong to a record, also when another record has its id", async t => {
+  const f = await renamedReviewPrependFixture(t, false);
+  const { late, releaseWindows } = f;
+  const [older, newer] = releaseWindows.filter(window => window.releaseTag).map(window => window.heading).reverse();
+  const twin = { ...late, title: "Twin review close" };
+  const pinned = { ...late, id: "pinned-review", release: newer!.split(" ")[0]! };
+  /** Name the section of each record after the resolver placed the given ones. */
+  const place = async (items: PmItem[], placed: Parameters<typeof resolveGitReleaseHistory>[2]) => {
+    const resolved = await resolveGitReleaseHistory({ items, releaseWindows }, f.pmRoot, placed);
+    const sections = sourceReleaseSections({ ...resolved, releaseWindows });
+    return items.map(item => sections.find(section => section.items.includes(item))?.heading);
+  };
+  assert.deepEqual(await place([late, twin], new Map([[late, older!], [twin, newer!]])), [older, newer]);
+  assert.deepEqual(await place([twin, late], new Map([[late, older!], [twin, newer!]])), [newer, older]);
+  // Without a placement, the other record keeps the evidence of the tags.
+  const [tagged] = await place([twin], undefined);
+  for (const placed of [older!, newer!]) {
+    assert.deepEqual(await place([late, twin], new Map([[late, placed]])), [placed, tagged]);
+    assert.deepEqual(await place([twin, late], new Map([[late, placed]])), [tagged, placed]);
+  }
+  // A set names notes without a placement, so a pin still decides.
+  assert.deepEqual(await place([pinned], new Set([pinned])), [newer]);
+  assert.deepEqual(await place([pinned], new Map([[pinned, older!]])), [older]);
+  assert.deepEqual(await place([pinned], new Map([[pinned, null]])), [undefined]);
+});
+
+test("#624 the selection report counts the placement of each record", () => {
+  const release = "2.0.0";
+  const [placed, twin, pinned] = [...[1, 1].map(number => issueRecord(number, "one-id", { release: undefined })), issueRecord(2, "pinned-id", { release })];
+  const releaseWindows = [{ heading: "2.0.0", releaseTag: "v2.0.0", since: firstTag, until: "2026-03-01T00:00:00Z" },
+    { heading: "1.0.0", releaseTag: "v1.0.0", until: firstTag }];
+  const counts = (records: PmItem[], membership: Map<string, string | null>, placements: Array<[PmItem, string | null]>) => {
+    destinationReleaseMembership.set(membership, new Map(placements));
+    return explainChangelogSelection({ items: records, releaseWindows, releaseMembership: membership }).attribution_provenance;
+  };
+  for (const items of [[placed!, twin!], [twin!, placed!]]) {
+    const report = counts(items, new Map(), [[placed!, "1.0.0"]])!;
+    assert.deepEqual([report.release_membership, report.release_pinned, report.authoritative + report.inferred], [1, 0, 1]);
+  }
+  assert.equal(counts([twin!], new Map([["one-id", "1.0.0"]]), [])!.release_membership, 1);
+  // A placement precedes a pin, in the report as in the sections.
+  assert.equal(counts([pinned!], new Map(), [[pinned!, "1.0.0"]])!.release_membership, 1);
+  assert.equal(counts([pinned!], new Map(), [])!.release_pinned, 1);
+});
+
+test("#624 a note that names one record cannot place another record of its issue", t => {
+  const { cwd, env, git, history, output } = publicationFixture(t, "pm-shared-issue-placement-");
+  const link = "[#1](https://github.com/example/project/issues/1)";
+  const items = [issueRecord(1, "first-id"), issueRecord(2, "second-id", { tags: ["gh:example/project#1"] })];
+  for (const [index, [note, placed]] of ([
+    [`- Item 1 (first-id), reported in ${link}`, ["1.0.0", "2.0.0"]],
+    [`- Item 1 ([first-id](https://github.com/example/project/blob/main/.agents/pm/tasks/first-id.toon)), reported in ${link}`, ["1.0.0", "2.0.0"]],
+    // Without an id, the note can stand for either record.
+    [`- Older words (${link})`, ["1.0.0", "1.0.0"]],
+    [`- Item 1 (first-id), reported in ${link}\n- Older words (${link})`, ["1.0.0", "1.0.0"]],
+    // A record of another issue does not claim the link.
+    [`- Older words (${link}); see also [other-id](https://github.com/example/project/blob/main/.agents/pm/tasks/other-id.toon)`, ["1.0.0", "1.0.0"]],
+  ] as const).entries()) {
+    const published = `${attributionTitle}## 2.0.0\n\nNo changes.\n\n## 1.0.0\n\n${note}\n`;
+    writeFileSync(history, published);
+    writeFileSync(output, published);
+    git("add", "HISTORY.md");
+    commitDatedFixture(cwd, env, firstTag, `Publish shared issue ${index}`);
+    for (const tag of ["v1.0.0", "v2.0.0"]) git("-c", "tag.gpgsign=false", "tag", "-f", tag);
+    const releaseWindows = [{ heading: "2.0.0", releaseTag: "v2.0.0", since: firstTag, until: firstTag },
+      { heading: "1.0.0", releaseTag: "v1.0.0", until: firstTag }];
+    const { standing } = publishedChangelogItems({ items: [...items, issueRecord(3, "other-id")], mode: "prepend", output, changelogPath: history,
+      gitCwd: cwd, releaseWindows }, releaseWindows, false, undefined, { destination: output });
+    assert.deepEqual(items.map((item, position) => selectClosePlacement({ pin: `${position + 1}.0.0`, completion: Date.parse(oldClose), late: false,
+      notes: (standing.get(item) ?? []).map(entry => ({ ...entry, containsClose: true })) }).heading), placed, note);
+  }
+});
+
+test("#624 a legacy profile refuses to drop a standing note", t => {
+  const output = join(gitFixtureDirectory(t, "pm-legacy-standing-"), "CHANGELOG.md");
+  const standing = "# Changelog\n\n## 2.0.0\n\n- Old fix (old-fix)\n";
+  writeFileSync(output, standing);
+  const items: PmItem[] = ["old-fix", "new-fix"].map((id, index) => ({ id, title: index ? "New fix" : "Old fix", status: "closed",
+    completed_at: index ? "2026-02-01T00:00:00.000Z" : oldClose }));
+  assert.throws(() => writeChangelog({ items, mode: "prepend", output, version: "2.0.0", since: "2026-01-20T00:00:00.000Z", dependencyUpdates: false }, "2026.11.10"),
+    { code: "released_item_omitted", message: /"old-fix"/u });
+  assert.equal(readFileSync(output, "utf8"), standing);
+});
+
+test("#624 a retained section stays as it is when only one of two reports from an issue is listed", t => {
+  const output = join(gitFixtureDirectory(t, "pm-twin-reports-"), "CHANGELOG.md");
+  const url = "https://github.com/example/project/issues/1";
+  const items = ["Keep the cache", "Refresh the cache"].map((title, index) => issueRecord(1, "shared-id", { title: "The cache fails", type: "Issue",
+    release: undefined, author: "pm-github", files: [{ path: "src/cache.ts" }], github_url: url,
+    github_close_reason: `Closed on GitHub as completed on 2026-02-01; closing PR https://github.com/example/project/pull/${index + 8} ("${title}")` }));
+  const options: WriteChangelogOptions = { items, mode: "prepend", output, version: "2.0.0", itemRefStyle: "github", dependencyUpdates: false };
+  writeFileSync(output, "# Changelog\n");
+  const both = writeChangelog(options).markdown;
+  assert.match(both, /Keep the cache[\s\S]*Refresh the cache/u);
+  assert.equal(writeChangelog(options).markdown, both);
+  const partial = both.split("\n").filter(line => !line.includes("Refresh")).join("\n");
+  writeFileSync(output, partial);
+  assert.equal(writeChangelog(options).markdown, partial);
+});
+
+test("#624 one retained note with added prose stands for identical reports", t => {
+  const output = join(gitFixtureDirectory(t, "pm-same-reports-"), "CHANGELOG.md");
+  const url = "https://github.com/example/project/issues/1";
+  const items = ["a", "b"].map(body => issueRecord(1, "shared-id", { title: "The cache fails", type: "Issue", release: undefined, author: "pm-github",
+    files: [{ path: `src/${body}.ts` }], github_url: url,
+    github_close_reason: 'Closed on GitHub as completed on 2026-02-01; closing PR https://github.com/example/project/pull/9 ("Keep the cache")' }));
+  const options: WriteChangelogOptions = { items, mode: "prepend", output, version: "2.0.0", itemRefStyle: "github", dependencyUpdates: false };
+  const retained = `# Changelog\n\n## 2.0.0\n\n### Fixed\n\n- Keep the cache ([#1](${url})), also after a restart\n`;
+  writeFileSync(output, retained);
+  assert.equal(writeChangelog(options).markdown, retained);
+});
+
+test("#624 seeded model verifies recognized releases and rendered references", t => {
+  const seed = 0x624dec;
+  const { cwd, env, git, history, output } = publicationFixture(t, "pm-close-reference-model-");
+  const older = "1.0.0";
+  const frozenUrl = "https://github.com/example/project/issues/1";
+  const example = "- Released item ([#2](https://github.com/example/project/issues/2))";
+  const frozen = `## ${older}\n\n- [Released item](${frozenUrl})\n\n\`\`\`markdown\n${example}\n\`\`\`\n`;
+  writeFileSync(history, attributionTitle + frozen);
+  git("add", "HISTORY.md");
+  commitDatedFixture(cwd, env, firstTag, "Publish the tagged item");
+  git("-c", "tag.gpgsign=false", "tag", "v1.0.0");
+  const released = { id: "model-released", title: "Released item", status: "closed", completed_at: oldClose, release: "v1.0.0" };
+  const first = { ...released, tags: ["gh:example/project#1"] };
+  const second = { ...released, tags: ["gh:example/project#2"] };
+  const pending = { id: "model-pending", title: "Pending item", status: "closed", completed_at: recordedAt, release: "v2.0.0" };
+  for (let index = 0; index < 8; index++) {
+    const state = (seed + index * 5) & 7;
+    const title = state & 1 ? "Release notes" : undefined;
+    const next = state & 2 ? "Next" : "2.0.0";
+    const shared = Boolean(state & 4);
+    const pin = (state ^ (state >> 1)) & 1 ? next : undefined;
+    const draft = Boolean((state ^ (state >> 1) ^ (state >> 2)) & 1);
+    const late = pin !== undefined || draft;
+    const notes = draft ? [{ heading: older, provenance: "destination", time: Date.parse(firstTag),
+      placement: true, containsClose: true } as const] : [];
+    // The frozen section lists the ID only through issue 1. Its example of
+    // issue 2 is inert, even though it matches a bullet the renderer emitted.
+    const expectedLateHeading = pin ?? (draft ? older : undefined);
+    const losesNote = !shared && Boolean(state & 1);
+    const items = shared ? [pending, first, second] : [pending, second];
+    const releaseWindows: ChangelogReleaseWindow[] = [{ heading: next, releaseTag: "v2.0.0", pending: true, since: firstTag },
+      { heading: older, releaseTag: "v1.0.0", until: firstTag }];
+    const intro = `${title ? `# ${title}\n\n` : ""}# Introduction\n\n`;
+    const baseline = intro + (losesNote ? frozen.replace(frozenUrl, "https://github.com/example/project/issues/2") : frozen);
+    writeFileSync(output, baseline);
+    const options = { items, title, mode: "prepend", output, changelogPath: history, gitCwd: cwd,
+      releaseWindows, limit: 2, itemRefStyle: "github" } as const;
+    try {
+      assert.equal(selectClosePlacement({ pin, completion: Date.parse(oldClose), late, notes }).heading, expectedLateHeading);
+      if (pin && draft) {
+        const earlier = { heading: older, sectionKey: older, time: Date.parse(oldClose) - 1000, containsClose: true };
+        // The standing first close can override the pending pin. A more recent
+        // draft in a third section has no authority to do so.
+        const placement = selectClosePlacement({ pin, completion: Date.parse(oldClose), late, notes: [
+          { ...earlier, provenance: "committed" },
+          { ...earlier, provenance: "destination", placement: true },
+          { ...notes[0]!, heading: "Draft" },
+        ] });
+        assert.deepEqual(placement, { heading: older, published: true });
+      }
+      if (losesNote) {
+        const error = { code: "released_item_omitted", message: /model-released/u };
+        assert.throws(() => writeChangelog({ ...options, checkPreview: true }), error);
+        assert.throws(() => writeChangelog(options), error);
+        assert.equal(readFileSync(output, "utf8"), baseline);
+        continue;
+      }
+      const preview = writeChangelog({ ...options, checkPreview: true });
+      assert.equal(readFileSync(output, "utf8"), baseline);
+      const written = writeChangelog({ ...options, items: [...items].reverse() });
+      assert.equal(written.markdown, preview.markdown);
+      assert.equal(written.markdown.split(frozenUrl).length - 1, 1);
+      assert.equal(written.markdown.split("Pending item (model-pending)").length - 1, 1);
+      assert.equal(written.markdown.split("- Pending item")[0]!.split("\n").filter(line => line.startsWith("## ")).at(-1), "## " + next);
+      assert.equal(writeChangelog(options).changed, false);
+    } catch (error) {
+      throw new Error(`seed ${seed}, row ${state}`, { cause: error });
+    }
+  }
+});
+
+test("#624 an actual window takes precedence over a suppressed pin of the same version", () => {
+  const item: PmItem = { id: "pinned-close", title: "Pinned close", status: "closed", release: "v2.0.0", completed_at: oldClose };
+  const releaseWindows = [
+    { heading: "2.0.0", releaseTag: "v2.0.0", pending: true as const },
+    { heading: "Duplicate", releaseTag: "02.0.0" },
+    { heading: "Blank tag", releaseTag: "v" },
+    { heading: "Unreleased" },
+  ];
+  const sections = sourceReleaseSections({ items: [item], releaseWindows, suppressedPendingRelease: "2.0.0" });
+  assert.deepEqual(sections.filter(section => section.items.length).map(section => section.heading), ["2.0.0"]);
+});
+
 for (const mode of ["replace", "prepend"] as const) {
   const scenario = mode === "replace" ? "a provisional tagged section cannot certify a late close"
     : "scoped prepend keeps the preceding tagged note exactly once";
   test(`#618 follow-up ${scenario}`, async t => {
     const f = await destinationLateCloseFixture(t, mode === "prepend" ? "v2021.12.2" : undefined);
     const output = join(f.cwd, "output.md");
-    const prior = "## 2021.12.2 - 2021-12-02\n\n### Other\n\n- Late review close (late-review)\n";
+    const prior = destinationLateCloseNote;
     writeFileSync(output, attributionTitle + prior);
     const result = f.cli(...attributionFull, `--mode=${mode}`, mode === "prepend" ? "--limit=1" : "--limit=2",
       "--history-path=HISTORY.md", "--output=output.md");
@@ -1796,6 +2803,15 @@ test("#618 follow-up a later same-second tag certifies a reclose it contains", a
   const result = f.cli("--since-previous-tag", "--release-version=2021.12.8", "--include-empty", "--stdout");
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /## 2021\.12\.8\n\nNo changes\./u);
+
+  const { items } = await readTrackerReleaseSnapshot(f.pmRoot);
+  const releaseWindows = resolveReleaseTagWindows({ cwd: f.cwd });
+  const membership = new Map<PmItem, string | null>();
+  const recorded = await resolveLateRecordedClosures({ items: [...items], releaseWindows, mode: "prepend", limit: 1,
+    gitCwd: f.cwd, changelogPath: f.output }, f.pmRoot, f.output, membership);
+  assert.equal(recorded.size, 0);
+  const release = releaseWindows.find(window => window.releaseTag === "v2021.12.4")!;
+  assert.equal(membership.get(items.find(item => item.id === "late-review")!), release.heading);
 });
 
 test("#618 follow-up decoded labels can contain parentheses", async t => {
@@ -1870,10 +2886,16 @@ test("#618 single-release prepend counts a dependency note the writer keeps", as
 });
 
 test("#618 closeout preserves a reclose merged after the cut with a backdated clock", async t => {
-  const { run } = await reviewCloseFixture(t, true, true, undefined, "2021-12-05T09:59:59Z");
+  const { cwd, run } = await reviewCloseFixture(t, true, true, undefined, "2021-12-05T09:59:59Z");
   const result = run("cli", "--since-previous-tag", "--stdout");
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /^- Late review close \(late-review\)$/mu);
+
+  const pmRoot = join(cwd, ".agents/pm");
+  const { items } = await readTrackerReleaseSnapshot(pmRoot);
+  const recorded = await resolveLateRecordedClosures({ items: [...items], gitCwd: cwd, changelogPath: join(cwd, "HISTORY.md"),
+    since: secondTag, dependencySinceRef: "v2021.12.4" }, pmRoot);
+  assert.deepEqual([...recorded.keys()].map(item => item.id), ["late-review"]);
 });
 
 test("#618 closeout recovers a note when milestone replace discards the destination", async t => {

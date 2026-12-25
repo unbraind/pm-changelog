@@ -5,7 +5,7 @@ import { availableParallelism, tmpdir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { getHistoryPath, parseItemDocument, readHistorySnapshot, readSettingsWithMetadata, SETTINGS_DEFAULTS } from "@unbrained/pm-cli/sdk";
 import { defaultDoneStatuses, isDoneStatus, normalizeChangelogStatus } from "./closure-policy.js";
-import { firstParentTags, getStringField, gitLines, normalizeReleaseKey, publishedChangelogItems, shortTag, sourceReleaseSections, toSecond } from "./generator.js";
+import { destinationReleaseMembership, firstParentTags, getStringField, getSuppressedPendingRelease, gitLines, normalizeReleaseKey, publishedChangelogItems, releaseWindowPins, shortTag, sourceReleaseSections, timestampAtOrBeforeTag, toSecond } from "./generator.js";
 import { resolveReleaseTagWindows } from "./release-context.js";
 /** Map values with a bounded number of calls under way, keeping their order. */
 async function mapConcurrently(values, map) {
@@ -17,6 +17,45 @@ async function mapConcurrently(values, map) {
     await Promise.all(Array.from({ length: Math.min(8, availableParallelism()) }, work));
     return results;
 }
+/** A committed note must be standing in the writer's baseline under the same release.
+ * A note that names another record of the same issue is no evidence for this one. */
+function committedStandingClose(notes, reopened) {
+    if (reopened)
+        return undefined;
+    const own = notes.filter(note => !note.shared);
+    const baseline = new Set(own.filter(note => note.placement).map(note => note.sectionKey));
+    return own.find(note => note.provenance === "committed"
+        && note.sectionKey !== undefined && baseline.has(note.sectionKey));
+}
+/** A dated occurrence must fit both the publication cut and the release window. */
+function noteCoversCompletion(note, completion) {
+    return timestampAtOrBeforeTag(completion, Math.min(note.time, note.windowTime ?? Infinity));
+}
+/** Keep a committed first-close note that stands in the merge baseline. Its
+ * release date can predate a subsequent committed correction. For other
+ * placements a pin precedes occurrence-matched history, then ordinary Git or
+ * tracker placement and a destination note for a still-unplaced late close.
+ * A draft is never evidence for overriding a pin. */
+export function selectClosePlacement(evidence) {
+    const eligible = evidence.notes.filter(note => note.containsClose && noteCoversCompletion(note, evidence.completion));
+    const history = eligible.filter(note => note.provenance === "tag" || note.provenance === "committed")
+        .sort((a, b) => b.time - a.time || Number(b.provenance === "tag") - Number(a.provenance === "tag"));
+    const publishedSection = history.find(note => note.heading !== null);
+    const retained = eligible.find(note => note.provenance === "destination" && note.placement
+        && (evidence.late || note.heading === null));
+    const standing = committedStandingClose(evidence.notes.filter(note => note.containsClose), evidence.reopened);
+    if (standing)
+        return { heading: (publishedSection ?? (evidence.pin === undefined ? retained : undefined) ?? standing).heading, published: true };
+    return { heading: evidence.pin ?? (publishedSection ?? retained)?.heading, published: Boolean(history.length || retained) };
+}
+/** Require a tagged reclose to contain the landing, even when commit dates coincide. */
+function containsClose(pmRoot, cutoff, landing, tags) {
+    return landing.commit && tags
+        ? landing.time <= cutoff && [...tags].some(tag => spawnSync("git", [
+            "merge-base", "--is-ancestor", landing.commit, `refs/tags/${tag}`,
+        ], { cwd: pmRoot, stdio: "ignore" }).status === 0)
+        : landing.time < cutoff || (landing.commit === undefined && landing.time === cutoff);
+}
 /** Read the transition that actually recorded each backdated completion. A
  * comment, repair note or later import that leaves status unchanged is not a
  * new close. This read needs a tracker, not a Git repository. */
@@ -27,10 +66,12 @@ export async function resolveLateRecordedClosures(options, pmRoot, destination, 
         ? resolveReleaseTagWindows({ cwd: options.gitCwd, includeUnreleased: false }) : []);
     const prior = options.dependencySinceRef && windows.find(window => window.releaseTag === options.dependencySinceRef);
     const priorTag = toSecond(Date.parse((prior && prior.until) || ""));
-    const { items: published, destinationItems, newestDate } = publishedChangelogItems(options, windows, false, undefined, { destination });
+    const initialPublication = publishedChangelogItems(options, windows, false, undefined, { destination });
+    const { items: published, destinationItems, newestDate } = initialPublication;
     // Keep the timestamp fallback for orphaned cuts. A reachable tag on a
     // merged side branch cannot set the cutoff or anchor a first-parent search.
     const tagged = windows.some(window => !window.pending && window.releaseTag && !window.trackerMilestone);
+    const windowedPrepend = tagged && options.mode === "prepend" && Boolean(options.releaseWindows?.length);
     const releaseLine = new Set(tagged ? firstParentTags(pmRoot).flat() : []);
     const mergedTags = new Set(tagged
         ? gitLines(pmRoot, ["tag", "--list", "--no-column", "--merged", "HEAD", "--format=%(refname:lstrip=2)"]) : []);
@@ -45,20 +86,24 @@ export async function resolveLateRecordedClosures(options, pmRoot, destination, 
         return tag ? [[normalizeReleaseKey(tag), boundary]] : [];
     }));
     const recorded = new Map();
+    const normalDrafts = new Set();
     const reopenLandings = new Map();
     const doneStatuses = new Set(defaultDoneStatuses(options));
     const closes = [];
     for (const item of options.items) {
         if (!item.id || !isDoneStatus(item, options))
             continue;
-        const completion = toSecond(Date.parse(item.completed_at ?? item.closed_at ?? ""));
+        const completionTime = Date.parse(String(item.completed_at ?? item.closed_at));
+        const completion = toSecond(completionTime);
         const external = toSecond(Date.parse(item.closed_at ?? ""));
         const declared = declaredBoundaries.get(normalizeReleaseKey(getStringField(item, "release") ?? ""));
         const boundary = declared ?? boundaries.find(({ time }) => completion <= time);
         const clockBoundary = boundaries.find(({ time }) => external <= time);
-        const clockCutoff = clockBoundary?.time ?? (boundaries.length === 0 && external <= fallback ? fallback : Infinity);
+        const hasDraftNote = destinationItems.has(item);
+        const clockCutoff = clockBoundary?.time ?? (hasDraftNote ? boundary?.time : undefined)
+            ?? (boundaries.length === 0 && external <= fallback ? fallback : Infinity);
         const cutoff = Math.max(clockCutoff, declared?.time ?? -Infinity);
-        if (!boundary && !Number.isFinite(cutoff))
+        if (!boundary && !Number.isFinite(cutoff) && !hasDraftNote)
             continue;
         const membership = options.releaseMembership?.get(item.id);
         if (membership && options.releaseWindows?.some(window => window.heading === membership && window.trackerMilestone))
@@ -85,17 +130,16 @@ export async function resolveLateRecordedClosures(options, pmRoot, destination, 
         if (!done || !transition)
             continue;
         const publishedAt = published.get(item);
-        if (publishedAt !== undefined && !reopened) {
-            if (destinationItems.has(item))
-                destinationClosures?.add(item);
-            continue;
-        }
         const closeTime = toSecond(Date.parse(transition.ts));
         // Keep the existing closure-clock rule for deliberately backfilled records
         // whose completed_at and closed_at fall in different release windows.
         const timestamp = closeTime > cutoff ? transition.ts : undefined;
         let cut;
-        if (timestamp === undefined && boundary?.window.releaseTag && !boundary.window.trackerMilestone
+        // A cut-matched standing first close already has stronger placement than a
+        // Git landing search could supply. The final resolver still ranks its notes.
+        const standing = committedStandingClose(initialPublication.standing.get(item) ?? [], reopened);
+        if (timestamp === undefined && !(standing && noteCoversCompletion(standing, completionTime))
+            && boundary?.window.releaseTag && !boundary.window.trackerMilestone
             && (closeTime <= boundary.time || (!clockBoundary && declared === boundary
                 && completion <= boundary.time && external > boundary.time))) {
             // For split clocks, verify that the event actually missed the latest
@@ -107,43 +151,57 @@ export async function resolveLateRecordedClosures(options, pmRoot, destination, 
             if (reachable)
                 cut = { tag: reachable.window.releaseTag, time: reachable.time };
         }
-        closes.push({ item, transition, reopened, publishedAt, timestamp, cut });
+        closes.push({ item, transition, reopened, publishedAt, hasDraftNote, timestamp, cut });
     }
     // Every lookup reads the first-parent history of one file, so they do not
     // depend on each other. A tracker can hold hundreds of them.
     const landings = await mapConcurrently(closes, async ({ item, transition, reopened, cut }) => cut && firstParentCloseTime(pmRoot, getHistoryPath(pmRoot, item.id), cut.tag, transition, reopened));
-    for (const [index, { item, transition, reopened, publishedAt, cut, ...close }] of closes.entries()) {
+    for (const [index, { item, transition, reopened, publishedAt, hasDraftNote, cut, ...close }] of closes.entries()) {
         const landing = landings[index];
+        const landedAt = landing ?? { time: Date.parse(transition.ts) };
         const timestamp = landing ? new Date(Math.max(landing.time, (cut.time + 1) * 1000)).toISOString() : close.timestamp;
-        // A retained destination's display date is provisional for a reclose.
-        const needsOccurrence = reopened && options.gitCwd && tagged && destinationItems.has(item);
-        if (timestamp === undefined || (!needsOccurrence && Date.parse(timestamp) <= (publishedAt ?? -Infinity)))
+        if (timestamp === undefined) {
+            if (hasDraftNote) {
+                normalDrafts.add(item);
+                if (reopened)
+                    reopenLandings.set(item, landedAt);
+            }
+            continue;
+        }
+        // Non-prepend callers use the historical cutoff without replanning an
+        // explicit local history file whose release sections are already standing.
+        if (!windowedPrepend && !hasDraftNote && publishedAt !== undefined
+            && (!reopened || Date.parse(timestamp) <= publishedAt))
             continue;
         recorded.set(item, timestamp);
         if (reopened)
-            reopenLandings.set(item, landing ?? { time: Date.parse(transition.ts) });
+            reopenLandings.set(item, landedAt);
     }
-    if (recorded.size && options.gitCwd && windows.some(window => window.releaseTag && !window.pending && !window.trackerMilestone)) {
-        // Keep candidate closures in their provisional placement while the writer
-        // plans the release blocks that can establish publication.
-        const publication = options.changelogPath ? options : { ...options, lateRecordedClosures: recorded };
-        const verified = publishedChangelogItems(publication, windows, true, new Set(reopenLandings.keys()), { destination });
-        for (const item of recorded.keys()) {
-            const cutoff = verified.items.get(item);
-            const landing = reopenLandings.get(item);
-            const tags = verified.cutTags.get(item);
-            // Commit dates can be backdated. A tagged cut must contain the landing
-            // before it can establish publication of this occurrence.
-            const inCut = landing !== undefined && cutoff !== undefined && (landing.commit && tags
-                ? landing.time <= cutoff && [...tags].some(tag => spawnSync("git", [
-                    "merge-base", "--is-ancestor", landing.commit, `refs/tags/${tag}`,
-                ], { cwd: pmRoot, stdio: "ignore" }).status === 0)
-                : landing.time < cutoff || (landing.commit === undefined && landing.time === cutoff));
-            if (cutoff !== undefined && (landing === undefined || inCut || landing.time === verified.untaggedOrigins.get(item))) {
-                recorded.delete(item);
-                if (verified.destinationItems.has(item))
-                    destinationClosures?.add(item);
-            }
+    if (!recorded.size && !normalDrafts.size)
+        return recorded;
+    const publication = options.changelogPath ? options : { ...options, lateRecordedClosures: recorded };
+    const verified = options.gitCwd && tagged
+        ? publishedChangelogItems(publication, windows, true, new Set(reopenLandings.keys()), { destination })
+        : initialPublication;
+    const pins = releaseWindowPins(windows, getSuppressedPendingRelease(options));
+    for (const item of [...recorded.keys(), ...normalDrafts]) {
+        const late = recorded.has(item);
+        const cutoff = verified.items.get(item);
+        const landing = reopenLandings.get(item);
+        const inUntagged = landing !== undefined && landing.time === verified.untaggedOrigins.get(item);
+        const pin = pins.get(normalizeReleaseKey(getStringField(item, "release") ?? ""));
+        const notes = (verified.standing.get(item) ?? []).map(note => ({ ...note, containsClose: landing === undefined
+                || (note.provenance === "destination" ? note.heading === null && note.origin === landing.time
+                    : containsClose(pmRoot, note.time, landing, note.tag ? new Set([note.tag]) : undefined)) }));
+        const placement = selectClosePlacement({ pin, late, reopened: landing !== undefined,
+            completion: Date.parse(String(item.completed_at ?? item.closed_at)), notes });
+        // Single-release exports and unscoped SDK writes already verify their own merge baselines.
+        const publishedByWriter = !windowedPrepend && late && cutoff !== undefined
+            && (landing === undefined || containsClose(pmRoot, cutoff, landing, verified.cutTags.get(item)) || inUntagged);
+        if (placement.published || publishedByWriter) {
+            recorded.delete(item);
+            if (placement.heading !== undefined && verified.destinationItems.has(item))
+                destinationClosures?.set(item, placement.heading);
         }
     }
     return recorded;
@@ -234,9 +292,18 @@ export async function resolveGitReleaseHistory(options, pmRoot, destinationClosu
 }
 /** Read tag evidence once for placement and optional prior occurrences. */
 async function resolveGitReleaseEvidence(options, pmRoot, preserveHistory, candidateIds, destinationClosures) {
-    // A note retained in the destination has already been published, even if
-    // the tracker in the old tag still showed the item open.
-    const assignments = new Map([...destinationClosures ?? []].map(item => [item.id, null]));
+    // Keep the destination placement fixed while resolving the remaining tag history.
+    // A null placement means the existing note stands outside the release windows.
+    // A set only names such notes, so a release pin still precedes it.
+    const placements = new Map(destinationClosures && "get" in destinationClosures ? destinationClosures : []);
+    const fixed = [...destinationClosures?.keys() ?? []];
+    const fixedIds = new Set(fixed.map(item => item.id));
+    // Another record can share the id of a fixed one. It keeps its own tag evidence.
+    const others = new Set(options.items.filter(item => fixedIds.has(item.id) && !destinationClosures.has(item)));
+    const sharedIds = new Set([...others].map(item => item.id));
+    const assignments = new Map(fixed.filter(item => !sharedIds.has(item.id))
+        .map(item => [item.id, placements.get(item) ?? null]));
+    destinationReleaseMembership.set(assignments, placements);
     const historical = [];
     const seen = new Set(options.items.map((item) => `${item.id}\0${Date.parse(item.completed_at ?? item.closed_at ?? "")}`));
     const parsedBySchema = new Map();
@@ -267,7 +334,7 @@ async function resolveGitReleaseEvidence(options, pmRoot, preserveHistory, candi
         // tracker document can borrow the tag tree's placement evidence.
         // Release pins read through the generator's own projection so a non-text
         // value in caller JSON is simply absent, never a crash or a phantom pin.
-        const candidates = [...pending, ...original.filter((item) => item.id && (!candidateIds || candidateIds.has(item.id))
+        const candidates = [...pending, ...original.filter((item) => item.id && (!fixedIds.has(item.id) || others.has(item)) && (!candidateIds || candidateIds.has(item.id))
                 && getStringField(item, "release") === undefined)];
         if (candidates.length === 0 && (!preserveHistory || currentItems.size === 0))
             continue;
@@ -354,7 +421,7 @@ async function resolveGitReleaseEvidence(options, pmRoot, preserveHistory, candi
                 historical.push({ ...tagged, release: window.releaseTag });
             }
         }
-        const originalIds = new Set(original.map((item) => item.id));
+        const originalIds = new Set(original.filter(item => !fixedIds.has(item.id) || others.has(item)).map((item) => item.id));
         pending = candidates.filter((item) => {
             const tagged = taggedItems.get(item.id);
             if (!tagged || tagged.status !== item.status?.toLowerCase())

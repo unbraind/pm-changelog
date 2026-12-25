@@ -1,9 +1,27 @@
 import { SETTINGS_DEFAULTS } from "@unbrained/pm-cli/sdk";
+import type { StandingCloseNote } from "./generator.ts";
 import type { GenerateChangelogOptions, PmItem, WriteChangelogOptions } from "./types.ts";
+/** Keep a committed first-close note that stands in the merge baseline. Its
+ * release date can predate a subsequent committed correction. For other
+ * placements a pin precedes occurrence-matched history, then ordinary Git or
+ * tracker placement and a destination note for a still-unplaced late close.
+ * A draft is never evidence for overriding a pin. */
+export declare function selectClosePlacement(evidence: {
+    pin?: string;
+    completion: number;
+    late: boolean;
+    reopened?: boolean;
+    notes: readonly (StandingCloseNote & {
+        containsClose: boolean;
+    })[];
+}): {
+    heading?: string | null;
+    published: boolean;
+};
 /** Read the transition that actually recorded each backdated completion. A
  * comment, repair note or later import that leaves status unchanged is not a
  * new close. This read needs a tracker, not a Git repository. */
-export declare function resolveLateRecordedClosures(options: WriteChangelogOptions, pmRoot: string, destination?: string, destinationClosures?: Set<PmItem>): Promise<ReadonlyMap<PmItem, string>>;
+export declare function resolveLateRecordedClosures(options: WriteChangelogOptions, pmRoot: string, destination?: string, destinationClosures?: Map<PmItem, string | null>): Promise<ReadonlyMap<PmItem, string>>;
 /** List the item-document ids in the current tracker under a root: direct
  * `.toon` or `.md` children of the tracker's direct subdirectories — the same
  * document rule the tag-tree scan applies, so nested package trackers,
@@ -48,7 +66,7 @@ export interface GitReleaseHistory {
  * generation applies the same status, exclusion, grouping and visibility rules.
  * A supplied changelog path lets SDK callers use the same late-close and
  * publication evidence as the commands. */
-export declare function resolveGitReleaseHistory(options: GenerateChangelogOptions, pmRoot: string, destinationClosures?: ReadonlySet<PmItem>): Promise<GitReleaseHistory>;
+export declare function resolveGitReleaseHistory(options: GenerateChangelogOptions, pmRoot: string, destinationClosures?: ReadonlySet<PmItem> | ReadonlyMap<PmItem, string | null>): Promise<GitReleaseHistory>;
 /**
  * Decode length-prefixed Git batch blobs with the public SDK item parser.
  * Byte lengths, hashes, separators, and document identities must agree before

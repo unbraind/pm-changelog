@@ -1,0 +1,24 @@
+id: pmc-raw-block-titles
+title: Titles that open a raw Markdown block hide the whole release note
+description: "A closed item titled '~~~ details' or '<!-- note' is written as a fenced code block or an HTML comment, so the rendered changelog shows no note. Titles that start with backticks are already escaped."
+type: Issue
+pm_format_version: 4
+status: open
+priority: 2
+tags[2]: prepend,rendering
+created_at: "2026-12-24T19:18:23.660Z"
+updated_at: "2026-12-24T19:18:23.660Z"
+author: claude-orchestrator
+acceptance_criteria: Titles that start with a tilde fence or an HTML block opener render as visible text with their item reference; output for all other titles stays byte-identical.
+deferred_fields[3]{field,reason}:
+  assignee,Not scheduled yet
+  deadline,Not scheduled yet
+  estimated_minutes,Not scheduled yet
+repro_steps: Render a closed item titled '~~~ details' or '<!-- note' in any mode.
+expected_result: The title and the item reference are visible.
+actual_result: The bullet opens a code fence or a comment that hides them.
+dependencies[1]{id,kind,created_at,author,source_kind,author_source}:
+  pmc-pm-changelog-limited-prepend-history,related,"2026-12-24T19:18:23.660Z",claude-orchestrator,"cli:create:dep",detected
+files[1]{path,scope}:
+  src/generator.ts,project
+body: ""
