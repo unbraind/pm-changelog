@@ -2486,6 +2486,17 @@ test("#624 a standing note of one record cannot replace the lost note of a relat
   assertRefused(shared, "- Older words (shared-id)", "- Item 2 (shared-id)");
 });
 
+test("#624 titles that look alike as Markdown keep their own notes", t => {
+  const assertRefused = relatedNotesFixture(t);
+  const note = (title: string) => `- [${title}](https://github.com/example/project/issues/1), documented`;
+  // Each pair gives two titles and the way a note spells them. The first title of the second pair has literal asterisks.
+  for (const [one, other, oneNote, otherNote] of [["*Fix*", "# _Fix_", "*Fix*", "# _Fix_"],
+    ["Fix *cache*", "Fix _cache_", String.raw`Fix \*cache\*`, "Fix _cache_"]] as const) {
+    const items = [issueRecord(1, "first-id", { title: one }), issueRecord(1, "second-id", { title: other, release: "v2.0.0" })];
+    assertRefused(items, note(oneNote), note(otherNote), { itemRefStyle: "github" });
+  }
+});
+
 test("#624 another spelling of the same emphasis names the same record", t => {
   const { cwd, git, env, history, output } = publicationFixture(t, "pm-emphasis-spelling-");
   const note = (title: string) => `${attributionTitle}## 1.0.0\n\n- ${title} ([#1](https://github.com/example/project/issues/1)), documented\n`;

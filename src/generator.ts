@@ -1,5 +1,5 @@
 import { fromMarkdown, type Options as MarkdownOptions } from "mdast-util-from-markdown";
-import type { ListItem, RootContent } from "mdast";
+import type { Delete, Emphasis, Strong, ListItem, RootContent } from "mdast";
 import { gfmFootnoteFromMarkdown } from "mdast-util-gfm-footnote";
 import { gfmFootnote } from "micromark-extension-gfm-footnote";
 import { releaseIssueUrl, isImportedIssue, linkedMirror, linkedIssueFields, projectLinkedDeliveries, type DeliveryEntry } from "./linked-deliveries.ts";
@@ -1841,14 +1841,21 @@ function labelPrefixPart(part: RootContent, markdown: string, shift: number): st
 }
 
 
-/** Read the prose of a parsed note without link markers. A code span keeps its backticks. Emphasis keeps
- * one spelling per kind when `marked`, because its markers can differ for the same visible text. */
-function noteProse(node: RootContent, marked: boolean): string {
+/** Read the prose of a parsed note without link markers. A code span keeps its backticks, and emphasis what `marker` returns. */
+function noteProse(node: RootContent, marker: (node: Emphasis | Strong | Delete) => string): string {
   if (node.type === "text") return node.value;
   if (node.type === "inlineCode") return `\`${node.value}\``;
-  const prose = "children" in node ? node.children.map(child => noteProse(child, marked)).join("") : "";
-  const marker = marked && node.type === "emphasis" ? "*" : marked && node.type === "strong" ? "**" : "";
-  return marker + prose + marker;
+  const prose = "children" in node ? node.children.map(child => noteProse(child, marker)).join("") : "";
+  const emphasis = node.type === "emphasis" || node.type === "strong" || node.type === "delete" ? marker(node) : "";
+  return emphasis + prose + emphasis;
+}
+
+/** Rank how well a note starts with a title. Longer titles win. At the same length an exact match beats one
+ * that only swaps `*` and `_`, which are two spellings of the same emphasis. */
+function titleMatch(note: string, title: string): number {
+  if (note.startsWith(title)) return title.length * 2;
+  const spelling = (text: string): string => text.replaceAll("_", "*");
+  return spelling(note).startsWith(spelling(title)) ? title.length * 2 - 1 : 0;
 }
 
 /** Read actual release bullets and resolve reference links in document order, per section. */
@@ -1875,7 +1882,8 @@ function emittedItemReferences(markdown: string, sections: readonly { index: num
       const refs = rendered?.(entry, shift) ?? bulletItemReferences(entry, markdown, shift, identifier =>
         (targets ??= releaseReferenceTargets(markdown, sections)).get(section.index)?.get(identifier)?.url, labels, requireCertainLabels);
       for (const ref of refs) emitted.add(ref);
-      onEntry?.(refs, [noteProse(entry, false), noteProse(entry, true)], section.index);
+      onEntry?.(refs, [noteProse(entry, () => ""), noteProse(entry, node =>
+        markdown.slice(node.position!.start.offset! + shift, node.children[0]!.position!.start.offset! + shift))], section.index);
       entryReferences?.set(entry.position!.start.offset! + shift, refs);
     }
   }
@@ -3078,9 +3086,6 @@ function strongestRecords(records: PmItem[], score: (record: PmItem) => number):
 function noteRecordLookup(items: readonly PmItem[], notes: RenderedNotes, options: GenerateChangelogOptions, version: RenderingVersion) {
   /** The titles a note can carry: the tracker title and the one its section renders. */
   const titles = (item: PmItem): string[] => [toSingleLine(item.title), resolveEntryTitle(projectFixedEntryTitle(item, options), options, version)];
-  /** The titles as a parsed note shows them, also with the emphasis spelled as in `noteProse`. */
-  const shownTitles = (item: PmItem): string[] => titles(item).flatMap(title => /[*_]/u.test(title)
-    ? [title, parseMarkdown(title, false).blocks.map(block => noteProse(block, true)).join("")] : [title]);
   /** Everything that a reader can tell apart in the notes of two records. */
   const identity = (item: PmItem): string => JSON.stringify([itemReferences(item), titles(item)]);
   const records = new Map<string, PmItem>();
@@ -3103,7 +3108,7 @@ function noteRecordLookup(items: readonly PmItem[], notes: RenderedNotes, option
     const matches = new Map<PmItem, number>();
     for (const record of named.flat()) matches.set(record, (matches.get(record) ?? 0) + 1);
     return named.map(group => strongestRecords(strongestRecords(group, record => matches.get(record)!),
-      record => Math.max(...shownTitles(record).map(title => note.some(text => text.startsWith(title)) ? title.length : 0))));
+      record => Math.max(...titles(record).flatMap(title => note.map(text => titleMatch(text, title))))));
   }
   /** Find the record behind a rendered entry. The entry of a linked pair lacks the delivery's own links but keeps its other fields. */
   function fromEntry(entry: PmItem): PmItem[] {
