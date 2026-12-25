@@ -1337,7 +1337,11 @@ section records an entry with that wording and the item's reference. Other
 presentation flags, such as linked ids, metadata, links and body previews, do not
 decide the match. Markdown, JSON and `--summary` compare against the copy of the
 section that the publication selects, including a newer tag's correction or a
-`pmChangelog.publishedSectionOverrides` source. The selection retains the
+`pmChangelog.publishedSectionOverrides` source. Issues that the same pull request
+closed share one Markdown entry with all their references. They stay separate when
+an item link or body preview adds text of their own, and in a published section
+that lists them separately. JSON and `--summary` keep one row per issue. The
+selection retains the
 original item title for sorting and classification. Published sections keep
 their original wording.
 

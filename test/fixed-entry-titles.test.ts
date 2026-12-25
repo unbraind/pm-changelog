@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import test, { type TestContext } from "node:test";
 import { listAllComplete, runFiles, schemaAddField } from "@unbrained/pm-cli/sdk";
-import { buildChangelogDocument, createChangelog, createChangelogExport, createChangelogSummary, PREVIOUS_RENDERING_VERSION, writeChangelog } from "../src/generator.ts";
+import { buildChangelogDocument, createChangelog, createChangelogExport, createChangelogSummary, PREVIOUS_RENDERING_VERSION, writeChangelog, type RenderingVersion } from "../src/generator.ts";
 import type { GenerateChangelogOptions, PmItem, WriteChangelogOptions } from "../src/types.ts";
 import { resolveReleaseTagWindows } from "../src/release-context.ts";
 import { commitDatedFixture, fixtureEnvironment, fixtureGitIdentity, initGitFixture, textGitFixture } from "./git-fixture.ts";
@@ -313,4 +313,119 @@ test("Fixed replay compares the copy of the section that the publication plan se
     assert.throws(() => createChangelogSummary(options), { code: "INVALID_PUBLISHED_SECTION_OVERRIDE" });
     assert.throws(() => buildChangelogDocument(options), { code: "INVALID_PUBLISHED_SECTION_OVERRIDE" });
   });
+});
+
+/** Closed issues of one repository, with the pull request that each receipt names. */
+function closedIssues(...rows: [id: string, number: number, reason: string][]): PmItem[] {
+  return rows.map(([id, number, reason]) => ({ id, title: `Report ${number}`, type: "Issue", status: "closed", completed_at: date, closed_at: date,
+    close_reason: reason, github_close_reason: reason, github_url: `https://github.com/example/project/issues/${number}`, author: "pm-github", files: [{ path: "src/reader.ts", scope: "project" }] }) as PmItem);
+}
+/** The receipt of an issue closed by the given pull request. */
+const closedBy = (number: number, title: string) => `${generatedReason}; closing PR https://github.com/example/project/pull/${number} (${JSON.stringify(title)})`;
+const itemUrlBase = "https://example.test/items";
+
+for (const style of [{ name: "labels", options: {} }, { name: "links", options: { itemUrlBase, itemRefStyle: "toon" as const } }]) {
+  test(`a pull request that closed several issues is listed once with every reference (${style.name})`, () => {
+    const items = closedIssues(["example-a", 1, closedBy(42, prTitle)], ["example-b", 2, closedBy(42, prTitle)],
+      ["example-c", 3, closedBy(43, prTitle)], ["example-d", 4, closedBy(42, prTitle)], ["example-e", 5, "Verified by hand"]);
+    const options: GenerateChangelogOptions = { items, dependencyUpdates: false, ...style.options };
+    const bullets = createChangelog(options).markdown.split("\n").filter(line => line.startsWith("- "));
+    const ids = bullets.map(line => [...line.matchAll(/\(\[?(example-[a-e])/gu)].map(match => match[1]));
+    assert.deepEqual(ids.map(row => row.sort()).sort(), [["example-a", "example-b", "example-d"], ["example-c"], ["example-e"]]);
+    assert.equal(buildChangelogDocument(options).releases[0]!.sections[0]!.items.length, 5, "structured output keeps one row per item");
+    assert.equal(createChangelog({ ...options, includeLinks: true, bodyPreview: 20 }).markdown.match(/^- /gmu)?.length, 3, "the options alone separate nothing");
+    const described = items.map(item => ({ ...item, description: `Details of ${item.id}`, url: `https://example.test/${item.id}` }));
+    for (const separate of [{ bodyPreview: 20 }, { includeLinks: true }]) {
+      assert.equal(createChangelog({ ...options, items: described, ...separate }).markdown.match(/^- /gmu)?.length, 5, "entries with text of a single issue stay separate");
+    }
+  });
+
+  for (const published of ["one entry", "separate entries"] as const) {
+    test(`a released section keeps ${published} for the issues of one pull request (${style.name})`, async t => {
+      const { cwd } = await trackerFixture(t, "pm-closed-once-", "example");
+      const env = { ...fixtureEnvironment(), ...fixtureGitIdentity };
+      initGitFixture(cwd, ["-b", "main"]);
+      const git = textGitFixture(cwd, env);
+      const items = closedIssues(["example-a", 1, closedBy(42, prTitle)], ["example-b", 2, closedBy(42, prTitle)]);
+      const fresh = createChangelog({ items, dependencyUpdates: false, version: "1.0.0", date: "2026-12-03", ...style.options }).markdown;
+      const entry = fresh.split("\n").find(line => line.startsWith("- "))!;
+      const references = [...entry.matchAll(/ \(\[?example-[ab](?:\]\([^)]+\))?\)/gu)].map(match => match[0]);
+      assert.equal(references.length, 2, entry);
+      const title = entry.slice(0, entry.indexOf(references[0]!));
+      const committed = published === "one entry" ? fresh : fresh.replace(entry, references.map(reference => title + reference).join("\n"));
+      const outputPath = join(cwd, "CHANGELOG.md");
+      writeFileSync(outputPath, committed);
+      git("add", "CHANGELOG.md");
+      commitDatedFixture(cwd, env, "2026-12-03T00:00:00Z", "Release 1.0.0");
+      git("tag", "v1.0.0");
+      const releaseWindows = resolveReleaseTagWindows({ cwd });
+      const options: WriteChangelogOptions = { items, gitCwd: cwd, dependencyUpdates: false, releaseWindows, output: outputPath, mode: "replace", ...style.options };
+      assert.equal(writeChangelog(options).changed, false);
+      assert.equal(readFileSync(outputPath, "utf8"), committed);
+    });
+  }
+}
+
+test("a published title that ends in parentheses is not read as references of another title", async t => {
+  const { cwd } = await trackerFixture(t, "pm-closed-parentheses-", "example");
+  const env = { ...fixtureEnvironment(), ...fixtureGitIdentity };
+  initGitFixture(cwd, ["-b", "main"]);
+  const git = textGitFixture(cwd, env);
+  const reason = closedBy(42, "Open files");
+  const items = closedIssues(["example-a", 1, reason], ["example-b", 2, reason]);
+  const committed = "# Changelog\n\n## 1.0.0 - 2026-12-03\n\n### Fixed\n\n- Open files (now) (example-a)\n- Open files\n- Open files (example-b)\n";
+  writeFileSync(join(cwd, "CHANGELOG.md"), committed);
+  git("add", "CHANGELOG.md");
+  commitDatedFixture(cwd, env, "2026-12-03T00:00:00Z", "Release 1.0.0");
+  git("tag", "v1.0.0");
+  const document = buildChangelogDocument({ items, gitCwd: cwd, dependencyUpdates: false, releaseWindows: resolveReleaseTagWindows({ cwd }) });
+  const titles = document.releases.flatMap(release => release.sections.flatMap(section => section.items.map(item => [item.id, item.title])));
+  assert.deepEqual(titles.sort(), [["example-a", "Report 1"], ["example-b", "Open files"]]);
+});
+
+test("equal pull request numbers and titles of different merges stay separate", () => {
+  const receipt = (commit: string) => `Delivered by #42 "Fix tests" (merged as ${commit})`;
+  const items = closedIssues(["example-a", 1, receipt("a1b2c3d")], ["example-b", 2, receipt("d4e5f60")], ["example-c", 3, receipt("A1B2C3D")]);
+  const bullets = createChangelog({ items, dependencyUpdates: false }).markdown.split("\n").filter(line => line.startsWith("- "));
+  assert.deepEqual(bullets.sort(), ["- Fix tests (example-a) (example-c)", "- Fix tests (example-b)"]);
+});
+
+test("the shared entry shows no metadata that only one of its issues has", () => {
+  const [first, second, third] = closedIssues(["example-a", 1, closedBy(42, prTitle)], ["example-b", 2, closedBy(42, prTitle)], ["example-c", 3, closedBy(42, prTitle)]);
+  const options: GenerateChangelogOptions = { items: [{ ...first!, priority: 1 }, { ...second!, priority: 2 }, { ...third!, priority: 1 }], dependencyUpdates: false };
+  const count = (extra: Partial<GenerateChangelogOptions>) => createChangelog({ ...options, ...extra }).markdown.match(/^- /gmu)?.length;
+  assert.equal(count({}), 1);
+  assert.equal(count({ includeMetadata: true }), 2);
+});
+
+test("labels precede links when only some issues of a pull request have a GitHub reference", async t => {
+  const { cwd } = await trackerFixture(t, "pm-closed-mixed-", "example");
+  const items = closedIssues(["example-a", 1, closedBy(42, prTitle)], ["example-b", 2, closedBy(42, prTitle)], ["example-c", 3, closedBy(42, prTitle)])
+    .map(item => item.id === "example-b" ? { ...item, tags: ["gh:example/project#2"] } : item);
+  const options: GenerateChangelogOptions = { items, dependencyUpdates: false, itemRefStyle: "github" };
+  const markdown = createChangelog(options).markdown;
+  assert.match(markdown, /\(example-a\) \(example-c\) \(\[#2\]\(https:\/\/github\.com\/example\/project\/issues\/2\)\)$/mu);
+  const env = { ...fixtureEnvironment(), ...fixtureGitIdentity };
+  initGitFixture(cwd, ["-b", "main"]);
+  const git = textGitFixture(cwd, env);
+  const outputPath = join(cwd, "CHANGELOG.md");
+  writeFileSync(outputPath, createChangelog({ ...options, version: "1.0.0", date: "2026-12-03" }).markdown);
+  git("add", "CHANGELOG.md");
+  commitDatedFixture(cwd, env, "2026-12-03T00:00:00Z", "Release 1.0.0");
+  git("tag", "v1.0.0");
+  const result = writeChangelog({ ...options, gitCwd: cwd, releaseWindows: resolveReleaseTagWindows({ cwd }), output: outputPath, mode: "replace" });
+  assert.equal(result.changed, false);
+  assert.deepEqual(result.publishedSectionOmittedItems ?? [], [], "the check finds every reference of the shared entry");
+});
+
+test("an untagged section keeps the category rules of the 2026.12.22 contract", async t => {
+  const item = { id: "example-a", title: "Read docs/security.md", type: "Task", status: "closed", completed_at: date, closed_at: date } as PmItem;
+  const { cwd } = await trackerFixture(t, "pm-untagged-category-", "example");
+  const heading = (version?: RenderingVersion) => {
+    const output = join(cwd, `${version ?? "current"}.md`);
+    writeChangelog({ items: [item], dependencyUpdates: false, version: "1.0.0", date: "2026-12-03", output, mode: "replace" }, version);
+    return readFileSync(output, "utf8").match(/^### .+/mu)?.[0];
+  };
+  assert.equal(heading("2026.12.22"), heading());
+  assert.notEqual(heading("2026.12.19"), heading());
 });

@@ -21,9 +21,9 @@ import { builtinItemFolder, encodeItemPathSegment, resolveItemFolder } from "./i
 import { assertNoChangelogOmissions, assertNoReleasedOmissions, assertNoUnreleasedOmissions, assertOmissionCheckApplicable } from "./omission-check.js";
 /** Rendering contract revision. Bump on every output-affecting change and retain
  * the preceding rules in this shared pipeline for exact check diagnostics. */
-export const RENDERING_VERSION = "2026.12.22";
-/** Previous output contract rendered late closures without their declaration. */
-export const PREVIOUS_RENDERING_VERSION = "2026.12.19";
+export const RENDERING_VERSION = "2026.12.26";
+/** Previous output contract listed a pull request once for each issue it closed. */
+export const PREVIOUS_RENDERING_VERSION = "2026.12.22";
 /** Dependabot's squash-merged subjects: a conventional-commit type, a `deps` or
  * `deps-dev` scope, and the `bump` verb (`build(deps-dev): bump jscpd from …`,
  * `chore(deps): bump the codeql-action group with 2 updates`). The type, scope
@@ -42,23 +42,25 @@ const LEGACY_DEPENDABOT_SUBJECT = /^[\w-]+\((?:deps|deps-dev)\): bump /;
  * `dependencyDedupe` collapses the extra commits one merged pull request can
  * leave on main into a single section entry; only 2026.12.19 and later render
  * each merged pull request once, and every retained profile still renders
- * the duplicates its published sections carry. */
+ * the duplicates its published sections carry. `closingPullRequestOnce` lists the
+ * issues one pull request closed as a single entry with all their references. */
 export const RENDERING_PROFILES = {
-    "2026.12.22": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, dependencyDedupe: true, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "newest-tag", inheritedReferences: true, changedIn: "2026.12.22" },
-    "2026.12.19": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, dependencyDedupe: true, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "newest-tag", inheritedReferences: true, changedIn: "2026.12.22" },
-    "2026.12.18": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, dependencyDedupe: false, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "newest-tag", inheritedReferences: true, changedIn: "2026.12.19" },
-    "2026.12.13-2": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, dependencyDedupe: false, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "newest-tag", inheritedReferences: true, changedIn: "2026.12.18" },
-    "2026.12.13-1": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, dependencyDedupe: false, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "newest-tag", inheritedReferences: true, changedIn: "2026.12.13-2" },
-    "2026.12.12-1": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, dependencyDedupe: false, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "own-tag", inheritedReferences: true, changedIn: "2026.12.13-1" },
-    "2026.12.11-1": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, dependencyDedupe: false, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "own-tag", inheritedReferences: false, changedIn: "2026.12.12-1" },
-    "2026.12.4": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, dependencyDedupe: false, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "inherited", inheritedReferences: false, changedIn: "2026.12.11-1" },
-    "2026.11.29-1": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, dependencyDedupe: false, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "inherited", inheritedReferences: false, changedIn: "2026.12.4" },
-    "2026.11.29": { metadataFirst: false, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, dependencyDedupe: false, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "inherited", inheritedReferences: false, changedIn: "2026.11.29-1" },
-    "2026.11.12": { metadataFirst: false, linkedDeliveries: false, dependencySubject: DEPENDABOT_SUBJECT, dependencyDedupe: false, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "inherited", inheritedReferences: false, changedIn: "2026.11.29" },
-    "2026.11.11": { metadataFirst: false, linkedDeliveries: false, dependencySubject: LEGACY_DEPENDABOT_SUBJECT, dependencyDedupe: false, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "inherited", inheritedReferences: false, changedIn: "2026.11.12" },
-    "2026.11.10": { metadataFirst: false, linkedDeliveries: false, dependencySubject: LEGACY_DEPENDABOT_SUBJECT, dependencyDedupe: false, contractFormatting: true, modernMarkdown: false, completionOrder: true, emptyUnreleased: false, releasedSections: "inherited", inheritedReferences: false, changedIn: "2026.11.11" },
-    "2026.11.7": { metadataFirst: false, linkedDeliveries: false, dependencySubject: LEGACY_DEPENDABOT_SUBJECT, dependencyDedupe: false, contractFormatting: false, modernMarkdown: false, completionOrder: true, emptyUnreleased: true, releasedSections: "inherited", inheritedReferences: false, changedIn: "2026.11.10" },
-    "2026.11.6": { metadataFirst: false, linkedDeliveries: false, dependencySubject: LEGACY_DEPENDABOT_SUBJECT, dependencyDedupe: false, contractFormatting: false, modernMarkdown: false, completionOrder: false, emptyUnreleased: true, releasedSections: "inherited", inheritedReferences: false, changedIn: "2026.11.7" },
+    "2026.12.26": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, dependencyDedupe: true, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "newest-tag", inheritedReferences: true, closingPullRequestOnce: true, changedIn: "2026.12.26" },
+    "2026.12.22": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, dependencyDedupe: true, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "newest-tag", inheritedReferences: true, closingPullRequestOnce: false, changedIn: "2026.12.26" },
+    "2026.12.19": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, dependencyDedupe: true, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "newest-tag", inheritedReferences: true, closingPullRequestOnce: false, changedIn: "2026.12.22" },
+    "2026.12.18": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, dependencyDedupe: false, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "newest-tag", inheritedReferences: true, closingPullRequestOnce: false, changedIn: "2026.12.19" },
+    "2026.12.13-2": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, dependencyDedupe: false, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "newest-tag", inheritedReferences: true, closingPullRequestOnce: false, changedIn: "2026.12.18" },
+    "2026.12.13-1": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, dependencyDedupe: false, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "newest-tag", inheritedReferences: true, closingPullRequestOnce: false, changedIn: "2026.12.13-2" },
+    "2026.12.12-1": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, dependencyDedupe: false, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "own-tag", inheritedReferences: true, closingPullRequestOnce: false, changedIn: "2026.12.13-1" },
+    "2026.12.11-1": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, dependencyDedupe: false, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "own-tag", inheritedReferences: false, closingPullRequestOnce: false, changedIn: "2026.12.12-1" },
+    "2026.12.4": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, dependencyDedupe: false, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "inherited", inheritedReferences: false, closingPullRequestOnce: false, changedIn: "2026.12.11-1" },
+    "2026.11.29-1": { metadataFirst: true, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, dependencyDedupe: false, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "inherited", inheritedReferences: false, closingPullRequestOnce: false, changedIn: "2026.12.4" },
+    "2026.11.29": { metadataFirst: false, linkedDeliveries: true, dependencySubject: DEPENDABOT_SUBJECT, dependencyDedupe: false, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "inherited", inheritedReferences: false, closingPullRequestOnce: false, changedIn: "2026.11.29-1" },
+    "2026.11.12": { metadataFirst: false, linkedDeliveries: false, dependencySubject: DEPENDABOT_SUBJECT, dependencyDedupe: false, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "inherited", inheritedReferences: false, closingPullRequestOnce: false, changedIn: "2026.11.29" },
+    "2026.11.11": { metadataFirst: false, linkedDeliveries: false, dependencySubject: LEGACY_DEPENDABOT_SUBJECT, dependencyDedupe: false, contractFormatting: true, modernMarkdown: true, completionOrder: true, emptyUnreleased: false, releasedSections: "inherited", inheritedReferences: false, closingPullRequestOnce: false, changedIn: "2026.11.12" },
+    "2026.11.10": { metadataFirst: false, linkedDeliveries: false, dependencySubject: LEGACY_DEPENDABOT_SUBJECT, dependencyDedupe: false, contractFormatting: true, modernMarkdown: false, completionOrder: true, emptyUnreleased: false, releasedSections: "inherited", inheritedReferences: false, closingPullRequestOnce: false, changedIn: "2026.11.11" },
+    "2026.11.7": { metadataFirst: false, linkedDeliveries: false, dependencySubject: LEGACY_DEPENDABOT_SUBJECT, dependencyDedupe: false, contractFormatting: false, modernMarkdown: false, completionOrder: true, emptyUnreleased: true, releasedSections: "inherited", inheritedReferences: false, closingPullRequestOnce: false, changedIn: "2026.11.10" },
+    "2026.11.6": { metadataFirst: false, linkedDeliveries: false, dependencySubject: LEGACY_DEPENDABOT_SUBJECT, dependencyDedupe: false, contractFormatting: false, modernMarkdown: false, completionOrder: false, emptyUnreleased: true, releasedSections: "inherited", inheritedReferences: false, closingPullRequestOnce: false, changedIn: "2026.11.7" },
 };
 /** Older profiles survive subsequent current/previous rendering-version bumps. */
 export const HISTORICAL_RENDERING_VERSIONS = Object.keys(RENDERING_PROFILES)
@@ -67,6 +69,8 @@ export const HISTORICAL_RENDERING_VERSIONS = Object.keys(RENDERING_PROFILES)
 const DEFAULT_TITLE = "Changelog";
 /** A display-only title attached after category selection. */
 const fixedEntryTitle = Symbol("imported Fixed entry title");
+/** Names the pull request a Fixed entry title comes from. */
+const fixedEntryPullRequest = Symbol("imported Fixed entry pull request");
 const SUPPRESSED_PENDING_RELEASE = Symbol.for("pm-changelog.suppressedPendingRelease");
 const DEFAULT_PM_JSON_MAX_BUFFER = 64 * 1024 * 1024;
 const DEFAULT_INSTALLED_PM_COMMAND_DEPENDENCIES = {
@@ -581,9 +585,9 @@ function renderTrackerChangelog(options, onClaim, renderingVersion = RENDERING_V
             }
             for (const group of presentation.groups) {
                 lines.push(`### ${maybeEmoji(group.heading, options)}`, "");
-                for (const item of group.items) {
-                    lines.push(`- ${formatItem(item, options, renderingVersion)}`);
-                    emitClaim({ line: lines.length, release: section.heading, section: group.heading, claim: lines[lines.length - 1], kind: "item", items: [item], category: onClaim ? presentation.classify(item) : undefined });
+                for (const [item, ...others] of groupClosedIssues(group.items, options, renderingVersion, presentation.entries)) {
+                    lines.push(`- ${formatItem(item, options, renderingVersion, others)}`);
+                    emitClaim({ line: lines.length, release: section.heading, section: group.heading, claim: lines[lines.length - 1], kind: "item", items: [item, ...others], category: onClaim ? presentation.classify(item) : undefined });
                 }
                 lines.push("");
             }
@@ -869,10 +873,11 @@ function selectCandidateSections(sections, options, renderingVersion = RENDERING
         || (section.dependencyCommits?.length ?? 0) > 0
         || (options.includeEmpty && (RENDERING_PROFILES[renderingVersion].emptyUnreleased || sectionVersionKey(section.heading) !== undefined)));
 }
-/** Select the classifier for a fresh section or a historical reconstruction. */
+/** Select the classifier for a fresh section or a historical reconstruction. Since 2026.12.22 an
+ * untagged section follows the rules of its own contract, also after a later contract replaced it. */
 function categoryVersionForSection(heading, version, tag) {
     return RENDERING_PROFILES[version].metadataFirst && sectionVersionKey(heading) !== undefined
-        && (version !== RENDERING_VERSION || tag !== undefined) ? "2026.11.29" : version;
+        && (compareVersionStrings(version, "2026.12.22") < 0 || tag !== undefined) ? "2026.11.29" : version;
 }
 /** Profiles that render imported Fixed entries from the closing change's PR
  * title: every contract at or after 2026.12.18, the release that introduced
@@ -906,7 +911,7 @@ function sectionPresentation(section, sectionBy, options, renderingVersion = REN
                     ? item : fixed.items[index];
             });
     }
-    return { breaking, pairedBreaking, groups, classify };
+    return { breaking, pairedBreaking, groups, classify, entries };
 }
 /** Build the canonical ordered groups for one visible release section. */
 function groupSectionItems(items, sectionBy, options, renderingVersion, classify) {
@@ -5226,6 +5231,19 @@ function publishedSectionEntries(heading, tag, options, published) {
 function ownReferences(text) {
     return [...text.matchAll(/(?: \(\0[^\0]+\0\))+| \((?:\\.|[^()\0\\])+\)/gu)].at(-1)?.[0] ?? "";
 }
+/** Whether a reference stands behind the title, directly or after those of other issues the same pull request closed.
+ * A plain label counts as one of those only if it names an item, because a title can end in parentheses. */
+function referencedBehindTitle(rest, references, options) {
+    while (rest) {
+        if (references.some(reference => rest.startsWith(reference)))
+            return true;
+        const other = /^ \((?:\0[^\0]+\0|(?:\\.|[^()\0\\])+)\)/u.exec(rest)?.[0];
+        if (!other || !(other.includes("\0") || options.items.some(item => item.id && labelItemRef(item.id) === other)))
+            return false;
+        rest = rest.slice(other.length);
+    }
+    return false;
+}
 /** Prefer exact rendered prefixes, checking the delivery before its mirror in
  * each pass. The reference alone, after another title, certifies only the category. */
 function publishedEntryForItem(item, options, version, entries) {
@@ -5242,14 +5260,16 @@ function publishedEntryForItem(item, options, version, entries) {
     });
     const result = (matches, titles) => ({
         category: matches.every(entry => entry.category === matches[0]?.category) ? matches[0]?.category : undefined, titles,
+        text: matches.length === 1 ? matches[0].text : undefined,
     });
     for (const { source, references } of sources) {
         const titles = new Set([formatItemTitle(source, { ...options, entryFrom: "title" }, version),
             formatItemTitle(source, { ...options, entryFrom: "close_reason" }, version),
             formatItemTitle(projectFixedEntryTitle(source, options), options, version)].map(toSingleLine));
         const exact = [...titles].flatMap(title => {
-            const prefixes = references.map(ref => toSingleLine(`- ${title}${ref}`));
-            return entries.filter(entry => prefixes.some(prefix => entry.text.startsWith(prefix))).map(entry => ({ ...entry, title }));
+            const start = toSingleLine(`- ${title}`);
+            return entries.filter(entry => entry.text.startsWith(start) && referencedBehindTitle(entry.text.slice(start.length), references, options))
+                .map(entry => ({ ...entry, title }));
         });
         if (exact.length)
             return result(exact, exact.map(entry => entry.title));
@@ -5275,36 +5295,60 @@ function currentReleaseClassifier(heading, options, published) {
     const tag = publishedEntryTag(heading, options);
     return releaseClassifier(heading, options, RENDERING_VERSION, tag, publishedSectionEntries(heading, tag, options, published));
 }
-/** Extract only the importer’s explicit closing PR title. Linked PRs and commits
+/** Extract only the importer’s explicit closing PR. Linked PRs and commits
  * may describe related work, so their text cannot stand in for the fix. */
-function importedClosingPrTitle(reason) {
+function importedClosingPr(reason) {
     if (typeof reason !== "string")
         return undefined;
-    const match = reason.trim().match(/^Closed on GitHub as [a-z_]+ on [^;]+; closing PR https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/[1-9]\d* \((".*")\)$/u);
+    const match = reason.trim().match(/^Closed on GitHub as [a-z_]+ on [^;]+; closing PR https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/([1-9]\d*) \((".*")\)$/u);
     if (!match)
         return undefined;
     try {
-        return toSingleLine(JSON.parse(match[1])) || undefined;
+        const title = toSingleLine(JSON.parse(match[3]));
+        return title ? { title, key: `${match[1].toLowerCase()}#${match[2]}` } : undefined;
     }
     catch {
         return undefined;
     }
 }
-/** Read the PR title at the start of a fleet delivery receipt. */
-function fleetClosingPrTitle(reason) {
+/** Read the PR at the start of a fleet delivery receipt. */
+function fleetClosingPr(reason) {
     if (typeof reason !== "string")
         return undefined;
-    const title = reason.match(/^Delivered by #[1-9]\d* "(.+?)" \(merged as [0-9a-fA-F]{7,40}\)/u)?.[1];
-    return title ? toSingleLine(title) || undefined : undefined;
+    const match = reason.match(/^Delivered by (#[1-9]\d*) "(.+?)" \(merged as ([0-9a-fA-F]{7,40})\)/u);
+    const title = match && toSingleLine(match[2]);
+    // The receipt names no repository. The merge commit tells equal numbers of two repositories apart.
+    return title ? { title, key: `${match[1]}@${match[3].toLowerCase()}` } : undefined;
 }
 /** Prefer a recorded closing PR title, from the importer field or the same receipt
  * an older importer left in `close_reason`, and fall back to the report title. */
 function projectFixedEntryTitle(item, options) {
     if (!BUG_LIKE_ITEM_TYPES.has(String(item.type).trim().toLowerCase()) || !isDoneStatus(item, options) || !isImportedIssue(item))
         return item;
-    const title = importedClosingPrTitle(item.github_close_reason) ?? importedClosingPrTitle(item.close_reason) ?? fleetClosingPrTitle(item.close_reason) ?? toSingleLine(item.title);
-    const entry = { ...item, [fixedEntryTitle]: title };
+    const closing = importedClosingPr(item.github_close_reason) ?? importedClosingPr(item.close_reason) ?? fleetClosingPr(item.close_reason);
+    const entry = { ...item, [fixedEntryTitle]: closing?.title ?? toSingleLine(item.title), [fixedEntryPullRequest]: closing?.key };
     return entry;
+}
+/** Group the issues one pull request closed, because its title describes them all in the same words. A published
+ * section keeps separate entries unless one of its entries already names every issue of the group. An item link or
+ * body preview belongs to a single issue, so an entry that shows one stays separate. */
+function groupClosedIssues(items, options, renderingVersion, entries) {
+    if (!RENDERING_PROFILES[renderingVersion].closingPullRequestOnce)
+        return items.map(item => [item]);
+    const groups = new Map();
+    for (const item of items) {
+        const pullRequest = item[fixedEntryPullRequest];
+        const published = entries && publishedEntryForItem(item, options, renderingVersion, entries)?.text;
+        const ownText = (options.includeLinks && formatLink(item.url)) || formatBodyPreview(item, options);
+        const key = pullRequest === undefined || ownText || readContractChange(item) || (entries && published === undefined) ? item
+            : JSON.stringify([pullRequest, resolveEntryTitle(item, options, renderingVersion), formatItemMetadata(item, options), item.late_declared_release, published]);
+        const group = groups.get(key);
+        if (group)
+            group.push(item);
+        else
+            groups.set(key, [item]);
+    }
+    return [...groups.values()];
 }
 /** Resolve entry prose without mutating the tracker title or its classification.
  * Empty, whitespace-only and non-string resolutions fall back to title. */
@@ -5372,9 +5416,12 @@ function formatItemTitle(item, options, renderingVersion = RENDERING_VERSION) {
 }
 /** Render one item as its changelog bullet text, appending only the parts the
  * enabled options asked for. */
-function formatItem(item, options, renderingVersion = RENDERING_VERSION) {
+function formatItem(item, options, renderingVersion = RENDERING_VERSION, others = []) {
     const title = formatItemTitle(item, options, renderingVersion);
-    const id = formatEntryReferences(item, options);
+    const references = [item, ...others].map(source => formatEntryReferences(source, options));
+    // Checks read labels only directly behind the title, so labels precede links when a style falls back for some issues.
+    const isLink = (reference) => reference.startsWith(" ([");
+    const id = [...references.filter(reference => !isLink(reference)), ...references.filter(isLink)].join("");
     const metadata = formatItemMetadata(item, options);
     const link = options.includeLinks ? formatLink(item.url) : "";
     const preview = formatBodyPreview(item, options);
