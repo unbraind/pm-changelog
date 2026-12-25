@@ -1,5 +1,5 @@
 import { fromMarkdown, type Options as MarkdownOptions } from "mdast-util-from-markdown";
-import type { Delete, Emphasis, Strong, ListItem, RootContent } from "mdast";
+import type { ListItem, RootContent } from "mdast";
 import { gfmFootnoteFromMarkdown } from "mdast-util-gfm-footnote";
 import { gfmFootnote } from "micromark-extension-gfm-footnote";
 import { releaseIssueUrl, isImportedIssue, linkedMirror, linkedIssueFields, projectLinkedDeliveries, type DeliveryEntry } from "./linked-deliveries.ts";
@@ -1840,22 +1840,10 @@ function labelPrefixPart(part: RootContent, markdown: string, shift: number): st
   return part.type === "text" ? part.value : markdown.slice(part.position!.start.offset! + shift, part.position!.end.offset! + shift);
 }
 
-
-/** Read the prose of a parsed note without link markers. A code span keeps its backticks, and emphasis what `marker` returns. */
-function noteProse(node: RootContent, marker: (node: Emphasis | Strong | Delete) => string): string {
-  if (node.type === "text") return node.value;
-  if (node.type === "inlineCode") return `\`${node.value}\``;
-  const prose = "children" in node ? node.children.map(child => noteProse(child, marker)).join("") : "";
-  const emphasis = node.type === "emphasis" || node.type === "strong" || node.type === "delete" ? marker(node) : "";
-  return emphasis + prose + emphasis;
-}
-
-/** Rank how well a note starts with a title. Longer titles win. At the same length an exact match beats one
- * that only swaps `*` and `_`, which are two spellings of the same emphasis. */
-function titleMatch(note: string, title: string): number {
-  if (note.startsWith(title)) return title.length * 2;
-  const spelling = (text: string): string => text.replaceAll("_", "*");
-  return spelling(note).startsWith(spelling(title)) ? title.length * 2 - 1 : 0;
+/** Read the text of a parsed note, also from code spans and link labels. */
+function noteText(node: RootContent): string {
+  if (node.type === "text" || node.type === "inlineCode") return node.value;
+  return "children" in node ? node.children.map(noteText).join("") : "";
 }
 
 /** Read actual release bullets and resolve reference links in document order, per section. */
@@ -1864,7 +1852,7 @@ function emittedItemReferences(markdown: string, sections: readonly { index: num
   entryReferences?: Map<number, Set<string>>,
   requireCertainLabels = false,
   rendered?: (entry: ListItem, shift: number) => Set<string> | undefined,
-  onEntry?: (references: ReadonlySet<string>, note: readonly string[], section: number) => void,
+  onEntry?: (references: ReadonlySet<string>, note: string, section: number) => void,
 ): ReadonlyMap<number, Set<string>> {
   const { blocks, shift } = parseMarkdownBlocks(markdown, entryReferences !== undefined);
   const references = new Map<number, Set<string>>();
@@ -1882,8 +1870,7 @@ function emittedItemReferences(markdown: string, sections: readonly { index: num
       const refs = rendered?.(entry, shift) ?? bulletItemReferences(entry, markdown, shift, identifier =>
         (targets ??= releaseReferenceTargets(markdown, sections)).get(section.index)?.get(identifier)?.url, labels, requireCertainLabels);
       for (const ref of refs) emitted.add(ref);
-      onEntry?.(refs, [noteProse(entry, () => ""), noteProse(entry, node =>
-        markdown.slice(node.position!.start.offset! + shift, node.children[0]!.position!.start.offset! + shift))], section.index);
+      onEntry?.(refs, noteText(entry), section.index);
       entryReferences?.set(entry.position!.start.offset! + shift, refs);
     }
   }
@@ -3066,7 +3053,7 @@ function renderedNoteReferences(markdown: string, { bullets }: RenderedNotes) {
 /** Index eligible release bullets by item identity, with the document's own reference definitions. */
 function changelogItemReferences(markdown: string, options: GenerateChangelogOptions, renderingVersion: RenderingVersion,
   readSections: ReleaseBlockReader, sectionKeys?: ReadonlySet<string>, excludedKey?: string, notes?: RenderedNotes,
-  onEntry?: (references: ReadonlySet<string>, note: readonly string[]) => void): Set<string> {
+  onEntry?: (references: ReadonlySet<string>, note: string) => void): Set<string> {
   const blocks = readSections(markdown)
     .filter(block => block.key && block.key !== excludedKey && (!sectionKeys || sectionKeys.has(block.key)));
   const rendered = notes && renderedNoteReferences(markdown, notes);
@@ -3101,14 +3088,19 @@ function noteRecordLookup(items: readonly PmItem[], notes: RenderedNotes, option
       else byReference.set(ref, [record]);
     }
   }
-  /** Resolve each reference to the records that share the most references with the note, then the longest title it
-   * starts with. The note comes with and without its emphasis markers, because titles can differ in them alone. */
-  function fromReferences(references: Iterable<string>, note: readonly string[]): PmItem[][] {
+  /** Resolve each reference to the records that share the most references with the note. */
+  function fromReferences(references: Iterable<string>): PmItem[][] {
     const named = [...references].flatMap(ref => byReference.has(ref) ? [byReference.get(ref)!] : []);
     const matches = new Map<PmItem, number>();
     for (const record of named.flat()) matches.set(record, (matches.get(record) ?? 0) + 1);
-    return named.map(group => strongestRecords(strongestRecords(group, record => matches.get(record)!),
-      record => Math.max(...titles(record).flatMap(title => note.map(text => titleMatch(text, title))))));
+    return named.map(group => strongestRecords(group, record => matches.get(record)!));
+  }
+  /** Narrow candidates to the longest title that the note starts with. Only letters and digits count, because
+   * markup can differ for the same title. Titles that differ in nothing else stay ambiguous. */
+  function fromTitle(candidates: PmItem[], note: string): PmItem[] {
+    const plain = (text: string): string => text.replace(/[^\p{L}\p{N}]/gu, "");
+    const text = plain(note);
+    return strongestRecords(candidates, record => Math.max(...titles(record).map(plain).map(title => text.startsWith(title) ? title.length : 0)));
   }
   /** Find the record behind a rendered entry. The entry of a linked pair lacks the delivery's own links but keeps its other fields. */
   function fromEntry(entry: PmItem): PmItem[] {
@@ -3117,15 +3109,22 @@ function noteRecordLookup(items: readonly PmItem[], notes: RenderedNotes, option
       candidate => Object.entries(candidate).filter(([field, value]) => Reflect.get(entry, field) === value).length);
   }
   /** Prefer the entries the renderer wrote over the references in the text. */
-  const fromNote = (references: ReadonlySet<string>, note: readonly string[]): PmItem[][] => {
+  const fromNote = (references: ReadonlySet<string>): PmItem[][] => {
     const written = notes.written.get(references);
-    return written ? [...written].map(fromEntry) : fromReferences(references, note);
+    return written ? [...written].map(fromEntry) : fromReferences(references);
   };
-  return { fromEntry, fromNote };
+  return { fromEntry, fromNote, fromTitle };
 }
 
-/** The records that a document lists. Ambiguous notes stay apart by their references. */
-type ListedRecords = { certain: Set<PmItem>; ambiguous: Map<string, PmItem[]> };
+/** The records that a document lists. */
+interface ListedRecords {
+  /** Records that references alone identify. */
+  certain: Set<PmItem>;
+  /** Records that a title picks among the candidates of a shared reference. */
+  titled: Set<PmItem>;
+  /** The candidates of each note that references alone do not identify. */
+  shared: PmItem[][][];
+}
 
 /** Read the records behind the notes of a document. */
 function listedRecordReader(notes: RenderedNotes, options: GenerateChangelogOptions, version: RenderingVersion) {
@@ -3133,34 +3132,44 @@ function listedRecordReader(notes: RenderedNotes, options: GenerateChangelogOpti
   const records = () => lookup ??= noteRecordLookup(filterItemsByStatus(options, version).filter(item => item.id), notes, options, version);
   /** Collect the records of every note in the chosen sections. */
   const read = (document: string, readSections: ReleaseBlockReader, sectionKeys?: ReadonlySet<string>, excludedKey?: string): ListedRecords => {
-    const certain = new Set<PmItem>();
-    const ambiguous = new Map<string, PmItem[]>();
+    const listed: ListedRecords = { certain: new Set(), titled: new Set(), shared: [] };
     changelogItemReferences(document, options, version, readSections, sectionKeys, excludedKey, notes, (references, note) => {
-      for (const group of records().fromNote(references, note)) {
-        if (group.length === 1) certain.add(group[0]!);
-        else if (group.length) ambiguous.set([...references].sort().join("\n"), group);
+      const groups = records().fromNote(references);
+      for (const group of groups) if (group.length === 1) listed.certain.add(group[0]!);
+      const shared = groups.filter(group => group.length > 1);
+      if (!shared.length) return;
+      listed.shared.push(shared);
+      for (const group of shared) {
+        const titled = records().fromTitle(group, note);
+        if (titled.length === 1) listed.titled.add(titled[0]!);
       }
     });
-    return { certain, ambiguous };
+    return listed;
   };
   return { read, fromEntry: (entry: PmItem) => records().fromEntry(entry) };
 }
 
-/** Find the closed records whose standing notes are gone from the later document. An ambiguous
- * note may have been about any closed record it fits, so an open one cannot take its place. */
-function lostRecords(sources: readonly ListedRecords[], after: ListedRecords, options: GenerateChangelogOptions): PmItem[] {
-  const expected = new Set(sources.flatMap(source => [...source.certain]));
-  const standing = new Map(sources.flatMap(source => [...source.ambiguous]));
-  const listed = new Set(after.certain);
-  // An ambiguous note that already stood only covers itself. It cannot replace another note that disappeared.
-  for (const [note, group] of after.ambiguous) if (!standing.has(note)) for (const record of group) listed.add(record);
-  const lost = [...expected].filter(record => !listed.has(record));
-  for (const [note, group] of standing) {
-    const closed = group.filter(record => isDoneStatus(record, options));
-    if (!after.ambiguous.has(note) && !closed.some(record => listed.has(record))) lost.push(...closed);
+/** Find the closed records whose notes are gone from the later document. `standing` holds the notes to protect
+ * and `before` every note that stood beside them. Two rules apply. A record that its references or title identify
+ * must still be listed. And records that share a reference must keep as many notes as they had, because the text
+ * of a note cannot always tell which of them it was about. */
+function lostRecords(standing: ListedRecords, before: ListedRecords, after: ListedRecords, options: GenerateChangelogOptions): PmItem[] {
+  const possible = new Set([...after.certain, ...after.titled, ...after.shared.flat(2)]);
+  const lost = [...standing.certain, ...standing.titled].filter(record => !possible.has(record));
+  /** Count the notes that can be about one of these records. */
+  const count = (document: ListedRecords, group: ReadonlySet<PmItem>): number => [...document.certain].filter(record => group.has(record)).length
+    + document.shared.filter(note => note.some(records => records.some(record => group.has(record)))).length;
+  for (const group of standing.shared.flat()) {
+    const closed = new Set(group.filter(record => isDoneStatus(record, options)));
+    if (count(after, closed) >= Math.min(count(before, closed), closed.size)) continue;
+    const missing = [...closed].filter(record => !after.certain.has(record) && !after.titled.has(record));
+    lost.push(...missing.length ? missing : closed);
   }
   return lost.filter(record => isDoneStatus(record, options));
 }
+
+/** Whether a document lists any record at all. */
+const listsRecords = ({ certain, shared }: ListedRecords): boolean => certain.size > 0 || shared.length > 0;
 
 /** Prepend keeps the sections that already stand, so a record it does not add
  * to one of them is no loss. A note that stood before and disappears is. */
@@ -3168,8 +3177,9 @@ function verifyReleasedEntries(sources: readonly (string | undefined)[], { read 
   options: WriteChangelogOptions, { readSections }: ReturnType<typeof planChangelogMerge>): void {
   const standing = [...new Set(sources)].filter(source => source !== undefined).map(source =>
     read(options.dependencyUpdates === false ? withoutPublishedDependencyNotes(source) : source, readSections, undefined, UNRELEASED_HEADING_KEY));
-  if (!standing.some(({ certain, ambiguous }) => certain.size || ambiguous.size)) return;
-  const missing = lostRecords(standing, read(markdown, readSections), options).map(record => record.id!);
+  if (!standing.some(listsRecords)) return;
+  const after = read(markdown, readSections);
+  const missing = standing.flatMap(notes => lostRecords(notes, notes, after, options)).map(record => record.id!);
   assertNoReleasedOmissions([...new Set(missing)]);
 }
 
@@ -3196,7 +3206,7 @@ function verifyUnreleasedEntries(baseline: { markdown: string | undefined; desti
     }
   }
   const pending = [...sources].map(source => listed(source, pendingKeys));
-  if (!pending.some(({ certain, ambiguous }) => certain.size || ambiguous.size)) return;
+  if (!pending.some(listsRecords)) return;
   const retainedKeys = new Set([...pendingKeys, normalizeReleaseHeadingKey(heading), ...merged.published?.keys() ?? []]);
   if (merged.retainedBlocks?.size) {
     const titleEnd = configuredTitleEnd(merged.markdown, options.title, renderingVersion);
@@ -3204,8 +3214,11 @@ function verifyUnreleasedEntries(baseline: { markdown: string | undefined; desti
       if (block.key) retainedKeys.add(block.key);
     }
   }
-  const lost = new Set([merged.markdown, checkedMarkdown].filter(document => document !== undefined)
-    .flatMap(document => lostRecords(pending, listed(document, retainedKeys), options)));
+  const before = [...sources].map(source => listed(source, retainedKeys));
+  const lost = new Set([merged.markdown, checkedMarkdown].filter(document => document !== undefined).flatMap(document => {
+    const after = listed(document, retainedKeys);
+    return pending.flatMap((notes, index) => lostRecords(notes, before[index]!, after, options));
+  }));
   if (!lost.size) return;
   const byStatus = filterItemsByStatus(options, renderingVersion);
   // A tag-derived lower bound still permits recovery of a previously pending close.

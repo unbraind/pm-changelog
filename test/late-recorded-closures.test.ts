@@ -2489,9 +2489,11 @@ test("#624 a standing note of one record cannot replace the lost note of a relat
 test("#624 titles that look alike as Markdown keep their own notes", t => {
   const assertRefused = relatedNotesFixture(t);
   const note = (title: string) => `- [${title}](https://github.com/example/project/issues/1), documented`;
-  // Each pair gives two titles and the way a note spells them. The first title of the second pair has literal asterisks.
+  // Each row gives two titles and the way a note spells them. The third first title has literal asterisks.
   for (const [one, other, oneNote, otherNote] of [["*Fix*", "# _Fix_", "*Fix*", "# _Fix_"],
-    ["Fix *cache*", "Fix _cache_", String.raw`Fix \*cache\*`, "Fix _cache_"]] as const) {
+    ["Other", "- snake_case", "Other", "- snake_case"], ["Fix *cache*", "Fix _cache_", String.raw`Fix \*cache\*`, "Fix _cache_"],
+    ["Fix R&D", "Fix **R&amp;D**", "Fix R&D", "Fix **R&amp;D**"],
+    ["Fix *one* in foo_bar", "Fix _one_ in foo*bar", "Fix *one* in foo_bar", "Fix *one* in foo*bar"]] as const) {
     const items = [issueRecord(1, "first-id", { title: one }), issueRecord(1, "second-id", { title: other, release: "v2.0.0" })];
     assertRefused(items, note(oneNote), note(otherNote), { itemRefStyle: "github" });
   }
@@ -2500,17 +2502,18 @@ test("#624 titles that look alike as Markdown keep their own notes", t => {
 test("#624 another spelling of the same emphasis names the same record", t => {
   const { cwd, git, env, history, output } = publicationFixture(t, "pm-emphasis-spelling-");
   const note = (title: string) => `${attributionTitle}## 1.0.0\n\n- ${title} ([#1](https://github.com/example/project/issues/1)), documented\n`;
-  for (const [index, [title, standing, frozen]] of [["Fix **cache**", "Fix **cache**", "Fix __cache__"],
-    ["Fix _cache_", "Fix *cache*", "Fix _cache_"], ["Fix __cache__", "Fix **cache**", "Fix **cache**"]].entries()) {
+  for (const [index, [first, second, standing, frozen]] of [["Fix cache", "Fix **cache**", "Fix **cache**", "Fix __cache__"],
+    ["Fix cache", "Fix _cache_", "Fix *cache*", "Fix _cache_"], ["Fix cache", "Fix __cache__", "Fix **cache**", "Fix **cache**"],
+    ["Fix **cache**", "Fix __cache__", "Fix __cache__", "Fix **cache**"]].entries()) {
     writeFileSync(history, note(frozen!));
     git("add", "HISTORY.md");
     commitDatedFixture(cwd, env, firstTag, `Publish spelling ${index}`);
     git("-c", "tag.gpgsign=false", "tag", "-f", "v1.0.0");
     writeFileSync(output, note(standing!));
-    const items = [issueRecord(1, "first-id", { title: "Fix cache" }), issueRecord(1, "second-id", { title: title! })];
+    const items = [issueRecord(1, "first-id", { title: first! }), issueRecord(1, "second-id", { title: second! })];
     const { markdown } = writeChangelog({ items, mode: "prepend", output, changelogPath: history, gitCwd: cwd, itemRefStyle: "github",
       releaseWindows: [{ heading: "1.0.0", releaseTag: "v1.0.0", until: firstTag }] });
-    assert.ok(markdown.includes(frozen!), title);
+    assert.ok(markdown.includes(frozen!), second);
   }
 });
 
