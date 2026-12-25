@@ -145,9 +145,13 @@ test("#626 a HEAD tag that differs only in case is the package release", async t
 });
 
 test("#626 aliases of the HEAD release yield the heading that local tags yield", async t => {
-  const { generate, git, tag, output } = packageHeadFixture(t, "2026.12.10-rc.1", "v2026.12.10-RC.1");
+  const { generate, git, tag, output, upstream } = packageHeadFixture(t, "2026.12.10-rc.1", "v2026.12.10-RC.1");
+  // Packed refs let names that differ only in case coexist on every file system.
+  const pack = () => { git("pack-refs", "--all"); git("--git-dir", upstream, "pack-refs", "--all"); };
+  pack();
   git("tag", "--no-sign", "v2026.12.10-rc.1");
   git("push", "--quiet", "--tags", "origin");
+  pack();
   await generate("--release-version-from-package");
   const tagged = readFileSync(output, "utf8");
   git("tag", "-d", tag, "v2026.12.10-rc.1");
