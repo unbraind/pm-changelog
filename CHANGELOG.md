@@ -16,12 +16,17 @@
 
 > Release note (issue 588): an item id counts as listed when the changelog references any of its selected tracker records. Publication checks with `--fail-on-omitted`, including SDK write checks, now pass where the last-record rule falsely reported an omission.
 
-## 2026.12.25 - 2026-12-25
+## Unreleased
 
 ### Fixed
 
 - Accept the current package release tag at HEAD ([pmc-head-release-tag-626](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-head-release-tag-626.toon))
 - Keep a published close when an import corrects its clock ([pmc-import-close-time-625](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-import-close-time-625.toon))
+
+## 2026.12.25 - 2026-12-25
+
+### Fixed
+
 - A full-history run reads every tagged changelog twice and waits for one git lookup after another ([pmc-full-history-run-time-627](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-full-history-run-time-627.toon))
 - Preserve late closes in limited prepend with separate changelog history ([pmc-pm-changelog-limited-prepend-history](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-pm-changelog-limited-prepend-history.toon))
 
