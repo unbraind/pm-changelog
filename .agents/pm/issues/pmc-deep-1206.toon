@@ -2,12 +2,19 @@ id: pmc-deep-1206
 title: Repair CI Deep lifecycle runtime and nested npm execution
 description: Investigate the lifecycle linked-test deadline and nested npm failure in scheduled CI Deep run 47506307405. Keep the existing full model and gate contracts.
 type: Issue
-status: open
+status: closed
 priority: 2
 tags: []
 created_at: "2026-12-06T14:30:50.600Z"
-updated_at: "2026-12-06T15:25:30.802Z"
+updated_at: "2026-12-25T10:40:33.236Z"
+closed_at: "2026-12-25T10:40:33.191Z"
+completed_at: "2026-12-06T17:24:17.000Z"
 author: codex-sol
+release: v2026.12.07
+repro_steps: The description and the first comments of this item record how the problem was reproduced before the fix.
+resolution: CI Deep isolated the lifecycle model and kept nested npm working after shared toolchain replacement.
+expected_result: The acceptance criteria of this item are met on main.
+actual_result: "Checked on main on 2026-12-23: .github/workflows/ci-deep.yml:23; test/ci-node-toolchain.test.ts:10; test/ci-node-toolchain.test.ts:23"
 comments[7]{created_at,author,text}:
   "2026-12-06T14:31:15.332Z",codex-sol,The hosted lifecycle step reached the 1200-second linked-test deadline after the first native scenario. The Node 22 npm release gate stopped after the coverage build with a shell npm lookup failure. Reproducing the two paths separately.
   "2026-12-06T14:41:30.750Z",codex-sol,"Node 22 fails after a nested build when npm vanishes from PATH. The self-hosted tool cache can replace the selected distribution; both Deep jobs now copy and verify the selected Node/npm runtime before entering the gates. The fixture reproduces exit 127 after cache removal and verifies the isolated nested build. The lifecycle model repeatedly decoded and hashed the same complete milestone catalog; the directory lookup now reuses the verified index only for identical catalog names and bytes, and never caches native notes. Updated the two behavioral mutants to use the current membership expression. Both regression tests pass together and fail independently on the baseline, including the repeated-decode assertion. The full linked step and its two model mutants are still being verified."
@@ -67,4 +74,5 @@ tests[5]:
       source_ref: fix/ci-deep-1206
 docs[1]{path,scope}:
   docs/release-corrections.md,project
+close_reason: CI Deep isolated the lifecycle model and kept nested npm working after shared toolchain replacement.
 body: ""

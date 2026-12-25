@@ -3,12 +3,19 @@ title: Late-closed items must not rewrite a published release section (GH #349)
 description: "Published release sections must stay stable when items closed after the tag land in them via their release assignment, and the pending window after a tagged package.json version must render as Unreleased. Tracks unbraind/pm-changelog#349."
 type: Issue
 pm_format_version: 2
-status: in_progress
+status: closed
 priority: 2
 tags[1]: "gh:unbraind/pm-changelog#349"
 created_at: "2026-11-16T21:21:20.365Z"
-updated_at: "2026-11-17T04:22:32.918Z"
+updated_at: "2026-12-25T10:40:42.636Z"
+closed_at: "2026-12-25T10:40:42.601Z"
+completed_at: "2026-11-17T05:11:55.000Z"
 author: pi-glm
+release: v2026.11.17
+repro_steps: The description and the first comments of this item record how the problem was reproduced before the fix.
+resolution: "Duplicate of pmc-github-7ddbccc1c082-349, which the changelog already lists. Late closes stayed out of published sections and new work appeared under Unreleased after a version was tagged."
+expected_result: The acceptance criteria of this item are met on main.
+actual_result: "Checked on main on 2026-12-23: src/generator.ts:539; test/published-section-stability.test.ts:183; test/published-section-stability.test.ts:196"
 comments[14]{created_at,author,text}:
   "2026-11-16T21:21:28.949Z",pi-glm,"Facet 1 verified on current main: a package.json version that is already tagged no longer fabricates a second section for the pending window. Reproduced the issue acceptance fixture (tag v2.0.0 with one dependency commit, package.json 2.0.0, one item closed after the tag): --all-release-tags --release-version-from-package --date-from-version --respect-item-release renders ## Unreleased with the item, ## 2.0.0 keeps only its dependency line, and --check is stable. Root cause: resolvePendingReleaseTag (src/release-context.ts) returns undefined once any spelling of the version is tagged, so the leading window is Unreleased. That guard has existed since v2026.5.25 (commit 9a4eef5, May 2026); tag-spelling/case-insensitive matching since v2026.11.10 (#333, fa8acb9); the end-to-end CLI regression tests live in test/empty-unreleased.test.ts (later unreleased item / Dependabot entry tests, since v2026.11.11, #338, f231c38) and test/generator.test.ts (pending all-release-tags output is byte-identical after tagging the release commit). Facet 2 is the real gap: enrichSectionsWithDependencyCommits drops a tagged section's dependency bullets as soon as any item renders there, including items closed after the tag and placed only via --respect-item-release. Fix in progress."
   "2026-11-16T22:30:45.276Z",pi-glm,"Root cause (facet 2): enrichSectionsWithDependencyCommits computed a tagged section's dependency default from section.items.length === 0. An item closed after the tag but rendered in the section through its release assignment (or verified release membership) makes the section item-bearing, so the published Dependencies list is dropped on regeneration; changelog:check then demands the rewrite.\n\nRule as implemented (src/generator.ts, itemsClosedAtOrBeforeTag): for a tagged window, an item counts against the Dependencies list only when its recorded closure — closed_at, falling back to the completion timestamp the generator already uses for windowing — falls at or before the window's tag timestamp (whole-second granularity, same inclusive semantics filterItemsByTime applies to until bounds). Items closed after the tag are listed but never drop the Dependencies list. Untagged windows and pending windows (until undefined) keep today's every-item-counts behaviour, as does the single-window (non --all-release-tags) path. Facet 1 needed no change: resolvePendingReleaseTag has refused an already-tagged package version since v2026.5.25, so the window after the tag renders as Unreleased; end-to-end regression tests shipped with #338 (v2026.11.11)."
@@ -88,4 +95,5 @@ tests[7]:
       source_ref: fix/published-section-stability
 docs[1]{path,scope}:
   docs/development.md,project
+close_reason: "Duplicate of pmc-github-7ddbccc1c082-349, which the changelog already lists. Late closes stayed out of published sections and new work appeared under Unreleased after a version was tagged."
 body: ""
