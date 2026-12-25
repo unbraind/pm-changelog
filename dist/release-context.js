@@ -366,10 +366,6 @@ function readPackageVersion(cwd, stopBoundary) {
     }
     return parsed.version;
 }
-/** Compare two version or tag spellings. */
-function sameVersion(left, right) {
-    return formatTagVersion(left).toLowerCase() === formatTagVersion(right).toLowerCase();
-}
 /** Walk upward for the nearest package.json, so the command works from a
  * subdirectory of the package as well as its root. `start` is resolved
  * first, so a relative path cannot anchor the search to whatever directory
@@ -561,7 +557,7 @@ function classifyMissingTagTargets(cwd, remote, targets, env) {
     return ancestry;
 }
 /** Compare raw ref names before reachability, alias folding or window limits hide them. A missing tag of `headVersion`
- * is accepted when it names HEAD and no local spelling of that version names another commit. */
+ * is accepted when it names HEAD. */
 function verifyRemoteReleaseTags(cwd, remote, pattern, headVersion) {
     if (!runGit(cwd, ["remote", "get-url", "--", remote])) {
         console.error("Warning: Release tag set was not verified because the selected remote is not configured.");
@@ -605,8 +601,8 @@ function verifyRemoteReleaseTags(cwd, remote, pattern, headVersion) {
         // The existing local target of a moved tag can still affect this checkout.
         if (local.has(name))
             differences.push(`${label} (different target)`);
-        else if (ancestry.get(target) === "head" && headVersion !== undefined && sameVersion(name, headVersion)
-            && [...local].every(([other, commit]) => commit === target || !sameVersion(other, headVersion)))
+        else if (ancestry.get(target) === "head" && headVersion !== undefined
+            && formatTagVersion(name).toLowerCase() === formatTagVersion(headVersion).toLowerCase())
             continue;
         else if (ancestry.get(target) === "descendant")
             descendants.push(label);

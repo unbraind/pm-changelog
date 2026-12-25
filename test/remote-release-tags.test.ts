@@ -152,14 +152,20 @@ test("#626 a check accepts a HEAD tag that differs only in case", async t => {
   await assertCheckPasses(() => generate("--release-version-from-package", "--check"));
 });
 
-for (const aliasAtHead of [true, false]) {
-  test(`#626 a check ${aliasAtHead ? "accepts" : "refuses"} a local release alias on ${aliasAtHead ? "HEAD" : "an older commit"}`, async t => {
-    const { generate, git, tag } = packageHeadFixture(t);
-    await generate(...packageHeadFlags);
-    git("tag", "--no-sign", "2026.12.10", aliasAtHead ? "HEAD" : "HEAD^");
+for (const [place, commit, pattern] of [["HEAD", "HEAD", undefined], ["an older commit", "HEAD^", undefined],
+  ["a later commit", "later", undefined], ["an older commit outside the tag pattern", "HEAD^", "v*"]] as const) {
+  test(`#626 a local alias on ${place} leaves a check as it was before the tag was pushed`, async t => {
+    const { generate, git, tag, cwd, env } = packageHeadFixture(t);
+    const flags = [...packageHeadFlags, ...(pattern ? [`--release-tag-pattern=${pattern}`] : [])];
+    if (commit === "later") {
+      git("checkout", "--quiet", "-b", "later");
+      commitDatedFixture(cwd, { ...env, ...fixtureGitIdentity }, "2026-12-11T12:00:00Z", "Later work", ["-c", "commit.gpgsign=false"]);
+      git("checkout", "--quiet", "main");
+    }
+    git("tag", "--no-sign", "2026.12.10", commit);
     git("tag", "-d", tag);
-    if (aliasAtHead) await assertCheckPasses(() => generate(...checkHeadFlags));
-    else await assert.rejects(() => generate(...checkHeadFlags), isStale(tag));
+    await generate(...flags, "--no-verify-remote-release-tags");
+    await assertCheckPasses(() => generate(...flags, "--check"));
   });
 }
 
