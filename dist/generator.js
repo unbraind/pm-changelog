@@ -1641,15 +1641,16 @@ function labelLookup(options, version = RENDERING_VERSION) {
 function labelPrefixPart(part, markdown, shift) {
     return part.type === "text" ? part.value : markdown.slice(part.position.start.offset + shift, part.position.end.offset + shift);
 }
-/** Read the prose of a parsed note without link markers. A code span keeps its backticks, and emphasis what `marker` returns. */
-function noteProse(node, marker) {
+/** Read the prose of a parsed note without link markers. A code span keeps its backticks. Emphasis keeps
+ * one spelling per kind when `marked`, because its markers can differ for the same visible text. */
+function noteProse(node, marked) {
     if (node.type === "text")
         return node.value;
     if (node.type === "inlineCode")
         return `\`${node.value}\``;
-    const prose = "children" in node ? node.children.map(child => noteProse(child, marker)).join("") : "";
-    const emphasis = node.type === "emphasis" || node.type === "strong" || node.type === "delete" ? marker(node) : "";
-    return emphasis + prose + emphasis;
+    const prose = "children" in node ? node.children.map(child => noteProse(child, marked)).join("") : "";
+    const marker = marked && node.type === "emphasis" ? "*" : marked && node.type === "strong" ? "**" : "";
+    return marker + prose + marker;
 }
 /** Read actual release bullets and resolve reference links in document order, per section. */
 function emittedItemReferences(markdown, sections, labels, entryReferences, requireCertainLabels = false, rendered, onEntry) {
@@ -1672,7 +1673,7 @@ function emittedItemReferences(markdown, sections, labels, entryReferences, requ
             const refs = rendered?.(entry, shift) ?? bulletItemReferences(entry, markdown, shift, identifier => (targets ??= releaseReferenceTargets(markdown, sections)).get(section.index)?.get(identifier)?.url, labels, requireCertainLabels);
             for (const ref of refs)
                 emitted.add(ref);
-            onEntry?.(refs, [noteProse(entry, () => ""), noteProse(entry, node => markdown.slice(node.position.start.offset + shift, node.children[0].position.start.offset + shift))], section.index);
+            onEntry?.(refs, [noteProse(entry, false), noteProse(entry, true)], section.index);
             entryReferences?.set(entry.position.start.offset + shift, refs);
         }
     }
@@ -2800,6 +2801,9 @@ function strongestRecords(records, score) {
 function noteRecordLookup(items, notes, options, version) {
     /** The titles a note can carry: the tracker title and the one its section renders. */
     const titles = (item) => [toSingleLine(item.title), resolveEntryTitle(projectFixedEntryTitle(item, options), options, version)];
+    /** The titles as a parsed note shows them, also with the emphasis spelled as in `noteProse`. */
+    const shownTitles = (item) => titles(item).flatMap(title => /[*_]/u.test(title)
+        ? [title, parseMarkdown(title, false).blocks.map(block => noteProse(block, true)).join("")] : [title]);
     /** Everything that a reader can tell apart in the notes of two records. */
     const identity = (item) => JSON.stringify([itemReferences(item), titles(item)]);
     const records = new Map();
@@ -2825,7 +2829,7 @@ function noteRecordLookup(items, notes, options, version) {
         const matches = new Map();
         for (const record of named.flat())
             matches.set(record, (matches.get(record) ?? 0) + 1);
-        return named.map(group => strongestRecords(strongestRecords(group, record => matches.get(record)), record => Math.max(...titles(record).map(title => note.some(text => text.startsWith(title)) ? title.length : 0))));
+        return named.map(group => strongestRecords(strongestRecords(group, record => matches.get(record)), record => Math.max(...shownTitles(record).map(title => note.some(text => text.startsWith(title)) ? title.length : 0))));
     }
     /** Find the record behind a rendered entry. The entry of a linked pair lacks the delivery's own links but keeps its other fields. */
     function fromEntry(entry) {
@@ -2859,7 +2863,8 @@ function listedRecordReader(notes, options, version) {
     };
     return { read, fromEntry: (entry) => records().fromEntry(entry) };
 }
-/** Find the closed records whose standing notes are gone from the later document. */
+/** Find the closed records whose standing notes are gone from the later document. An ambiguous
+ * note may have been about any closed record it fits, so an open one cannot take its place. */
 function lostRecords(sources, after, options) {
     const expected = new Set(sources.flatMap(source => [...source.certain]));
     const standing = new Map(sources.flatMap(source => [...source.ambiguous]));
@@ -2871,8 +2876,9 @@ function lostRecords(sources, after, options) {
                 listed.add(record);
     const lost = [...expected].filter(record => !listed.has(record));
     for (const [note, group] of standing) {
-        if (!after.ambiguous.has(note) && !group.some(record => listed.has(record)))
-            lost.push(...group);
+        const closed = group.filter(record => isDoneStatus(record, options));
+        if (!after.ambiguous.has(note) && !closed.some(record => listed.has(record)))
+            lost.push(...closed);
     }
     return lost.filter(record => isDoneStatus(record, options));
 }
@@ -2939,7 +2945,7 @@ function verifyUnreleasedEntries(baseline, sections, merged, options, renderingV
     }
     const missing = new Set();
     for (const item of eligible) {
-        if (item.id && !scopedOut.has(item) && fromEntry(item).some(record => lost.has(record)))
+        if (item.id && !scopedOut.has(item) && isDoneStatus(item, options) && fromEntry(item).some(record => lost.has(record)))
             missing.add(item.id);
     }
     assertNoUnreleasedOmissions([...missing], heading);

@@ -2486,24 +2486,52 @@ test("#624 a standing note of one record cannot replace the lost note of a relat
   assertRefused(shared, "- Older words (shared-id)", "- Item 2 (shared-id)");
 });
 
+test("#624 another spelling of the same emphasis names the same record", t => {
+  const { cwd, git, env, history, output } = publicationFixture(t, "pm-emphasis-spelling-");
+  const note = (title: string) => `${attributionTitle}## 1.0.0\n\n- ${title} ([#1](https://github.com/example/project/issues/1)), documented\n`;
+  for (const [index, [title, standing, frozen]] of [["Fix **cache**", "Fix **cache**", "Fix __cache__"],
+    ["Fix _cache_", "Fix *cache*", "Fix _cache_"], ["Fix __cache__", "Fix **cache**", "Fix **cache**"]].entries()) {
+    writeFileSync(history, note(frozen!));
+    git("add", "HISTORY.md");
+    commitDatedFixture(cwd, env, firstTag, `Publish spelling ${index}`);
+    git("-c", "tag.gpgsign=false", "tag", "-f", "v1.0.0");
+    writeFileSync(output, note(standing!));
+    const items = [issueRecord(1, "first-id", { title: "Fix cache" }), issueRecord(1, "second-id", { title: title! })];
+    const { markdown } = writeChangelog({ items, mode: "prepend", output, changelogPath: history, gitCwd: cwd, itemRefStyle: "github",
+      releaseWindows: [{ heading: "1.0.0", releaseTag: "v1.0.0", until: firstTag }] });
+    assert.ok(markdown.includes(frozen!), title);
+  }
+});
+
 test("#624 a note of the same issue cannot hide a pending note that a frozen release omits", t => {
   const { cwd, git, env, history, output } = publicationFixture(t, "pm-related-pending-");
   const url = "https://github.com/example/project/issues/1";
-  const released = `## 2.0.0\n\n- Other fix (second-id)\n`;
+  const released = `## 2.0.0\n\n- Other fix (second-id), documented\n`;
   writeFileSync(history, `${attributionTitle}${released}`);
   git("add", "HISTORY.md");
   commitDatedFixture(cwd, env, firstTag, "Publish the related note");
   git("-c", "tag.gpgsign=false", "tag", "v2.0.0");
   const related = issueRecord(1, "second-id", { title: "Other fix", release: undefined });
+  const both = ["open", "closed"];
   const options = (items: PmItem[]): WriteChangelogOptions => ({ items, mode: "prepend", output, changelogPath: history, gitCwd: cwd,
-    releaseWindows: [{ heading: "3.0.0", since: firstTag, pending: true }, { heading: "2.0.0", releaseTag: "v2.0.0", until: firstTag }] });
-  const standing = `${attributionTitle}## Unreleased\n\n- First fix ([#1](${url}))\n\n${released}`;
-  writeFileSync(output, standing);
-  assert.throws(() => writeChangelog(options([issueRecord(1, "first-id", { title: "First fix", release: undefined }), related])),
-    { code: "unreleased_item_omitted", message: /first-id/u });
-  assert.equal(readFileSync(output, "utf8"), standing);
+    includeStatuses: both, respectItemRelease: true, releaseWindows: [{ heading: "3.0.0", since: firstTag, pending: true }, { heading: "2.0.0", releaseTag: "v2.0.0", until: firstTag }] });
+  const pending = (note: string) => `${attributionTitle}## Unreleased\n\n- ${note} ([#1](${url}))\n\n${released}`;
+  const first = issueRecord(1, "first-id", { title: "First fix", release: undefined });
+  // The second note fits both records, but only an open one still has a note afterwards.
+  for (const [note, items] of [["First fix", [first, related]],
+    ["Older words", [first, { ...related, status: "open", completed_at: undefined }]]] as const) {
+    writeFileSync(output, pending(note));
+    assert.throws(() => writeChangelog(options([...items])), { code: "unreleased_item_omitted", message: /first-id/u }, note);
+    assert.equal(readFileSync(output, "utf8"), pending(note));
+  }
   // The related record alone loses nothing.
   assert.ok(writeChangelog(options([related])).markdown.includes("- Other fix (second-id)"));
+  // An open record with the same id, title and links does not bring an older close back into the release.
+  const old = issueRecord(1, "shared-id", { release: "1.0.0" });
+  writeFileSync(output, pending("Item 1"));
+  const fresh = { id: "fresh-id", title: "New work", status: "closed", completed_at: "2021-12-06T10:00:00Z" };
+  assert.ok(writeChangelog({ items: [fresh, old, { ...old, status: "open", completed_at: undefined, updated_at: "2021-12-06T10:00:00Z" }], mode: "prepend",
+    output, version: "3.0.0", pendingRelease: true, date: "2021-12-07T10:00:00Z", since: secondTag, includeStatuses: both, respectItemRelease: true }).markdown.includes("## 3.0.0"));
 });
 
 test("#624 a prepend that changes nothing accepts the notes of related records", t => {
