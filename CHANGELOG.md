@@ -16,7 +16,7 @@
 
 > Release note (issue 588): an item id counts as listed when the changelog references any of its selected tracker records. Publication checks with `--fail-on-omitted`, including SDK write checks, now pass where the last-record rule falsely reported an omission.
 
-## Unreleased
+## 2026.12.26 - 2026-12-26
 
 ### Fixed
 
@@ -30,6 +30,10 @@
 
 - Adopt the released reusable Daily Release caller ([pmc-pm-changelog-release-caller-rollout](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/tasks/pmc-pm-changelog-release-caller-rollout.toon)) (recorded late, declared release v2026.11.16)
 - Use the unbrained commit identity ([pmc-pm-changelog-identity-unbrained](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/chores/pmc-pm-changelog-identity-unbrained.toon)) (recorded late, declared release v2026.11.20)
+
+### Dependencies
+
+- Bump the pm-github-workflows group with 2 updates ([#635](https://github.com/unbraind/pm-changelog/pull/635))
 
 ## 2026.12.25 - 2026-12-25
 
