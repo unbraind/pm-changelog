@@ -1,4 +1,4 @@
-import { SETTINGS_DEFAULTS } from "@unbrained/pm-cli/sdk";
+import { SETTINGS_DEFAULTS, type HistoryEntry } from "@unbrained/pm-cli/sdk";
 import type { StandingCloseNote } from "./generator.ts";
 import type { GenerateChangelogOptions, PmItem, WriteChangelogOptions } from "./types.ts";
 /** Keep a committed first-close note that stands in the merge baseline. Its
@@ -23,6 +23,29 @@ export declare function selectClosePlacement(evidence: {
  * comment, repair note or later import that leaves status unchanged is not a
  * new close. This read needs a tracker, not a Git repository. */
 export declare function resolveLateRecordedClosures(options: WriteChangelogOptions, pmRoot: string, destination?: string, destinationClosures?: Map<PmItem, string | null>): Promise<ReadonlyMap<PmItem, string>>;
+/** A close whose arrival on the release branch is wanted, counted from a tag on that branch. */
+export interface LandingSearch {
+    historyPath: string;
+    tag: string;
+    /** Commits that follow the tag on the release line. */
+    distance: number;
+    event: HistoryEntry;
+    reopened: boolean;
+}
+/** The first-parent commit that brought a close, with its commit time. */
+export interface CloseLanding {
+    time: number;
+    commit: string;
+}
+/** Search the first-parent history of a single file. A lookup Git refuses leaves the close to its clocks. */
+export declare function findCloseLanding(pmRoot: string, search: LandingSearch): Promise<CloseLanding | undefined>;
+/** Pass every output line of a Git command to a reader. Resolves to false when Git could not finish. */
+export declare function readGitLines(cwd: string, args: readonly string[], read: (line: string) => void): Promise<boolean>;
+/** Find when each close entered the release branch. The event's clock can
+ * precede the tag when its branch was merged after the release. One walk over
+ * the changed history lines answers every search, because a tracker can hold
+ * thousands of late closes and Git would diff the same commits for each. */
+export declare function findCloseLandings(pmRoot: string, searches: readonly (LandingSearch | undefined)[]): Promise<(CloseLanding | undefined)[]>;
 /** List the item-document ids in the current tracker under a root: direct
  * `.toon` or `.md` children of the tracker's direct subdirectories — the same
  * document rule the tag-tree scan applies, so nested package trackers,
