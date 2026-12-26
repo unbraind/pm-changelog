@@ -16,7 +16,7 @@ permissions:
   actions: write
 jobs:
   gated-closeout:
-    uses: unbraind/pm-github/.github/workflows/pm-github-closeout.yml@efcfe7943278f75ea6778fe00edc7aebab724b32 # pm-github 2026.12.15
+    uses: unbraind/pm-github/.github/workflows/pm-github-closeout.yml@01be0510369cfdf0f339c846880a93511822e2ee # pm-github 2026.12.22
     with:
       npm-project-dir: "." # Use tools/oracle or another contained npm project when needed.
       post-closeout-script: "changelog:full" # Missing script skips; "" disables it.
