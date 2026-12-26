@@ -10,6 +10,7 @@ import type { HistoryEntry } from "@unbrained/pm-cli/sdk";
 
 import { firstParentTags } from "../src/generator.ts";
 import { findCloseLanding, findCloseLandings, readGitLines, type LandingSearch } from "../src/release-membership.ts";
+import { childEnvironment } from "./support/child-environment.ts";
 
 /** A small deterministic source of choices. */
 function choices(seed: number) {
@@ -31,7 +32,7 @@ function repository(t: TestContext, config: Record<string, string> = {}) {
   const git = (...args: string[]): string => {
     const date = `${String(clock)} +0000`;
     return execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false",
-      "-c", "core.hooksPath=/dev/null", ...args], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date } });
+      "-c", "core.hooksPath=/dev/null", ...args], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], env: childEnvironment({ ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date }) });
   };
   git("init", "-q", "-b", "main");
   for (const [name, value] of Object.entries(config)) git("config", name, value);
@@ -164,6 +165,7 @@ test("the output of a Git command is read line by line, however large it is", as
   assert.equal(seen.length, 100_002);
   assert.deepEqual([seen[0], seen[1] === long, seen.at(-1)], ["first", true, "line"]);
   assert.equal(await readGitLines(root, ["show", "v1:missing"], () => undefined), false);
+  assert.equal(await readGitLines(join(root, "missing"), ["version"], () => undefined), false, "Git could not even start");
 });
 
 test("a history that Git treats as binary keeps the answers of a search per file", async (t) => {
