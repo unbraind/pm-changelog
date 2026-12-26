@@ -18,6 +18,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- Teardown tests fail on a busy machine because Node's start uses up the writer's time ([pmc-teardown-writer-ready](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-teardown-writer-ready.toon))
+
 ### Closed
 
 - Closed: Adopt the release-tag race fix in downstream changelog checks ([pmc-github-7ddbccc1c082-548](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-548.toon))
