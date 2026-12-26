@@ -1,6 +1,6 @@
 /** Fixed subprocess behaviors for the verification teardown tests. */
 import { spawn } from "node:child_process";
-import { appendFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, writeFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { childEnvironment } from "./child-environment.ts";
@@ -31,7 +31,9 @@ switch (process.env.VERIFY_COMMAND_MODE) {
     spawn(process.execPath, [fileURLToPath(import.meta.url)], {
       env: childEnvironment({ ...process.env, VERIFY_COMMAND_MODE: "writer-descendant" }), stdio: "ignore",
     }).unref();
-    await delay(350);
+    // Leave only after the descendant runs, however long its start takes.
+    while (!existsSync(`${process.env.VERIFY_COMMAND_EVENTS}.writer`)) await delay(5);
+    await delay(100);
     break;
   default:
     throw new Error("Unknown verification command fixture mode");

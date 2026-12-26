@@ -70,7 +70,7 @@ childProcess.spawn = ((command: string, args: string[], options: SpawnOptions) =
     if (signal === "SIGTERM" || signal === "SIGINT") {
       // The writer has 750 ms to end. A signal at its spawn would spend that time on starting Node on a busy machine.
       const ready = setInterval(() => {
-        if (!live && !fs.existsSync(`${events}.ready`)) return;
+        if (!fs.existsSync(`${events}.${live ? "writer" : "ready"}`)) return;
         clearInterval(ready);
         kill(process.pid, signal);
       }, 5);
