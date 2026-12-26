@@ -1,0 +1,26 @@
+id: pmc-teardown-writer-ready
+title: Teardown tests fail on a busy machine because Node's start uses up the writer's time
+description: "CI Deep of pm-changelog failed on 2026-12-26 on a loaded local runner. The signal cases of verification-teardown.test.ts cancelled the command as soon as the writer process existed. The writer then had 750 ms to start Node, write and end, so a slow start made the check keep the scratch folders."
+type: Issue
+status: closed
+priority: 2
+tags[2]: ci,tests
+created_at: "2026-12-26T14:26:44.783Z"
+updated_at: "2026-12-26T14:26:55.145Z"
+deadline: "2026-12-31T00:00:00.000Z"
+closed_at: "2026-12-26T14:26:54.110Z"
+completed_at: "2026-12-26T14:26:54.110Z"
+author: claude-orchestrator
+estimated_minutes: 20
+acceptance_criteria: The signal is sent after the writer reports that it runs. The signal cases pass on one CPU that five busy processes share. The time limit of the shipped code is unchanged.
+resolution: "The writer fixture creates a ready file, and the harness sends the signal only after it exists."
+expected_result: The signal cases do not depend on the start time of Node.
+actual_result: "4 of 4 runs pass on one CPU shared with five busy processes; before, all four failed."
+comments[1]{created_at,author,text}:
+  "2026-12-26T14:26:44.783Z",claude-orchestrator,"The fixture writes a ready file, and the harness waits for it before it sends the signal."
+files[1]{path,scope,note}:
+  test/support/verification-teardown-faults.ts,project,waits for the writer
+tests[1]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
+  node --test test/verification-teardown.test.ts,project,300,claude-orchestrator,"2026-12-26T14:26:44.783Z",local_mutation,test/teardown-writer-ready
+close_reason: "Fixed in the test support: the signal waits until the writer reports that it runs. On one CPU shared with five busy processes the signal cases failed 4 of 4 times before and passed 4 of 4 times after."
+body: "Run 51941740165, job deep (22, bun), on the runner of the loaded server. The other machines passed."

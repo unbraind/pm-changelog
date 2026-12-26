@@ -21,6 +21,8 @@ switch (process.env.VERIFY_COMMAND_MODE) {
     if (process.env.VERIFY_COMMAND_MODE === "writer-descendant") {
       writeFileSync(`${process.env.VERIFY_COMMAND_EVENTS}.writer`, String(process.pid));
     }
+    // The signal cases start the clock here, so the time that Node needs to start does not count.
+    if (process.env.VERIFY_COMMAND_MODE === "writer") writeFileSync(`${process.env.VERIFY_COMMAND_EVENTS}.ready`, "");
     await delay(process.env.VERIFY_COMMAND_MODE === "writer" ? 350 : 8_000);
     appendFileSync(process.env.VERIFY_COMMAND_EVENTS!, "writer finished\n");
     break;
