@@ -9,7 +9,7 @@ import test, { type TestContext } from "node:test";
 import type { HistoryEntry } from "@unbrained/pm-cli/sdk";
 
 import { firstParentTags } from "../src/generator.ts";
-import { findCloseLanding, findCloseLandings, type LandingSearch } from "../src/release-membership.ts";
+import { findCloseLanding, findCloseLandings, readGitLines, type LandingSearch } from "../src/release-membership.ts";
 
 /** A small deterministic source of choices. */
 function choices(seed: number) {
@@ -141,6 +141,32 @@ test("a renamed history file, unusual Git settings and a folder of many files ch
   assert.ok(await assertSameLandings(pmRoot, allSearches(pmRoot, histories), "settings") > 40);
 });
 
+test("an unchanged record between two changes is no landing when Git joins the hunks", async (t) => {
+  const { pmRoot, git, file, commit } = repository(t, { "diff.interHunkContext": "20" });
+  const [before, close, after] = [closeEvent(), closeEvent(), closeEvent()];
+  writeFileSync(file("a-1"), [before, close, after].map(line).join(""));
+  commit("start");
+  git("tag", "v1");
+  writeFileSync(file("a-1"), [{ ...before, op: "edited" }, close, { ...after, op: "edited" }].map(line).join(""));
+  commit("change both neighbours");
+  const searches = allSearches(pmRoot, new Map([[file("a-1"), [close]]]));
+  assert.equal(await assertSameLandings(pmRoot, searches, "joined hunks"), 0);
+});
+
+test("a reader that has its answer does not wait for the rest of a large output", { timeout: 60_000 }, async (t) => {
+  const { root, git, commit } = repository(t);
+  writeFileSync(join(root, "large"), Array.from({ length: 200_000 }, (_, index) => `line ${String(index)}\n`).join(""));
+  commit("start");
+  git("tag", "v1");
+  const seen: string[] = [];
+  assert.equal(await readGitLines(root, ["show", "v1:large"], text => seen.push(text) === 3), true);
+  assert.deepEqual(seen, ["line 0", "line 1", "line 2"]);
+  let count = 0;
+  assert.equal(await readGitLines(root, ["show", "v1:large"], () => { count += 1; return false; }), true, "read to the end");
+  assert.equal(count, 200_000);
+  assert.equal(await readGitLines(root, ["show", "v1:missing"], () => false), false);
+});
+
 test("a history that Git treats as binary keeps the answers of a search per file", async (t) => {
   const { root, pmRoot, git, file, commit } = repository(t);
   writeFileSync(join(root, ".gitattributes"), "*.jsonl -diff\n");
@@ -157,23 +183,31 @@ test("a walk that Git cannot finish falls back to a search per file", async (t) 
   const { root, pmRoot, git, file, commit } = repository(t);
   commit("start");
   git("tag", "v1");
-  const [lost, kept] = [closeEvent(), closeEvent()];
+  const [lost, kept, early] = [closeEvent(), closeEvent(), closeEvent()];
+  writeFileSync(file("early"), line(early));
+  commit();
+  writeFileSync(file("early"), line(early) + line({ op: "comment" }));
   writeFileSync(file("lost"), line(lost));
   commit();
   writeFileSync(file("kept"), line(kept));
   commit();
-  const blob = git("rev-parse", "HEAD:.agents/pm/history/lost.jsonl").trim();
-  const object = join(root, ".git/objects", blob.slice(0, 2), blob.slice(2));
-  chmodSync(object, 0o644);
-  rmSync(object);
-  const searches = allSearches(pmRoot, new Map([[file("lost"), [lost]], [file("kept"), [kept]]])).filter(search => !search.reopened);
+  for (const name of ["lost", "early"]) {
+    const blob = git("rev-parse", `HEAD:.agents/pm/history/${name}.jsonl`).trim();
+    const object = join(root, ".git/objects", blob.slice(0, 2), blob.slice(2));
+    chmodSync(object, 0o644);
+    rmSync(object);
+  }
+  // The first change of this file can be read, a later one cannot. A search of the file fails, so its landing stays open too.
+  const searches = allSearches(pmRoot, new Map([[file("lost"), [lost]], [file("kept"), [kept]], [file("early"), [early]]])).filter(search => !search.reopened);
   const landings = await findCloseLandings(pmRoot, searches);
   assert.equal(landings[0], undefined);
   assert.equal(landings[1]?.commit, git("rev-parse", "HEAD").trim());
+  assert.equal(landings[2], undefined);
+  for (const [index, search] of searches.entries()) assert.deepEqual(landings[index], await findCloseLanding(pmRoot, search));
   assert.deepEqual(await findCloseLandings(join(root, "missing"), []), []);
   const outside = mkdtempSync(join(tmpdir(), "no-repository-"));
   t.after(() => rmSync(outside, { recursive: true, force: true }));
-  assert.deepEqual(await findCloseLandings(outside, searches), [undefined, undefined], "no repository leaves the closes to their clocks");
+  assert.deepEqual(await findCloseLandings(outside, searches), [undefined, undefined, undefined], "no repository leaves the closes to their clocks");
 });
 
 test("the number of Git processes does not grow with the number of closes", { skip: process.platform === "win32" }, async (t) => {

@@ -39,6 +39,9 @@ export interface CloseLanding {
 }
 /** Search the first-parent history of a single file. A lookup Git refuses leaves the close to its clocks. */
 export declare function findCloseLanding(pmRoot: string, search: LandingSearch): Promise<CloseLanding | undefined>;
+/** Pass the output lines of a Git command to a reader until it returns true.
+ * Resolves to false when Git ended early for a reason of its own. */
+export declare function readGitLines(cwd: string, args: readonly string[], read: (line: string) => boolean): Promise<boolean>;
 /** Find when each close entered the release branch. The event's clock can
  * precede the tag when its branch was merged after the release. One walk over
  * the changed history lines answers every search, because a tracker can hold

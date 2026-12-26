@@ -233,7 +233,7 @@ export async function findCloseLanding(pmRoot, search) {
 }
 /** Pass the output lines of a Git command to a reader until it returns true.
  * Resolves to false when Git ended early for a reason of its own. */
-async function readGitLines(cwd, args, read) {
+export async function readGitLines(cwd, args, read) {
     const git = spawn("git", args, { cwd, stdio: ["ignore", "pipe", "ignore"] });
     const closed = new Promise((done) => {
         git.on("error", () => done(false));
@@ -241,19 +241,25 @@ async function readGitLines(cwd, args, read) {
     });
     // A history line can span many chunks, so its parts are joined only once.
     let parts = [];
+    let answered = false;
     for await (const chunk of git.stdout.setEncoding("utf8")) {
         const [head, ...rest] = chunk.split("\n");
         parts.push(head);
         for (const next of rest) {
-            if (read(parts.join(""))) {
-                git.kill();
-                await closed;
-                return true;
-            }
+            answered = read(parts.join(""));
+            if (answered)
+                break;
             parts = [next];
         }
+        // Leaving the loop discards the unread output. Git's end is reported only after that.
+        if (answered)
+            break;
     }
-    return closed;
+    if (!answered)
+        return closed;
+    git.kill();
+    await closed;
+    return true;
 }
 /** Above this number of files, reading the whole history folder is cheaper than matching every path. */
 const PATHS_IN_WALK = 32;
@@ -300,7 +306,7 @@ export async function findCloseLandings(pmRoot, searches) {
             open.delete(path);
     };
     const complete = await readGitLines(pmRoot, ["-c", "core.quotePath=false", "log", "--first-parent", "--ancestry-path", "--reverse",
-        "--format=%x00%H %ct", "--patch", "--unified=0", "--relative", "--no-color", "--no-renames", "--no-ext-diff", "--no-textconv",
+        "--format=%x00%H %ct", "--patch", "--unified=0", "--inter-hunk-context=0", "--relative", "--no-color", "--no-renames", "--no-ext-diff", "--no-textconv",
         "--diff-algorithm=myers", "--src-prefix=a/", "--dst-prefix=b/", `${tag}..HEAD`, "--",
         ...open.size > PATHS_IN_WALK ? [dirname(relative(pmRoot, wanted[0].historyPath))] : open.keys()], (line) => {
         if (line.startsWith("\0") || line.startsWith("diff --git ")) {
@@ -324,7 +330,7 @@ export async function findCloseLandings(pmRoot, searches) {
             if (line.startsWith("Binary files "))
                 hidden.add(path);
         }
-        else
+        else if (/^[+-]/u.test(line))
             for (const entry of open.get(path) ?? []) {
                 if (!entry.mark.test(line))
                     continue;
@@ -334,9 +340,12 @@ export async function findCloseLandings(pmRoot, searches) {
         return false;
     });
     settle();
-    // A history that Git cannot read to its end can still answer for single files.
-    const rest = [...open].flatMap(([file, entries]) => entries.filter(({ search }) => !complete || (search.reopened && hidden.has(file))));
-    await mapConcurrently(rest, async ({ index, search }) => { found[index] = await findCloseLanding(pmRoot, search); });
+    // A walk that Git could not finish proves nothing, not even for a mark that it showed: the search of that file can
+    // fail later. The histories of other files may still be whole, so each is searched on its own.
+    if (!complete)
+        return mapConcurrently(searches, async (search) => search && findCloseLanding(pmRoot, search));
+    const unread = [...open].flatMap(([file, entries]) => hidden.has(file) ? entries.filter(({ search }) => search.reopened) : []);
+    await mapConcurrently(unread, async ({ index, search }) => { found[index] = await findCloseLanding(pmRoot, search); });
     return found;
 }
 /** List the item-document ids in the current tracker under a root: direct
