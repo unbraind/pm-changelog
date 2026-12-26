@@ -20,6 +20,7 @@
 
 ### Fixed
 
+- A full-history run finds all late closes with one Git walk ([pmc-one-landing-walk](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-one-landing-walk.toon))
 - Teardown tests fail on a busy machine because Node's start uses up the writer's time ([pmc-teardown-writer-ready](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-teardown-writer-ready.toon))
 
 ### Closed

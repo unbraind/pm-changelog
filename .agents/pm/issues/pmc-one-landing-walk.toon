@@ -1,0 +1,34 @@
+id: pmc-one-landing-walk
+title: A full-history run finds all late closes with one Git walk
+description: "A run over all release tags started one git log process for each close that was recorded late: 2,443 processes and 689 s of process time on the pm-cli tracker. Each of them compared the same commits again."
+type: Issue
+status: closed
+priority: 2
+tags[2]: "gh:unbraind/pm-changelog#639",performance
+created_at: "2026-12-26T21:29:17.394Z"
+updated_at: "2026-12-26T21:29:21.273Z"
+deadline: "2026-12-27T00:00:00.000Z"
+closed_at: "2026-12-26T21:29:21.248Z"
+completed_at: "2026-12-26T21:29:21.248Z"
+author: claude-orchestrator
+estimated_minutes: 120
+acceptance_criteria: The output over the pm-cli tracker and tags is byte-identical; The number of Git processes does not grow with the number of late closes; A shallow or incomplete history gives the same evidence as before
+repro_steps: Render the pm-cli tracker with --mode replace --all-release-tags and count the git log processes
+resolution: "The changed lines of the history folder are read once along the release branch, and every close is looked up in them; a search per file remains for histories that Git cannot read to the end"
+expected_result: "Same output, constant number of processes"
+actual_result: "pm-cli with 1,810 release-line commits: byte-identical output, 677 s before and 182 s after on a busy machine; two Git processes for 1 or 60 closes"
+comments[1]{created_at,author,text}:
+  "2026-12-26T21:29:17.394Z",claude-orchestrator,"Measured on pm-cli: one walk over 1,810 commits takes 8 s."
+notes[1]{created_at,author,text}:
+  "2026-12-26T21:29:17.394Z",claude-orchestrator,On small trackers such as pm-linear and pm-rl the run time hardly changes.
+learnings[1]{created_at,author,text}:
+  "2026-12-26T21:29:17.394Z",claude-orchestrator,"Git needs the --sparse flag to show commits that do not touch the given path, so positions come from rev-list."
+files[2]{path,scope,note}:
+  src/release-membership.ts,project,The walk and its fallback
+  test/close-landings.test.ts,project,Compares the walk with a search per file
+tests[1]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
+  node --test test/close-landings.test.ts,project,300,claude-orchestrator,"2026-12-26T21:29:17.394Z",local_mutation,perf/one-landing-walk
+close_reason: One walk answers every search
+github_number: 639
+github_url: "https://github.com/unbraind/pm-changelog/issues/639"
+body: Read the changed lines of the history folder once along the release branch and look every close up in them. Keep the search per file for histories that Git cannot read to the end.

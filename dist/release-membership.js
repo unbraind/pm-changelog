@@ -1,5 +1,5 @@
 import { withTeardown } from "./teardown.js";
-import { execFile, execFileSync, spawnSync } from "node:child_process";
+import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -72,7 +72,8 @@ export async function resolveLateRecordedClosures(options, pmRoot, destination, 
     // merged side branch cannot set the cutoff or anchor a first-parent search.
     const tagged = windows.some(window => !window.pending && window.releaseTag && !window.trackerMilestone);
     const windowedPrepend = tagged && options.mode === "prepend" && Boolean(options.releaseWindows?.length);
-    const releaseLine = new Set(tagged ? firstParentTags(pmRoot).flat() : []);
+    // The number of commits that follow each tag on the release line.
+    const releaseLine = new Map(tagged ? firstParentTags(pmRoot).flatMap((tags, distance) => tags.map(tag => [tag, distance])) : []);
     const mergedTags = new Set(tagged
         ? gitLines(pmRoot, ["tag", "--list", "--no-column", "--merged", "HEAD", "--format=%(refname:lstrip=2)"]) : []);
     const boundaries = windows.filter(window => !window.pending && (!window.releaseTag || window.trackerMilestone
@@ -153,9 +154,8 @@ export async function resolveLateRecordedClosures(options, pmRoot, destination, 
         }
         closes.push({ item, transition, reopened, publishedAt, hasDraftNote, timestamp, cut });
     }
-    // Every lookup reads the first-parent history of one file, so they do not
-    // depend on each other. A tracker can hold hundreds of them.
-    const landings = await mapConcurrently(closes, async ({ item, transition, reopened, cut }) => cut && firstParentCloseTime(pmRoot, getHistoryPath(pmRoot, item.id), cut.tag, transition, reopened));
+    const landings = await findCloseLandings(pmRoot, closes.map(({ item, transition, reopened, cut }) => cut
+        && { historyPath: getHistoryPath(pmRoot, item.id), tag: cut.tag, distance: releaseLine.get(shortTag(cut.tag)), event: transition, reopened }));
     for (const [index, { item, transition, reopened, publishedAt, hasDraftNote, cut, ...close }] of closes.entries()) {
         const landing = landings[index];
         const landedAt = landing ?? { time: Date.parse(transition.ts) };
@@ -206,21 +206,22 @@ export async function resolveLateRecordedClosures(options, pmRoot, destination, 
     }
     return recorded;
 }
-/** Find when the close event entered the release branch. The event's clock can
- * precede the tag when its branch was merged after the release. Search for the
- * event's hash for first closes. A reclose uses the count of status events
- * at that timestamp so redaction of earlier history cannot redate it. */
-async function firstParentCloseTime(pmRoot, historyPath, tag, event, reopened) {
-    const identity = event.record_hash !== undefined
-        ? `"record_hash"[[:space:]]*:[[:space:]]*"${event.record_hash}"`
-        : `"after_hash"[[:space:]]*:[[:space:]]*"${event.after_hash}"`;
-    const pickaxe = reopened
-        ? ["--pickaxe-regex", `-S"ts"[[:space:]]*:[[:space:]]*${JSON.stringify(event.ts).replaceAll(".", "[.]")}[^\n]*"/metadata/status"`]
-        : [`-G${identity}`];
-    // A lookup Git refuses leaves the close to its clocks.
+/** The mark that a close leaves on its history line, in a syntax Git and
+ * JavaScript share. A first close has its event's hash. A reclose has the
+ * status event at its timestamp, so redaction of earlier history cannot redate it. */
+function closeMark({ event, reopened }) {
+    if (reopened)
+        return `"ts"[ \t]*:[ \t]*${JSON.stringify(event.ts).replace(/[.+]/gu, "[$&]")}[^\n]*"/metadata/status"`;
+    return event.record_hash !== undefined
+        ? `"record_hash"[ \t]*:[ \t]*"${event.record_hash}"`
+        : `"after_hash"[ \t]*:[ \t]*"${event.after_hash}"`;
+}
+/** Search the first-parent history of a single file. A lookup Git refuses leaves the close to its clocks. */
+export async function findCloseLanding(pmRoot, search) {
+    const pickaxe = search.reopened ? ["--pickaxe-regex", `-S${closeMark(search)}`] : [`-G${closeMark(search)}`];
     const landed = await new Promise((done) => {
         execFile("git", ["log", "--first-parent", "--ancestry-path", "--reverse", "--format=%H %ct",
-            "--no-ext-diff", "--no-textconv", ...pickaxe, `${tag}..HEAD`, "--", relative(pmRoot, historyPath)], {
+            "--no-ext-diff", "--no-textconv", ...pickaxe, `${search.tag}..HEAD`, "--", relative(pmRoot, search.historyPath)], {
             cwd: pmRoot, encoding: "utf8",
         }, (error, stdout) => done(error ? "" : stdout));
     });
@@ -229,6 +230,114 @@ async function firstParentCloseTime(pmRoot, historyPath, tag, event, reopened) {
         return undefined;
     const [commit, timestamp] = firstCommit.split(" ");
     return { time: Number(timestamp) * 1000, commit: commit };
+}
+/** Pass the output lines of a Git command to a reader until it returns true.
+ * Resolves to false when Git ended early for a reason of its own. */
+async function readGitLines(cwd, args, read) {
+    const git = spawn("git", args, { cwd, stdio: ["ignore", "pipe", "ignore"] });
+    const closed = new Promise((done) => {
+        git.on("error", () => done(false));
+        git.on("close", code => done(code === 0));
+    });
+    // A history line can span many chunks, so its parts are joined only once.
+    let parts = [];
+    for await (const chunk of git.stdout.setEncoding("utf8")) {
+        const [head, ...rest] = chunk.split("\n");
+        parts.push(head);
+        for (const next of rest) {
+            if (read(parts.join(""))) {
+                git.kill();
+                await closed;
+                return true;
+            }
+            parts = [next];
+        }
+    }
+    return closed;
+}
+/** Above this number of files, reading the whole history folder is cheaper than matching every path. */
+const PATHS_IN_WALK = 32;
+/** Find when each close entered the release branch. The event's clock can
+ * precede the tag when its branch was merged after the release. One walk over
+ * the changed history lines answers every search, because a tracker can hold
+ * thousands of late closes and Git would diff the same commits for each. */
+export async function findCloseLandings(pmRoot, searches) {
+    const found = searches.map(() => undefined);
+    const open = new Map();
+    for (const [index, search] of searches.entries()) {
+        if (!search)
+            continue;
+        const path = relative(pmRoot, search.historyPath).split(sep).join("/");
+        open.set(path, [...open.get(path) ?? [], { index, search, mark: new RegExp(closeMark(search), "u"), tally: 0, seen: false }]);
+    }
+    if (!open.size)
+        return found;
+    const wanted = searches.filter(search => search !== undefined);
+    const { tag } = wanted.reduce((oldest, search) => search.distance > oldest.distance ? search : oldest);
+    const distances = new Map(gitLines(pmRoot, ["rev-list", "--first-parent", "HEAD"]).map((commit, distance) => [commit, distance]));
+    // Git searches the text of files that it shows as binary for a reclose only, and shows no lines of them.
+    const hidden = new Set();
+    let commit = "";
+    let time = 0;
+    let path = "";
+    let inHunk = false;
+    /** Settle the searches whose mark the finished file change added or removed. */
+    const settle = () => {
+        const waiting = open.get(path);
+        if (!inHunk || !waiting)
+            return;
+        const left = waiting.filter((entry) => {
+            const landed = entry.seen && (!entry.search.reopened || entry.tally !== 0) && distances.get(commit) < entry.search.distance;
+            if (landed)
+                found[entry.index] = { time, commit };
+            entry.tally = 0;
+            entry.seen = false;
+            return !landed;
+        });
+        if (left.length)
+            open.set(path, left);
+        else
+            open.delete(path);
+    };
+    const complete = await readGitLines(pmRoot, ["-c", "core.quotePath=false", "log", "--first-parent", "--ancestry-path", "--reverse",
+        "--format=%x00%H %ct", "--patch", "--unified=0", "--relative", "--no-color", "--no-renames", "--no-ext-diff", "--no-textconv",
+        "--diff-algorithm=myers", "--src-prefix=a/", "--dst-prefix=b/", `${tag}..HEAD`, "--",
+        ...open.size > PATHS_IN_WALK ? [dirname(relative(pmRoot, wanted[0].historyPath))] : open.keys()], (line) => {
+        if (line.startsWith("\0") || line.startsWith("diff --git ")) {
+            settle();
+            inHunk = false;
+            if (line.startsWith("\0")) {
+                const [hash, seconds] = line.slice(1).split(" ");
+                commit = hash;
+                time = Number(seconds) * 1000;
+            }
+            else {
+                // Without renames both names are the same: "a/PATH b/PATH".
+                const names = line.slice("diff --git a/".length);
+                path = names.slice(0, (names.length - " b/".length) / 2);
+            }
+            return !open.size;
+        }
+        if (line.startsWith("@@"))
+            inHunk = true;
+        else if (!inHunk) {
+            if (line.startsWith("Binary files "))
+                hidden.add(path);
+        }
+        else
+            for (const entry of open.get(path) ?? []) {
+                if (!entry.mark.test(line))
+                    continue;
+                entry.seen = true;
+                entry.tally += line.startsWith("+") ? 1 : -1;
+            }
+        return false;
+    });
+    settle();
+    // A history that Git cannot read to its end can still answer for single files.
+    const rest = [...open].flatMap(([file, entries]) => entries.filter(({ search }) => !complete || (search.reopened && hidden.has(file))));
+    await mapConcurrently(rest, async ({ index, search }) => { found[index] = await findCloseLanding(pmRoot, search); });
+    return found;
 }
 /** List the item-document ids in the current tracker under a root: direct
  * `.toon` or `.md` children of the tracker's direct subdirectories — the same
