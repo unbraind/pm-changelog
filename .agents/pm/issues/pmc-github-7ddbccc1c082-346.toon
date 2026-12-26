@@ -7,7 +7,7 @@ status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#346","github_author:unbraind"
 created_at: "2026-11-12T06:43:58Z"
-updated_at: "2026-12-22T17:47:55.602Z"
+updated_at: "2026-12-26T11:22:47.049Z"
 closed_at: "2026-11-29T16:21:26Z"
 completed_at: "2026-11-29T16:21:26Z"
 author: pm-github
@@ -15,7 +15,7 @@ deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #346. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #346. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #346. Required fields can be filled after triage.
-release: v2026.11.30
+release: v2026.12.23
 comments[7]{created_at,author,text}:
   "2026-11-29T15:06:29.577Z",codex-agent,"Confirmed on main 56c68c6: the remove-failure-exit seam matches LF src/cli.ts and misses its CRLF copy. The existing fixed/restored controls always run the default drift suite, including for alternate-file mutations. Will exercise both failures through the disposable proof. Published PowerShell command rendering belongs to a separate issue."
   "2026-11-29T15:13:17.022Z",codex-agent,"Unmodified proof reproduction in a disposable package: remove-failure-exit failed its seam on CRLF src/cli.ts; misstate-recorded-second-boundary counted an already-failing alternate assertion as a detected mutation. Three regression controls now pass. Other proof commands, published Windows regeneration and existing engine issue #363 are enumerated in follow-up #395."
@@ -38,7 +38,7 @@ github_closed_at: "2026-11-29T16:21:26Z"
 github_created_at: "2026-11-12T06:43:58Z"
 github_link_only: false
 github_number: 346
-github_release: v2026.11.30
+github_release: v2026.12.23
 github_state: closed
 github_state_reason: completed
 github_updated_at: "2026-11-29T16:21:26Z"

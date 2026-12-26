@@ -6,9 +6,9 @@ status: closed
 priority: 2
 tags[1]: "gh:unbraind/pm-changelog#625"
 created_at: "2026-12-24T16:32:58.251Z"
-updated_at: "2026-12-25T02:37:52.078Z"
+updated_at: "2026-12-26T11:23:03.683Z"
 deadline: "2026-12-31T16:32:58.251Z"
-closed_at: "2026-12-25T02:37:52.046Z"
+closed_at: "2026-12-25T09:37:23Z"
 completed_at: "2026-12-25T02:37:52.046Z"
 author: codex-sol
 estimated_minutes: 240
@@ -19,7 +19,8 @@ resolution: Closes that differ only by an import correction are matched to the p
 expected_result: A corrected completion time lists nothing again
 actual_result: "The seeded model and the committed draft case pass, including real reclose controls"
 component: changelog
-comments[4]{created_at,author,text}:
+comments[5]{created_at,author,text}:
+  "2026-12-24T10:13:04Z","coderabbitai[bot]","<!-- coderabbit-ai-generated:v1 -->\n\n<!-- This is an auto-generated issue plan by CodeRabbit -->\n<details>\n<summary>🔗 Related PRs</summary>\n<dl>\n<dd>\n<br>\n\nunbraind/pm-changelog#561 - Carry late-recorded closes into the next release [closed]\n</dd>\n</dl>\n</details>\n\n---\n<details>\n<summary>📝 Issue Planner</summary>\n<dl>\n<dd>\n<br>\n\n<sub>Check the box below or use the `@coderabbitai plan` command to generate an implementation plan and prompts that you can use with your favorite coding assistant.</sub>\n\n- [ ] <!-- {\"checkboxId\":\"8d4f2b9c-3e1a-4f7c-a9b2-d5e8f1c4a7b9\"} --> Create Plan\n</dd>\n</dl>\n</details>\n\n\n---\n<details>\n<summary> 🧪 Issue enrichment is currently in open beta.</summary>\n<dl>\n<dd>\n<br>\n\n\nYou can configure auto-planning by selecting labels in the issue_enrichment configuration.\n\nTo disable automatic issue enrichment, add the following to your `.coderabbit.yaml`:\n```yaml\nissue_enrichment:\n  auto_enrich:\n    enabled: false\n```\n</dd>\n</dl>\n</details>\n\n💬 Have feedback or questions? Drop into our [discord](https://discord.gg/coderabbit)!\n\n<!-- pm-github:comment:8029352139 -->"
   "2026-12-24T16:33:45.605Z",codex-sol,Verified the upstream history shape contains a closing status transition followed by a statusless import. Prepared a seeded model with replacement closure timings and reason. Reuse the existing publication resolver and require the selected published note plus the tagged closed snapshot.
   "2026-12-24T16:58:02.195Z",codex-sol,"Six linked tests passed. The seeded import replaces completed_at, closed_at and close_reason with no status patch. All four before-cut and after-cut rows preserve the published bytes, the reopen controls retain the new occurrence, and an unselected draft cannot hide the corrected close. The older build failed the seeded acceptance cases."
   "2026-12-24T17:04:53.196Z",codex-sol,"All pre-commit gates passed, including full changelog regeneration and the subsequent changelog check with links. The combined focused run also passed all seventeen regressions across the three changes."
@@ -33,6 +34,14 @@ tests[1]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,
 docs[1]{path,scope}:
   docs/release.md,project
 close_reason: "Fixed the repeated note: a later import that only corrects the completion time keeps the published close, and a real reopen and close still counts as a new one."
+github_close_reason: "Closed on GitHub as completed on 2026-12-25T09:37:23Z; closing PR https://github.com/unbraind/pm-changelog/pull/629 (\"Keep published notes after imports and let a check outlast its release tag\")"
+github_closed_at: "2026-12-25T09:37:23Z"
+github_created_at: "2026-12-24T10:12:38Z"
+github_link_only: false
 github_number: 625
+github_release: v2026.12.26
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-12-25T09:37:23Z"
 github_url: "https://github.com/unbraind/pm-changelog/issues/625"
 body: ""

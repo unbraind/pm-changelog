@@ -6,7 +6,7 @@ status: closed
 priority: 2
 tags[1]: "gh:unbraind/pm-changelog#438"
 created_at: "2026-12-09T10:58:42.669Z"
-updated_at: "2026-12-22T17:48:00.635Z"
+updated_at: "2026-12-26T11:22:51.804Z"
 closed_at: "2026-12-09T13:14:17Z"
 completed_at: "2026-12-09T13:14:17Z"
 author: codex-agent
@@ -48,7 +48,7 @@ github_closed_at: "2026-12-09T13:14:17Z"
 github_created_at: "2026-12-09T10:53:45Z"
 github_link_only: false
 github_number: 438
-github_release: v2026.12.10
+github_release: v2026.12.23
 github_state: closed
 github_state_reason: completed
 github_updated_at: "2026-12-09T13:14:17Z"

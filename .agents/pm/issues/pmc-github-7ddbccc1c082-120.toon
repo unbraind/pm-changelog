@@ -7,7 +7,7 @@ status: closed
 priority: 2
 tags[3]: bug,"gh:unbraind/pm-changelog#120","github_author:unbraind"
 created_at: "2026-08-03T07:30:14Z"
-updated_at: "2026-11-26T14:11:36.483Z"
+updated_at: "2026-12-26T11:22:43.411Z"
 closed_at: "2026-08-16T23:14:47Z"
 completed_at: "2026-08-16T23:14:47Z"
 author: pm-github
@@ -16,14 +16,14 @@ deferred_fields[4]{field,reason}:
   assignee,Imported from GitHub issue #120. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #120. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #120. Required fields can be filled after triage.
-release: v2026.8.17
+release: v2026.12.12
 close_reason: "Closed on GitHub as completed on 2026-08-16T23:14:47Z; closing PR https://github.com/unbraind/pm-changelog/pull/145 (\"Add tag-aware fallback release dates\")"
 github_close_reason: "Closed on GitHub as completed on 2026-08-16T23:14:47Z; closing PR https://github.com/unbraind/pm-changelog/pull/145 (\"Add tag-aware fallback release dates\")"
 github_closed_at: "2026-08-16T23:14:47Z"
 github_created_at: "2026-08-03T07:30:14Z"
 github_link_only: false
 github_number: 120
-github_release: v2026.8.17
+github_release: v2026.12.12
 github_state: closed
 github_state_reason: completed
 github_updated_at: "2026-08-16T23:14:47Z"

@@ -7,7 +7,7 @@ status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#323","github_author:unbraind"
 created_at: "2026-11-06T05:49:13Z"
-updated_at: "2026-12-22T17:48:17.057Z"
+updated_at: "2026-12-26T11:22:45.713Z"
 closed_at: "2026-11-07T00:17:16Z"
 completed_at: "2026-11-07T00:17:16Z"
 author: pm-github
@@ -16,7 +16,7 @@ deferred_fields[4]{field,reason}:
   assignee,Imported from GitHub issue #323. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #323. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #323. Required fields can be filled after triage.
-release: v2026.11.7
+release: v2026.12.12
 dependencies[1]{id,kind,created_at,author,source_kind,author_source}:
   pmc-total-item-order,related,"2026-12-22T17:48:17.000Z",pm-github,"cli:update:dep",detected
 close_reason: "Closed on GitHub as completed on 2026-11-07T00:17:16Z; closing PR https://github.com/unbraind/pm-changelog/pull/324 (\"fix: keep section order stable across pm metadata writes\")"
@@ -25,7 +25,7 @@ github_closed_at: "2026-11-07T00:17:16Z"
 github_created_at: "2026-11-06T05:49:13Z"
 github_link_only: false
 github_number: 323
-github_release: v2026.11.7
+github_release: v2026.12.12
 github_state: closed
 github_state_reason: completed
 github_updated_at: "2026-11-07T00:17:16Z"

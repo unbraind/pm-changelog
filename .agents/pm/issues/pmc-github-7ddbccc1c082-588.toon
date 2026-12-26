@@ -7,7 +7,7 @@ status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#588","github_author:unbraind"
 created_at: "2026-12-19T01:54:38Z"
-updated_at: "2026-12-22T17:48:18.787Z"
+updated_at: "2026-12-26T11:22:55.939Z"
 closed_at: "2026-12-19T07:15:48Z"
 completed_at: "2026-12-19T07:15:48Z"
 author: pm-github
@@ -16,7 +16,7 @@ deferred_fields[4]{field,reason}:
   assignee,Imported from GitHub issue #588. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #588. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #588. Required fields can be filled after triage.
-release: v2026.12.19
+release: v2026.12.23
 dependencies[1]{id,kind,created_at,author,source_kind,author_source}:
   pmc-6pup,related,"2026-12-22T17:48:18.732Z",pm-github,"cli:update:dep",detected
 close_reason: "Closed on GitHub as completed on 2026-12-19T07:15:48Z; closing PR https://github.com/unbraind/pm-changelog/pull/592 (\"Treat a duplicate item id as listed when any of its records is published\")"
@@ -25,7 +25,7 @@ github_closed_at: "2026-12-19T07:15:48Z"
 github_created_at: "2026-12-19T01:54:38Z"
 github_link_only: false
 github_number: 588
-github_release: v2026.12.19
+github_release: v2026.12.23
 github_state: closed
 github_state_reason: completed
 github_updated_at: "2026-12-19T07:15:48Z"

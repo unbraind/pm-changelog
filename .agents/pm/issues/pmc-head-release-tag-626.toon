@@ -6,9 +6,9 @@ status: closed
 priority: 2
 tags[1]: "gh:unbraind/pm-changelog#626"
 created_at: "2026-12-24T16:31:46.575Z"
-updated_at: "2026-12-25T08:38:31.025Z"
+updated_at: "2026-12-26T11:23:03.479Z"
 deadline: "2026-12-31T16:31:46.575Z"
-closed_at: "2026-12-25T02:37:55.684Z"
+closed_at: "2026-12-25T09:37:24Z"
 completed_at: "2026-12-25T02:37:55.684Z"
 author: codex-sol
 estimated_minutes: 240
@@ -19,7 +19,8 @@ resolution: "Only a check accepts the missing tag, and it ends as it would have 
 expected_result: A check passes while its own commit is tagged
 actual_result: "Five new tests fail on the previous version and pass now, for the CLI and the pm command"
 component: changelog
-comments[3]{created_at,author,text}:
+comments[4]{created_at,author,text}:
+  "2026-12-24T12:04:20Z","coderabbitai[bot]","<!-- coderabbit-ai-generated:v1 -->\n\n<!-- This is an auto-generated issue plan by CodeRabbit -->\n<details>\n<summary>🔗 Related PRs</summary>\n<dl>\n<dd>\n<br>\n\nunbraind/pm-changelog#452 - Refuse --all-release-tags generation when local release tags are stale against the remote (fixes `#449`) [merged]\nunbraind/pm-changelog#428 - Verify tagged release sections in changelog checks [merged]\n</dd>\n</dl>\n</details>\n\n---\n<details>\n<summary>📝 Issue Planner</summary>\n<dl>\n<dd>\n<br>\n\n<sub>Check the box below or use the `@coderabbitai plan` command to generate an implementation plan and prompts that you can use with your favorite coding assistant.</sub>\n\n- [ ] <!-- {\"checkboxId\":\"8d4f2b9c-3e1a-4f7c-a9b2-d5e8f1c4a7b9\"} --> Create Plan\n</dd>\n</dl>\n</details>\n\n\n---\n<details>\n<summary> 🧪 Issue enrichment is currently in open beta.</summary>\n<dl>\n<dd>\n<br>\n\n\nYou can configure auto-planning by selecting labels in the issue_enrichment configuration.\n\nTo disable automatic issue enrichment, add the following to your `.coderabbit.yaml`:\n```yaml\nissue_enrichment:\n  auto_enrich:\n    enabled: false\n```\n</dd>\n</dl>\n</details>\n\n💬 Have feedback or questions? Drop into our [discord](https://discord.gg/coderabbit)!\n\n<!-- pm-github:comment:8032264186 -->"
   "2026-12-24T16:32:42.234Z",codex-sol,"Verified the HEAD classification in the supplied base. Prepared real local-remote fixtures for both command surfaces and byte comparison, with controls for explicit versions, suppressed pending releases, older aliases, other missing tags and moved refs."
   "2026-12-24T16:44:08.305Z",codex-sol,"Nine linked tests passed with a real local remote. Both CLI and host outputs match byte for byte with the release tag present and absent. The equal package-version case failed on the earlier build as expected. The controls retain moved, unrelated, explicitly versioned, suppressed and wrong-version refusals."
   "2026-12-24T16:50:52.235Z",codex-sol,"Typecheck, both builds, lint, docstring and duplication gates passed. Full changelog regeneration and the subsequent link-checked changelog gate also passed."
@@ -34,6 +35,14 @@ docs[2]{path,scope}:
   docs/release.md,project
   docs/usage.md,project
 close_reason: "Fixed the refusal: a remote tag of the package's own release at HEAD no longer fails the check. Other missing, moved or older tags are still refused."
+github_close_reason: "Closed on GitHub as completed on 2026-12-25T09:37:24Z; closing PR https://github.com/unbraind/pm-changelog/pull/629 (\"Keep published notes after imports and let a check outlast its release tag\")"
+github_closed_at: "2026-12-25T09:37:24Z"
+github_created_at: "2026-12-24T12:04:02Z"
+github_link_only: false
 github_number: 626
+github_release: v2026.12.26
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-12-25T09:37:24Z"
 github_url: "https://github.com/unbraind/pm-changelog/issues/626"
 body: ""

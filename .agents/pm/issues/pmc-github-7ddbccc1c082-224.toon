@@ -7,7 +7,7 @@ status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#224","github_author:unbraind"
 created_at: "2026-10-05T05:38:13Z"
-updated_at: "2026-11-26T14:11:37.200Z"
+updated_at: "2026-12-26T11:22:43.964Z"
 closed_at: "2026-10-07T17:37:17Z"
 completed_at: "2026-10-07T17:37:17Z"
 author: pm-github
@@ -16,14 +16,14 @@ deferred_fields[4]{field,reason}:
   assignee,Imported from GitHub issue #224. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #224. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #224. Required fields can be filled after triage.
-release: v2026.10.12
+release: v2026.12.12
 close_reason: "Closed on GitHub as completed on 2026-10-07T17:37:17Z; closing PR https://github.com/unbraind/pm-changelog/pull/229 (\"Refuse explicitly partial JSON input envelopes\")"
 github_close_reason: "Closed on GitHub as completed on 2026-10-07T17:37:17Z; closing PR https://github.com/unbraind/pm-changelog/pull/229 (\"Refuse explicitly partial JSON input envelopes\")"
 github_closed_at: "2026-10-07T17:37:17Z"
 github_created_at: "2026-10-05T05:38:13Z"
 github_link_only: false
 github_number: 224
-github_release: v2026.10.12
+github_release: v2026.12.12
 github_state: closed
 github_state_reason: completed
 github_updated_at: "2026-10-13T09:26:26Z"

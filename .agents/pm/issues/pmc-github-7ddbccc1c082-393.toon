@@ -7,7 +7,7 @@ status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#393","github_author:unbraind"
 created_at: "2026-11-29T09:32:37Z"
-updated_at: "2026-12-22T17:47:57.137Z"
+updated_at: "2026-12-26T11:22:48.849Z"
 closed_at: "2026-12-01T11:51:43Z"
 completed_at: "2026-12-01T11:51:43Z"
 author: pm-github
@@ -15,7 +15,7 @@ deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #393. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #393. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #393. Required fields can be filled after triage.
-release: v2026.12.03
+release: v2026.12.23
 expected_result: "A failing changelog check reports confirmed item additions and removals, affected release names, bounded move samples, and one replayable command for order-only drift. Identify historical ambiguity explicitly and carry the structured receipt through standalone and pm-host output."
 actual_result: "File-check receipts use explicit TOON IDs, show unidentified row text and coordinates, preserve prose outside Unreleased, and keep the legacy host JSON verification_errors array. Both check modes validate effective link definitions before calling a difference order-only, and split rows keep each explicit ID movement. Fourteen regressions failed under their matching reverts. The distinct writer classification candidate is tracked in pmc-l2cb."
 comments[60]{created_at,author,text}:
@@ -112,7 +112,7 @@ github_closed_at: "2026-12-01T11:51:43Z"
 github_created_at: "2026-11-29T09:32:37Z"
 github_link_only: false
 github_number: 393
-github_release: v2026.12.03
+github_release: v2026.12.23
 github_state: closed
 github_state_reason: completed
 github_updated_at: "2026-12-01T11:51:43Z"

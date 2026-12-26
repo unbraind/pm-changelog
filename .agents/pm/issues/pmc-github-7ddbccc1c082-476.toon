@@ -7,7 +7,7 @@ status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#476","github_author:unbraind"
 created_at: "2026-12-13T05:43:28Z"
-updated_at: "2026-12-22T17:48:04.422Z"
+updated_at: "2026-12-26T11:22:53.261Z"
 closed_at: "2026-12-14T10:36:56Z"
 completed_at: "2026-12-14T10:36:56Z"
 author: pm-github
@@ -15,7 +15,7 @@ deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #476. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #476. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #476. Required fields can be filled after triage.
-release: v2026.12.15
+release: v2026.12.23
 comments[17]{created_at,author,text}:
   "2026-12-13T10:17:34.882Z",codex-agent,"Reproduce against merged #473 in this package and a disposable copy of pm-glossary. Compare published sections and per-heading URL occurrence counts, validate explicit settings before writes, and exercise generation and checks with and without restoration."
   "2026-12-13T10:19:59.172Z",codex-agent,"Confirmed the five linked changelog snapshots still lack 49, 15, 11, 9 and 4 published PR URL occurrences. On main 3656917, full regeneration and check accept a file missing 77 of 310 distinct pre-#453 references. Of these 310, 309 were published in v2026.12.11 and the other was pending then. Comparing normalized headings identifies 41 sections with lost links. Glossary fd3aaca lost 15 PR links plus two placements in 2026.11.26 and 2026.11.29. Use a reviewed version-to-tag map in the repository root package.json and select only among #473 candidates."
@@ -59,7 +59,7 @@ github_closed_at: "2026-12-14T10:36:56Z"
 github_created_at: "2026-12-13T05:43:28Z"
 github_link_only: false
 github_number: 476
-github_release: v2026.12.15
+github_release: v2026.12.23
 github_state: closed
 github_state_reason: completed
 github_updated_at: "2026-12-14T10:36:56Z"
