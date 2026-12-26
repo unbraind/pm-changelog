@@ -262,32 +262,24 @@ export async function findCloseLanding(pmRoot: string, search: LandingSearch): P
   return { time: Number(timestamp) * 1000, commit: commit! };
 }
 
-/** Pass the output lines of a Git command to a reader until it returns true.
- * Resolves to false when Git ended early for a reason of its own. */
-export async function readGitLines(cwd: string, args: readonly string[], read: (line: string) => boolean): Promise<boolean> {
+/** Pass every output line of a Git command to a reader. Resolves to false when Git could not finish. */
+export async function readGitLines(cwd: string, args: readonly string[], read: (line: string) => void): Promise<boolean> {
   const git = spawn("git", args, { cwd, stdio: ["ignore", "pipe", "ignore"] });
-  const closed = new Promise<boolean>((done) => {
+  const finished = new Promise<boolean>((done) => {
     git.on("error", () => done(false));
     git.on("close", code => done(code === 0));
   });
   // A history line can span many chunks, so its parts are joined only once.
   let parts: string[] = [];
-  let answered = false;
   for await (const chunk of git.stdout.setEncoding("utf8") as AsyncIterable<string>) {
     const [head, ...rest] = chunk.split("\n");
     parts.push(head!);
     for (const next of rest) {
-      answered = read(parts.join(""));
-      if (answered) break;
+      read(parts.join(""));
       parts = [next];
     }
-    // Leaving the loop discards the unread output. Git's end is reported only after that.
-    if (answered) break;
   }
-  if (!answered) return closed;
-  git.kill();
-  await closed;
-  return true;
+  return finished;
 }
 
 /** Above this number of files, reading the whole history folder is cheaper than matching every path. */
@@ -345,9 +337,7 @@ export async function findCloseLandings(pmRoot: string, searches: readonly (Land
         const names = line.slice("diff --git a/".length);
         path = names.slice(0, (names.length - " b/".length) / 2);
       }
-      return !open.size;
-    }
-    if (line.startsWith("@@")) inHunk = true;
+    } else if (line.startsWith("@@")) inHunk = true;
     else if (!inHunk) {
       if (line.startsWith("Binary files ")) hidden.add(path);
     } else if (/^[+-]/u.test(line)) for (const entry of open.get(path) ?? []) {
@@ -355,11 +345,10 @@ export async function findCloseLandings(pmRoot: string, searches: readonly (Land
       entry.seen = true;
       entry.tally += line.startsWith("+") ? 1 : -1;
     }
-    return false;
   });
   settle();
-  // A walk that Git could not finish proves nothing, not even for a mark that it showed: the search of that file can
-  // fail later. The histories of other files may still be whole, so each is searched on its own.
+  // The walk reads to the end even when every close is found, because one that Git cannot finish proves nothing, not
+  // even for a mark that it showed: the search of that file can fail later. The histories of other files may still be whole, so each is searched on its own.
   if (!complete) return mapConcurrently(searches, async search => search && findCloseLanding(pmRoot, search));
   const unread = [...open].flatMap(([file, entries]) => hidden.has(file) ? entries.filter(({ search }) => search.reopened) : []);
   await mapConcurrently(unread, async ({ index, search }) => { found[index] = await findCloseLanding(pmRoot, search); });

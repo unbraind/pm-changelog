@@ -153,18 +153,17 @@ test("an unchanged record between two changes is no landing when Git joins the h
   assert.equal(await assertSameLandings(pmRoot, searches, "joined hunks"), 0);
 });
 
-test("a reader that has its answer does not wait for the rest of a large output", { timeout: 60_000 }, async (t) => {
+test("the output of a Git command is read line by line, however large it is", async (t) => {
   const { root, git, commit } = repository(t);
-  writeFileSync(join(root, "large"), Array.from({ length: 200_000 }, (_, index) => `line ${String(index)}\n`).join(""));
+  const long = "x".repeat(300_000);
+  writeFileSync(join(root, "large"), `first\n${long}\n${"line\n".repeat(100_000)}`);
   commit("start");
   git("tag", "v1");
   const seen: string[] = [];
-  assert.equal(await readGitLines(root, ["show", "v1:large"], text => seen.push(text) === 3), true);
-  assert.deepEqual(seen, ["line 0", "line 1", "line 2"]);
-  let count = 0;
-  assert.equal(await readGitLines(root, ["show", "v1:large"], () => { count += 1; return false; }), true, "read to the end");
-  assert.equal(count, 200_000);
-  assert.equal(await readGitLines(root, ["show", "v1:missing"], () => false), false);
+  assert.equal(await readGitLines(root, ["show", "v1:large"], text => { seen.push(text); }), true);
+  assert.equal(seen.length, 100_002);
+  assert.deepEqual([seen[0], seen[1] === long, seen.at(-1)], ["first", true, "line"]);
+  assert.equal(await readGitLines(root, ["show", "v1:missing"], () => undefined), false);
 });
 
 test("a history that Git treats as binary keeps the answers of a search per file", async (t) => {
@@ -203,7 +202,11 @@ test("a walk that Git cannot finish falls back to a search per file", async (t) 
   assert.equal(landings[0], undefined);
   assert.equal(landings[1]?.commit, git("rev-parse", "HEAD").trim());
   assert.equal(landings[2], undefined);
-  for (const [index, search] of searches.entries()) assert.deepEqual(landings[index], await findCloseLanding(pmRoot, search));
+  for (const [index, search] of searches.entries()) {
+    const single = await findCloseLanding(pmRoot, search);
+    assert.deepEqual(landings[index], single);
+    assert.deepEqual(await findCloseLandings(pmRoot, [search]), [single], "the same without other searches");
+  }
   assert.deepEqual(await findCloseLandings(join(root, "missing"), []), []);
   const outside = mkdtempSync(join(tmpdir(), "no-repository-"));
   t.after(() => rmSync(outside, { recursive: true, force: true }));
