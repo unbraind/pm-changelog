@@ -1,6 +1,6 @@
 /** Fixed subprocess behaviors for the verification teardown tests. */
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, renameSync, writeFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { childEnvironment } from "./child-environment.ts";
@@ -24,7 +24,9 @@ switch (process.env.VERIFY_COMMAND_MODE) {
   case "writer":
   case "writer-descendant":
     if (process.env.VERIFY_COMMAND_MODE === "writer-descendant") {
-      writeFileSync(`${process.env.VERIFY_COMMAND_EVENTS}.writer`, String(process.pid));
+      // The reader waits for this name, so the file must appear with its content.
+      writeFileSync(`${process.env.VERIFY_COMMAND_EVENTS}.writer.partial`, String(process.pid));
+      renameSync(`${process.env.VERIFY_COMMAND_EVENTS}.writer.partial`, `${process.env.VERIFY_COMMAND_EVENTS}.writer`);
     }
     if (process.env.VERIFY_COMMAND_MODE === "writer") {
       writeFileSync(`${process.env.VERIFY_COMMAND_EVENTS}.ready`, "");
@@ -39,8 +41,8 @@ switch (process.env.VERIFY_COMMAND_MODE) {
     spawn(process.execPath, [fileURLToPath(import.meta.url)], {
       env: childEnvironment({ ...process.env, VERIFY_COMMAND_MODE: "writer-descendant" }), stdio: "ignore",
     }).unref();
-    // Neither the start of the descendant nor the attempt to stop this process depends on a time.
-    await fileExists("writer");
+    // The descendant is a member of the group from here on, even while Node still starts in it. Leaving right after the
+    // attempt to stop this process closes the pipes in time, so only the group check can find that member.
     await fileExists("stopping");
     break;
   default:
