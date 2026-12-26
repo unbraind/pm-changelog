@@ -7,7 +7,7 @@ status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#472","github_author:unbraind"
 created_at: "2026-12-13T03:18:12Z"
-updated_at: "2026-12-22T17:48:18.209Z"
+updated_at: "2026-12-26T11:22:52.751Z"
 closed_at: "2026-12-13T10:11:42Z"
 completed_at: "2026-12-13T10:11:42Z"
 author: pm-github
@@ -16,7 +16,7 @@ deferred_fields[4]{field,reason}:
   assignee,Imported from GitHub issue #472. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #472. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #472. Required fields can be filled after triage.
-release: v2026.12.13
+release: v2026.12.23
 dependencies[1]{id,kind,created_at,author,source_kind,author_source}:
   pmc-released-corrections-472,related,"2026-12-22T17:48:18.153Z",pm-github,"cli:update:dep",detected
 close_reason: "Closed on GitHub as completed on 2026-12-13T10:11:42Z; closing PR https://github.com/unbraind/pm-changelog/pull/473 (\"Keep corrections that later release tags published for older sections (fixes #472)\")"
@@ -25,7 +25,7 @@ github_closed_at: "2026-12-13T10:11:42Z"
 github_created_at: "2026-12-13T03:18:12Z"
 github_link_only: false
 github_number: 472
-github_release: v2026.12.13
+github_release: v2026.12.23
 github_state: closed
 github_state_reason: completed
 github_updated_at: "2026-12-13T10:11:42Z"

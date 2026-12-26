@@ -16,6 +16,16 @@
 
 > Release note (issue 588): an item id counts as listed when the changelog references any of its selected tracker records. Publication checks with `--fail-on-omitted`, including SDK write checks, now pass where the last-record rule falsely reported an omission.
 
+## Unreleased
+
+### Closed
+
+- Closed: Adopt the release-tag race fix in downstream changelog checks ([pmc-github-7ddbccc1c082-548](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-548.toon))
+- Closed: Resolve pm-brief 2026.9.8 published dependency attribution ([pmc-github-7ddbccc1c082-526](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-526.toon))
+- Closed: Follow up PM CLI redaction of scoped absolute Windows paths in drift argv ([pmc-github-7ddbccc1c082-474](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-474.toon))
+- Closed: Preserve changelog drift diagnostics in downstream wrapper checks ([pmc-github-7ddbccc1c082-401](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-401.toon))
+- Closed: Track downstream wrappers that independently compare the entire changelog ([pmc-github-7ddbccc1c082-385](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-385.toon))
+
 ## 2026.12.26 - 2026-12-26
 
 ### Fixed

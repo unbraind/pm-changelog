@@ -7,7 +7,7 @@ status: closed
 priority: 2
 tags[3]: bug,"gh:unbraind/pm-changelog#12","github_author:unbraind"
 created_at: "2026-05-24T16:21:43Z"
-updated_at: "2026-11-26T14:11:34.918Z"
+updated_at: "2026-12-26T11:22:42.093Z"
 closed_at: "2026-05-24T16:26:34Z"
 completed_at: "2026-05-24T16:26:34Z"
 author: pm-github
@@ -16,14 +16,14 @@ deferred_fields[4]{field,reason}:
   assignee,Imported from GitHub issue #12. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #12. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #12. Required fields can be filled after triage.
-release: v2026.05.25
+release: v2026.12.12
 close_reason: "Closed on GitHub as completed on 2026-05-24T16:26:34Z"
 github_close_reason: "Closed on GitHub as completed on 2026-05-24T16:26:34Z"
 github_closed_at: "2026-05-24T16:26:34Z"
 github_created_at: "2026-05-24T16:21:43Z"
 github_link_only: false
 github_number: 12
-github_release: v2026.05.25
+github_release: v2026.12.12
 github_state: closed
 github_state_reason: completed
 github_updated_at: "2026-05-24T16:26:34Z"

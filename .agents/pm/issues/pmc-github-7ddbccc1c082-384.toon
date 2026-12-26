@@ -7,7 +7,7 @@ status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#384","github_author:unbraind"
 created_at: "2026-11-27T10:38:41Z"
-updated_at: "2026-12-22T17:47:56.492Z"
+updated_at: "2026-12-26T11:22:47.974Z"
 closed_at: "2026-11-27T20:20:46Z"
 completed_at: "2026-11-27T20:20:46Z"
 author: pm-github
@@ -15,7 +15,7 @@ deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #384. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #384. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #384. Required fields can be filled after triage.
-release: v2026.11.27
+release: v2026.12.23
 comments[25]{created_at,author,text}:
   "2026-11-27T16:54:42.774Z","harness:claude-code","[codex-agent, 2026-11-27T10:45:22.778Z, on the PR branch] Reproduce pending-only drift before edits. Trace the SDK, standalone and host check paths, preserve exact versioned comparison, and verify the package release scripts with a pending package version."
   "2026-11-27T16:54:48.047Z","harness:claude-code","[codex-agent, 2026-11-27T10:46:18.186Z, on the PR branch] Reproduced on 6617b03: two dated tags, committed versioned changelog, then a single chore(deps) bump. File check exited 1 (tracker_changed); the entire diff added only Unreleased / Dependencies / Bump pending package from 2 to 3. Baseline repository changelog:check passed."
@@ -95,7 +95,7 @@ github_closed_at: "2026-11-27T20:20:46Z"
 github_created_at: "2026-11-27T10:38:41Z"
 github_link_only: false
 github_number: 384
-github_release: v2026.11.27
+github_release: v2026.12.23
 github_state: closed
 github_state_reason: completed
 github_updated_at: "2026-11-27T20:20:46Z"

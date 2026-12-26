@@ -7,7 +7,7 @@ status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#405","github_author:unbraind"
 created_at: "2026-11-30T21:51:33Z"
-updated_at: "2026-12-22T17:47:58.355Z"
+updated_at: "2026-12-26T11:22:49.970Z"
 closed_at: "2026-12-05T00:52:41Z"
 completed_at: "2026-12-05T00:52:41Z"
 author: pm-github
@@ -15,7 +15,7 @@ deferred_fields[3]{field,reason}:
   acceptance_criteria,Imported from GitHub issue #405. Required fields can be filled after triage.
   deadline,Imported from GitHub issue #405. Required fields can be filled after triage.
   estimated_minutes,Imported from GitHub issue #405. Required fields can be filled after triage.
-release: v2026.12.05
+release: v2026.12.23
 comments[10]{created_at,author,text}:
   "2026-12-04T23:29:25.990Z",codex-sol,Reused the issue mirror and its birth history from gated sync PR #392. Main already sets both opt-outs in the package-install allowlist and uses the retrying removeGitFixture helper. Auditing every other test subprocess environment and adding deterministic coverage for the shared opt-out policy and package-install isolation.
   "2026-12-04T23:35:28.310Z",codex-sol,"Package-install keeps its allowlist and uses removeGitFixture (rmSync with maxRetries 5). It checks both opt-outs against a simulated telemetry-enabled parent and checks for absence of global runtime telemetry artifacts after all package commands. Standard test launchers apply both flags after env construction, including mixed-case overrides on Windows. The standalone packed probe forwards the isolated launcher environment."
@@ -105,7 +105,7 @@ github_closed_at: "2026-12-05T00:52:41Z"
 github_created_at: "2026-11-30T21:51:33Z"
 github_link_only: false
 github_number: 405
-github_release: v2026.12.05
+github_release: v2026.12.23
 github_state: closed
 github_state_reason: completed
 github_updated_at: "2026-12-05T00:52:41Z"
