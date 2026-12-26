@@ -23,7 +23,11 @@ const watchdogScale = process.env.PM_TEST_TIME_SCALE;
 if (bunWatchdog) delete process.env.PM_TEST_TIME_SCALE;
 if (watchdog) {
   process.kill = (pid, signal) => {
-    if (pid < 0 && signal === "SIGKILL") throw Object.assign(new Error("controlled EPERM"), { code: "EPERM" });
+    if (pid < 0 && signal === "SIGKILL") {
+      // The fixture processes leave only after the command has tried to stop them.
+      fs.writeFileSync(`${events}.stopping`, "");
+      throw Object.assign(new Error("controlled EPERM"), { code: "EPERM" });
+    }
     return kill(pid, signal);
   };
 }
@@ -68,7 +72,8 @@ childProcess.spawn = ((command: string, args: string[], options: SpawnOptions) =
     fs.writeFileSync(join(parent, "writer-pid"), String(writer.pid));
     const signal = fault.split("-").at(-1);
     if (signal === "SIGTERM" || signal === "SIGINT") {
-      // The writer has 750 ms to end. A signal at its spawn would spend that time on starting Node on a busy machine.
+      // The writer has 750 ms to end after the signal. Send it only once the writer runs, so the start of Node on a
+      // busy machine does not use up that time. The writer waits for the attempt to stop it, so it cannot leave earlier.
       const ready = setInterval(() => {
         if (!fs.existsSync(`${events}.${live ? "writer" : "ready"}`)) return;
         clearInterval(ready);

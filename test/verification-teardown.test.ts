@@ -125,6 +125,8 @@ for (const [command, fault, status, prefixes] of [
   const unconfirmed = fault === "watchdog-live" || command === "expected-refusal";
   if (unconfirmed) {
     // The writer's inherited pipes have closed, but its process group still has a live member.
+    // The command has ended, but on a busy machine the member may still be starting.
+    for (let waited = 0; waited < 4_000 && !existsSync(`${journal}.writer`); waited += 20) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
     const writerPid = Number(readFileSync(`${journal}.writer`, "utf8"));
     assert.ok(Number.isSafeInteger(writerPid) && writerPid > 0 && process.kill(writerPid, 0));
     for (const prefix of prefixes) assert.ok(readdirSync(parent).some(entry => entry.startsWith(prefix)), prefix);

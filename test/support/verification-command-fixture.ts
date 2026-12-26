@@ -5,6 +5,11 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { childEnvironment } from "./child-environment.ts";
 
+/** Wait until the harness or another fixture process has created a marker, at most eight seconds. */
+async function fileExists(marker: string): Promise<void> {
+  for (let waited = 0; waited < 8_000 && !existsSync(`${process.env.VERIFY_COMMAND_EVENTS}.${marker}`); waited += 5) await delay(5);
+}
+
 switch (process.env.VERIFY_COMMAND_MODE) {
   case "output":
     console.log(process.env.VERIFY_COMMAND_OUTPUT);
@@ -21,9 +26,12 @@ switch (process.env.VERIFY_COMMAND_MODE) {
     if (process.env.VERIFY_COMMAND_MODE === "writer-descendant") {
       writeFileSync(`${process.env.VERIFY_COMMAND_EVENTS}.writer`, String(process.pid));
     }
-    // The signal cases start the clock here, so the time that Node needs to start does not count.
-    if (process.env.VERIFY_COMMAND_MODE === "writer") writeFileSync(`${process.env.VERIFY_COMMAND_EVENTS}.ready`, "");
-    await delay(process.env.VERIFY_COMMAND_MODE === "writer" ? 350 : 8_000);
+    if (process.env.VERIFY_COMMAND_MODE === "writer") {
+      writeFileSync(`${process.env.VERIFY_COMMAND_EVENTS}.ready`, "");
+      // Still write after the attempt to stop this process, as a real writer could.
+      await fileExists("stopping");
+      await delay(50);
+    } else await delay(8_000);
     appendFileSync(process.env.VERIFY_COMMAND_EVENTS!, "writer finished\n");
     break;
   case "writer-root":
@@ -31,9 +39,9 @@ switch (process.env.VERIFY_COMMAND_MODE) {
     spawn(process.execPath, [fileURLToPath(import.meta.url)], {
       env: childEnvironment({ ...process.env, VERIFY_COMMAND_MODE: "writer-descendant" }), stdio: "ignore",
     }).unref();
-    // Leave only after the descendant runs, however long its start takes.
-    while (!existsSync(`${process.env.VERIFY_COMMAND_EVENTS}.writer`)) await delay(5);
-    await delay(100);
+    // Neither the start of the descendant nor the attempt to stop this process depends on a time.
+    await fileExists("writer");
+    await fileExists("stopping");
     break;
   default:
     throw new Error("Unknown verification command fixture mode");
