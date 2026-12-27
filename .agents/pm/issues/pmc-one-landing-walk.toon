@@ -6,9 +6,9 @@ status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-changelog#639",performance
 created_at: "2026-12-26T21:29:17.394Z"
-updated_at: "2026-12-26T21:29:21.273Z"
+updated_at: "2026-12-27T11:17:28.703Z"
 deadline: "2026-12-27T00:00:00.000Z"
-closed_at: "2026-12-26T21:29:21.248Z"
+closed_at: "2026-12-26T22:49:55Z"
 completed_at: "2026-12-26T21:29:21.248Z"
 author: claude-orchestrator
 estimated_minutes: 120
@@ -17,7 +17,8 @@ repro_steps: Render the pm-cli tracker with --mode replace --all-release-tags an
 resolution: "The changed lines of the history folder are read once along the release branch, and every close is looked up in them; a search per file remains for histories that Git cannot read to the end"
 expected_result: "Same output, constant number of processes"
 actual_result: "pm-cli with 1,810 release-line commits: byte-identical output, 677 s before and 182 s after on a busy machine; two Git processes for 1 or 60 closes"
-comments[1]{created_at,author,text}:
+comments[2]{created_at,author,text}:
+  "2026-12-26T19:15:35Z","coderabbitai[bot]","<!-- coderabbit-ai-generated:v1 -->\n\n<!-- This is an auto-generated issue plan by CodeRabbit -->\n\n<details>\n<summary>⚠️ Possible Duplicate Issue(s)</summary>\n<dl>\n<dd>\n<br>\n\n- https://github.com/unbraind/pm-changelog/issues/627\n</dd>\n</dl>\n</details>\n\n---\n<details>\n<summary>📝 Issue Planner</summary>\n<dl>\n<dd>\n<br>\n\n<sub>Check the box below or use the `@coderabbitai plan` command to generate an implementation plan and prompts that you can use with your favorite coding assistant.</sub>\n\n- [ ] <!-- {\"checkboxId\":\"8d4f2b9c-3e1a-4f7c-a9b2-d5e8f1c4a7b9\"} --> Create Plan\n</dd>\n</dl>\n</details>\n\n\n---\n<details>\n<summary> 🧪 Issue enrichment is currently in open beta.</summary>\n<dl>\n<dd>\n<br>\n\n\nYou can configure auto-planning by selecting labels in the issue_enrichment configuration.\n\nTo disable automatic issue enrichment, add the following to your `.coderabbit.yaml`:\n```yaml\nissue_enrichment:\n  auto_enrich:\n    enabled: false\n```\n</dd>\n</dl>\n</details>\n\n💬 Have feedback or questions? Drop into our [discord](https://discord.gg/coderabbit)!\n\n<!-- pm-github:comment:8101142500 -->"
   "2026-12-26T21:29:17.394Z",claude-orchestrator,"Measured on pm-cli: one walk over 1,810 commits takes 8 s."
 notes[1]{created_at,author,text}:
   "2026-12-26T21:29:17.394Z",claude-orchestrator,On small trackers such as pm-linear and pm-rl the run time hardly changes.
@@ -29,6 +30,14 @@ files[2]{path,scope,note}:
 tests[1]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
   node --test test/close-landings.test.ts,project,300,claude-orchestrator,"2026-12-26T21:29:17.394Z",local_mutation,perf/one-landing-walk
 close_reason: One walk answers every search
+github_close_reason: "Closed on GitHub as completed on 2026-12-26T22:49:55Z; closing PR https://github.com/unbraind/pm-changelog/pull/640 (\"Find all late closes with one Git walk\")"
+github_closed_at: "2026-12-26T22:49:55Z"
+github_created_at: "2026-12-26T19:15:14Z"
+github_link_only: false
 github_number: 639
+github_release: v2026.12.27
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-12-26T22:49:55Z"
 github_url: "https://github.com/unbraind/pm-changelog/issues/639"
 body: Read the changed lines of the history folder once along the release branch and look every close up in them. Keep the search per file for histories that Git cannot read to the end.
