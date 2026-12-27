@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "repository": "unbraind/pm-changelog",
-  "baseSha": "b4a84e7ee36dcef31b5fad3eafd026d19eb31659",
-  "version": "2026.12.26",
-  "runId": 51917726542,
+  "baseSha": "515b6f7e3984022c75c2a6860e8e5d81cfc2481a",
+  "version": "2026.12.27",
+  "runId": 52066784802,
   "runAttempt": 1,
   "configDigest": "2bdf42d57de8d40917299d22a3aa1be1e452e5dd998d5ec879c37758a5722be1"
 }
