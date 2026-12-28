@@ -9,6 +9,7 @@ import { parseUpgradeActions } from "./upgrade-actions.js";
 export const CHANGE_AUDIENCES = ["api-user", "operator", "agent-behavior"];
 /** Stable refusal codes and remedies are available through both SDK and CLI. */
 export class AudienceContractError extends PmCliError {
+    /** The step that repairs the input; it is also offered as the host's next step. */
     remedy;
     /** Retain expected-error semantics so the host exits nonzero instead of swallowing refusals. */
     constructor(code, remedy) {

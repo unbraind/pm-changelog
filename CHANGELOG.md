@@ -18,6 +18,10 @@
 
 ## Unreleased
 
+### Other
+
+- Describe the declarations that the docstring check did not see ([pmc-docstrings-after-interfaces](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/chores/pmc-docstrings-after-interfaces.toon))
+
 ### Closed
 
 - Closed: Daily gated issue sync is failing ([pmc-github-7ddbccc1c082-493](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-493.toon)) (recorded late, declared release v2026.12.21)

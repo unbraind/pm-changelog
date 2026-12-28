@@ -55,7 +55,9 @@ export interface AudienceContractReport {
 }
 /** Stable refusal codes and remedies are available through both SDK and CLI. */
 export declare class AudienceContractError extends PmCliError {
+    /** Stable reason for the refusal, passed on to the host as the error's code and put first in the message. */
     readonly code: "invalid_audience" | "invalid_facets" | "ambiguous_items" | "invalid_contract_options";
+    /** The step that repairs the input; it is also offered as the host's next step. */
     readonly remedy: string;
     /** Retain expected-error semantics so the host exits nonzero instead of swallowing refusals. */
     constructor(code: AudienceContractError["code"], remedy: string);

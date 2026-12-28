@@ -50,9 +50,13 @@ export interface ClaimAuditReport {
 }
 /** Typed fail-closed audit errors with a concrete recovery step. */
 export declare class ClaimAuditError extends Error {
+    /** Audit refusals exit with 1, the general failure code, since the input was syntactically valid. */
     readonly exitCode = 1;
+    /** Stable reason for the refusal; the extension passes it on to the host as the error's code. */
     readonly code: "ambiguous_items" | "invalid_receipts" | "unsupported_claims" | "git_required";
+    /** The command or change that repairs the findings, repeated in the error's message. */
     readonly remedy: string;
+    /** The complete audit behind an `unsupported_claims` refusal, so a caller can show every gap and not only the first. */
     readonly report?: ClaimAuditReport;
     /** Preserve the refusal code and optional complete gap report for automation. */
     constructor(code: ClaimAuditError["code"], remedy: string, report?: ClaimAuditReport);
