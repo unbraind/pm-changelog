@@ -226,10 +226,11 @@ function tagExcludingRemote(cwd: string): string | undefined {
   return undefined;
 }
 
+/**
+ * Says whether the checkout is shallow. Git is asked rather than a `.git/shallow` file looked for, so worktrees count
+ * too; the public preflight has already refused a missing repository or an unavailable git.
+ */
 function isShallowRepository(cwd: string): boolean {
-  // `--is-shallow-repository` resolves through worktree `.git` files, unlike a
-  // literal `.git/shallow` path probe. The public preflight has already refused
-  // missing repositories or an unavailable git executable before this lookup.
   return runGit(cwd, ["rev-parse", "--is-shallow-repository"]) === "true";
 }
 

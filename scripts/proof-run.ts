@@ -5,6 +5,7 @@ export interface ProofCaseResult { name: string; passed: boolean; error?: string
 
 /** Run every case and defer the aggregate failure until restoration is checked. */
 export class ProofRun {
+  /** Every case that ran, passed or failed; a case left out by the selection is not in it. */
   readonly results: ProofCaseResult[] = [];
   readonly #only: RegExp | undefined;
 

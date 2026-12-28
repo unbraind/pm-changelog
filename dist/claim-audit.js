@@ -18,9 +18,13 @@ export const CLAIM_AUDIT_REMEDIES = {
 };
 /** Typed fail-closed audit errors with a concrete recovery step. */
 export class ClaimAuditError extends Error {
+    /** Audit refusals exit with 1, the general failure code, since the input was syntactically valid. */
     exitCode = 1;
+    /** Stable reason for the refusal; the extension passes it on to the host as the error's code. */
     code;
+    /** The command or change that repairs the findings, repeated in the error's message. */
     remedy;
+    /** The complete audit behind an `unsupported_claims` refusal, so a caller can show every gap and not only the first. */
     report;
     /** Preserve the refusal code and optional complete gap report for automation. */
     constructor(code, remedy, report) {
