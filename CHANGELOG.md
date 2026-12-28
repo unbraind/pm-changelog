@@ -16,7 +16,7 @@
 
 > Release note (issue 588): an item id counts as listed when the changelog references any of its selected tracker records. Publication checks with `--fail-on-omitted`, including SDK write checks, now pass where the last-record rule falsely reported an omission.
 
-## Unreleased
+## 2026.12.28 - 2026-12-28
 
 ### Other
 
@@ -25,6 +25,11 @@
 ### Closed
 
 - Closed: Daily gated issue sync is failing ([pmc-github-7ddbccc1c082-493](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-github-7ddbccc1c082-493.toon)) (recorded late, declared release v2026.12.21)
+
+### Dependencies
+
+- Bump marked ([#645](https://github.com/unbraind/pm-changelog/pull/645))
+- Bump the pm-toolchain group with 2 updates ([#644](https://github.com/unbraind/pm-changelog/pull/644))
 
 ## 2026.12.27 - 2026-12-27
 
