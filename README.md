@@ -13,7 +13,7 @@ Generate `CHANGELOG.md` from pm-cli items.
 ## Install
 
 ```bash
-pm install npm:pm-changelog --project
+pm package install npm:pm-changelog --project
 ```
 
 ```bash
