@@ -16,6 +16,12 @@
 
 > Release note (issue 588): an item id counts as listed when the changelog references any of its selected tracker records. Publication checks with `--fail-on-omitted`, including SDK write checks, now pass where the last-record rule falsely reported an omission.
 
+## 2026.12.29 - 2026-12-29
+
+### Dependencies
+
+- Bump the pm-toolchain group with 2 updates ([#648](https://github.com/unbraind/pm-changelog/pull/648))
+
 ## 2026.12.28 - 2026-12-28
 
 ### Other
