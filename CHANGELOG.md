@@ -16,6 +16,12 @@
 
 > Release note (issue 588): an item id counts as listed when the changelog references any of its selected tracker records. Publication checks with `--fail-on-omitted`, including SDK write checks, now pass where the last-record rule falsely reported an omission.
 
+## Unreleased
+
+### Fixed
+
+- Run the Bun gate of CI Deep at quick depth ([pmc-quick-bun-gate](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-quick-bun-gate.toon))
+
 ## 2026.12.29 - 2026-12-29
 
 ### Dependencies

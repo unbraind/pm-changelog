@@ -1,0 +1,22 @@
+id: pmc-quick-bun-gate
+title: Run the Bun gate of CI Deep at quick depth
+description: CI Deep runs the full release gate with npm and again with Bun on the same Node. The random series run twice; the Bun gates took 55 machine minutes in the last run.
+type: Issue
+status: closed
+priority: 3
+tags: []
+created_at: "2026-12-29T20:24:52.889Z"
+updated_at: "2026-12-29T20:24:59.311Z"
+closed_at: "2026-12-29T20:24:58.185Z"
+completed_at: "2026-12-29T20:24:58.185Z"
+author: claude-orchestrator
+estimated_minutes: 20
+acceptance_criteria: The Bun gate runs every step and test file at quick depth; the npm gate keeps full depth
+resolution: PM_TEST_DEPTH of the deep job is quick for Bun and full for npm
+expected_result: "Bun gates finish much sooner, npm gates unchanged"
+actual_result: The workflow tests pass; the quick gate of pull request run 52495009800 passed the npm command with coverage at this depth
+files[2]{path,scope}:
+  .github/workflows/ci-deep.yml,project
+  .github/workflows/dependabot-auto-merge.yml,project
+close_reason: The Bun legs of CI Deep run at quick depth
+body: ""
