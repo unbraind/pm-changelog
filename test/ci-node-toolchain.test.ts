@@ -38,11 +38,11 @@ test("self-hosted Deep steps keep nested npm working after replacement of the sh
   writeFileSync(join(bin, npmEntry), "#!/bin/sh\ncase \"$1\" in --version) printf '10.9.9\\n';; run) shift; if [ \"$1\" = coverage ]; then npm run build:test; else printf 'nested build\\n'; fi;; esac\n", { mode: 0o755 });
   symlinkSync(npmEntry, join(bin, "npm"));
   writeFileSync(preload, `process.execPath = ${JSON.stringify(join(bin, "node"))};\n`);
-  const env = childEnvironment({ ...process.env, PATH: bin + delimiter + process.env.PATH, RUNNER_TEMP: runnerTemp, GITHUB_PATH: githubPath });
+  const env = { ...process.env, PATH: bin + delimiter + process.env.PATH, RUNNER_TEMP: runnerTemp, GITHUB_PATH: githubPath };
   /** Launch the isolation script with the selected fixture toolchain. */
   const run = (extra: NodeJS.ProcessEnv = {}) => {
     const result = spawnSync(process.execPath, ["--import", pathToFileURL(preload).href, resolve(isolateNode)], {
-      env: { ...env, ...extra }, encoding: "utf8", timeout: 15_000,
+      env: childEnvironment({ ...env, ...extra }), encoding: "utf8", timeout: 15_000,
     });
     assert.ifError(result.error);
     return result;

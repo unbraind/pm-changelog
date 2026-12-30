@@ -30,11 +30,9 @@ test("the coverage gate requires a classification for every script before measur
     acceptanceScripts?: Record<string, string>;
   } = config) => {
     put("package.json", JSON.stringify({ type: "module", coverageGate }));
-    const env = childEnvironment();
-    delete env.NODE_TEST_CONTEXT;
-    delete env.NODE_V8_COVERAGE;
     const result = spawnSync(process.execPath, ["scripts/coverage-gate.ts"], {
-      cwd: root, encoding: "utf8", env, timeout: 15_000,
+      cwd: root, encoding: "utf8", timeout: 15_000,
+      env: childEnvironment({ ...process.env, NODE_TEST_CONTEXT: undefined, NODE_V8_COVERAGE: undefined }),
     });
     assert.ifError(result.error);
     return { status: result.status, output: result.stdout + result.stderr };
