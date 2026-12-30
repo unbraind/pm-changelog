@@ -352,6 +352,22 @@ it("package verification reports dirty success and preserves existing scan findi
   }
 });
 
+it("a thrown text is redacted like an error", (t) => {
+  const marker = "Bearer " + randomBytes(24).toString("hex");
+  t.mock.method(fs, "mkdtempSync", () => { throw `no room for ${marker}`; });
+  syncBuiltinESMExports();
+  try {
+    throws(() => verifyPackage(ROOT), (error: Error) => {
+      match(error.message, /^no room for \[redacted:/);
+      noMarkers(error.message + String(error.stack), [marker]);
+      return true;
+    });
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+});
+
 it("the pack verifier refuses a missing archive, empty tarball, and wrong archive root", (t) => {
   requirePackCoverage();
   const root = fixture();
