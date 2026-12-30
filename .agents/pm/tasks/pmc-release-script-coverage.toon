@@ -6,9 +6,9 @@ status: open
 priority: 2
 tags[3]: coverage,release,testing
 created_at: "2026-12-30T02:03:37.104Z"
-updated_at: "2026-12-30T03:13:11.661Z"
+updated_at: "2026-12-30T03:45:52.710Z"
 author: codex-agent
-comments[9]{created_at,author,text}:
+comments[11]{created_at,author,text}:
   "2026-12-30T02:04:31.934Z",codex-agent,"Inventory at 1a07f2e8: 46 files under scripts/. The manifest selects eight files, not 38. Classification follows package commands, workflow steps, transitive calls and developer documentation.\n\nRelease and checked-in output:\n- attribute-rendering-release.ts records release rendering provenance.\n- project-changelog.ts generates and checks CHANGELOG.md.\n- release-prepare.ts runs the version stamp and rendering attribution.\n- rendering-release-boundary.ts resolves and writes release rendering records.\n- sync-version.ts stamps the package and tracked lockfile/version metadata.\n- verify-package.ts checks package file contents and paths.\n- verify-release-changelog-date.ts checks the release date against history.\n- verify-release-publish-attestation.ts verifies publish provenance.\n\nCoverage, quality, install and CI:\n- acceptance-process.ts runs and bounds acceptance child processes and cleanup.\n- bun-packed-smoke.ts smoke-tests the exact packed package with Bun.\n- coverage-gate.ts launches and reconciles the native V8 gate.\n- docstring-gate.ts checks source documentation.\n- duplication-gate.ts launches the fleet duplication check.\n- empty-unreleased-proof.ts provides the empty-section assertion used by the CI itemless proof.\n- fixed-run-diagnostic.ts checks the diagnostic expected by the CI agent-contract proof.\n- isolate-ci-node.sh copies the selected toolchain for the self-hosted Deep job.\n- lint.ts launches the fleet lint check.\n- main-invocation.ts distinguishes CLI invocation from imports.\n- packed-proof-fixture.ts builds shared pack and pinned-host arguments for the Bun smoke and lifecycle proofs.\n- prepare-merge-driver.ts installs the merge driver from npm prepare.\n- proof-run.ts runs a proof command and checks its status.\n- proof-targets.ts checks behavioral proof targets and supports the PR proof-target test.\n- proof-workspace.ts builds disposable proof workspaces and file manifests.\n- accept-release-corrections.ts runs the packed release-correction matrix.\n- accept-stable-review.ts checks stable review before and after the lifecycle revert.\n- prove-agent-contract-drift-revert.ts runs the lifecycle agent-contract regression.\n- prove-itemless-pending-revert.ts runs the lifecycle itemless-pending regression.\n- prove-stable-review-revert.ts runs the lifecycle stable-review regression.\n- run-ci-lifecycle.ts orchestrates the Deep lifecycle job.\n- run-packed-acceptance.ts launches the bounded packed correction matrix.\n- validate-agent-contract-drift.ts checks read-only public agent-contract data in Deep.\n- validate-release-corrections.ts checks correction/replay on a writable copy in Deep.\n- verify-release-lifecycles.ts runs release-lifecycle mutations and restored controls in Deep.\n\nManual proof and validation tools:\n- accept-markdown-retention.ts checks packed consumer Markdown retention on demand.\n- drift-proof.ts supplies a diagnostic check for manual generator-drift proof.\n- proof-baseline.ts selects the historical baseline for the manual generator-drift proof.\n- proof-pm-command.ts builds the package command for that standalone proof.\n- prove-check-generator-drift-revert.ts reproduces generator drift diagnostics on demand.\n- prove-contract-changes-revert.ts reproduces shared entry-source policy changes on demand.\n- prove-empty-unreleased-revert.ts reproduces empty-section suppression on demand.\n- prove-include-empty-tracker-revert.ts reproduces an empty-tracker regression on demand.\n- prove-itemless-fleet-churn.ts explores itemless churn on a fleet fixture on demand.\n- prove-markdown-retention-revert.ts reproduces retained Markdown changes on demand.\n- prove-stable-fixture-hygiene.ts proves cleanup of a stable fixture on demand.\n- prove-stable-itemless-check-revert.ts reproduces unwanted itemless section churn on demand.\n- validate-consumer-upgrades.ts validates an operator-supplied public tracker copy.\n- verify-stable-check-fleet.ts validates a supplied public consumer checkout.\n\nAll files have an entrypoint, caller, documented operator invocation or test caller. No dead file established."
   "2026-12-30T02:11:28.943Z",codex-agent,"Focused native V8 baseline across 11 test files passed 126 tests in 196.37 seconds. The lifecycle runner reached 100 percent in all three dimensions. Package verification reached 92.42 percent branches and rendering boundary reached 85.71 percent branches in that selection. Coverage of the full suite remains a CI check. The packed correction acceptance script alone does 488 checks in eight launcher modes, so adding a second execution to the main gate would repeat the separate lifecycle job."
   "2026-12-30T02:19:08.855Z",codex-agent,"Inventory correction after following the Windows portability test: prove-contract-changes-revert.ts and prove-stable-fixture-hygiene.ts also run as CI proofs. empty-unreleased-proof.ts and proof-run.ts are inputs to the standalone empty-section and Markdown proofs and their tests. The replacement isolate-ci-node.ts preserves the distribution-relative npm symlink and the former shell path has no remaining caller in workflows, package commands or tests."
@@ -18,7 +18,9 @@ comments[9]{created_at,author,text}:
   "2026-12-30T02:36:52.100Z",codex-agent,"The file URL fix passed 6/6 focused release preparation tests with 100% lines, branches, and functions locally. Windows CI will verify the same assertion on the next head."
   "2026-12-30T02:57:27.620Z",codex-agent,"Second PR branches from the published first PR. The owner confirmed the packed correction acceptance stays in its current job, and requested inventory enforcement and coverage of the remaining release and gate scripts."
   "2026-12-30T03:13:08.757Z",codex-agent,"Second PR verifies all 47 tracked script paths: 23 measured, 14 named operator tools, nine acceptance and behavioral proof entry points, and the coverage runner itself. The 488-check matrix and its supervisor retain their existing placement. Seven other entries implement existing fixed, mutated, and restored test suites or packed consumer acceptance. They are named acceptance exceptions with their existing jobs in the reasons. No operator tool was shown to be dead. The guard now runs even when no exceptions are configured.\n\nRendering focused probe: previously 28 passing tests and 79.17% / 85.71% branches for attribution / boundary in 112.67s. Afterward 34 passed at 100% in all three dimensions in 65.82s. Host load varied. The parent-directory fixture reproduced release_snapshot_unavailable before the fix and now confirms the specific outside-tracker refusal. The real attribution CLI uses a loopback npm registry and appends native history once. The validator, workspace, and inventory fixture selection passed 11 tests in 21.65s. The proof workspace and both validators measured 100% across all three dimensions. The old optional inventory check accepted an unclassified file when its exception map was missing. The new fixture rejects it and proves duplicate and dedicated acceptance handling. The real Bun packed install and bunx smoke passed. The linked watchdog and smoke suite reached 100% in all three dimensions, up from 98.26% and 87.50% branches in the baseline probe.\n\nThe public validators expect a read-only source as supplied in CI Deep. The pinned PM SDK writes native metadata caches on writable sources. The fixture mirrors the actual read-only CI inputs. No cache or generated test evidence was added to the tracker."
-files[24]{path,scope}:
+  "2026-12-30T03:42:52.407Z",codex-agent,Stacked PR #652 Linux CI and a local two-file run reproduced the telemetry fixture and stale revert-target failures. The old head passed 13 of 16 assertions. Update the subprocess helper and keep the behavioral reverts aligned with the attribution guards.
+  "2026-12-30T03:45:47.482Z",codex-agent,"The linked telemetry and proof-target checks now pass 16 of 16, up from 13 of 16. Ran five selected generator-drift cases individually in the disposable proof package. For each, the fixed test passed, the reverted test failed, and the restored test passed. The published recovery proof specifically tests that attribution refuses backdated items missing from the frozen snapshot."
+files[26]{path,scope}:
   .github/workflows/ci-deep.yml,project
   package.json,project
   scripts/attribute-rendering-release.ts,project
@@ -27,11 +29,13 @@ files[24]{path,scope}:
   scripts/isolate-ci-node.ts,project
   scripts/packed-proof-fixture.ts,project
   scripts/proof-targets.ts,project
+  scripts/prove-check-generator-drift-revert.ts,project
   scripts/release-prepare.ts,project
   scripts/rendering-release-boundary.ts,project
   scripts/validate-release-corrections.ts,project
   scripts/verify-package.ts,project
   test/acceptance-process.test.ts,project
+  test/child-process.test.ts,project
   test/ci-node-toolchain.test.ts,project
   test/fixed-run-diagnostic.test.ts,project
   test/independent-proof-portability.test.ts,project
@@ -43,12 +47,54 @@ files[24]{path,scope}:
   test/script-coverage.test.ts,project
   test/verification-teardown.test.ts,project
   test/verify-package.test.ts,project
-tests[5]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
-  node --test --test-concurrency=2 --experimental-test-coverage --test-coverage-include=scripts/duplication-gate.ts --test-coverage-include=scripts/lint.ts --test-coverage-include=scripts/release-prepare.ts --test-coverage-include=scripts/isolate-ci-node.ts --test-coverage-include=scripts/verify-package.ts --test-coverage-include=scripts/fixed-run-diagnostic.ts --test-coverage-include=scripts/proof-targets.ts --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 test/script-coverage.test.ts test/release-prepare.test.ts test/ci-node-toolchain.test.ts test/verify-package.test.ts test/fixed-run-diagnostic.test.ts test/revert-proof-targets.test.ts,project,180,codex-agent,"2026-12-30T02:19:11.020Z",local_mutation,test/cover-release-scripts
-  node --test --test-concurrency=2 --experimental-test-coverage --test-coverage-include=scripts/duplication-gate.ts --test-coverage-include=scripts/lint.ts --test-coverage-include=scripts/release-prepare.ts --test-coverage-include=scripts/isolate-ci-node.ts --test-coverage-include=scripts/verify-package.ts --test-coverage-include=scripts/fixed-run-diagnostic.ts --test-coverage-include=scripts/proof-targets.ts --test-coverage-include=scripts/packed-proof-fixture.ts --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 test/script-coverage.test.ts test/release-prepare.test.ts test/ci-node-toolchain.test.ts test/verify-package.test.ts test/fixed-run-diagnostic.test.ts test/revert-proof-targets.test.ts,project,210,codex-agent,"2026-12-30T02:23:07.223Z",local_mutation,test/cover-release-scripts
-  node --test --test-concurrency=2 --experimental-test-coverage --test-coverage-include=scripts/release-prepare.ts --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 test/release-prepare.test.ts,project,55,codex-agent,"2026-12-30T02:36:40.562Z",local_mutation,test/cover-release-scripts
-  node --test --test-concurrency=2 --experimental-test-coverage --test-coverage-include=scripts/attribute-rendering-release.ts --test-coverage-include=scripts/rendering-release-boundary.ts --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 test/rendering-release-boundary.test.ts test/release-boundary-round9.test.ts test/release-rendering-attribution.test.ts test/rendering-release-registry.test.ts,project,260,codex-agent,"2026-12-30T03:12:10.117Z",local_mutation,test/cover-release-scripts-2
-  node --test --test-concurrency=2 --experimental-test-coverage --test-coverage-include=scripts/acceptance-process.ts --test-coverage-include=scripts/bun-packed-smoke.ts --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 test/acceptance-process.test.ts test/verification-teardown.test.ts,project,90,codex-agent,"2026-12-30T03:12:11.457Z",local_mutation,test/cover-release-scripts-2
+tests[6]:
+  - command: node --test --test-concurrency=2 --experimental-test-coverage --test-coverage-include=scripts/duplication-gate.ts --test-coverage-include=scripts/lint.ts --test-coverage-include=scripts/release-prepare.ts --test-coverage-include=scripts/isolate-ci-node.ts --test-coverage-include=scripts/verify-package.ts --test-coverage-include=scripts/fixed-run-diagnostic.ts --test-coverage-include=scripts/proof-targets.ts --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 test/script-coverage.test.ts test/release-prepare.test.ts test/ci-node-toolchain.test.ts test/verify-package.test.ts test/fixed-run-diagnostic.test.ts test/revert-proof-targets.test.ts
+    scope: project
+    timeout_seconds: 180
+    provenance:
+      author: codex-agent
+      created_at: "2026-12-30T02:19:11.020Z"
+      source_kind: local_mutation
+      source_ref: test/cover-release-scripts
+  - command: node --test --test-concurrency=2 --experimental-test-coverage --test-coverage-include=scripts/duplication-gate.ts --test-coverage-include=scripts/lint.ts --test-coverage-include=scripts/release-prepare.ts --test-coverage-include=scripts/isolate-ci-node.ts --test-coverage-include=scripts/verify-package.ts --test-coverage-include=scripts/fixed-run-diagnostic.ts --test-coverage-include=scripts/proof-targets.ts --test-coverage-include=scripts/packed-proof-fixture.ts --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 test/script-coverage.test.ts test/release-prepare.test.ts test/ci-node-toolchain.test.ts test/verify-package.test.ts test/fixed-run-diagnostic.test.ts test/revert-proof-targets.test.ts
+    scope: project
+    timeout_seconds: 210
+    provenance:
+      author: codex-agent
+      created_at: "2026-12-30T02:23:07.223Z"
+      source_kind: local_mutation
+      source_ref: test/cover-release-scripts
+  - command: node --test --test-concurrency=2 --experimental-test-coverage --test-coverage-include=scripts/release-prepare.ts --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 test/release-prepare.test.ts
+    scope: project
+    timeout_seconds: 55
+    provenance:
+      author: codex-agent
+      created_at: "2026-12-30T02:36:40.562Z"
+      source_kind: local_mutation
+      source_ref: test/cover-release-scripts
+  - command: node --test --test-concurrency=2 --experimental-test-coverage --test-coverage-include=scripts/attribute-rendering-release.ts --test-coverage-include=scripts/rendering-release-boundary.ts --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 test/rendering-release-boundary.test.ts test/release-boundary-round9.test.ts test/release-rendering-attribution.test.ts test/rendering-release-registry.test.ts
+    scope: project
+    timeout_seconds: 260
+    provenance:
+      author: codex-agent
+      created_at: "2026-12-30T03:12:10.117Z"
+      source_kind: local_mutation
+      source_ref: test/cover-release-scripts-2
+  - command: node --test --test-concurrency=2 --experimental-test-coverage --test-coverage-include=scripts/acceptance-process.ts --test-coverage-include=scripts/bun-packed-smoke.ts --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 test/acceptance-process.test.ts test/verification-teardown.test.ts
+    scope: project
+    timeout_seconds: 90
+    provenance:
+      author: codex-agent
+      created_at: "2026-12-30T03:12:11.457Z"
+      source_kind: local_mutation
+      source_ref: test/cover-release-scripts-2
+  - command: node --test --test-concurrency=2 test/child-process.test.ts test/revert-proof-targets.test.ts
+    scope: project
+    provenance:
+      author: codex-agent
+      created_at: "2026-12-30T03:43:36.154Z"
+      source_kind: local_mutation
+      source_ref: test/cover-release-scripts-2
 docs[2]{path,scope}:
   docs/backlog-verification.md,project
   docs/release.md,project

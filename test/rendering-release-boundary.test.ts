@@ -186,7 +186,7 @@ test("the release boundary reads a native tracker at the repository root and che
   }, { path: root });
   for (const entry of ["settings.json", "schema", "tasks"]) cpSync(join(root, entry), join(cwd, entry), { recursive: true });
   const env = { ...fixtureEnvironment(), ...fixtureGitIdentity };
-  execFileSync("git", ["add", "settings.json", "schema", "tasks"], { cwd, env });
+  execFileSync("git", ["add", "settings.json", "schema", "tasks"], { cwd, env: childEnvironment(env) });
   commitDatedFixture(cwd, env, "2026-11-02T00:00:00Z", "Top-level tracker fixture");
   const execute = childProcess.spawnSync;
   const reasons: string[] = [];
