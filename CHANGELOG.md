@@ -27,6 +27,10 @@
 
 - Measure release and CI scripts in the coverage gate ([pmc-release-script-coverage](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/tasks/pmc-release-script-coverage.toon))
 
+### Dependencies
+
+- Bump the pm-toolchain group with 2 updates ([#653](https://github.com/unbraind/pm-changelog/pull/653))
+
 ## 2026.12.29 - 2026-12-29
 
 ### Dependencies
