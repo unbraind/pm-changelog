@@ -74,6 +74,8 @@ interface CoverageGateConfig {
    * requiring it in the report would make the gate unsatisfiable.
    */
   readonly ignore?: readonly string[];
+  /** Operator-run scripts and the reason each is outside the release gate. */
+  readonly manualScripts?: Readonly<Record<string, string>>;
 }
 
 /** Shape of the `package.json` fields this script reads. */
@@ -89,6 +91,10 @@ if (!config) {
   console.error("coverage-gate: package.json has no `coverageGate` block.");
   process.exit(1);
 }
+
+const lcovPath = join(repoRoot, "coverage", "lcov.info");
+// A rejected inventory must not leave a previous report available to callers.
+rmSync(lcovPath, { force: true });
 
 /** Compiler paths used to locate a source file's emitted output. */
 interface TsConfig {
@@ -200,6 +206,31 @@ const expected = config.sources.flatMap((source) => collectSources(join(repoRoot
 const exempt = new Set(config.ignore ?? []);
 const required = expected.filter((file) => !exempt.has(file));
 
+/** Require every script to be measured or explicitly classified as manual. */
+function verifyScriptInventory(measured: ReadonlySet<string>, manual: Readonly<Record<string, string>>): void {
+  const scriptsRoot = join(repoRoot, "scripts");
+  const scripts = new Set(readdirSync(scriptsRoot, { recursive: true, withFileTypes: true })
+    .filter((entry) => !entry.isDirectory())
+    .map((entry) => relative(repoRoot, join(entry.parentPath, entry.name)).split(sep).join("/")));
+  // The runner starts coverage outside the measured test processes.
+  scripts.delete("scripts/coverage-gate.ts");
+  const errors: string[] = [];
+  for (const [file, reason] of Object.entries(manual)) {
+    if (!scripts.has(file)) errors.push(`missing manual script: ${file}`);
+    if (measured.has(file)) errors.push(`measured and manual: ${file}`);
+    if (typeof reason !== "string" || !reason.trim()) errors.push(`manual script needs a reason: ${file}`);
+  }
+  for (const file of scripts) {
+    if (!measured.has(file) && !Object.hasOwn(manual, file)) errors.push(`unclassified script: ${file}`);
+  }
+  if (errors.length > 0) {
+    console.error(errors.map((error) => `coverage-gate: ${error}`).join("\n"));
+    process.exit(1);
+  }
+}
+
+if (config.manualScripts) verifyScriptInventory(new Set(required), config.manualScripts);
+
 /**
  * Rejects an `ignore` entry that still carries runtime code.
  *
@@ -249,12 +280,7 @@ if (required.length === 0) {
   process.exit(1);
 }
 
-const lcovPath = join(repoRoot, "coverage", "lcov.info");
 mkdirSync(join(repoRoot, "coverage"), { recursive: true });
-// Delete any previous report first. If this run writes none, a leftover file
-// from an earlier, broader run would satisfy the presence check on stale data —
-// the gate would pass by reading history rather than by measuring anything.
-rmSync(lcovPath, { force: true });
 
 const result = spawnSync(
   process.execPath,

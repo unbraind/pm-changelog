@@ -78,7 +78,7 @@ jobs:
 
       - name: Isolate the selected Node toolchain
         if: runner.environment == 'self-hosted'
-        run: bash scripts/isolate-ci-node.sh
+        run: node scripts/isolate-ci-node.ts
 
       - name: Setup Bun
         if: runner.environment == 'github-hosted'

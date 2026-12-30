@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import test from "node:test";
 
 import { fixedRunFailureSummary } from "../scripts/fixed-run-diagnostic.ts";
+import { scratchDirectory } from "./support/scratch.ts";
 
 test("fixed-run summary names TAP and spec failures without paths or environment", () => {
   const output = [
@@ -52,4 +55,12 @@ test("fixed-run summary redacts credential-shaped title text", () => {
     `✖ encounters ${privateKeyMarker} (1ms)`,
   ].join("\n");
   assert.equal(fixedRunFailureSummary(output), "failing tests: uses <redacted> with home=<redacted>; <redacted>");
+});
+
+test("the measured diagnostic reports an unnamed failure when TAP carries only a file and wrapper code", (t) => {
+  const { coverageGate } = JSON.parse(readFileSync("package.json", "utf8")) as { coverageGate: { sources: string[] } };
+  assert.ok(coverageGate.sources.includes("scripts/fixed-run-diagnostic.ts"), "coverage gate must measure the fixed-run diagnostic");
+  const output = join(scratchDirectory(t, "pm-proof-diagnostic-"), "result.tap");
+  writeFileSync(output, "TAP version 13\nnot ok 1 - test/fixture.ts\n  code: 'ERR_TEST_FAILURE'\n");
+  assert.equal(fixedRunFailureSummary(readFileSync(output, "utf8")), "failing tests: unnamed");
 });
