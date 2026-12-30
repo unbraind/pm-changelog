@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test, type TestContext } from "node:test";
+import { pathToFileURL } from "node:url";
 import { runCommand, scaledBudget } from "../scripts/acceptance-process.ts";
 import { fixtureEnvironment, initGitFixture, removeGitFixture } from "./git-fixture.ts";
 
@@ -62,7 +63,7 @@ else process.exit(Number(status));
     brokenRuntime: () => {
       const preload = join(cwd, "missing-runtime.mjs");
       writeFileSync(preload, `process.execPath = ${JSON.stringify(join(cwd, "missing-node"))};\n`);
-      return preload;
+      return pathToFileURL(preload).href;
     },
     /** Read launch receipts in the exact order the children wrote them. */
     steps: (): unknown[] => readFileSync(log, "utf8").trim().split("\n").map((line): unknown => JSON.parse(line)),
@@ -108,7 +109,7 @@ test("npm release:prepare stops before attribution if Git cannot resolve HEAD", 
 
 test("npm release:prepare refuses an invalid version and cannot proceed without its child runtime", async (t) => {
   const f = fixture(t);
-  const result = await f.run(0, 0, { NODE_OPTIONS: [process.env.NODE_OPTIONS, `--import="${f.brokenRuntime()}"`].filter(Boolean).join(" ") });
+  const result = await f.run(0, 0, { NODE_OPTIONS: [process.env.NODE_OPTIONS, `--import=${f.brokenRuntime()}`].filter(Boolean).join(" ") });
   assert.equal(result.status, 1, result.stderr);
   assert.match(result.stderr, /ENOENT/);
   const pkg = JSON.parse(readFileSync(f.packagePath, "utf8")) as Record<string, unknown>;
