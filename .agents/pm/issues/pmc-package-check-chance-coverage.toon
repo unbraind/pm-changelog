@@ -1,0 +1,21 @@
+id: pmc-package-check-chance-coverage
+title: The coverage of the package check depends on chance
+description: "verify-package.ts reported 99.99 percent branches in CI Deep (22, bun) and in test (26) of #653, and 100 percent in all other runs. No test reached the branch String(error) in verifyPackage. Node merges the coverage of 21 processes, and depending on their order the untested branch disappears from the report or not: 22 of 400 random orders of the same raw files show it."
+type: Issue
+status: closed
+priority: 1
+tags: []
+created_at: "2026-12-30T07:23:33.897Z"
+updated_at: "2026-12-30T07:23:37.696Z"
+closed_at: "2026-12-30T07:23:36.695Z"
+completed_at: "2026-12-30T07:23:36.695Z"
+author: claude-orchestrator
+estimated_minutes: 60
+acceptance_criteria: Every order of the raw files gives 100 percent
+resolution: A test lets the check meet a thrown text instead of an error
+expected_result: No order of the raw files shows a gap
+actual_result: 0 of 1000 random orders show a gap; the text of the thrown value is redacted
+files[1]{path,scope}:
+  test/verify-package.test.ts,project
+close_reason: The branch has a test
+body: ""
