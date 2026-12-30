@@ -11,7 +11,7 @@ import { createLegacyClaimFixture, trackerFixture } from "./support/tracker-fixt
 const repository = resolve(import.meta.dirname, "..");
 
 /** Exercise each script's normal entry point with controlled failures and sibling scratch. */
-function verifyFault(t: TestContext, command: string, fault: string, args: string[] = []) {
+function verifyFault(t: TestContext, command: string, fault: string, args: string[] = [], expectedStatus = 1) {
   const parent = mkdtempSync(join(tmpdir(), "pm-verification-teardown-test-"));
   const sibling = join(parent, "sibling");
   t.after(() => rmSync(parent, { recursive: true, force: true }));
@@ -22,12 +22,21 @@ function verifyFault(t: TestContext, command: string, fault: string, args: strin
     cwd: repository, encoding: "utf8", timeout: 15_000,
     env: childEnvironment({ ...process.env, VERIFY_FAULT_PARENT: parent, VERIFY_FAULT_CASE: fault }),
   });
-  assert.equal(result.status, 1, result.stderr);
+  assert.equal(result.status, expectedStatus, result.stderr);
   assert.equal(readFileSync(sibling, "utf8"), "keep");
   return { ...result, events: readFileSync(journal, "utf8").trim().split("\n"), remaining: readdirSync(parent) };
 }
 
 const bunRuns = ["run npm", "run add", "run cli", "run x", "remove pm-bunx-smoke-", "remove pm-bun-smoke-"];
+test("the measured Bun smoke reports success after both installations and cleanup", (t) => {
+  const { coverageGate } = JSON.parse(readFileSync("package.json", "utf8")) as { coverageGate: { sources: string[] } };
+  assert.ok(coverageGate.sources.includes("scripts/bun-packed-smoke.ts"), "coverage gate must measure the Bun smoke");
+  const result = verifyFault(t, "bun-packed-smoke", "success", [], 0);
+  assert.match(result.stdout, /^Bun packed project install and bunx help passed$/m);
+  assert.equal(result.stderr, "");
+  assert.deepEqual(result.events, bunRuns);
+  assert.deepEqual(result.remaining.sort(), ["events", "sibling"]);
+});
 for (const [fault, diagnostic, expected] of [
   ["operation", /bunx command failed/, bunRuns],
   ["cleanup", /scratch removal denied/, bunRuns],

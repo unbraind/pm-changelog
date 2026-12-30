@@ -422,12 +422,17 @@ test("the acceptance watchdog settles with the deadline even when releasing its 
   skip: process.platform === "win32", timeout: 5_000,
 }, async t => {
   const attempted: string[] = [];
+  let repeatedSignal = false;
   const realKill = process.kill.bind(process);
   const realSpawn = spawn;
   let pid: number | undefined;
   t.mock.method(process, "kill", (target: number, signal: NodeJS.Signals | number) => {
     if (pid !== undefined && target === -pid && typeof signal === "string") {
-      throw Object.assign(new Error("signal refused"), { code: "EPERM" });
+      if (!repeatedSignal) {
+        repeatedSignal = true;
+        process.emit("SIGTERM", "SIGTERM");
+      }
+      throw "signal refused";
     }
     return realKill(target, signal);
   });

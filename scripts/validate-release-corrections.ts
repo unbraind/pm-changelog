@@ -5,9 +5,10 @@ import { createHash } from "node:crypto";
 import { chmodSync, cpSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { PmClient, normalizeStatusInput, readSettings, resolveRuntimeStatusRegistry } from "@unbrained/pm-cli/sdk";
+import { PmClient, readSettings, resolveRuntimeStatusRegistry } from "@unbrained/pm-cli/sdk";
 import { appendReleaseCorrection, createChangelog, createReleaseMilestone, DirectoryReleaseMilestoneStore, readReleaseMilestones, readTrackerReleaseSnapshot, resolveTrackerReleaseHistory } from "../src/index.ts";
 import { visibleChangelogItems } from "../src/generator.ts";
+import { isDoneStatus } from "../src/closure-policy.ts";
 
 /** Hash complete file bytes in stable relative-path order, including native history. */
 function treeHash(root: string): string {
@@ -28,8 +29,8 @@ const sourceBefore = treeHash(source);
 const snapshot = await readTrackerReleaseSnapshot(source);
 assert.equal(treeHash(source), sourceBefore, "Source reads must preserve every byte");
 const roles = resolveRuntimeStatusRegistry((await readSettings(source)).schema);
-const done = snapshot.items.filter((item) => roles.terminal_done_statuses.has(normalizeStatusInput(item.status, roles) ?? ""));
-assert.ok(done.length);
+const done = snapshot.items.filter((item) => isDoneStatus(item, { statusRegistry: roles }));
+assert.ok(done.length, "Public source has no delivered items");
 const temporary = mkdtempSync(join(tmpdir(), "pm-correction-public-"));
 await withTeardown(async () => {
   const root = join(temporary, ".agents/pm");

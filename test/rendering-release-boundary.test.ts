@@ -1,8 +1,8 @@
 import { releaseTrackerFixture, writeReleaseManifest } from "./support/release-tracker.ts";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import childProcess, { execFileSync } from "node:child_process";
 import { childEnvironment } from "./support/child-environment.ts";
-import fs, { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import fs, { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { basename, join } from "node:path";
 import test from "node:test";
@@ -11,7 +11,15 @@ import { listAllComplete, runCreate } from "@unbrained/pm-cli/sdk";
 import { attributeRenderingRelease } from "../scripts/attribute-rendering-release.ts";
 import { resolveRenderingReleaseBoundary } from "../scripts/rendering-release-boundary.ts";
 import type { PublicationState } from "../scripts/rendering-release-boundary.ts";
-import { fixtureEnvironment } from "./git-fixture.ts";
+import { commitDatedFixture, fixtureEnvironment, fixtureGitIdentity, initGitFixture } from "./git-fixture.ts";
+import { scratchDirectory } from "./support/scratch.ts";
+import { trackerFixture } from "./support/tracker-fixture.ts";
+
+/** Require the gate to measure the real snapshot reader. */
+function requireBoundaryCoverage(): void {
+  const { coverageGate } = JSON.parse(readFileSync("package.json", "utf8")) as { coverageGate: { sources: string[] } };
+  assert.ok(coverageGate.sources.includes("scripts/rendering-release-boundary.ts"), "coverage gate must measure the release boundary");
+}
 
 /** Make first-version F, actual publication P, and later recovery R real Git snapshots. */
 async function publicationFixture(t: TestContext) {
@@ -117,6 +125,97 @@ test("published snapshot with no main ref is unproved rather than inferred from 
   const reasons: string[] = [];
   assert.equal(await resolveRenderingReleaseBoundary(f.cwd, f.pmRoot, "2.0.0", f.recovery, { state: "published", gitHead: f.published }, (reason) => { reasons.push(reason); }), undefined);
   assert.deepEqual(reasons, ["published_commit_not_reachable_from_main"]);
+});
+
+test("the release boundary refuses a tracker at or below the repository's parent", async (t) => {
+  const f = await publicationFixture(t);
+  const parent = join(f.cwd, "..");
+  for (const outside of [parent, join(parent, "outside-release-tracker")]) {
+    const reasons: string[] = [];
+    assert.equal(await resolveRenderingReleaseBoundary(f.cwd, outside, "2.0.0", f.recovery, { state: "unpublished" }, (reason) => { reasons.push(reason); }), undefined);
+    assert.deepEqual(reasons, ["tracker_outside_release_repository"]);
+  }
+});
+
+test("the measured release boundary rejects malformed captured manifests and settings without consulting live files", async (t) => {
+  requireBoundaryCoverage();
+  const f = await publicationFixture(t);
+  const manifest = join(f.cwd, "package.json");
+  const settings = join(f.pmRoot, "settings.json");
+  const goodManifest = readFileSync(manifest, "utf8");
+  const goodSettings = JSON.parse(readFileSync(settings, "utf8")) as Record<string, unknown>;
+  /** Resolve the frozen publication and check the returned refusal reason. */
+  const refused = async (commit: string, reason: string): Promise<void> => {
+    const reasons: string[] = [];
+    assert.equal(await resolveRenderingReleaseBoundary(f.cwd, f.pmRoot, "2.0.0", "HEAD", {
+      state: "published", gitHead: commit,
+    }, (value) => { reasons.push(value); }), undefined);
+    assert.deepEqual(reasons, [reason]);
+  };
+  for (const content of [undefined, "{"]) {
+    if (content === undefined) rmSync(manifest);
+    else writeFileSync(manifest, content);
+    const invalid = f.commit("2026-11-06T00:00:00Z");
+    writeFileSync(manifest, goodManifest);
+    await refused(invalid, "published_commit_version_mismatch");
+  }
+  for (const schema of [null, [], { files: null }, { files: [] }, { files: { statuses: 42 } }, { files: { statuses: "../../../outside" } }]) {
+    writeFileSync(settings, JSON.stringify({ ...goodSettings, schema }));
+    const invalid = f.commit("2026-11-07T00:00:00Z");
+    writeFileSync(settings, JSON.stringify(goodSettings));
+    await refused(invalid, "release_snapshot_unavailable");
+  }
+  delete goodSettings.schema;
+  writeFileSync(settings, JSON.stringify(goodSettings));
+  writeFileSync(join(f.pmRoot, "tasks", "unreadable.md"), "malformed native item");
+  const defaults = f.commit("2026-11-08T00:00:00Z");
+  const accepted = await resolveRenderingReleaseBoundary(f.cwd, f.pmRoot, "2.0.0", "HEAD", { state: "published", gitHead: defaults });
+  assert.ok(accepted);
+  assert.ok(accepted.items.has("release-between"));
+  assert.equal(accepted.items.has("unreadable"), false);
+});
+
+test("the release boundary reads a native tracker at the repository root and checks Git read failures", async (t) => {
+  requireBoundaryCoverage();
+  const cwd = scratchDirectory(t, "pm-root-release-tracker-");
+  const { root } = await trackerFixture(t, "pm-root-release-source-", "release");
+  initGitFixture(cwd, ["-b", "main"]);
+  await runCreate({
+    id: "release-root", title: "Native top-level tracker", type: "Task", status: "closed",
+    closeReason: "Implemented", completedAt: "2026-11-01T00:00:00Z", createMode: "progressive",
+  }, { path: root });
+  for (const entry of ["settings.json", "schema", "tasks"]) cpSync(join(root, entry), join(cwd, entry), { recursive: true });
+  const env = { ...fixtureEnvironment(), ...fixtureGitIdentity };
+  execFileSync("git", ["add", "settings.json", "schema", "tasks"], { cwd, env });
+  commitDatedFixture(cwd, env, "2026-11-02T00:00:00Z", "Top-level tracker fixture");
+  const execute = childProcess.spawnSync;
+  const reasons: string[] = [];
+  /** Read the actual committed fixture and collect its refusal diagnostics. */
+  const boundary = () => resolveRenderingReleaseBoundary(cwd, cwd, "2.0.0", "HEAD", { state: "unpublished" }, (reason) => { reasons.push(reason); });
+  assert.ok((await boundary())?.items.has("release-root"));
+  let fault = "timestamp";
+  t.mock.method(childProcess, "spawnSync", (command: string, args: string[], options: { cwd?: string }) => {
+    if (command === "git" && options.cwd === cwd) {
+      if (fault === "timestamp" && args[0] === "show" && args[1] === "-s") return { status: 1 };
+      if (fault === "tree" && args[0] === "ls-tree") return { status: 1 };
+      if (fault === "blob" && args[0] === "show" && args[1]?.endsWith(":tasks/release-root.toon")) return { status: 1 };
+    }
+    return execute(command, args, options);
+  });
+  syncBuiltinESMExports();
+  try {
+    assert.equal(await boundary(), undefined);
+    fault = "tree";
+    assert.equal(await boundary(), undefined);
+    assert.deepEqual(reasons, ["release_snapshot_unavailable", "release_snapshot_unavailable"]);
+    fault = "blob";
+    const snapshot = await boundary();
+    assert.ok(snapshot);
+    assert.equal(snapshot.items.size, 0);
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
 });
 
 for (const [operationFails, cleanupFails] of [[true, true], [true, false], [false, true], [false, false]] as const) {

@@ -11,10 +11,16 @@ import { isDoneStatus, isNonChangeClosure, needsNeutralClosure } from "../src/cl
 import { parseContractRelease } from "../src/contract-versions.ts";
 import { isMainInvocation } from "./main-invocation.ts";
 
-/** True when a frozen item publishes its close reason through a source-backed change facet. */
-function sourcesCloseReason(item: PmItem): boolean {
-  const facets = [item.change_facets, (item as PmItem).metadata?.change_facets];
-  return facets.some((value) => Array.isArray(value) && value.some((facet: unknown) => typeof facet === "object" && facet !== null && (facet as { source?: unknown }).source === "close_reason"));
+/** Match both native and legacy rendering declarations against the frozen item. */
+export function matchesFrozenRenderingDeclaration(item: PmItem, frozen: PmItem): boolean {
+  const live = item.metadata ?? {}, captured = frozen.metadata ?? {};
+  const declarations = [item.change_facets, item.contract_change, live.change_facets, live.contract_change];
+  const baseline = [frozen.change_facets, frozen.contract_change, captured.change_facets, captured.contract_change];
+  if (!isDeepStrictEqual(declarations, baseline)) return false;
+  const sourceBacked = [frozen.change_facets, captured.change_facets].some((value) =>
+    Array.isArray(value) && value.some((facet: unknown) =>
+      typeof facet === "object" && facet !== null && (facet as { source?: unknown }).source === "close_reason"));
+  return !sourceBacked || item.close_reason === frozen.close_reason;
 }
 
 /** Attribute delivered rendering declarations only once a release version is
@@ -30,29 +36,25 @@ export async function attributeRenderingRelease(pmRoot: string, deliveryVersion:
   let boundaryReason = "release_boundary_unavailable";
   const boundary = await resolveRenderingReleaseBoundary(options.cwd, pmRoot, release, options.preparedFrom, options.publication, (reason) => { boundaryReason = reason; });
   const log = options.log ?? ((item: string, reason: string) => console.error(JSON.stringify({ item, reason })));
-  if (eligible.length > 0 && !boundary) {
+  if (!boundary) {
+    if (eligible.length === 0) return changed;
     for (const item of eligible) log(item.id, boundaryReason);
     throw new Error(`Rendering release attribution refused: ${boundaryReason}`);
   }
   // The boundary is a whole-second commit time, so completions before the end of that recorded second are accepted.
   for (const item of eligible) {
-    const frozen = boundary?.items.get(item.id);
-    const metadata = (item as PmItem).metadata;
+    const frozen = boundary.items.get(item.id);
     const completion = resolveCompletionTimestamp({ completed_at: item.completed_at, closed_at: item.closed_at });
     const original = frozen && resolveCompletionTimestamp({ completed_at: frozen.completed_at, closed_at: frozen.closed_at });
     const time = completion.resolved ? Date.parse(completion.timestamp) : NaN;
     // Each row must prove delivery under its own registry; a status rename does
     // not invalidate that proof or let later role changes rewrite the snapshot.
-    if (!boundary || !frozen || !isDoneStatus(frozen, boundary.context) || isNonChangeClosure(frozen, boundary.context) || needsNeutralClosure(frozen, boundary.context)
+    if (!frozen || !isDoneStatus(frozen, boundary.context) || isNonChangeClosure(frozen, boundary.context) || needsNeutralClosure(frozen, boundary.context)
       || !frozen.tags?.includes("rendering-change")
       || (getStringField(frozen, "release") !== undefined && getStringField(frozen, "release") !== release)
       || !original?.resolved || !Number.isFinite(time) || time >= boundary.timestamp + 1000 || time !== Date.parse(original.timestamp)
-      || !isDeepStrictEqual(item.change_facets, frozen.change_facets) || !isDeepStrictEqual(item.contract_change, frozen.contract_change)
-      || !isDeepStrictEqual(metadata?.contract_change, frozen.metadata?.contract_change)
-      || !isDeepStrictEqual(metadata?.change_facets, frozen.metadata?.change_facets)
-      // Facets with source "close_reason" publish the reason itself, so the published snapshot's reason must still hold.
-      || (sourcesCloseReason(frozen) && item.close_reason !== frozen.close_reason)) {
-      log(item.id, boundary ? "completion_or_declaration_not_proved_before_release_commit" : boundaryReason);
+      || !matchesFrozenRenderingDeclaration(item, frozen)) {
+      log(item.id, "completion_or_declaration_not_proved_before_release_commit");
       continue;
     }
     await runUpdate(item.id, { release }, { path: pmRoot });
