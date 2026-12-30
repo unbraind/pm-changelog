@@ -76,6 +76,8 @@ interface CoverageGateConfig {
   readonly ignore?: readonly string[];
   /** Operator-run scripts and the reason each is outside the release gate. */
   readonly manualScripts?: Readonly<Record<string, string>>;
+  /** Acceptance entry points exercised by a dedicated CI job. */
+  readonly acceptanceScripts?: Readonly<Record<string, string>>;
 }
 
 /** Shape of the `package.json` fields this script reads. */
@@ -206,8 +208,12 @@ const expected = config.sources.flatMap((source) => collectSources(join(repoRoot
 const exempt = new Set(config.ignore ?? []);
 const required = expected.filter((file) => !exempt.has(file));
 
-/** Require every script to be measured or explicitly classified as manual. */
-function verifyScriptInventory(measured: ReadonlySet<string>, manual: Readonly<Record<string, string>>): void {
+/** Require every script to be measured or explicitly classified. */
+function verifyScriptInventory(
+  measured: ReadonlySet<string>,
+  manual: Readonly<Record<string, string>>,
+  acceptance: Readonly<Record<string, string>>,
+): void {
   const scriptsRoot = join(repoRoot, "scripts");
   const scripts = new Set(readdirSync(scriptsRoot, { recursive: true, withFileTypes: true })
     .filter((entry) => !entry.isDirectory())
@@ -215,13 +221,18 @@ function verifyScriptInventory(measured: ReadonlySet<string>, manual: Readonly<R
   // The runner starts coverage outside the measured test processes.
   scripts.delete("scripts/coverage-gate.ts");
   const errors: string[] = [];
-  for (const [file, reason] of Object.entries(manual)) {
-    if (!scripts.has(file)) errors.push(`missing manual script: ${file}`);
-    if (measured.has(file)) errors.push(`measured and manual: ${file}`);
-    if (typeof reason !== "string" || !reason.trim()) errors.push(`manual script needs a reason: ${file}`);
+  for (const [category, entries] of [["manual", manual], ["acceptance", acceptance]] as const) {
+    for (const [file, reason] of Object.entries(entries)) {
+      if (!scripts.has(file)) errors.push(`missing ${category} script: ${file}`);
+      if (measured.has(file)) errors.push(`measured and ${category}: ${file}`);
+      if (typeof reason !== "string" || !reason.trim()) errors.push(`${category} script needs a reason: ${file}`);
+    }
   }
   for (const file of scripts) {
-    if (!measured.has(file) && !Object.hasOwn(manual, file)) errors.push(`unclassified script: ${file}`);
+    const isManual = Object.hasOwn(manual, file);
+    const isAcceptance = Object.hasOwn(acceptance, file);
+    if (isManual && isAcceptance) errors.push(`both manual and acceptance: ${file}`);
+    if (!measured.has(file) && !isManual && !isAcceptance) errors.push(`unclassified script: ${file}`);
   }
   if (errors.length > 0) {
     console.error(errors.map((error) => `coverage-gate: ${error}`).join("\n"));
@@ -229,7 +240,7 @@ function verifyScriptInventory(measured: ReadonlySet<string>, manual: Readonly<R
   }
 }
 
-if (config.manualScripts) verifyScriptInventory(new Set(required), config.manualScripts);
+verifyScriptInventory(new Set(required), config.manualScripts ?? {}, config.acceptanceScripts ?? {});
 
 /**
  * Rejects an `ignore` entry that still carries runtime code.

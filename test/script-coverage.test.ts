@@ -25,7 +25,10 @@ test("the coverage gate requires a classification for every script before measur
     manualScripts,
   };
   /** Run the standalone gate with the fixture's manifest and files. */
-  const run = (coverageGate = config) => {
+  const run = (coverageGate: Omit<typeof config, "manualScripts"> & {
+    manualScripts?: Record<string, string>;
+    acceptanceScripts?: Record<string, string>;
+  } = config) => {
     put("package.json", JSON.stringify({ type: "module", coverageGate }));
     const result = spawnSync(process.execPath, ["scripts/coverage-gate.ts"], {
       cwd: root, encoding: "utf8", timeout: 15_000,
@@ -78,6 +81,20 @@ test("release output", () => {
   const emptyReason = run({ ...config, manualScripts: { "scripts/manual.ts": " " } });
   assert.equal(emptyReason.status, 1, emptyReason.output);
   assert.match(emptyReason.output, /manual script needs a reason: scripts\/manual\.ts/);
+
+  const noManualList = run({ ...config, manualScripts: undefined });
+  assert.equal(noManualList.status, 1, noManualList.output);
+  assert.match(noManualList.output, /unclassified script: scripts\/manual\.ts/);
+
+  put("scripts/acceptance.ts", "throw new Error('acceptance runs separately');\n");
+  const acceptanceScripts = { "scripts/acceptance.ts": "Runs in its dedicated CI job." };
+  const acceptance = run({ ...config, acceptanceScripts });
+  assert.equal(acceptance.status, 0, acceptance.output);
+  assert.match(acceptance.output, /2 source file\(s\) reported/);
+
+  const duplicate = run({ ...config, acceptanceScripts: { "scripts/manual.ts": "Repeated category." } });
+  assert.equal(duplicate.status, 1, duplicate.output);
+  assert.match(duplicate.output, /both manual and acceptance: scripts\/manual\.ts/);
 });
 
 test("the measured quality launchers pass valid files and propagate fleet gate refusals", (t) => {

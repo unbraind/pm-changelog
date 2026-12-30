@@ -72,7 +72,7 @@ export async function resolveRenderingReleaseBoundary(cwd: string, pmRoot: strin
   const base = commitId(cwd, preparedFrom);
   if (!base) return refuse("release_decision_base_unavailable");
   const path = relative(cwd, pmRoot).split("\\").join("/") || ".";
-  if (path.startsWith("../") || path.startsWith("/")) return refuse("tracker_outside_release_repository");
+  if (path === ".." || path.startsWith("../") || win32.isAbsolute(path)) return refuse("tracker_outside_release_repository");
   if (publication.state === "unknown") return refuse("publication_state_unknown");
   let commit: string | undefined;
   if (publication.state === "unpublished") commit = base;
@@ -91,7 +91,6 @@ export async function resolveRenderingReleaseBoundary(cwd: string, pmRoot: strin
     const main = commitId(cwd, "refs/remotes/origin/main") ?? commitId(cwd, "refs/heads/main");
     if (!main || git(cwd, ["merge-base", "--is-ancestor", commit, main]) === undefined) return refuse("published_commit_not_reachable_from_main");
   }
-  if (!commit) return refuse("release_boundary_unavailable");
   const timestamp = Date.parse(git(cwd, ["show", "-s", "--format=%cI", commit])?.trim() ?? "");
   const files = git(cwd, ["ls-tree", "-r", "-z", "--name-only", commit, "--", path]);
   if (!Number.isFinite(timestamp) || files === undefined) return refuse("release_snapshot_unavailable");

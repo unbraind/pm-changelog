@@ -2,12 +2,15 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { childEnvironment } from "./support/child-environment.ts";
 import { createHash } from "node:crypto";
-import { cpSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import test from "node:test";
 import { scaledBudget } from "../scripts/acceptance-process.ts";
-import { proofEnvironment, proofHasBun, resolveProofCache } from "../scripts/proof-workspace.ts";
+import {
+  proofEnvironment, proofFileManifest, proofHasBun, readProofSource, resolveProofCache, restoreProofSource,
+  runEmptySectionProof, stageDriftProofTracker, stageProofWorkspace, withProofDirectory,
+} from "../scripts/proof-workspace.ts";
 import { normalizeLineEndings } from "../src/line-endings.ts";
 
 test("proof subprocesses use a regular empty Git config inside their workspace", (t) => {
@@ -65,6 +68,38 @@ const cases = [
   { script: "prove-agent-contract-drift-revert.ts", rule: "producer bounds", target: "src/agent-contract-drift.ts", identity: "rule" },
   { script: "prove-stable-fixture-hygiene.ts", rule: "stale-packed-dist", target: "scripts/packed-proof-fixture.ts", identity: "mutation" },
 ];
+
+test("the measured proof workspace stages native inputs, runs controls, and restores the original bytes", () => {
+  const { coverageGate } = JSON.parse(readFileSync("package.json", "utf8")) as { coverageGate: { sources: string[] } };
+  assert.ok(coverageGate.sources.includes("scripts/proof-workspace.ts"), "coverage gate must measure the proof workspace");
+  const path = withProofDirectory("pm-proof-controls-", scratch => {
+    stageProofWorkspace(scratch, ["manifest.json"], ["fixed-run-diagnostic.test.ts"]);
+    assert.deepEqual(readFileSync(join(scratch, "manifest.json")), readFileSync("manifest.json"));
+    assert.ok(existsSync(join(scratch, "test/fixed-run-diagnostic.test.ts")));
+    assert.equal(proofFileManifest(stageDriftProofTracker(scratch)).length, 9);
+    proofHasBun(process.env);
+    if (process.platform !== "win32") {
+      writeFileSync(join(scratch, "bun"), "#!/bin/sh\n", { mode: 0o600 });
+      assert.throws(() => proofHasBun({ PATH: scratch }), /EACCES/);
+    }
+    const file = join(scratch, "test", "control.test.ts");
+    const content = Buffer.from('import test from "node:test";\r\ntest("control", () => {});\r\n');
+    writeFileSync(file, content);
+    const { original, source } = readProofSource(file);
+    assert.equal(source, content.toString("utf8").replaceAll("\r\n", "\n"));
+    writeFileSync(file, 'throw new Error("mutated control");\n');
+    const refusal = runEmptySectionProof(scratch, file);
+    assert.equal(refusal.status, 1, refusal.stderr);
+    assert.match(refusal.stdout, /mutated control/);
+    assert.equal(restoreProofSource(file, original), createHash("sha256").update(content).digest("hex"));
+    assert.deepEqual(readFileSync(file), content);
+    const control = runEmptySectionProof(scratch, file);
+    assert.equal(control.status, 0, control.stderr);
+    assert.match(control.stdout, /# pass 1/);
+    return scratch;
+  });
+  assert.equal(existsSync(path), false);
+});
 
 for (const { script, rule, target, identity } of cases) {
   test(`CRLF proof: ${rule}`, (t) => {

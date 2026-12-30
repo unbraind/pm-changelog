@@ -42,7 +42,7 @@ fs.mkdtempSync = ((prefix: string) => {
 fs.rmSync = (path, options) => {
   const name = owned.get(String(path));
   appendFileSync(events, `remove ${name}\n`);
-  if ((!watchdog && name === "pm-bunx-smoke-") || fault === "allocate" || fault === "acceptance" || fault === "proof") throw new Error("scratch removal denied");
+  if ((!watchdog && fault !== "success" && name === "pm-bunx-smoke-") || fault === "allocate" || fault === "acceptance" || fault === "proof") throw new Error("scratch removal denied");
   rmSync(path, options);
 };
 childProcess.spawn = ((command: string, args: string[], options: SpawnOptions) => {

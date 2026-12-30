@@ -8,12 +8,107 @@ import { childEnvironment } from "./support/child-environment.ts";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import test from "node:test";
 import { listAllComplete, runCreate, runUpdate, schemaAddField } from "@unbrained/pm-cli/sdk";
-import { attributeRenderingRelease } from "../scripts/attribute-rendering-release.ts";
+import { attributeRenderingRelease, matchesFrozenRenderingDeclaration } from "../scripts/attribute-rendering-release.ts";
+import type { PmItem } from "../src/types.ts";
 import { createChangelog } from "../src/generator.ts";
 import { fixtureEnvironment, initGitFixture } from "./git-fixture.ts";
 import { buildConsumerUpgrades } from "../src/consumer-upgrades.ts";
+import { runCommand, scaledBudget } from "../scripts/acceptance-process.ts";
+
+test("the measured release attribution entry point proves a release before writing native history", async (t) => {
+  const { coverageGate } = JSON.parse(readFileSync("package.json", "utf8")) as { coverageGate: { sources: string[] } };
+  assert.ok(coverageGate.sources.includes("scripts/attribute-rendering-release.ts"), "coverage gate must measure release attribution");
+  const { cwd, pmRoot } = await releaseTrackerFixture(t, "pm-release-attribution-cli-");
+  writeReleaseManifest(cwd);
+  await runCreate({
+    id: "release-cli", title: "Delivered rendering change", type: "Task", status: "closed",
+    tags: "rendering-change", completedAt: "2026-11-01T00:00:00Z", closeReason: "Implemented", createMode: "progressive",
+  }, { path: pmRoot });
+  commitReleaseTracker(cwd, "2026-11-02T00:00:00Z", "Release attribution fixture");
+  const server = createServer((request, response) => {
+    if (request.url === "/fixture") {
+      response.end(JSON.stringify({ name: "fixture", time: {}, versions: {} }));
+    } else {
+      response.writeHead(404).end();
+    }
+  });
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  await new Promise<void>((ready) => { server.listen(0, "127.0.0.1", ready); });
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const preload = join(cwd, "registry.mjs");
+  writeFileSync(preload, `
+const fetchRegistry = globalThis.fetch;
+globalThis.fetch = (input, options) => {
+  const url = new URL(input);
+  if (url.origin !== "https://registry.npmjs.org") throw new Error("Unexpected fixture request");
+  return fetchRegistry(${JSON.stringify(`http://127.0.0.1:${address.port}`)} + url.pathname, options);
+};
+`);
+  /** Launch the package script with a loopback registry and the native test tracker. */
+  const run = (...args: string[]) => runCommand(process.execPath, [
+    "--import", pathToFileURL(preload).href, resolve("scripts/attribute-rendering-release.ts"), ...args,
+  ], { cwd, env: fixtureEnvironment(), timeoutMs: scaledBudget(20_000) });
+  const history = join(pmRoot, "history/release-cli.jsonl");
+  const before = readFileSync(history);
+  const noVersion = await run();
+  assert.equal(noVersion.status, 1, noVersion.stderr);
+  assert.match(noVersion.stderr, /selected stable delivery version/);
+  const noCommit = await run("2.0.0");
+  assert.equal(noCommit.status, 1, noCommit.stderr);
+  assert.match(noCommit.stderr, /release_decision_base_missing/);
+  assert.deepEqual(readFileSync(history), before);
+  const delivered = await run("2.0.0", "HEAD");
+  assert.equal(delivered.status, 0, delivered.stderr);
+  assert.deepEqual(JSON.parse(delivered.stdout), { attributed: ["release-cli"] });
+  assert.deepEqual(readFileSync(history).subarray(0, before.length), before);
+  assert.equal((await listAllComplete({}, { pmRoot })).items[0].release, "2.0.0");
+});
+
+test("frozen attribution compares legacy metadata and refuses changed source-backed wording", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "pm-legacy-rendering-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const location = join(cwd, "frozen.json");
+  writeFileSync(location, JSON.stringify({
+    id: "legacy", title: "Native legacy fixture", status: "closed", close_reason: "Implemented",
+    metadata: { change_facets: [null, { source: "close_reason" }], contract_change: { api: "original" } },
+  }));
+  const frozen = JSON.parse(readFileSync(location, "utf8")) as PmItem;
+  assert.equal(matchesFrozenRenderingDeclaration(frozen, frozen), true);
+  assert.equal(matchesFrozenRenderingDeclaration({ ...frozen, close_reason: "Changed" }, frozen), false);
+  assert.equal(matchesFrozenRenderingDeclaration({ ...frozen, metadata: { ...frozen.metadata, contract_change: { api: "changed" } } }, frozen), false);
+  assert.equal(matchesFrozenRenderingDeclaration({ ...frozen, metadata: undefined }, frozen), false);
+});
+
+test("frozen attribution requires live completion and a matching frozen release and tag", async (t) => {
+  const { cwd, pmRoot } = await releaseTrackerFixture(t, "pm-rendering-qualified-");
+  writeReleaseManifest(cwd);
+  for (const [id, tags, release] of [
+    ["release-match", "rendering-change", "2.0.0"], ["release-mismatch", "rendering-change", "1.0.0"],
+    ["release-no-tag", "", undefined], ["release-no-time", "rendering-change", undefined],
+  ] as const) {
+    await runCreate({
+      id, title: `Delivered ${id}`, type: "Task", status: "closed", createMode: "progressive",
+      completedAt: "2026-11-01T00:00:00Z", closeReason: "Implemented", tags, release,
+    }, { path: pmRoot });
+  }
+  commitReleaseTracker(cwd, "2026-11-02T00:00:00Z", "Frozen qualification fixture");
+  for (const id of ["release-match", "release-mismatch"]) await runUpdate(id, { unset: ["release"] }, { path: pmRoot });
+  await runUpdate("release-no-tag", { addTags: ["rendering-change"] }, { path: pmRoot });
+  const untimed = join(pmRoot, "tasks", "release-no-time.toon");
+  const original = readFileSync(untimed, "utf8");
+  const withoutTime = original.replace(/^(?:completed_at|closed_at):[^\r\n]*\r?\n/gm, "");
+  assert.notEqual(withoutTime, original);
+  writeFileSync(untimed, withoutTime);
+  const skipped: string[] = [];
+  assert.deepEqual(await attributeRenderingRelease(pmRoot, "2.0.0", {
+    cwd, preparedFrom: "HEAD", publication: { state: "unpublished" }, log: (id) => { skipped.push(id); },
+  }), ["release-match"]);
+  assert.deepEqual(skipped.sort(), ["release-mismatch", "release-no-tag", "release-no-time"]);
+});
 
 test("selected release attributes only delivered pending rendering actions with native history", async (t) => {
   const { cwd, root: pmRoot } = await trackerFixture(t, "pm-rendering-release-", "release");
@@ -205,6 +300,8 @@ test("unproved release boundary succeeds without eligible delivered actions", as
 });
 
 test("registry publication proof canonicalizes versions and never treats server errors as absence", async (t) => {
+  const { coverageGate } = JSON.parse(readFileSync("package.json", "utf8")) as { coverageGate: { sources: string[] } };
+  assert.ok(coverageGate.sources.includes("scripts/rendering-release-boundary.ts"), "coverage gate must measure the registry proof");
   let packument: { status: number; body: string } = { status: 200, body: JSON.stringify({ name: "fixture", time: {}, versions: {} }) };
   const accepts: (string | undefined)[] = [];
   const server = createServer((request, response) => {
@@ -216,6 +313,7 @@ test("registry publication proof canonicalizes versions and never treats server 
     else if (request.url === "/fixture/3.0.0") { response.writeHead(404); response.end(); }
     else if (request.url === "/fixture/5.0.0") { response.writeHead(200); response.end(JSON.stringify({ version: "5.0.0", gitHead: "HEAD" })); }
     else if (request.url === "/fixture/6.0.0") { response.writeHead(200); response.end(JSON.stringify({ version: "6.0.0" })); }
+    else if (request.url === "/fixture/7.0.0") { response.writeHead(200); response.end("null"); }
     else { response.writeHead(503); response.end(); }
   });
   await new Promise<void>((resolve) => { server.listen(0, "127.0.0.1", resolve); });
@@ -246,4 +344,5 @@ test("registry publication proof canonicalizes versions and never treats server 
   assert.deepEqual(await readPublicationState("fixture", "invalid", registry), { state: "unknown" });
   assert.deepEqual(await readPublicationState("fixture", "5.0.0", registry), { state: "unknown" });
   assert.deepEqual(await readPublicationState("fixture", "6.0.0", registry), { state: "published", gitHead: undefined });
+  assert.deepEqual(await readPublicationState("fixture", "7.0.0", registry), { state: "unknown" });
 });

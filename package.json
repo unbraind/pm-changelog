@@ -169,7 +169,14 @@
       "scripts/verify-package.ts",
       "scripts/fixed-run-diagnostic.ts",
       "scripts/proof-targets.ts",
-      "scripts/packed-proof-fixture.ts"
+      "scripts/packed-proof-fixture.ts",
+      "scripts/acceptance-process.ts",
+      "scripts/attribute-rendering-release.ts",
+      "scripts/bun-packed-smoke.ts",
+      "scripts/rendering-release-boundary.ts",
+      "scripts/validate-agent-contract-drift.ts",
+      "scripts/validate-release-corrections.ts",
+      "scripts/proof-workspace.ts"
     ],
     "tests": [
       "test/*.test.ts"
@@ -181,7 +188,34 @@
     },
     "ignore": [
       "src/types.ts"
-    ]
+    ],
+    "manualScripts": {
+      "scripts/accept-markdown-retention.ts": "Runs the packed Markdown consumer proof on demand.",
+      "scripts/drift-proof.ts": "Provides the diagnostic check for the standalone generator-drift proof.",
+      "scripts/empty-unreleased-proof.ts": "Provides mutations for the standalone empty-section proofs.",
+      "scripts/proof-baseline.ts": "Selects the baseline for the standalone generator-drift proof.",
+      "scripts/proof-pm-command.ts": "Builds the invocation for the standalone generator-drift proof.",
+      "scripts/proof-run.ts": "Reports case results for the standalone behavioral proofs.",
+      "scripts/prove-check-generator-drift-revert.ts": "Reproduces generator drift diagnostics on demand.",
+      "scripts/prove-empty-unreleased-revert.ts": "Reproduces empty-section suppression on demand.",
+      "scripts/prove-include-empty-tracker-revert.ts": "Reproduces the empty-tracker regression on demand.",
+      "scripts/prove-itemless-fleet-churn.ts": "Compares itemless churn on an operator-selected public fleet fixture.",
+      "scripts/prove-markdown-retention-revert.ts": "Reproduces retained Markdown changes on demand.",
+      "scripts/prove-stable-itemless-check-revert.ts": "Reproduces unexpected itemless section churn on demand.",
+      "scripts/validate-consumer-upgrades.ts": "Validates an operator-supplied public tracker copy.",
+      "scripts/verify-stable-check-fleet.ts": "Validates an operator-supplied public consumer checkout."
+    },
+    "acceptanceScripts": {
+      "scripts/accept-stable-review.ts": "Tests the packed consumer and extension entry points during the stable fixture proof.",
+      "scripts/accept-release-corrections.ts": "Runs the 488-check packed correction matrix in CI Deep.",
+      "scripts/prove-agent-contract-drift-revert.ts": "Runs fixed, mutated, and restored agent-contract tests in CI Deep and the CRLF portability suite.",
+      "scripts/prove-contract-changes-revert.ts": "Runs fixed, mutated, and restored contract tests in the CRLF portability suite.",
+      "scripts/prove-itemless-pending-revert.ts": "Runs fixed, mutated, and restored itemless regression tests in CI Deep.",
+      "scripts/prove-stable-fixture-hygiene.ts": "Runs fixed, mutated, and restored fixture tests in the CRLF portability suite.",
+      "scripts/prove-stable-review-revert.ts": "Runs fixed, mutated, and restored stable-release tests in CI Deep.",
+      "scripts/run-packed-acceptance.ts": "Runs the packed correction matrix under its CI Deep watchdog.",
+      "scripts/verify-release-lifecycles.ts": "Runs the seeded lifecycle acceptance model against fixed, mutated, and restored code in CI Deep."
+    }
   },
   "dependencies": {
     "@toon-format/toon": "4.4.0",
