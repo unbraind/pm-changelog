@@ -8,10 +8,16 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { it } from "node:test";
 import { pathToFileURL } from "node:url";
-import { allowedFile, contentFailures, PUBLIC_FILES, redactDiagnostic, verifyPackage } from "../scripts/verify-package.ts";
+import { allowedFile, contentFailures, main, PUBLIC_FILES, redactDiagnostic, verifyPackage } from "../scripts/verify-package.ts";
 
 /** Root of this checkout, used only for reading the real package contract. */
 const ROOT = resolve(import.meta.dirname, "..");
+
+/** Require the pack verifier to be included in the release coverage report. */
+function requirePackCoverage(): void {
+  const { coverageGate } = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { coverageGate: { sources: string[] } };
+  ok(coverageGate.sources.includes("scripts/verify-package.ts"), "coverage gate must measure package verification");
+}
 
 it("publishes exactly the reviewed user guides and examples in package.json", () => {
   const manifest = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { files: string[]; scripts: Record<string, string> };
@@ -343,5 +349,74 @@ it("package verification reports dirty success and preserves existing scan findi
     syncBuiltinESMExports();
     remove(owned, { recursive: true, force: true });
     remove(root, { recursive: true, force: true });
+  }
+});
+
+it("the pack verifier refuses a missing archive, empty tarball, and wrong archive root", (t) => {
+  requirePackCoverage();
+  const root = fixture();
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const run = childProcess.execFileSync;
+  const list = join(root, "members");
+  let members: string | undefined;
+  t.mock.method(childProcess, "execFileSync", (executable: string, args: string[], options: { cwd?: string }) => {
+    if (executable !== "npm" && executable !== "npm.cmd") return run(executable, args, options);
+    if (members !== undefined) {
+      writeFileSync(list, members);
+      run("tar", ["-czf", join(args.at(-1)!, "fixture.tgz"), "-T", list], { cwd: root });
+    }
+    return Buffer.from("[]");
+  });
+  syncBuiltinESMExports();
+  try {
+    throws(() => verifyPackage(root), /did not produce exactly one archive/);
+    members = "";
+    throws(() => verifyPackage(root), /empty package archive/);
+    members = "README.md\n";
+    throws(() => verifyPackage(root), /unexpected archive root/);
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+});
+
+it("the Windows npm branch selects npm.cmd while tar stays a direct command", (t) => {
+  requirePackCoverage();
+  const root = fixture();
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const platform = process.platform;
+  const descriptor = Object.getOwnPropertyDescriptor(process, "platform")!;
+  const run = childProcess.execFileSync;
+  const calls: [string, boolean | string | undefined][] = [];
+  t.mock.method(childProcess, "execFileSync", (executable: string, args: string[], options: { cwd?: string; shell?: boolean | string }) => {
+    calls.push([executable, options.shell]);
+    if (executable === "npm.cmd" && platform !== "win32") return run("npm", args, { ...options, shell: false });
+    return run(executable, args, options);
+  });
+  Object.defineProperty(process, "platform", { ...descriptor, value: "win32" });
+  syncBuiltinESMExports();
+  try {
+    deepEqual(verifyPackage(root, true).failures, []);
+    deepEqual(calls, [["npm.cmd", true], ["tar", false]]);
+  } finally {
+    Object.defineProperty(process, "platform", descriptor);
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+});
+
+it("a non-Error reporting failure causes a refused package command", (t) => {
+  requirePackCoverage();
+  const root = fixture();
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const previous = process.exitCode;
+  t.mock.method(console, "log", () => { throw "fixture reporting failed"; });
+  const report = t.mock.method(console, "error", () => {});
+  try {
+    main(root);
+    equal(process.exitCode, 1);
+    deepEqual(report.mock.calls.map(({ arguments: args }) => args), [["FAIL: fixture reporting failed"]]);
+  } finally {
+    process.exitCode = previous;
   }
 });

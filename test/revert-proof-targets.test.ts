@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import test from "node:test";
 import { applyProofTarget, assertProofTargets } from "../scripts/proof-targets.ts";
 import { assertAgentContractMutationTargets } from "../scripts/prove-agent-contract-drift-revert.ts";
@@ -12,6 +13,7 @@ import { markdownRetentionMutations } from "../scripts/prove-markdown-retention-
 import { stableFixtureMutations } from "../scripts/prove-stable-fixture-hygiene.ts";
 import { stableItemlessMutations } from "../scripts/prove-stable-itemless-check-revert.ts";
 import { stableReviewMutations } from "../scripts/prove-stable-review-revert.ts";
+import { scratchDirectory } from "./support/scratch.ts";
 
 /** Read repository-relative targets without running the standalone scripts. */
 const readSource = (file: string): string => readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
@@ -42,4 +44,18 @@ test("secondary targets are checked after the primary replacement, including amb
   assert.equal(applyProofTarget("before", target, "sequential edit"), "after");
   assert.throws(() => applyProofTarget("before middle", target, "sequential edit"), /extraFrom .* found 2/);
   assert.throws(() => applyProofTarget("before", { ...target, to: "other" }, "sequential edit"), /extraFrom .* found 0/);
+});
+
+test("the measured proof guard labels unnamed targets and refuses empty or partial edits", (t) => {
+  const { coverageGate } = JSON.parse(readSource("package.json")) as { coverageGate: { sources: string[] } };
+  assert.ok(coverageGate.sources.includes("scripts/proof-targets.ts"), "coverage gate must measure the proof guard");
+  const root = scratchDirectory(t, "pm-proof-target-");
+  const target = { path: "fixture.ts", from: "before\nafter", to: "changed" };
+  writeFileSync(join(root, target.path), "before\r\nafter");
+  /** Read the target bytes without modifying the fixture. */
+  const read = (file: string): string => readFileSync(join(root, file), "utf8");
+  assert.doesNotThrow(() => assertProofTargets(read, [target]));
+  assert.throws(() => assertProofTargets(read, [{ ...target, from: "" }]), /mutation from in fixture\.ts: empty target/);
+  assert.throws(() => assertProofTargets(read, [{ ...target, extraFrom: "changed" }]), /mutation: secondary edit needs both/);
+  assert.equal(read(target.path), "before\r\nafter");
 });

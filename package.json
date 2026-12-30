@@ -161,7 +161,15 @@
       "scripts/run-ci-lifecycle.ts",
       "scripts/verify-release-changelog-date.ts",
       "scripts/verify-release-publish-attestation.ts",
-      "scripts/project-changelog.ts"
+      "scripts/project-changelog.ts",
+      "scripts/duplication-gate.ts",
+      "scripts/lint.ts",
+      "scripts/release-prepare.ts",
+      "scripts/isolate-ci-node.ts",
+      "scripts/verify-package.ts",
+      "scripts/fixed-run-diagnostic.ts",
+      "scripts/proof-targets.ts",
+      "scripts/packed-proof-fixture.ts"
     ],
     "tests": [
       "test/*.test.ts"
