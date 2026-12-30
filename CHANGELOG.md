@@ -20,6 +20,7 @@
 
 ### Fixed
 
+- The coverage of the package check depends on chance ([pmc-package-check-chance-coverage](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-package-check-chance-coverage.toon))
 - Run the Bun gate of CI Deep at quick depth ([pmc-quick-bun-gate](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-quick-bun-gate.toon))
 
 ### Other
