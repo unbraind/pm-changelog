@@ -22,6 +22,10 @@
 
 - Run the Bun gate of CI Deep at quick depth ([pmc-quick-bun-gate](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-quick-bun-gate.toon))
 
+### Other
+
+- Measure release and CI scripts in the coverage gate ([pmc-release-script-coverage](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/tasks/pmc-release-script-coverage.toon))
+
 ## 2026.12.29 - 2026-12-29
 
 ### Dependencies
