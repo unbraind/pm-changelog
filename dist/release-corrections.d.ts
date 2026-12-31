@@ -48,6 +48,8 @@ export interface ReleaseCorrectionView {
 export interface ReleaseCorrectionOptions {
     milestones?: ReleaseMilestoneStore;
     author?: string;
+    /** Nobody stated the author: it is the default of the project or a detected harness. pm resolves it again and records that source. */
+    ambient?: boolean;
     onTransition?: CommitWorkspaceTransactionOptions["onTransition"];
 }
 /** Share one strict bounded schema between producers, ingestion and persisted record validation. */

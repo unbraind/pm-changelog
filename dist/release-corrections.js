@@ -149,7 +149,7 @@ export async function appendReleaseCorrection(pmRoot, input, options = {}) {
                 async inspect() { return { state: checkTarget(await read(), record) ? "pending" : "applied", result: record.revision }; },
                 async apply() {
                     if (checkTarget(await read(), record)) {
-                        const result = await new PmClient({ pmRoot, author }).notes(record.item, { addJson: JSON.stringify({ type: EVENT_TYPE, correction: record }), ifAbsent: true });
+                        const result = await new PmClient(options.ambient ? { pmRoot } : { pmRoot, author }).notes(record.item, { addJson: JSON.stringify({ type: EVENT_TYPE, correction: record }), ifAbsent: true });
                         changed = result.changed === true;
                     }
                     return record.revision;
