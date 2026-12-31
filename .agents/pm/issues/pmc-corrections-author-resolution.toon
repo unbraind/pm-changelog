@@ -1,0 +1,17 @@
+id: pmc-corrections-author-resolution
+title: Release correction appends ignore PM_AUTHOR and the project author
+description: Correction notes in pm-changelog 2026.12.31 use the package identity when there is no explicit host author. Both the project default and PM_AUTHOR are lost.
+type: Issue
+status: open
+priority: 2
+tags: []
+created_at: "2026-12-31T16:53:01.038Z"
+updated_at: "2026-12-31T16:53:05.443Z"
+author: codex-sol
+repro_steps: "Run the README through the v1 milestone and correction view in a tracker initialized with --author agent-a. Make a valid correction.json from the view as shown in docs/release-corrections.md. Append distinct corrections using the current revision each time. Use no author option for the first append, PM_AUTHOR=agent-b for the second, and --author agent-c with PM_AUTHOR=agent-b for the third. Inspect pm notes demo-csv-header --json. Repeat with standalone pm-changelog and PM_AUTHOR=agent-d."
+expected_result: "The host records agent-a, agent-b and agent-c respectively. Standalone honors its invocation environment and project author default."
+actual_result: "The host recorded pm-changelog, pm-changelog and agent-c. Standalone recorded pm-changelog with PM_AUTHOR=agent-d."
+files[2]{path,scope}:
+  src/extension.ts,project
+  src/release-correction-command.ts,project
+body: ""

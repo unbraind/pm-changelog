@@ -1,0 +1,16 @@
+id: pmc-audit-receipt-file-diagnostic
+title: Name the remedy when an audit receipt file cannot be read
+description: In pm-changelog 2026.12.31 the host audit reports a generic extension error if the supplied receipt file is missing.
+type: Issue
+status: open
+priority: 3
+tags: []
+created_at: "2026-12-31T16:53:07.528Z"
+updated_at: "2026-12-31T16:53:09.480Z"
+author: codex-sol
+repro_steps: "After the README generates a demo changelog, run pm changelog audit --audit-receipts receipts.json --format json --check without creating receipts.json."
+expected_result: Identify the receipt input and tell the user to supply a readable receipt file or omit the option to audit without external receipts.
+actual_result: "The ENOENT detail names receipts.json, but required says Adjust command input or tracker state and retry and gives only general pm help."
+files[1]{path,scope}:
+  src/extension.ts,project
+body: ""

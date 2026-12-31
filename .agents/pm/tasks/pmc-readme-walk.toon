@@ -1,0 +1,30 @@
+id: pmc-readme-walk
+title: Make the pm-changelog README runnable from a fresh project
+description: "Run the published README, repair its walkthrough, verify every runnable block from a packed archive, and track package defects separately."
+type: Task
+status: closed
+priority: 2
+tags: []
+created_at: "2026-12-31T16:47:46.093Z"
+updated_at: "2026-12-31T17:22:02.308Z"
+closed_at: "2026-12-31T17:02:02.507Z"
+completed_at: "2026-12-31T17:02:02.507Z"
+author: codex-sol
+resolution: One example from the first item to a tagged release; the list of flags is a table; commands that need receipts or a repository of your own are text.
+expected_result: A new user generates a release section with the fifth block.
+actual_result: "Walk with the published package and without an author in the shell: 0 failures, last block 8. The generated file has the fix under 1.0.0, Fixed."
+comments[4]{created_at,author,text}:
+  "2026-12-31T16:47:51.447Z",codex-sol,"The guide will use one closed issue from initialization through generation, a demo Git tag, and a tracker milestone. Move examples that need caller input into reference text. Preserve command behavior and record any verified code defects separately."
+  "2026-12-31T16:50:47.385Z",codex-sol,"The published README reproduced 15 failures across 17 shell blocks. The first packed walk completed eight blocks and rendered the CSV fix in the generated file, export, tagged rebuild and milestone. The audit returned one claim with evidence gaps; the correction view returned the original claim and an empty chain."
+  "2026-12-31T16:53:11.313Z",codex-sol,The final packed archive contains the exact README text. Output assertions passed for all eight blocks. Separate scratch reproductions opened pmc-corrections-author-resolution for missing author fallback and pmc-audit-receipt-file-diagnostic for the generic missing-receipt remedy.
+  "2026-12-31T16:57:24.864Z",codex-sol,"The registry walk and packed walk each completed eight blocks without a failure. The archive passed specific output assertions for every block. All 12 focused README and shipped Markdown tests passed with existing expectations. The wider five-file attempt timed out at five minutes. Typecheck with unused-name checks, lint, docstrings and duplication passed."
+files[1]{path,scope}:
+  README.md,project
+tests[3]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  npm run typecheck -- --noUnusedLocals --noUnusedParameters && npm run lint && npm run docstring && npm run duplication,project,codex-sol,"2026-12-31T16:50:52.735Z",local_mutation,docs/readme-walk
+  "PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=2 --test-name-pattern=\"shipped Markdown|category guidance lists|README filename exclusions|check documentation includes|README stdin recovery|milestone documentation describes\" test/shipped-docs.test.ts test/category-precedence.test.ts test/check-pending.test.ts test/check-diagnostics.test.ts test/milestones.test.ts",project,codex-sol,"2026-12-31T16:56:43.158Z",local_mutation,docs/readme-walk
+  "npm run changelog:check",project,codex-sol,"2026-12-31T16:57:22.549Z",local_mutation,docs/readme-walk
+docs[1]{path,scope}:
+  README.md,project
+close_reason: Every shell block of the README runs in a fresh demo project; the walk went from 15 failures to none.
+body: ""

@@ -1,6 +1,6 @@
 # pm-changelog
 
-Generate `CHANGELOG.md` from pm-cli items.
+pm-changelog turns pm items into changelogs and release notes for project maintainers.
 
 [![pm total](https://pm-cli.unbrained.dev/badges/svg?repo=unbraind/pm-changelog&metric=items&style=flat&rt=1)](https://pm-cli.unbrained.dev/badges)
 [![pm open](https://pm-cli.unbrained.dev/badges/svg?repo=unbraind/pm-changelog&metric=status&status=open&style=flat&rt=1)](https://pm-cli.unbrained.dev/badges)
@@ -12,18 +12,44 @@ Generate `CHANGELOG.md` from pm-cli items.
 
 ## Install
 
+You need [pm](https://github.com/unbraind/pm-cli) and, for the block with release tags, Git. Open a new terminal in a folder outside any pm project and any Git repository, and use it for every block.
+
 ```bash
-pm package install npm:pm-changelog --project
+unset PM_PATH PM_AUTHOR
+mkdir pm-changelog-demo && cd pm-changelog-demo &&
+  pm init demo --author agent-a --defaults --agent-guidance skip &&
+  pm package install npm:pm-changelog --project
+```
+
+To repeat the guide, delete `pm-changelog-demo`, open a new terminal and start again here.
+
+## Generate a changelog
+
+Create and close a demo issue. Copy the `id` from the `pm create` output for later commands. In this demo, use `demo-csv-header`.
+
+```bash
+pm create issue "CSV export drops the header" --id demo-csv-header
+pm close demo-csv-header "Fixed the missing CSV header"
 ```
 
 ```bash
-pm changelog generate --mode prepend --output CHANGELOG.md
+pm changelog generate --entry-from close_reason --mode prepend --output CHANGELOG.md
+pm changelog export --entry-from close_reason
 ```
 
-Rebuild a full project changelog from git release tags:
+Both outputs list “Fixed the missing CSV header” under Fixed. The next block creates Git history just for the demo.
 
 ```bash
-pm changelog generate --all-release-tags --mode replace --output CHANGELOG.md
+git init
+git add .agents/pm/issues CHANGELOG.md
+git -c user.name=demo -c user.email=demo@example.com -c commit.gpgsign=false commit -m "Release demo"
+git tag v1.0.0
+```
+
+Rebuild from tags to list the fix under `1.0.0`.
+
+```bash
+pm changelog generate --all-release-tags --entry-from close_reason --mode replace --output CHANGELOG.md
 ```
 
 Tag-derived flags (`--all-release-tags`, `--since-previous-tag`,
@@ -35,12 +61,8 @@ detected state — `git fetch --tags --unshallow` for a plain shallow clone, or
 the clone is also `--no-tags`; follow all commands it lists (see
 [Release and CI](docs/release.md)).
 
-Standalone npm usage:
-
-```bash
-npm install --save-dev pm-changelog @unbrained/pm-cli
-npx pm-changelog --mode prepend --output CHANGELOG.md
-```
+For standalone use, install with `npm install --save-dev pm-changelog @unbrained/pm-cli`
+and run `npx pm-changelog --mode prepend --output CHANGELOG.md` in your project.
 
 The standalone CLI accepts both `--flag value` and `--flag=value` for value
 options, and supports `--release-version` as a compatibility alias for
@@ -69,33 +91,29 @@ the version heading. Non-numeric suffixes and impossible calendar dates are reje
 and fallback date text is rendered verbatim; use `YYYY-MM-DD` for a conventional
 changelog heading.
 
-```bash
-npx pm-changelog --release-version-from-package --date-from-version
-npx pm-changelog --version 1.2.0 --date-fallback 2026-08-08
-```
+For a release with completed work, pair `--release-version-from-package` with
+`--date-from-version`, or supply `--version 1.2.0 --date-fallback 2026-08-08`.
 
 ## Opt-in extras
 
-These flags are strictly additive — omitting them keeps output byte-for-byte identical to the default:
-
-```bash
-npx pm-changelog --stdout --section-by type      # group by type/status/label instead of categories
-npx pm-changelog --stdout --conventional         # Features / Bug Fixes / ... headings
-npx pm-changelog --stdout --contributors         # per-release contributor list
-npx pm-changelog --all-release-tags --limit 10   # keep only the newest N releases
-npx pm-changelog --all-release-tags --since-version 2.0.0
-npx pm-changelog --all-release-tags --changelog-json > changelog.json
-npx pm-changelog --stdout --breaking-changes      # add a Breaking Changes section
-npx pm-changelog --suggest-semver                 # print a suggested semver bump as JSON
-npx pm-changelog --stdout --body-preview 80       # append first 80 chars of each item body
-npx pm-changelog --stdout --emoji-prefix          # prefix headings with emoji (Added 🎉, Fixed 🐛, ...)
-npx pm-changelog --stdout --include-metadata      # append type/status/priority/release/milestone per item
-npx pm-changelog --stdout --json --explain        # emit selection diagnostics (counts + exclusion hints) for agents
-npx pm-changelog --stdout --item-ref-style github  # link item IDs to public GitHub issues/PRs, not .agents/pm blobs
-npx pm-changelog --stdout --item-ref-style label   # neutral (id) labels — safe for a published/public changelog
-npx pm-changelog --stdout --respect-item-release    # honor each item's release field, not just closed_at
-npx pm-changelog --stdout --exclude-tag changelog:ignore  # keep tagged items out of the changelog entirely
-```
+| Flag | Effect |
+| --- | --- |
+| `--section-by type` | Group by type. Also accepts `status` and `label`. |
+| `--conventional` | Use headings such as Features and Bug Fixes. |
+| `--contributors` | List contributors per release. |
+| `--all-release-tags --limit 10` | Keep the newest 10 releases. |
+| `--all-release-tags --since-version 2.0.0` | Keep releases from 2.0.0 onward. |
+| `--all-release-tags --changelog-json` | Return the structured changelog. Add `--format json` for JSON in pm. |
+| `--breaking-changes` | Add a Breaking Changes section. |
+| `--suggest-semver` | Return a suggested semver bump as JSON. |
+| `--body-preview 80` | Include the first 80 characters of each item body. |
+| `--emoji-prefix` | Add emoji to category headings. |
+| `--include-metadata` | Include item type, status, priority, release and milestone. |
+| `--explain-selection` | Report selection counts and exclusion hints. Standalone equivalent is `--stdout --json --explain`. |
+| `--item-ref-style github` | Link IDs to public GitHub issues or pull requests. |
+| `--item-ref-style label` | Show IDs as plain labels. |
+| `--respect-item-release` | Honor each item's declared release. |
+| `--exclude-tag changelog:ignore` | Omit items with this tag. |
 
 ### Section rules
 
@@ -240,37 +258,17 @@ order-only drift, and rendering upgrades.
 Use `--json` for the structured receipt, including the remedy.
 Release preparation still writes the pending package version as a versioned section.
 
-### Without git
-
-Generate from `--stdin`, `--input` or a tracker directory, export release notes,
-classify closures and use explicit versions/dates without git. Git tag windows,
-previous/release-tag selection and dependency commit notes need a git repository
-with the required tag history.
-
 ### Resolution prose for release notes
 
 Keep a defect description in the tracker title and put the fix in `close_reason`,
 using `pm close <id> "Describe the fix"` or `pm update <id> --close-reason "Describe the fix"`.
 Opt in with `--entry-from close_reason` on every generation, check, and release-notes
-command (including the scripts in `package.json`). For example:
-
-```bash
-pm update <id> --close-reason "Fixed the comment-sync test to be independent of the root directory"
-npx pm-changelog --entry-from close_reason --mode replace
-npx pm-changelog --entry-from close_reason --mode replace --check
-pm changelog generate --entry-from close_reason
-pm changelog export --entry-from close_reason
-```
-
-Under Fixed, an Issue titled "The comment-sync test is root-sensitive" then renders
-"Fixed the comment-sync test to be independent of the root directory". The title stays in the
-tracker and still determines ordering; recorded evidence controls whether the issue can
-be a repair. The selected field supplies prose in every category, markdown, summary,
-structured JSON, and breaking change entry, except neutral Closed entries always use
-the title across all output formats, including with `--entry-from close_reason`.
-Markdown escaping and single-line normalization apply to the resolution too.
-The supported flag values are `title` and `close_reason`. Missing, blank or
-non-string resolutions fall back to the title. With the flag omitted,
+command (including the scripts in `package.json`).
+The title stays in the tracker and determines ordering. Closure evidence still
+determines the category. Both `title` and `close_reason` apply across formats
+and categories, including Breaking Changes. Neutral Closed entries and missing,
+blank or non-string resolutions use the title. The generator escapes Markdown
+and normalizes resolutions to one line. With the flag omitted,
 Unreleased and newly prepared releases select the first available source in
 this order for a done, GitHub-imported bug report under Fixed.
 
@@ -383,10 +381,9 @@ Notes retain version ranges from commit subjects and link a known PR number when
 
 #### Dependency notes from a receipt file
 
-Use `--change-receipts FILE` in a checkout, source archive, or build container.
-The person or tool that wrote the file asserts that each change merged. The
-generator validates the input, identities and release window. It cannot verify
-the merge. For example, `changes.json` can contain:
+Use `--change-receipts FILE` in a checkout, source archive or build container.
+The author asserts each change merged. The generator validates the input,
+identities and release window. For example, `changes.json` can contain:
 
 ```json
 {
@@ -403,7 +400,9 @@ the merge. For example, `changes.json` can contain:
 }
 ```
 
-```bash
+Save the example as `changes.json` before using this standalone command.
+
+```text
 pm-changelog --change-receipts changes.json --version 1.2.0 --date 2026-03-03 --stdout
 ```
 
@@ -444,7 +443,9 @@ it never substitutes the previous release. Unbounded full-file `--all-release-ta
 checks preserve sectionless historical releases without requiring a heading for the package version.
 `--include-empty` explicitly permits intentionally empty notes.
 
-```bash
+This release-notes pattern uses the pm-csv tracker and its tagged Git history.
+
+```text
 npx pm-changelog --stdout --since-previous-tag --until-release-tag --release-version-from-package \
   --item-url-base https://github.com/unbraind/pm-csv/blob/main/.agents/pm --dependency-updates
 ```
@@ -479,12 +480,8 @@ Both records contribute to one semver recommendation and breaking highlight. See
 
 By default an item lands in the release window that contains its **authoritative completion time** — `completed_at` (recorded by pm-cli ≥ 2026.7.29 separately from tracker close time). When `completed_at` is absent, generation falls back to `closed_at`, then `updated_at`, then `created_at`; those fallbacks are **inferred**, not authoritative. In multi-agent workflows an agent often ships the fix in one release and closes the tracker during a later one, which would date months-old work as new — and is why shipped-but-unclosed trackers pile up: closing them corrupts the changelog.
 
-Record where the work actually landed and generation stops trusting `closed_at`:
-
-```bash
-pm update <id> --release 2026.6.1        # the release the fix actually shipped in
-npx pm-changelog --stdout --release-version 2026.7.24 --respect-item-release
-```
+Record where the work shipped with `pm update <id> --release <version>`.
+Use that version with `pm changelog generate --stdout --release-version <version> --respect-item-release`.
 
 With `--respect-item-release`, single-window release notes honor an item's declared
 `release`, including `metadata.release`. `--all-release-tags` honors the same field
@@ -505,13 +502,8 @@ placement fell back to a `closed_at` recorded in a later release. Inspect the in
 ### Excluding items
 
 `--exclude-tag <tags>` (repeatable, comma-separated) omits items carrying any listed tag from every
-generation path — an ignore convention for pm items that are legitimately tracked but are not
-user-facing package changes (upstream issue mirrors, internal chores, superseded work):
-
-```bash
-pm update <id> --add-tags changelog:ignore
-npx pm-changelog --stdout --exclude-tag changelog:ignore
-```
+generation path. For internal work, add the tag with `pm update <id> --add-tags changelog:ignore`
+and use `--exclude-tag changelog:ignore` when generating.
 
 Matching is case-insensitive and trims whitespace. The item stays in the tracker with its full
 history — only the generated changelog skips it.
@@ -542,16 +534,14 @@ older blunt `pm history-repair --all` remains available as a lower-level primiti
 
 ## Tracker release milestones
 
-A named release can come from tracker state instead of Git tags. Freeze its
-membership, then generate notes from those boundaries:
+Freeze the closed demo issue in a tracker milestone and render the notes for `v1`.
 
 ```sh
-pm changelog milestone create 2026.10.21 --items 'tag:shipping'
-pm changelog generate --milestones --stdout
-pm changelog generate --milestones --summary --format json
-# Standalone generator uses the same tracker source:
-pm-changelog --milestones --stdout
+pm changelog milestone create v1 --items 'status:closed'
+pm changelog generate --milestones --stdout --entry-from close_reason
 ```
+
+Add `--summary --format json` for a JSON summary. The standalone generator also accepts `--milestones --stdout`.
 
 Omitting `--items` freezes every item, including open work. Queries support `*`
 or space-separated `id:`, `status:`, `type:`, `tag:`, and `release:` terms. Terms
@@ -603,12 +593,12 @@ Repair gaps follow the classified item category across conventional headings,
 custom grouping and repeated Breaking Changes entries.
 
 ```bash
-pm changelog audit --entry-from close_reason
-pm changelog audit --entry-from close_reason --format json
-pm changelog audit --audit-receipts receipts.json --format json --check
-# Standalone: all generation filters and release-window flags still apply.
-pm-changelog audit --pm-root .agents/pm --entry-from close_reason --json
+pm changelog audit --milestones --entry-from close_reason --format json
 ```
+
+The demo audit checks the notes of `v1` from the block above. It lists the fix, its resolution and the evidence that is
+missing. Standalone `pm-changelog audit`
+also accepts generation filters and release-window flags.
 
 The default compact TOON report has one row per claim, one evidence record per
 item, and a shared remedy dictionary. JSON carries native arrays/objects; TOON
@@ -645,13 +635,14 @@ See the [SDK and receipt example](docs/claim-audit-example.md).
 
 ## Append-only release corrections
 
-Correct a published milestone claim while retaining the original wording and
-historical output:
+View the demo milestone's original claim and its correction chain.
 
 ```sh
-pm changelog corrections view --release v1 --item example-claim --format json
-pm changelog corrections append --input correction.json --format json
+pm changelog corrections view --release v1 --item demo-csv-header --format json
 ```
+
+To correct a published claim, prepare `correction.json` from the current view and
+run `pm changelog corrections append --input correction.json --format json`.
 
 The current view exposes the original, corrected wording, evidence and complete
 correction chain. Exact replays create nothing; stale revisions, reused identities
@@ -671,18 +662,18 @@ See the [input example and typed SDK](docs/release-corrections.md).
 
 ## Without git
 
-Tracker milestone creation/generation, ordinary generation, export, audience contracts, consumer upgrades, release corrections and claim audits
-work in plain directories and through caller-supplied SDK items without Git.
-Milestone paths invoke no Git subprocess. Git tag windows, historical
-Git membership and dependency commit collection require a Git repository. Use
-tracker fields or explicit dates for a tracker-only audit.
+Generation, closure classification, export, tracker milestones, audience contracts,
+consumer upgrades, corrections and audits work without Git. Use a tracker directory,
+caller-supplied SDK items or, for generation, `--stdin` or `--input`. Explicit versions
+and dates work without tags. Git tag windows, historical Git membership and dependency
+commit notes require the relevant Git history.
 
 ## Ordered consumer upgrade obligations
 
 Author `breaking: true` and `upgrade_actions` on a `change_facets` declaration,
 then compile the obligations between an installed version and a target version:
 
-```sh
+```text
 pm changelog upgrades --audience operator --from 1.0.0 --to 4.0.0 --format json
 pm-changelog upgrades --pm-root .agents/pm --audience operator --from 1.0.0 --to 4.0.0
 ```
@@ -703,7 +694,7 @@ and [measured public-tracker validation](https://github.com/unbraind/pm-changelo
 Publish only explicitly tagged facets of closed change items for API users,
 operators and agents, preserving one canonical attribution ledger:
 
-```sh
+```text
 pm changelog contracts --group-by release --audience operator --format json
 pm-changelog contracts --pm-root .agents/pm --format toon
 ```
@@ -722,7 +713,7 @@ These commands work without git. See the [worked example and contract](docs/audi
 Compare explicitly declared agent obligations over `(from,to]` without reading
 every release note:
 
-```sh
+```text
 pm changelog drift --from 1.0.0 --to 10.0.0 --format toon
 pm-changelog drift --pm-root .agents/pm --from 1.0.0 --to 10.0.0 --json
 ```
