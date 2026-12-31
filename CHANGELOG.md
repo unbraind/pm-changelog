@@ -18,6 +18,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- Release correction appends ignore PM_AUTHOR and the project author ([pmc-corrections-author-resolution](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-corrections-author-resolution.toon))
+
 ### Other
 
 - Make the pm-changelog README runnable from a fresh project ([pmc-readme-walk](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/tasks/pmc-readme-walk.toon))
