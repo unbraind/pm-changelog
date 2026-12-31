@@ -392,6 +392,29 @@ test("registered correction handlers use the real SDK tracker and cover missing 
 });
 
 
+test("the correction command names the author as pm does and pm-changelog only without any", async (t) => {
+  const { root, cwd, client, milestone } = await fixture(t, 5);
+  const previous = process.env.PM_AUTHOR;
+  t.after(() => { if (previous === undefined) delete process.env.PM_AUTHOR; else process.env.PM_AUTHOR = previous; });
+  const settings = join(root, "settings.json"), file = join(cwd, "input.json");
+  const cases = [
+    { project: "project-agent", environment: "environment-agent", stated: "option-agent", expected: "option-agent" },
+    { project: "project-agent", environment: "environment-agent", expected: "environment-agent" },
+    { project: "harness:codex", environment: " ", expected: "harness:codex" },
+    { project: "project-agent", expected: "project-agent" },
+    { project: "", expected: "pm-changelog" },
+  ];
+  for (const [index, { project, environment, stated, expected }] of cases.entries()) {
+    writeFileSync(settings, JSON.stringify({ ...JSON.parse(readFileSync(settings, "utf8")) as object, author_default: project }));
+    if (environment === undefined) delete process.env.PM_AUTHOR; else process.env.PM_AUTHOR = environment;
+    const item = `fix-claim${index}`;
+    writeFileSync(file, JSON.stringify(input(milestone, item)));
+    await runReleaseCorrectionsCommand(root, "append", { input: file }, true, stated);
+    const { notes } = await client.notes(item, { includeMeta: true }) as { notes: { author: string }[] };
+    assert.deepEqual(notes.map((note) => note.author), [expected]);
+  }
+});
+
 test("maximum valid Unicode producer output survives real UTF-8 JSON/TOON round trips", () => {
   const record = parseReleaseCorrection({ ...input("0".repeat(64)), wording: "😀".repeat(2000), evidence: Array.from({ length: 16 }, (_, index) => "界".repeat(500) + index) });
   for (const format of ["json", "toon"] as const) {
