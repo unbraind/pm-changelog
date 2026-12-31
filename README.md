@@ -12,7 +12,7 @@ pm-changelog turns pm items into changelogs and release notes for project mainta
 
 ## Install
 
-With [pm installed](https://github.com/unbraind/pm-cli), open a new terminal in a folder outside any pm project and any Git repository, and use it for every block.
+You need [pm](https://github.com/unbraind/pm-cli) and, for the block with release tags, Git. Open a new terminal in a folder outside any pm project and any Git repository, and use it for every block.
 
 ```bash
 unset PM_PATH PM_AUTHOR
@@ -593,10 +593,11 @@ Repair gaps follow the classified item category across conventional headings,
 custom grouping and repeated Breaking Changes entries.
 
 ```bash
-pm changelog audit --entry-from close_reason --format json
+pm changelog audit --milestones --entry-from close_reason --format json
 ```
 
-The demo audit lists the fix and its resolution. Standalone `pm-changelog audit`
+The demo audit checks the notes of `v1` from the block above. It lists the fix, its resolution and the evidence that is
+missing. Standalone `pm-changelog audit`
 also accepts generation filters and release-window flags.
 
 The default compact TOON report has one row per claim, one evidence record per

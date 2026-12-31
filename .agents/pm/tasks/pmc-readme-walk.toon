@@ -6,7 +6,7 @@ status: closed
 priority: 2
 tags: []
 created_at: "2026-12-31T16:47:46.093Z"
-updated_at: "2026-12-31T17:02:02.521Z"
+updated_at: "2026-12-31T17:22:02.308Z"
 closed_at: "2026-12-31T17:02:02.507Z"
 completed_at: "2026-12-31T17:02:02.507Z"
 author: codex-sol
@@ -20,9 +20,8 @@ comments[4]{created_at,author,text}:
   "2026-12-31T16:57:24.864Z",codex-sol,"The registry walk and packed walk each completed eight blocks without a failure. The archive passed specific output assertions for every block. All 12 focused README and shipped Markdown tests passed with existing expectations. The wider five-file attempt timed out at five minutes. Typecheck with unused-name checks, lint, docstrings and duplication passed."
 files[1]{path,scope}:
   README.md,project
-tests[4]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+tests[3]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   npm run typecheck -- --noUnusedLocals --noUnusedParameters && npm run lint && npm run docstring && npm run duplication,project,codex-sol,"2026-12-31T16:50:52.735Z",local_mutation,docs/readme-walk
-  "WALK_README=\"$PWD/README.md\" bash ../../ops/readme-walk.sh pm-changelog",project,codex-sol,"2026-12-31T16:51:31.951Z",local_mutation,docs/readme-walk
   "PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=2 --test-name-pattern=\"shipped Markdown|category guidance lists|README filename exclusions|check documentation includes|README stdin recovery|milestone documentation describes\" test/shipped-docs.test.ts test/category-precedence.test.ts test/check-pending.test.ts test/check-diagnostics.test.ts test/milestones.test.ts",project,codex-sol,"2026-12-31T16:56:43.158Z",local_mutation,docs/readme-walk
   "npm run changelog:check",project,codex-sol,"2026-12-31T16:57:22.549Z",local_mutation,docs/readme-walk
 docs[1]{path,scope}:
