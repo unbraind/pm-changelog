@@ -119,11 +119,11 @@
     "@babel/eslint-parser": "8.1.8",
     "@babel/plugin-syntax-typescript": "8.1.5",
     "@types/node": "26.6.12",
-    "@unbrained/pm-cli": "2026.12.27",
+    "@unbrained/pm-cli": "2026.12.31",
     "eslint": "10.17.0",
     "jscpd": "5.4.4",
     "marked": "18.4.4",
-    "pm-ops": "2026.12.26",
+    "pm-ops": "2026.12.30",
     "typescript": "7.1.2",
     "typescript5": "npm:typescript@5.9.3",
     "yaml": "2.9.1"
