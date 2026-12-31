@@ -392,17 +392,17 @@ test("registered correction handlers use the real SDK tracker and cover missing 
 });
 
 
-test("the correction command names the author as pm does and pm-changelog only without any", async (t) => {
+test("the correction command names the author and its source as pm does and pm-changelog only without any", async (t) => {
   const { root, cwd, client, milestone } = await fixture(t, 5);
   const previous = process.env.PM_AUTHOR;
   t.after(() => { if (previous === undefined) delete process.env.PM_AUTHOR; else process.env.PM_AUTHOR = previous; });
   const settings = join(root, "settings.json"), file = join(cwd, "input.json");
   const cases = [
-    { project: "project-agent", environment: "environment-agent", stated: "option-agent", expected: "option-agent" },
-    { project: "project-agent", environment: "environment-agent", expected: "environment-agent" },
-    { project: "harness:codex", environment: " ", expected: "harness:codex" },
-    { project: "project-agent", expected: "project-agent" },
-    { project: "", expected: "pm-changelog" },
+    { project: "project-agent", environment: "environment-agent", stated: "option-agent", expected: "option-agent asserted" },
+    { project: "project-agent", environment: "environment-agent", expected: "environment-agent asserted" },
+    { project: "harness:codex", expected: "harness:codex configured" },
+    { project: "project-agent", expected: "project-agent configured" },
+    { project: "project-agent", environment: "environment-agent", stated: " ", expected: "pm-changelog asserted" },
   ];
   for (const [index, { project, environment, stated, expected }] of cases.entries()) {
     writeFileSync(settings, JSON.stringify({ ...JSON.parse(readFileSync(settings, "utf8")) as object, author_default: project }));
@@ -411,7 +411,10 @@ test("the correction command names the author as pm does and pm-changelog only w
     writeFileSync(file, JSON.stringify(input(milestone, item)));
     await runReleaseCorrectionsCommand(root, "append", { input: file }, true, stated);
     const { notes } = await client.notes(item, { includeMeta: true }) as { notes: { author: string }[] };
-    assert.deepEqual(notes.map((note) => note.author), [expected]);
+    const history = readFileSync(join(root, "history", `${item}.jsonl`), "utf8").trimEnd().split("\n");
+    const { author, author_source: source } = JSON.parse(history.at(-1)!) as { author: string; author_source: string };
+    assert.equal(`${author} ${source}`, expected);
+    assert.deepEqual(notes.map((note) => note.author), [author]);
   }
 });
 

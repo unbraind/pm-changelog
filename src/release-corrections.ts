@@ -49,6 +49,8 @@ export interface ReleaseCorrectionView {
 export interface ReleaseCorrectionOptions {
   milestones?: ReleaseMilestoneStore;
   author?: string;
+  /** Nobody stated the author: it is the default of the project or a detected harness. pm resolves it again and records that source. */
+  ambient?: boolean;
   onTransition?: CommitWorkspaceTransactionOptions["onTransition"];
 }
 /** Native structured context-event discriminator; other packages retain their own events. */
@@ -167,7 +169,7 @@ export async function appendReleaseCorrection(pmRoot: string, input: unknown, op
     async inspect() { return { state: checkTarget(await read(), record) ? "pending" : "applied", result: record.revision }; },
     async apply() {
       if (checkTarget(await read(), record)) {
-        const result = await new PmClient({ pmRoot, author }).notes(record.item, { addJson: JSON.stringify({ type: EVENT_TYPE, correction: record }), ifAbsent: true });
+        const result = await new PmClient(options.ambient ? { pmRoot } : { pmRoot, author }).notes(record.item, { addJson: JSON.stringify({ type: EVENT_TYPE, correction: record }), ifAbsent: true });
         changed = result.changed === true;
       }
       return record.revision;

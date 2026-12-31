@@ -3,7 +3,7 @@ import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { encodeUnicodeOutput as encode, stringifyUnicodeOutput } from "./output-unicode.js";
-import { readSettings, resolvePmRoot } from "@unbrained/pm-cli/sdk";
+import { readSettings, resolveAuthorIdentity, resolvePmRoot } from "@unbrained/pm-cli/sdk";
 import { ReleaseCorrectionError, appendReleaseCorrection, formatReleaseCorrectionView, readReleaseCorrectionView } from "./release-corrections.js";
 /** Host and standalone transports share the same bounded file-ingestion options. */
 export const RELEASE_CORRECTION_FLAGS = [
@@ -12,9 +12,10 @@ export const RELEASE_CORRECTION_FLAGS = [
     { long: "--item", value_name: "id", description: "Published claim item to view" },
     { long: "--format", value_name: "format", description: "toon (default) or compact json" },
 ];
-/** Name the author in the order of pm: the host option, the environment, the project default. Without any, the append records pm-changelog. */
+/** Resolve the author through the SDK, as pm does. Without one, also for a blank option, the append records pm-changelog. */
 async function correctionAuthor(pmRoot, stated) {
-    return stated?.trim() || process.env.PM_AUTHOR?.trim() || (await readSettings(pmRoot)).author_default || undefined;
+    const { author, source } = resolveAuthorIdentity(stated, (await readSettings(pmRoot)).author_default);
+    return source === "unknown" ? {} : { author, ambient: source !== "asserted" };
 }
 /** Read at most one bounded regular file; no unbounded file allocation or git lookup. */
 async function readInput(path) {
@@ -61,7 +62,7 @@ export async function runReleaseCorrectionsCommand(pmRoot, action, options, json
             throw error;
         throw new ReleaseCorrectionError("correction_invalid", "Read an accessible regular JSON correction file no larger than 128 KiB; see docs/release-corrections.md.");
     }
-    const { changed, correction } = await appendReleaseCorrection(pmRoot, input, { author: await correctionAuthor(pmRoot, author) });
+    const { changed, correction } = await appendReleaseCorrection(pmRoot, input, await correctionAuthor(pmRoot, author));
     const result = { changed, correction };
     return (format === "json" ? stringifyUnicodeOutput(result) : encode(result)) + "\n";
 }
