@@ -152,6 +152,15 @@ test("a changelog output that is a folder or has no parent folder names the opti
   }
 });
 
+test("guards an export path that leaves a folder that does not exist", async (t) => {
+  const { cwd, root } = await trackerFixture(t, "pm-file-export-", "export");
+  const activation = await activateChangelog();
+  const output = [cwd, "absent", "..", "export.json"].join(sep);
+  const result = await runRegisteredCommandForTest(activation.commands, { command: "changelog export", pmRoot: root, options: { output, format: "json" } });
+  assert.equal(result.errorMessage, undefined);
+  assert.equal(JSON.parse(readFileSync(join(cwd, "export.json"), "utf8")).version, "Unreleased");
+});
+
 test("guards existing GitHub step-summary creation and append behavior", (t) => {
   const cwd = scratchDirectory(t, "pm-file-summary-");
   const path = join(cwd, "summary.md");

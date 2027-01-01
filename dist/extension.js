@@ -760,13 +760,13 @@ export default defineExtension({
                     markdown: generated.markdown,
                 };
                 if (outputPath) {
-                    writeCommandFile(outputPath, stringifyUnicodeOutput(payload, 2) + "\n", "--output");
+                    writeCommandFile(resolve(outputPath), stringifyUnicodeOutput(payload, 2) + "\n", "--output", { displayPath: outputPath });
                     return { ...receipt, file: outputPath, format: "json", item_count: generated.itemCount, excluded_non_change_count: generated.excludedNonChangeCount };
                 }
                 return renderedCommandResult(payload);
             }
             if (outputPath) {
-                writeCommandFile(outputPath, generated.markdown, "--output");
+                writeCommandFile(resolve(outputPath), generated.markdown, "--output", { displayPath: outputPath });
                 return { ...receipt, file: outputPath, format: "markdown", item_count: generated.itemCount, excluded_non_change_count: generated.excludedNonChangeCount };
             }
             return { ...receipt, changelog: generated.markdown, format: "markdown", item_count: generated.itemCount, excluded_non_change_count: generated.excludedNonChangeCount };
