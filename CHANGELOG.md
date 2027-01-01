@@ -20,6 +20,7 @@
 
 ### Fixed
 
+- Name the remedy when an audit receipt file cannot be read ([pmc-audit-receipt-file-diagnostic](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-audit-receipt-file-diagnostic.toon))
 - Release correction appends ignore PM_AUTHOR and the project author ([pmc-corrections-author-resolution](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-corrections-author-resolution.toon))
 
 ### Other

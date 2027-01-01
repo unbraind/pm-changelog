@@ -1,6 +1,8 @@
 import { normalizeReleaseKey } from "./release-context.js";
 import { EXIT_CODE, PmCliError, quotePosixCommandArg } from "@unbrained/pm-cli/sdk";
-import { readCommandFile, writeCommandFile } from "./command-files.js";
+import { mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileRefusal, outputOperand, readCommandFile } from "./command-files.js";
 const MAX_BYTES = 1024 * 1024;
 const MAX_CHANGES = 2000;
 const ROW_KEYS = new Set(["title", "id", "prNumber", "url", "mergedAt", "release", "commit", "selection"]);
@@ -114,6 +116,22 @@ export function writeChangeReceipts(path, document) {
     const json = JSON.stringify(validateChangeReceipts(document), null, 2) + "\n";
     if (Buffer.byteLength(json) > MAX_BYTES)
         throw new ChangeReceiptError("change_receipts_invalid", "The receipt exceeds 1 MiB.");
-    writeCommandFile(path, json, "--export-change-receipts", { code: "change_receipts_write", exitCode: EXIT_CODE.USAGE, createError: receiptFileError, replaceLink: true });
+    try {
+        const output = resolve(path);
+        const scratch = mkdtempSync(join(dirname(output), ".change-receipts-"));
+        try {
+            const staged = join(scratch, "receipts.json");
+            writeFileSync(staged, json);
+            renameSync(staged, output);
+        }
+        finally {
+            rmSync(scratch, { recursive: true, force: true });
+        }
+    }
+    catch {
+        throw fileRefusal(path, {
+            ...outputOperand("--export-change-receipts"), code: "change_receipts_write", exitCode: EXIT_CODE.USAGE, createError: receiptFileError,
+        }, "Cannot write the file.");
+    }
 }
 //# sourceMappingURL=change-receipts.js.map

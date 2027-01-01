@@ -2,21 +2,25 @@ id: pmc-audit-receipt-file-diagnostic
 title: Name the remedy when an audit receipt file cannot be read
 description: In pm-changelog 2026.12.31 the host audit reports a generic extension error if the supplied receipt file is missing.
 type: Issue
-status: in_progress
+status: closed
 priority: 3
 tags: []
 created_at: "2026-12-31T16:53:07.528Z"
-updated_at: "2027-01-01T03:36:14.118Z"
+updated_at: "2027-01-01T03:44:32.176Z"
+closed_at: "2027-01-01T03:44:32.160Z"
+completed_at: "2027-01-01T03:44:32.160Z"
 author: codex-sol
 repro_steps: "After the README generates a demo changelog, run pm changelog audit --audit-receipts receipts.json --format json --check without creating receipts.json."
-expected_result: Identify the receipt input and tell the user to supply a readable receipt file or omit the option to audit without external receipts.
-actual_result: "Both command entry points report the original file operand, a stable code and a concrete recovery step. The installed host attempts a missing audit receipt once. Named changelog and receipt files are replaced atomically."
-comments[5]{created_at,author,text}:
+resolution: One helper for files in src/command-files.ts with a numeric exit code.
+expected_result: "A missing receipt file is refused with the option, the path and the next step."
+actual_result: "invalid_receipts with --audit-receipts, the path and the command that creates the receipt."
+comments[6]{created_at,author,text}:
   "2027-01-01T02:57:08.342Z",codex-agent,"Trace standalone and host dispatch, inventory file operands and expected errors, then verify shared diagnostics, read count, and atomic output through real commands."
   "2027-01-01T03:06:10.258Z",codex-agent,"The installed host attempts the missing audit receipt twice on main and once with a numeric file refusal. The standalone message matches the hosted detail. Output writes now stage beside the destination before rename, and the fault test preserves the existing file after an interrupted staged write."
   "2027-01-01T03:13:48.861Z",codex-agent,"All five linked regressions passed. The file helper reached 100% line, branch and function coverage. Typecheck, test typecheck, lint, duplication and docstring gates passed. The packed install in a clean npm project confirmed matching file messages, existing exit statuses and successful changelog generation."
   "2027-01-01T03:33:09.857Z",codex-agent,"Review identified compatibility cases for legacy rows, normalized paths, streamed audit input, workflow appends, symlinks and post-publication teardown. The follow-up preserves those behaviors while retaining actionable file refusals."
   "2027-01-01T03:36:12.347Z",codex-agent,"Review follow-up passed all nine linked tests, 100% file-helper line, branch and function coverage, static checks and a fresh packed install. The extended targeted run passed 477 of 478 tests. The backfill watchdog timeout passed on isolated rerun."
+  "2027-01-01T03:44:30.814Z",claude-orchestrator,"The staged replacement of output files is removed again: it changed links, groups and hard links of existing files. Outputs are written as before, only the refusal is new. 47 tests pass in the files of the helper, receipts and the audit."
 files[13]{path,scope}:
   src/change-receipts.ts,project
   src/claim-audit.ts,project
@@ -35,4 +39,5 @@ tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   "npm run build && npm run build:test && node --test test/command-files.test.ts",project,codex-agent,"2027-01-01T03:06:22.004Z",local_mutation,fix/input-file-errors
 docs[1]{path,scope}:
   docs/claim-audit-example.md,project
+close_reason: "Every command that reads or writes a file names the option, the path and the remedy with a stable code, in the extension and in the standalone command, and the host reads a missing receipt once."
 body: ""

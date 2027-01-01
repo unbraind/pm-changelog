@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import fs, { lstatSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import fs, { lstatSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { devNull } from "node:os";
 import { join, resolve, sep } from "node:path";
@@ -9,6 +9,7 @@ import { PmCliError } from "@unbrained/pm-cli/sdk";
 import { runRegisteredCommandForTest } from "@unbrained/pm-cli/sdk/testing";
 import { cliTestSurface } from "../src/cli.ts";
 import { readChangeReceipts, writeChangeReceipts } from "../src/change-receipts.ts";
+import { readCommandFile, writeCommandFile } from "../src/command-files.ts";
 import { createChangelog, readPmItems, writeChangelog } from "../src/generator.ts";
 import { childEnvironment } from "./support/child-environment.ts";
 import { activateChangelog } from "./support/manifest-activation.ts";
@@ -112,7 +113,6 @@ test("shared file refusals identify the original operand and keep the SDK host's
 });
 
 test("a read denied by the filesystem reports the receipt operand through the SDK harness", async (t) => {
-  const { readCommandFile } = await import("../src/command-files.ts");
   const { cwd, root } = await trackerFixture(t, "pm-file-denied-", "denied");
   const { commands } = await activateChangelog();
   const path = join(cwd, "denied.json");
@@ -144,29 +144,12 @@ test("a read denied by the filesystem reports the receipt operand through the SD
   }
 });
 
-test("a partial changelog write leaves the prior file intact and cleans its staging file", (t) => {
-  const cwd = scratchDirectory(t, "pm-file-atomic-");
-  const output = join(cwd, "CHANGELOG.md");
-  writeFileSync(output, "# Original\n");
-  const nativeWrite = fs.writeFileSync;
-  const interrupted = t.mock.method(fs, "writeFileSync", (path: fs.PathOrFileDescriptor, data: string | NodeJS.ArrayBufferView) => {
-    nativeWrite(path, String(data).slice(0, 5));
-    throw new Error("interrupted");
-  });
-  syncBuiltinESMExports();
-  try {
-    assert.throws(() => writeChangelog({ items: [], output }), { code: "output_file_write", exitCode: 1 });
-  } finally {
-    interrupted.mock.restore();
-    syncBuiltinESMExports();
+test("a changelog output that is a folder or has no parent folder names the option and the remedy", (t) => {
+  const cwd = scratchDirectory(t, "pm-file-output-");
+  for (const output of [cwd, join(cwd, "absent", "CHANGELOG.md")]) {
+    assert.throws(() => writeChangelog({ items: [], output }),
+      { code: "output_file_write", exitCode: 1, message: /--output .*Create the parent folder/ });
   }
-  assert.equal(readFileSync(output, "utf8"), "# Original\n");
-  assert.deepEqual(readdirSync(cwd), ["CHANGELOG.md"]);
-  const result = writeChangelog({ items: [], output });
-  assert.equal(readFileSync(output, "utf8"), result.markdown);
-  const folder = join(cwd, "folder");
-  mkdirSync(folder);
-  assert.throws(() => writeChangelog({ items: [], output: folder }), { code: "output_file_write", exitCode: 1 });
 });
 
 test("guards existing GitHub step-summary creation and append behavior", (t) => {
@@ -184,7 +167,6 @@ test("guards existing GitHub step-summary creation and append behavior", (t) => 
 });
 
 test("guards output symlinks, receipt replacement and device sinks", async (t) => {
-  const { writeCommandFile } = await import("../src/command-files.ts");
   const cwd = scratchDirectory(t, "pm-file-links-");
   const target = join(cwd, "target.md");
   const link = join(cwd, "link.md");
@@ -206,34 +188,6 @@ test("guards output symlinks, receipt replacement and device sinks", async (t) =
       { code: "output_file_write" });
     writeChangelog({ items: [], output: devNull });
     assert.throws(() => readChangeReceipts(devNull), { code: "change_receipts_invalid" });
-  }
-});
-
-test("post-publication cleanup failure keeps the completed output successful", async (t) => {
-  const { writeCommandFile } = await import("../src/command-files.ts");
-  const cwd = scratchDirectory(t, "pm-file-cleanup-");
-  const output = join(cwd, "CHANGELOG.md");
-  const nativeRemove = fs.rmSync;
-  const cleanup = t.mock.method(fs, "rmSync", (path: fs.PathLike, options?: fs.RmOptions) => {
-    if (String(path).includes(".pm-changelog-")) throw new Error("cleanup blocked");
-    return nativeRemove(path, options);
-  });
-  const errors = t.mock.method(console, "error", () => {});
-  syncBuiltinESMExports();
-  try {
-    const result = writeChangelog({ items: [], output });
-    assert.equal(readFileSync(output, "utf8"), result.markdown);
-    assert.match(String(errors.mock.calls[0]?.arguments[0]), /Could not clean the staging directory/);
-    writeCommandFile(output, result.markdown, "--output");
-    const failed = t.mock.method(fs, "writeFileSync", () => { throw new Error("staging failed"); });
-    syncBuiltinESMExports();
-    try {
-      assert.throws(() => writeChangelog({ items: [], output }), { code: "output_file_write" });
-      assert.equal(readFileSync(output, "utf8"), result.markdown);
-    } finally { failed.mock.restore(); }
-  } finally {
-    cleanup.mock.restore();
-    syncBuiltinESMExports();
   }
 });
 
@@ -264,11 +218,16 @@ test("guards normalized CLI paths and legacy item rows while labeling unusable i
     { code: "pm_output_too_large" });
 });
 
-test("guards receipt audits with process substitution on POSIX", async (t) => {
+test("guards receipt audits that read a pipe on POSIX", async (t) => {
   if (process.platform === "win32") return;
-  const { cwd, root } = await trackerFixture(t, "pm-file-process-substitution-", "stream");
-  const result = spawnSync("bash", ["-c", 'exec "$1" "$2" audit --pm-root "$3" --audit-receipts <(printf "[]") --format json',
-    "bash", process.execPath, resolve("dist/cli.js"), root], { cwd, env: childEnvironment(), encoding: "utf8" });
+  const { cwd, root } = await trackerFixture(t, "pm-file-pipe-", "stream");
+  const pipe = join(cwd, "receipts.pipe");
+  assert.equal(spawnSync("mkfifo", [pipe]).status, 0);
+  // The writer waits until the audit opens the pipe.
+  const writer = spawn(process.execPath, ["-e", 'require("node:fs").writeFileSync(process.argv[1], "[]")', pipe], { stdio: "ignore" });
+  t.after(() => writer.kill());
+  const result = spawnSync(process.execPath, [resolve("dist/cli.js"), "audit", "--pm-root", root, "--audit-receipts", pipe, "--format", "json"],
+    { cwd, env: childEnvironment(), encoding: "utf8", timeout: 30_000 });
   assert.equal(result.status, 0, result.stderr);
   assert.equal(JSON.parse(result.stdout).ready, true);
 });

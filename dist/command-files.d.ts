@@ -21,15 +21,16 @@ export declare function readCommandFile<T>(path: string, operand: FileOperand & 
 }, decode: (text: string) => T): T | undefined;
 /** Read an existing Markdown destination or baseline. A new destination may be absent. */
 export declare function readChangelogFile(path: string, displayPath?: string, history?: boolean, optional?: boolean): string | undefined;
-/** Stage output beside its destination and publish it with one rename.
- * Workflow files retain OS append semantics so concurrent producers can share them. */
+/** Provide one destination diagnostic for both Markdown and structured exports. */
+export declare function outputOperand(option: string): {
+    option: string;
+    code: string;
+    remedy: string;
+};
+/** Write or append one output file, and name the option and the remedy when that fails. */
 export declare function writeCommandFile(path: string, text: string, option: string, options?: {
-    code?: string;
-    exitCode?: number;
     append?: boolean;
     remedy?: string;
-    createError?: FileOperand["createError"];
-    replaceLink?: boolean;
     displayPath?: string;
 }): void;
 export {};
