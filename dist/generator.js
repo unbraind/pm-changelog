@@ -1347,8 +1347,14 @@ export function readPmItems(options = {}) {
         encoding: "utf-8",
         maxBuffer: options.maxBuffer ?? DEFAULT_PM_JSON_MAX_BUFFER,
     });
-    if (result.error)
+    if (result.error) {
+        const code = result.error.code;
+        if (code === "ENOBUFS") {
+            const message = "pm_output_too_large: The pm output exceeded the read buffer. Increase maxBuffer in readPmItems or use pm list --all --json to capture complete JSON for --input.";
+            throw new PmCliError(message, EXIT_CODE.GENERIC_FAILURE, { code: "pm_output_too_large" });
+        }
         throw invalidPmBin(displayBin, "the executable is missing, inaccessible, or could not start");
+    }
     if (result.status !== 0) {
         throw new Error(result.stderr || `${displayBin} list --all --json failed`);
     }
@@ -3007,7 +3013,7 @@ export function writeChangelog(options, renderingVersion = RENDERING_VERSION) {
     }
     options.validateMarkdown?.(markdown);
     if (!checking && !options.checkPreview) {
-        writeCommandFile(options.output ?? "CHANGELOG.md", markdown, "--output");
+        writeCommandFile(output, markdown, "--output", { displayPath: options.output ?? "CHANGELOG.md" });
     }
     return {
         output,
@@ -3802,8 +3808,10 @@ export function publishedChangelogItems(options, windows = options.releaseWindow
     // when the caller supplied no local history file.
     if (!path && !verifyTagged)
         return { items, destinationItems, standing, untaggedOrigins, cutTags, newestDate: undefined };
-    const existing = path && readChangelogFile(path, options.historyPath, true);
     const output = path && destination && resolve(options.gitCwd ?? process.cwd(), destination);
+    const existing = path && (path === output && options.historyPath === undefined
+        ? readChangelogFile(path, options.output)
+        : readChangelogFile(path, options.historyPath, true));
     const releases = windows.filter(window => window.releaseTag && !window.pending);
     const tagHistory = releases.some(window => !window.trackerMilestone) || options.dependencySinceRef || options.dependencyUntilRef;
     const committed = path && options.gitCwd && tagHistory ? readCommittedChangelog(options.gitCwd, "HEAD", path) : undefined;

@@ -336,7 +336,7 @@ async function main(args = process.argv.slice(2)) {
     const validateMarkdown = options.checkLinks ? (markdown) => checkItemLinks(markdown, trackerRoot, linkBase) : undefined;
     if (validateMarkdown && projectedOutput) {
         const generated = createChangelog(generationOptions);
-        const existing = options.mode === "prepend" ? readChangelogFile(options.output) : undefined;
+        const existing = options.mode === "prepend" ? readChangelogFile(outputPath, options.output) : undefined;
         const markdown = existing !== undefined
             ? mergeChangelog(existing, generated.markdown, { title: options.title }).markdown
             : generated.markdown;
@@ -925,16 +925,17 @@ async function loadItems(options, input = stdin) {
         return parsePmItemsJson(await readStdin(input));
     }
     if (options.input) {
-        return readCommandFile(options.input, {
+        return readCommandFile(resolve(options.input), {
             option: "--input",
+            displayPath: options.input,
             code: "invalid_input",
             remedy: "Run pm --output-budget unbounded --output-limit unbounded list --all --json and save the complete JSON to the input file.",
             invalid: error => ({ reason: error instanceof SyntaxError || !(error instanceof Error)
                     ? "Expected valid UTF-8 JSON." : error.message }),
         }, text => {
             const items = parsePmItemsJson(text);
-            if (items.some(item => !item || typeof item.title !== "string")) {
-                throw new Error("Every item must be an object with a text title.");
+            if (items.some(item => !item || typeof item !== "object" || Array.isArray(item))) {
+                throw new Error("Every item must be an object.");
             }
             return items;
         });

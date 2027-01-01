@@ -114,6 +114,6 @@ export function writeChangeReceipts(path, document) {
     const json = JSON.stringify(validateChangeReceipts(document), null, 2) + "\n";
     if (Buffer.byteLength(json) > MAX_BYTES)
         throw new ChangeReceiptError("change_receipts_invalid", "The receipt exceeds 1 MiB.");
-    writeCommandFile(path, json, "--export-change-receipts", { code: "change_receipts_write", exitCode: EXIT_CODE.USAGE, createError: receiptFileError });
+    writeCommandFile(path, json, "--export-change-receipts", { code: "change_receipts_write", exitCode: EXIT_CODE.USAGE, createError: receiptFileError, replaceLink: true });
 }
 //# sourceMappingURL=change-receipts.js.map

@@ -1,9 +1,9 @@
 import { EXIT_CODE, PmCliError } from "@unbrained/pm-cli/sdk";
 import {
-  accessSync, chmodSync, closeSync, constants, fstatSync, mkdtempSync, openSync, readFileSync,
-  readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync,
+  accessSync, chmodSync, closeSync, constants, fstatSync, lstatSync, mkdtempSync, openSync, readFileSync,
+  readlinkSync, readSync, realpathSync, renameSync, rmSync, writeFileSync,
 } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { withTeardownSync } from "./teardown.ts";
 
 interface FileOperand {
@@ -31,9 +31,10 @@ export function readCommandFile<T>(
     invalid?: (error: unknown) => { reason: string; code?: string };
   }, decode: (text: string) => T,
 ): T | undefined {
+  const limit = operand.maxBytes;
   let fd: number;
   try {
-    fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
+    fd = openSync(path, limit === undefined ? constants.O_RDONLY : constants.O_RDONLY | constants.O_NONBLOCK);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") {
       if (operand.optional) return undefined;
@@ -44,9 +45,11 @@ export function readCommandFile<T>(
   let bytes: Buffer;
   try {
     bytes = withTeardownSync(() => {
-      if (!fstatSync(fd).isFile()) throw new Error("A regular file is required.");
-      if (operand.maxBytes === undefined) return readFileSync(fd);
-      const buffer = Buffer.alloc(operand.maxBytes + 1);
+      const type = fstatSync(fd);
+      if (type.isDirectory()) throw fileRefusal(path, operand, "Cannot read the file because the path is a directory.");
+      if (limit !== undefined && !type.isFile()) throw fileRefusal(path, operand, "Cannot read the file as a regular file.");
+      if (limit === undefined) return readFileSync(fd);
+      const buffer = Buffer.alloc(limit + 1);
       let length = 0;
       while (length < buffer.length) {
         const count = readSync(fd, buffer, length, buffer.length - length, null);
@@ -55,15 +58,16 @@ export function readCommandFile<T>(
       }
       return buffer.subarray(0, length);
     }, () => closeSync(fd));
-  } catch {
-    throw fileRefusal(path, operand, "Cannot read the file as a regular file.");
+  } catch (error) {
+    if (error instanceof PmCliError) throw error;
+    throw fileRefusal(path, operand, "Cannot read the file.");
   }
   if (!operand.invalid) return decode(bytes.toString("utf8"));
   try {
-    if (operand.maxBytes !== undefined && bytes.length > operand.maxBytes) {
+    if (limit !== undefined && bytes.length > limit) {
       throw new Error("File exceeds the size limit.");
     }
-    const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: operand.maxBytes === undefined }).decode(bytes);
+    const text = limit === undefined ? bytes.toString("utf8").replace(/^\uFEFF/u, "") : new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     return decode(text);
   } catch (error) {
     const { reason, code = operand.code } = operand.invalid(error);
@@ -84,29 +88,61 @@ function outputOperand(option: string) {
   return { option, code: "output_file_write", remedy: `Create the parent folder and make it and the file writable, or choose another path for ${option}.` };
 }
 
-/** Stage output beside its destination and publish it with one rename. */
+/** Resolve a link even when its final target has yet to be created. */
+function outputTarget(path: string, replaceLink: boolean) {
+  let output = resolve(path);
+  let existing = lstatSync(output, { throwIfNoEntry: false });
+  if (replaceLink) return { output, existing };
+  const links = new Set<string>();
+  while (existing?.isSymbolicLink()) {
+    const parent = realpathSync(dirname(output));
+    const link = join(parent, basename(output));
+    if (links.has(link)) throw new Error("Output symlink loop.");
+    links.add(link);
+    output = resolve(parent, readlinkSync(link));
+    existing = lstatSync(output, { throwIfNoEntry: false });
+  }
+  return { output, existing };
+}
+
+/** Stage output beside its destination and publish it with one rename.
+ * Workflow files retain OS append semantics so concurrent producers can share them. */
 export function writeCommandFile(path: string, text: string, option: string, options: {
   code?: string; exitCode?: number; append?: boolean; remedy?: string; createError?: FileOperand["createError"];
+  replaceLink?: boolean; displayPath?: string;
 } = {}): void {
   const operand = { ...outputOperand(option), ...options };
   try {
-    let output = resolve(path);
+    if (options.append) {
+      writeFileSync(path, text, { flag: "a" });
+      return;
+    }
+    const { output, existing } = outputTarget(path, options.replaceLink === true);
     let mode: number | undefined;
-    const existing = statSync(output, { throwIfNoEntry: false });
-    if (existing) {
+    if (existing && !existing.isSymbolicLink()) {
+      if (existing.isCharacterDevice()) {
+        writeFileSync(output, text);
+        return;
+      }
       if (!existing.isFile()) throw new Error("A regular file is required.");
       accessSync(output, constants.W_OK);
-      output = realpathSync(output);
       mode = existing.mode & 0o777;
     }
     const scratch = mkdtempSync(join(dirname(output), ".pm-changelog-"));
+    let published = false;
     withTeardownSync(() => {
       const staged = join(scratch, "output");
-      const content = options.append && existing ? Buffer.concat([readFileSync(output), Buffer.from(text)]) : text;
-      writeFileSync(staged, content);
+      writeFileSync(staged, text);
       if (mode !== undefined) chmodSync(staged, mode);
       renameSync(staged, output);
-    }, () => rmSync(scratch, { recursive: true, force: true }));
+      published = true;
+    }, () => {
+      try { rmSync(scratch, { recursive: true, force: true }); }
+      catch (error) {
+        if (!published) throw error;
+        console.error(`Warning: Could not clean the staging directory for ${option} ${JSON.stringify(options.displayPath ?? path)}.`);
+      }
+    });
   } catch {
     throw fileRefusal(path, operand, "Cannot write the file.");
   }

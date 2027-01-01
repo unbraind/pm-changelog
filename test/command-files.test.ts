@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import fs, { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import fs, { lstatSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
+import { devNull } from "node:os";
 import { join, resolve, sep } from "node:path";
 import test from "node:test";
 import { PmCliError } from "@unbrained/pm-cli/sdk";
 import { runRegisteredCommandForTest } from "@unbrained/pm-cli/sdk/testing";
 import { cliTestSurface } from "../src/cli.ts";
-import { createChangelog, writeChangelog } from "../src/generator.ts";
+import { readChangeReceipts, writeChangeReceipts } from "../src/change-receipts.ts";
+import { createChangelog, readPmItems, writeChangelog } from "../src/generator.ts";
 import { childEnvironment } from "./support/child-environment.ts";
 import { activateChangelog } from "./support/manifest-activation.ts";
 import { installedReportTracker, trackerFixture } from "./support/tracker-fixture.ts";
@@ -69,11 +71,14 @@ test("shared file refusals identify the original operand and keep the SDK host's
   const run = (command: string, options: Record<string, unknown>, args?: string[]) =>
     runRegisteredCommandForTest(commands, { command: `changelog ${command}`, pmRoot: root, options, args });
   await assert.rejects(run("audit", { "audit-receipts": cwd }), refused("--audit-receipts", cwd, "invalid_receipts", 1, /Cannot read the file/));
+  writeFileSync(path, "\uFEFF[]");
+  const audit = await run("audit", { "audit-receipts": path, format: "json" });
+  assert.equal(JSON.parse((audit.result as { output: string }).output).ready, true);
   writeFileSync(path, "{");
   await assert.rejects(run("audit", { "audit-receipts": path }), refused("--audit-receipts", path, "invalid_receipts", 1, /valid JSON/));
   await assert.rejects(cliTestSurface.main(["--input", path, "--stdout"]), refused("--input", path, "invalid_input", 1, /valid UTF-8 JSON/));
   writeFileSync(path, "[null]");
-  await assert.rejects(cliTestSurface.main(["--input", path, "--stdout"]), refused("--input", path, "invalid_input", 1, /text title/));
+  await assert.rejects(cliTestSurface.main(["--input", path, "--stdout"]), refused("--input", path, "invalid_input", 1, /Every item must be an object/));
   await assert.rejects(run("audit", { "audit-receipts": path }), refused("--audit-receipts", path, "invalid_receipts", 1, /Each receipt/));
   await assert.rejects(run("corrections", { input: path }, ["append"]), refused("--input", path, "correction_invalid", 2, /Use schema 1/));
   await assert.rejects(run("corrections", { input: path + ".missing" }, ["append"]),
@@ -101,9 +106,13 @@ test("shared file refusals identify the original operand and keep the SDK host's
     refused("--release-version-from-package", manifest, "invalid_package_version", 2, /Expected valid JSON/));
   assert.throws(() => createChangelog({ items: [], gitCwd: cwd, releaseWindows: [{ heading: "1.0.0", releaseTag: "v1.0.0" }] }),
     refused("package.json", manifest, "INVALID_PUBLISHED_SECTION_OVERRIDE", 1, /Expected valid UTF-8 JSON/));
+  writeFileSync(manifest, Buffer.concat([Buffer.from('{"version":"1.0.0","description":"'), Buffer.from([0xe9]), Buffer.from('"}')]));
+  const legacyVersion = await run("generate", { "release-version-from-package": true, "include-empty": true, stdout: true });
+  assert.match((legacyVersion.result as { changelog: string }).changelog, /## 1.0.0/);
 });
 
 test("a read denied by the filesystem reports the receipt operand through the SDK harness", async (t) => {
+  const { readCommandFile } = await import("../src/command-files.ts");
   const { cwd, root } = await trackerFixture(t, "pm-file-denied-", "denied");
   const { commands } = await activateChangelog();
   const path = join(cwd, "denied.json");
@@ -118,6 +127,17 @@ test("a read denied by the filesystem reports the receipt operand through the SD
     await assert.rejects(runRegisteredCommandForTest(commands, {
       command: "changelog audit", pmRoot: root, options: { "audit-receipts": path },
     }), { code: "invalid_receipts", exitCode: 1, message: /Cannot read the file/ });
+    denied.mock.restore();
+    const nativeRead = fs.readFileSync;
+    const failed = t.mock.method(fs, "readFileSync", (fdOrPath: fs.PathOrFileDescriptor, options: Parameters<typeof nativeRead>[1]) => {
+      if (typeof fdOrPath === "number") throw new Error("Cannot read open descriptor.");
+      return nativeRead(fdOrPath, options);
+    });
+    syncBuiltinESMExports();
+    try {
+      assert.throws(() => readCommandFile(path, { option: "--audit-receipts", code: "invalid_receipts", remedy: "Use a readable receipt." }, JSON.parse),
+        { code: "invalid_receipts", message: /Cannot read the file/ });
+    } finally { failed.mock.restore(); }
   } finally {
     denied.mock.restore();
     syncBuiltinESMExports();
@@ -161,4 +181,94 @@ test("guards existing GitHub step-summary creation and append behavior", (t) => 
   cliTestSurface.writeGitHubStepSummary("First\n");
   cliTestSurface.writeGitHubStepSummary("Second\n");
   assert.equal(readFileSync(path, "utf8"), "First\nSecond\n");
+});
+
+test("guards output symlinks, receipt replacement and device sinks", async (t) => {
+  const { writeCommandFile } = await import("../src/command-files.ts");
+  const cwd = scratchDirectory(t, "pm-file-links-");
+  const target = join(cwd, "target.md");
+  const link = join(cwd, "link.md");
+  if (process.platform !== "win32") {
+    symlinkSync("target.md", link);
+    const result = writeChangelog({ items: [], output: link });
+    assert.equal(readFileSync(target, "utf8"), result.markdown);
+    assert.ok(lstatSync(link).isSymbolicLink());
+
+    const receipt = join(cwd, "receipts.json");
+    symlinkSync(target, receipt);
+    writeChangeReceipts(receipt, { schemaVersion: 1, changes: [] });
+    assert.ok(lstatSync(receipt).isFile());
+    assert.equal(readFileSync(target, "utf8"), result.markdown);
+
+    const circular = join(cwd, "circular.md");
+    symlinkSync("circular.md", circular);
+    assert.throws(() => writeCommandFile(circular, "Changelog", "--output"),
+      { code: "output_file_write" });
+    writeChangelog({ items: [], output: devNull });
+    assert.throws(() => readChangeReceipts(devNull), { code: "change_receipts_invalid" });
+  }
+});
+
+test("post-publication cleanup failure keeps the completed output successful", async (t) => {
+  const { writeCommandFile } = await import("../src/command-files.ts");
+  const cwd = scratchDirectory(t, "pm-file-cleanup-");
+  const output = join(cwd, "CHANGELOG.md");
+  const nativeRemove = fs.rmSync;
+  const cleanup = t.mock.method(fs, "rmSync", (path: fs.PathLike, options?: fs.RmOptions) => {
+    if (String(path).includes(".pm-changelog-")) throw new Error("cleanup blocked");
+    return nativeRemove(path, options);
+  });
+  const errors = t.mock.method(console, "error", () => {});
+  syncBuiltinESMExports();
+  try {
+    const result = writeChangelog({ items: [], output });
+    assert.equal(readFileSync(output, "utf8"), result.markdown);
+    assert.match(String(errors.mock.calls[0]?.arguments[0]), /Could not clean the staging directory/);
+    writeCommandFile(output, result.markdown, "--output");
+    const failed = t.mock.method(fs, "writeFileSync", () => { throw new Error("staging failed"); });
+    syncBuiltinESMExports();
+    try {
+      assert.throws(() => writeChangelog({ items: [], output }), { code: "output_file_write" });
+      assert.equal(readFileSync(output, "utf8"), result.markdown);
+    } finally { failed.mock.restore(); }
+  } finally {
+    cleanup.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
+
+test("guards normalized CLI paths and legacy item rows while labeling unusable implicit destinations", async (t) => {
+  const { cwd, root } = await trackerFixture(t, "pm-file-legacy-", "legacy");
+  const path = join(cwd, "items.json");
+  writeFileSync(path, JSON.stringify([{ id: "valid", title: "Keep this change", status: "closed" }, { title: null }, {}]));
+  const alias = cwd + sep + "absent" + sep + ".." + sep + "items.json";
+  const cli = resolve("dist/cli.js");
+  const run = (...args: string[]) => spawnSync(process.execPath, [cli, "--pm-cwd", cwd, ...args], { cwd, env: childEnvironment(), encoding: "utf8" });
+  const legacy = run("--input", alias, "--stdout");
+  assert.equal(legacy.status, 0, legacy.stderr);
+  assert.match(legacy.stdout, /Keep this change/);
+  const linkBase = "https://example.invalid/items";
+  writeFileSync(join(cwd, "linked.md"), `# Changelog\n\n## 1.0.0\n\n- [Missing](${linkBase}/issues/missing.toon)\n`);
+  const linked = cwd + sep + "absent" + sep + ".." + sep + "linked.md";
+  const invalidLink = run("--input", path, "--pm-root", root, "--summary", "--mode", "prepend",
+    "--check-links", "--item-url-base", linkBase, "--output", linked);
+  assert.equal(invalidLink.status, 1, invalidLink.stderr);
+  assert.match(invalidLink.stderr, /Changelog item link has no tracker file/);
+  const output = cwd + sep + "." + sep + "CHANGELOG.md";
+  mkdirSync(output);
+  const refused = run("--pm-root", root, "--output", output);
+  assert.equal(refused.status, 1, refused.stderr);
+  assert.equal(JSON.parse(refused.stderr).error.value, output);
+  assert.equal(JSON.parse(refused.stderr).error.flag, "--output");
+  assert.throws(() => readPmItems({ pmRoot: root, cwd, maxBuffer: 1, env: childEnvironment() }),
+    { code: "pm_output_too_large" });
+});
+
+test("guards receipt audits with process substitution on POSIX", async (t) => {
+  if (process.platform === "win32") return;
+  const { cwd, root } = await trackerFixture(t, "pm-file-process-substitution-", "stream");
+  const result = spawnSync("bash", ["-c", 'exec "$1" "$2" audit --pm-root "$3" --audit-receipts <(printf "[]") --format json',
+    "bash", process.execPath, resolve("dist/cli.js"), root], { cwd, env: childEnvironment(), encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(JSON.parse(result.stdout).ready, true);
 });
