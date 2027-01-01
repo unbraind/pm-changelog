@@ -1537,7 +1537,7 @@ export function readPmItems(options: ReadPmItemsOptions = {}): PmItem[] {
   if (result.error) {
     const code = (result.error as NodeJS.ErrnoException).code;
     if (code === "ENOBUFS") {
-      const message = "pm_output_too_large: The pm output exceeded the read buffer. Increase maxBuffer in readPmItems or use pm list --all --json to capture complete JSON for --input.";
+      const message = "pm_output_too_large: The pm output exceeded the read buffer. Increase maxBuffer in readPmItems or use pm --output-budget unbounded --output-limit unbounded list --all --json to capture complete JSON for --input.";
       throw new PmCliError(message, EXIT_CODE.GENERIC_FAILURE, { code: "pm_output_too_large" });
     }
     throw invalidPmBin(displayBin, "the executable is missing, inaccessible, or could not start");

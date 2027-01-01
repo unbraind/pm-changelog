@@ -201,6 +201,11 @@ test("guards normalized CLI paths and legacy item rows while labeling unusable i
   const legacy = run("--input", alias, "--stdout");
   assert.equal(legacy.status, 0, legacy.stderr);
   assert.match(legacy.stdout, /Keep this change/);
+  const numeric = join(cwd, "numeric.json");
+  writeFileSync(numeric, JSON.stringify([{ id: "numeric", title: 123, status: "closed" }]));
+  const invalidTitle = run("--input", numeric, "--stdout");
+  assert.equal(invalidTitle.status, 1);
+  assert.match(JSON.parse(invalidTitle.stderr).error.message, /^invalid_input: --input .*Every title must be text\./);
   const linkBase = "https://example.invalid/items";
   writeFileSync(join(cwd, "linked.md"), `# Changelog\n\n## 1.0.0\n\n- [Missing](${linkBase}/issues/missing.toon)\n`);
   const linked = cwd + sep + "absent" + sep + ".." + sep + "linked.md";

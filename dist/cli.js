@@ -937,6 +937,8 @@ async function loadItems(options, input = stdin) {
             if (items.some(item => !item || typeof item !== "object" || Array.isArray(item))) {
                 throw new Error("Every item must be an object.");
             }
+            if (items.some(({ title }) => title != null && typeof title !== "string"))
+                throw new Error("Every title must be text.");
             return items;
         });
     }
