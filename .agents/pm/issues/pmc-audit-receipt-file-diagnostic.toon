@@ -6,13 +6,13 @@ status: closed
 priority: 3
 tags: []
 created_at: "2026-12-31T16:53:07.528Z"
-updated_at: "2027-01-01T03:44:32.176Z"
+updated_at: "2027-01-01T04:20:05.010Z"
 closed_at: "2027-01-01T03:44:32.160Z"
 completed_at: "2027-01-01T03:44:32.160Z"
 author: codex-sol
 repro_steps: "After the README generates a demo changelog, run pm changelog audit --audit-receipts receipts.json --format json --check without creating receipts.json."
 resolution: One helper for files in src/command-files.ts with a numeric exit code.
-expected_result: "A missing receipt file is refused with the option, the path and the next step."
+expected_result: "The refusal names --audit-receipts, the path and two ways out: save the JSON array of linked test results there, or omit the option."
 actual_result: "invalid_receipts with --audit-receipts, the path and the command that creates the receipt."
 comments[6]{created_at,author,text}:
   "2027-01-01T02:57:08.342Z",codex-agent,"Trace standalone and host dispatch, inventory file operands and expected errors, then verify shared diagnostics, read count, and atomic output through real commands."

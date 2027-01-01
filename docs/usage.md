@@ -267,7 +267,7 @@ npx pm-changelog --stdout --version 1.2.0
 Read JSON from a previous step:
 
 ```bash
-pm --output-budget unbounded --output-limit unbounded list --all --json | npx pm-changelog --stdin --stdout
+pm --output-budget unbounded --output-limit unbounded list --all --full --strict-read --no-truncate --json | npx pm-changelog --stdin --stdout
 ```
 
 Both `--stdin` and `--input items.json` share the exported `parsePmItemsJson`

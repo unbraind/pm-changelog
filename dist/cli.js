@@ -24,7 +24,7 @@ import { checkItemLinks } from "./item-links.js";
 import { createUnifiedDiff, DEFAULT_MAX_DIFF_LINES } from "./diff.js";
 import { PENDING_ONLY_MESSAGE, PENDING_ONLY_REMEDY } from "./check-drift.js";
 import { describeCheckDrift } from "./check-diagnostics.js";
-import { RENDERING_VERSION, PREVIOUS_RENDERING_VERSION, assertRequestedRelease, requestedReleaseSuppressed, MissingRequestedReleaseError, MissingChangelogHistoryError, InvalidSectionOverrideError, publishedSectionReceipt, publishedSectionOmissionHints, resolveChangelogHistory, buildChangelogDocument, buildPmListArgs, createChangelog, createChangelogSummary, exportChangeReceipts, explainChangelogSelection, formatInferredSources, formatSummaryLine, gitLines, lintChangelogEntries, parseChangelogEntryFrom, mergeChangelog, parsePmItemsJson, readPmItems, suggestSemver, writeChangelog, } from "./generator.js";
+import { PM_CAPTURE_COMMAND, RENDERING_VERSION, PREVIOUS_RENDERING_VERSION, assertRequestedRelease, requestedReleaseSuppressed, MissingRequestedReleaseError, MissingChangelogHistoryError, InvalidSectionOverrideError, publishedSectionReceipt, publishedSectionOmissionHints, resolveChangelogHistory, buildChangelogDocument, buildPmListArgs, createChangelog, createChangelogSummary, exportChangeReceipts, explainChangelogSelection, formatInferredSources, formatSummaryLine, gitLines, lintChangelogEntries, parseChangelogEntryFrom, mergeChangelog, parsePmItemsJson, readPmItems, suggestSemver, writeChangelog, } from "./generator.js";
 import { resolveGenerationReleaseWindows, resolveReleaseContext, resolveReleaseTagWindowResolution, StaleReleaseTagsError, } from "./release-context.js";
 import { resolveGitReleaseHistory, resolveGitReleaseMembership, resolveLateRecordedClosures, readTrackerDocumentIds } from "./release-membership.js";
 // Compatibility aliases for value-taking options. Kept intentionally small and
@@ -929,7 +929,7 @@ async function loadItems(options, input = stdin) {
             option: "--input",
             displayPath: options.input,
             code: "invalid_input",
-            remedy: "Run pm --output-budget unbounded --output-limit unbounded list --all --json and save the complete JSON to the input file.",
+            remedy: `Run ${PM_CAPTURE_COMMAND} and save the complete JSON to the input file.`,
             invalid: error => ({ reason: error instanceof SyntaxError || !(error instanceof Error)
                     ? "Expected valid UTF-8 JSON." : error.message }),
         }, text => {

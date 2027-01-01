@@ -378,6 +378,8 @@ export declare function mergeChangelog(existingMarkdown: string | undefined, gen
  * controls row scope, but no longer selects full fields on pm >=2026.10.18.
  * Strict, unbounded source reads supply the proof required by SDK certification. */
 export declare function buildPmListArgs(options?: ReadPmItemsOptions): string[];
+/** The read of this package as a shell command, for messages about a missing or incomplete capture. */
+export declare const PM_CAPTURE_COMMAND: string;
 /** Resolve the installed pm CLI entry point without consulting or changing the
  * process-level command memo. Supplying the complete dependency set lets tests
  * drive manifest and filesystem failures directly; production callers use the

@@ -9,7 +9,9 @@ import { PmCliError } from "@unbrained/pm-cli/sdk";
 import { runRegisteredCommandForTest } from "@unbrained/pm-cli/sdk/testing";
 import { cliTestSurface } from "../src/cli.ts";
 import { readChangeReceipts, writeChangeReceipts } from "../src/change-receipts.ts";
-import { readCommandFile, writeCommandFile } from "../src/command-files.ts";
+import { readAuditReceipts } from "../src/claim-audit.ts";
+import { fileRefusal, readCommandFile, writeCommandFile } from "../src/command-files.ts";
+import { ReleaseCorrectionError } from "../src/release-corrections.ts";
 import { createChangelog, readPmItems, writeChangelog } from "../src/generator.ts";
 import { childEnvironment } from "./support/child-environment.ts";
 import { activateChangelog } from "./support/manifest-activation.ts";
@@ -38,15 +40,15 @@ test("the installed host attempts a missing audit receipt once and reports the s
     }
     require("node:module").syncBuiltinESMExports();
   `);
-  const env = childEnvironment({ ...process.env, COUNTED_RECEIPT: path, RECEIPT_READ_COUNT: log, PM_GLOBAL_PATH: join(cwd, "global") });
+  const env = { ...process.env, COUNTED_RECEIPT: path, RECEIPT_READ_COUNT: log, PM_GLOBAL_PATH: join(cwd, "global") };
   const audit = ["--audit-receipts", path, "--check"];
   const host = resolve("node_modules/@unbrained/pm-cli/dist/cli.js");
   const installed = spawnSync(process.execPath, ["--require", preload, host, "--pm-path", root, "--json",
-    "changelog", "audit", ...audit], { cwd, env, encoding: "utf8" });
+    "changelog", "audit", ...audit], { cwd, env: childEnvironment(env), encoding: "utf8" });
   assert.equal(installed.status, 1, installed.stderr);
   assert.equal(readFileSync(log, "utf8"), "read\n");
 
-  const standalone = spawnSync(process.execPath, [resolve("dist/cli.js"), "audit", "--pm-root", root, ...audit], { cwd, env, encoding: "utf8" });
+  const standalone = spawnSync(process.execPath, [resolve("dist/cli.js"), "audit", "--pm-root", root, ...audit], { cwd, env: childEnvironment(env), encoding: "utf8" });
   assert.equal(standalone.status, 1, standalone.stderr);
   const hosted = JSON.parse(installed.stderr);
   const { error } = JSON.parse(standalone.stderr);
@@ -159,6 +161,27 @@ test("guards an export path that leaves a folder that does not exist", async (t)
   const result = await runRegisteredCommandForTest(activation.commands, { command: "changelog export", pmRoot: root, options: { output, format: "json" } });
   assert.equal(result.errorMessage, undefined);
   assert.equal(JSON.parse(readFileSync(join(cwd, "export.json"), "utf8")).version, "Unreleased");
+});
+
+test("a refused file becomes one structured error of the standalone command", (t) => {
+  const cwd = scratchDirectory(t, "pm-file-message-");
+  const path = join(cwd, "receipts.json");
+  for (const [content, reason] of [["{", /Supply valid JSON/], ["[{}]", /Each receipt needs/]] as const) {
+    writeFileSync(path, content);
+    assert.throws(() => readAuditReceipts(path), (error: unknown) => {
+      const { error: shown } = JSON.parse(cliTestSurface.errorMessage(error)) as { error: Record<string, string> };
+      assert.deepEqual([shown.code, shown.flag, shown.value, "remedy" in shown], ["invalid_receipts", "--audit-receipts", path, false]);
+      assert.match(shown.message, reason);
+      return true;
+    });
+  }
+  assert.deepEqual(readAuditReceipts(undefined), []);
+
+  const unreadable = fileRefusal(path, { option: "--file", code: "correction_invalid", remedy: "Pass a readable file." }, "File does not exist.");
+  const correction = new ReleaseCorrectionError("correction_invalid", "Pass a readable file.", unreadable);
+  assert.deepEqual(JSON.parse(cliTestSurface.errorMessage(correction)).error, {
+    code: "correction_invalid", message: unreadable.message, flag: "--file", value: path, required: "Pass a readable file.", remedy: "Pass a readable file.",
+  });
 });
 
 test("guards existing GitHub step-summary creation and append behavior", (t) => {

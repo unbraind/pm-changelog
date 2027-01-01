@@ -131,7 +131,8 @@ export function readAuditReceipts(path: string | undefined): ClaimTestReceipt[] 
     option: "--audit-receipts",
     code: "invalid_receipts",
     remedy: `Run the linked tests. In a POSIX shell, run \`cat > ${quotePosixCommandArg(path)}\`, paste the JSON array of item, command, outcome and reference records, and press Ctrl+D. If needed, create the parent folder or use a different writable path in both commands. Omit --audit-receipts to audit without external receipts.`,
-    invalid: error => ({ reason: error instanceof ClaimAuditError ? error.remedy : "Expected UTF-8 JSON." }),
+    // The parser refuses every invalid text with its own error.
+    invalid: error => ({ reason: (error as ClaimAuditError).remedy }),
   }, parseClaimTestReceipts)!;
 }
 

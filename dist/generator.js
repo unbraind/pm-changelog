@@ -1266,6 +1266,8 @@ export function buildPmListArgs(options = {}) {
     }
     return args;
 }
+/** The read of this package as a shell command, for messages about a missing or incomplete capture. */
+export const PM_CAPTURE_COMMAND = ["pm", ...buildPmListArgs()].join(" ");
 /** Resolve the installed pm CLI entry point without consulting or changing the
  * process-level command memo. Supplying the complete dependency set lets tests
  * drive manifest and filesystem failures directly; production callers use the
@@ -1350,7 +1352,7 @@ export function readPmItems(options = {}) {
     if (result.error) {
         const code = result.error.code;
         if (code === "ENOBUFS") {
-            const message = "pm_output_too_large: The pm output exceeded the read buffer. Increase maxBuffer in readPmItems or use pm --output-budget unbounded --output-limit unbounded list --all --json to capture complete JSON for --input.";
+            const message = `pm_output_too_large: The pm output exceeded the read buffer. Increase maxBuffer in readPmItems or use ${PM_CAPTURE_COMMAND} to capture complete JSON for --input.`;
             throw new PmCliError(message, EXIT_CODE.GENERIC_FAILURE, { code: "pm_output_too_large" });
         }
         throw invalidPmBin(displayBin, "the executable is missing, inaccessible, or could not start");

@@ -31,7 +31,7 @@ import { checkItemLinks } from "./item-links.ts";
 import { createUnifiedDiff, DEFAULT_MAX_DIFF_LINES } from "./diff.ts";
 import { PENDING_ONLY_MESSAGE, PENDING_ONLY_REMEDY } from "./check-drift.ts";
 import { describeCheckDrift } from "./check-diagnostics.ts";
-import {
+import { PM_CAPTURE_COMMAND,
   RENDERING_VERSION,
   PREVIOUS_RENDERING_VERSION,
   assertRequestedRelease,
@@ -1064,7 +1064,7 @@ async function loadItems(options: CliOptions, input: Readable = stdin): Promise<
       option: "--input",
       displayPath: options.input,
       code: "invalid_input",
-      remedy: "Run pm --output-budget unbounded --output-limit unbounded list --all --json and save the complete JSON to the input file.",
+      remedy: `Run ${PM_CAPTURE_COMMAND} and save the complete JSON to the input file.`,
       invalid: error => ({ reason: error instanceof SyntaxError || !(error instanceof Error)
         ? "Expected valid UTF-8 JSON." : error.message }),
     }, text => {
