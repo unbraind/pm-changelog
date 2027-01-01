@@ -2,7 +2,7 @@ import { PublishedSectionRelocationError } from "./published-relocations.ts";
 import { assertOmissionCheckApplicable, ChangelogOmissionError, closedItemOmissionDiagnostic, closedItemOmissionTiers } from "./omission-check.ts";
 import { encodeUnicodeOutput, stringifyUnicodeOutput } from "./output-unicode.ts";
 import { assertReceiptOptions, readChangeReceipts } from "./change-receipts.ts";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { readChangelogFile, writeCommandFile } from "./command-files.ts";
 import { resolve } from "node:path";
 
 import * as pmSdk from "@unbrained/pm-cli/sdk";
@@ -28,7 +28,7 @@ import { RELEASE_CORRECTION_FLAGS, runReleaseCorrectionsCommand } from "./releas
 import { CONSUMER_UPGRADE_FLAGS, runConsumerUpgradesCommand } from "./consumer-upgrade-command.ts";
 
 import { DirectoryReleaseMilestoneStore, assertTrackerMilestoneOptions, createReleaseMilestone, readReleaseMilestones, readTrackerReleaseSnapshot, resolveTrackerReleaseHistory } from "./milestones.ts";
-import { auditChangelogClaims, assertChangelogClaims, formatClaimAudit, parseClaimTestReceipts } from "./claim-audit.ts";
+import { auditChangelogClaims, assertChangelogClaims, formatClaimAudit, readAuditReceipts } from "./claim-audit.ts";
 
 import { countNonChangeClosures } from "./closure-policy.ts";
 
@@ -514,7 +514,7 @@ export default defineExtension({
         // Hosted stdout renders without reading the destination unless it previews a file write.
         const publicationDestination = !projectedOutput && (!stdout || checkPreview) ? resolve(output) : undefined;
         const destinationClosures = new Map<PmItem, string | null>();
-        const lateRecordedClosures = await resolveLateRecordedClosures({ ...generationOptions, mode }, ctx.pm_root, publicationDestination, destinationClosures);
+        const lateRecordedClosures = await resolveLateRecordedClosures({ ...generationOptions, output, mode }, ctx.pm_root, publicationDestination, destinationClosures);
         Object.assign(generationOptions, { lateRecordedClosures });
         if (allReleaseTags) {
           try {
@@ -537,8 +537,7 @@ export default defineExtension({
         // available under `--explain-selection`; the standalone CLI keeps
         // `--explain` because it is not a pm subcommand.
         if (auditEvidence) {
-          const receiptFile = stringOption(ctx.options, "audit-receipts", "auditReceipts");
-          const receipts = receiptFile === undefined ? [] : parseClaimTestReceipts(readFileSync(receiptFile, "utf-8"));
+          const receipts = readAuditReceipts(stringOption(ctx.options, "audit-receipts", "auditReceipts"));
           const report = auditChangelogClaims(generationOptions, receipts);
           const output = formatClaimAudit(report, wantsJsonFormat || ctx.global.json ? "json" : "toon");
           if (check) {
@@ -632,7 +631,7 @@ export default defineExtension({
           ...checkOptions,
         }));
         if (result.changed && check) {
-          const committed = existsSync(result.output) ? readFileSync(result.output, "utf-8") : "";
+          const committed = readChangelogFile(result.output, output) ?? "";
           const parsed = canonicalRegenerationOptions(ctx.options, generateCommand.flags ?? []);
           const { classification, explanation: driftExplanation, details, guidance } = describeCheckDrift(committed, result.markdown,
             { ...generationOptions, output, mode, checkPending }, parsed,
@@ -855,14 +854,14 @@ export default defineExtension({
           markdown: generated.markdown,
         };
         if (outputPath) {
-          writeFileSync(resolve(outputPath), stringifyUnicodeOutput(payload, 2) + "\n", "utf-8");
+          writeCommandFile(outputPath, stringifyUnicodeOutput(payload, 2) + "\n", "--output");
           return { ...receipt, file: outputPath, format: "json", item_count: generated.itemCount, excluded_non_change_count: generated.excludedNonChangeCount };
         }
         return renderedCommandResult(payload);
       }
 
       if (outputPath) {
-        writeFileSync(resolve(outputPath), generated.markdown, "utf-8");
+        writeCommandFile(outputPath, generated.markdown, "--output");
         return { ...receipt, file: outputPath, format: "markdown", item_count: generated.itemCount, excluded_non_change_count: generated.excludedNonChangeCount };
       }
       return { ...receipt, changelog: generated.markdown, format: "markdown", item_count: generated.itemCount, excluded_non_change_count: generated.excludedNonChangeCount };
@@ -970,8 +969,9 @@ function withTagHistoryDiagnostics<T>(resolve: () => T): T {
 
 /** Resolve the shared publication source and preserve its refusal through the host boundary. */
 function withChangelogHistory(options: GenerateChangelogOptions, flags: Record<string, unknown>, output: string | undefined): void {
+  options.historyPath = stringOption(flags, "history-path", "historyPath");
   options.changelogPath = withTagHistoryDiagnostics(() =>
-    resolveChangelogHistory(options, stringOption(flags, "history-path", "historyPath"), output && resolve(output)));
+    resolveChangelogHistory(options, options.historyPath, output && resolve(output)));
 }
 
 /** Preserve the typed release refusal and remedy across the host CLI boundary. */

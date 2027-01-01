@@ -3,11 +3,12 @@ import { PublishedSectionRelocationError } from "./published-relocations.js";
 import { assertOmissionCheckApplicable, ChangelogOmissionError } from "./omission-check.js";
 import { stringifyUnicodeOutput, UnicodeOutputError } from "./output-unicode.js";
 import { assertReceiptOptions, ChangeReceiptError, readChangeReceipts } from "./change-receipts.js";
-import { appendFileSync, existsSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
+import { readChangelogFile, readCommandFile, writeCommandFile } from "./command-files.js";
 import { basename, join, resolve } from "node:path";
 import { stdin } from "node:process";
 import { fileURLToPath } from "node:url";
-import { resolvePmRoot, readSettings, resolveRuntimeStatusRegistry, parseBootstrapGlobalOptions } from "@unbrained/pm-cli/sdk";
+import { PmCliError, resolvePmRoot, readSettings, resolveRuntimeStatusRegistry, parseBootstrapGlobalOptions } from "@unbrained/pm-cli/sdk";
 import { AgentContractDriftError } from "./agent-contract-drift.js";
 import { runAgentContractDriftCli } from "./agent-contract-command.js";
 import { AudienceContractError } from "./audience-contracts.js";
@@ -17,7 +18,7 @@ import { runReleaseCorrectionsCli } from "./release-correction-command.js";
 import { ConsumerUpgradeError } from "./consumer-upgrades.js";
 import { runConsumerUpgradesCli } from "./consumer-upgrade-command.js";
 import { ReleaseMilestoneError, DirectoryReleaseMilestoneStore, assertTrackerMilestoneOptions, readReleaseMilestones, readTrackerReleaseSnapshot, resolveTrackerReleaseHistory } from "./milestones.js";
-import { auditChangelogClaims, assertChangelogClaims, formatClaimAudit, parseClaimTestReceipts } from "./claim-audit.js";
+import { auditChangelogClaims, assertChangelogClaims, formatClaimAudit, readAuditReceipts } from "./claim-audit.js";
 import { countNonChangeClosures } from "./closure-policy.js";
 import { checkItemLinks } from "./item-links.js";
 import { createUnifiedDiff, DEFAULT_MAX_DIFF_LINES } from "./diff.js";
@@ -292,6 +293,7 @@ async function main(args = process.argv.slice(2)) {
     };
     const historyDestination = options.explicitOutput && (usesDestination || projectedOutput) ? outputPath : undefined;
     generationOptions.changelogPath = resolveChangelogHistory(generationOptions, options.historyPath, historyDestination);
+    generationOptions.historyPath = options.historyPath;
     if ((!options.input && !options.stdin) || options.pmRoot) {
         generationOptions.statusRegistry = resolveRuntimeStatusRegistry((await readSettings(trackerRoot)).schema);
     }
@@ -301,7 +303,7 @@ async function main(args = process.argv.slice(2)) {
     }
     const destinationClosures = new Map();
     if (!options.input && !options.stdin) {
-        generationOptions.lateRecordedClosures = await resolveLateRecordedClosures({ ...generationOptions, mode: usesDestination ? options.mode : undefined }, trackerRoot, usesDestination ? outputPath : undefined, destinationClosures);
+        generationOptions.lateRecordedClosures = await resolveLateRecordedClosures({ ...generationOptions, output: options.output, mode: usesDestination ? options.mode : undefined }, trackerRoot, usesDestination ? outputPath : undefined, destinationClosures);
     }
     if (options.allReleaseTags && !options.input && !options.stdin) {
         Object.assign(generationOptions, await resolveGitReleaseHistory(generationOptions, trackerRoot, destinationClosures));
@@ -317,7 +319,7 @@ async function main(args = process.argv.slice(2)) {
     if (!fullFileHistory && !requestedReleaseSuppressed(generationOptions))
         assertRequestedRelease(generationOptions, !projectedOutput && (!options.stdout || filePreview));
     if (options.auditEvidence) {
-        const receipts = options.auditReceipts === undefined ? [] : parseClaimTestReceipts(readFileSync(options.auditReceipts, "utf-8"));
+        const receipts = readAuditReceipts(options.auditReceipts);
         const report = auditChangelogClaims(generationOptions, receipts);
         process.stdout.write(formatClaimAudit(report, options.json || options.format === "json" ? "json" : "toon"));
         if (options.check)
@@ -334,8 +336,9 @@ async function main(args = process.argv.slice(2)) {
     const validateMarkdown = options.checkLinks ? (markdown) => checkItemLinks(markdown, trackerRoot, linkBase) : undefined;
     if (validateMarkdown && projectedOutput) {
         const generated = createChangelog(generationOptions);
-        const markdown = options.mode === "prepend" && existsSync(outputPath)
-            ? mergeChangelog(readFileSync(outputPath, "utf-8"), generated.markdown, { title: options.title }).markdown
+        const existing = options.mode === "prepend" ? readChangelogFile(options.output) : undefined;
+        const markdown = existing !== undefined
+            ? mergeChangelog(existing, generated.markdown, { title: options.title }).markdown
             : generated.markdown;
         validateMarkdown(markdown);
     }
@@ -400,7 +403,7 @@ async function main(args = process.argv.slice(2)) {
     if (!options.stdout) {
         const result = writeChangelog({
             ...generationOptions,
-            output: outputPath,
+            output: options.output,
             mode: options.mode,
             ...checkOptions,
             validateMarkdown,
@@ -412,7 +415,7 @@ async function main(args = process.argv.slice(2)) {
         Object.assign(summary, publishedSectionReceipt(result.publishedSectionOverrides, result.publishedSectionOmittedItems));
         let driftMessage;
         if (options.check && result.changed) {
-            const committed = existsSync(outputPath) ? readFileSync(outputPath, "utf-8") : "";
+            const committed = readChangelogFile(outputPath, options.output) ?? "";
             const diagnosis = describeCheckDrift(committed, result.markdown, { ...generationOptions, output: outputPath, mode: options.mode,
                 checkPending: options.checkPending }, regenerationOptions, [process.execPath, fileURLToPath(import.meta.url)], undefined, result.referenceDrift);
             Object.assign(summary, { classification: diagnosis.classification, ...diagnosis.details });
@@ -457,7 +460,7 @@ async function main(args = process.argv.slice(2)) {
         return;
     }
     const preview = usesDestination
-        ? writeChangelog({ ...generationOptions, output: outputPath, mode: options.mode, ...checkOptions, check: filePreview, checkPending: filePreview && checkOptions.checkPending, checkPreview: true })
+        ? writeChangelog({ ...generationOptions, output: options.output, mode: options.mode, ...checkOptions, check: filePreview, checkPending: filePreview && checkOptions.checkPending, checkPreview: true })
         : undefined;
     const final = preview ?? createChangelog(generationOptions);
     appendPublishedSectionHints(selectionReport, final.publishedSectionOmittedItems);
@@ -922,7 +925,19 @@ async function loadItems(options, input = stdin) {
         return parsePmItemsJson(await readStdin(input));
     }
     if (options.input) {
-        return parsePmItemsJson(readFileSync(resolve(options.input), "utf-8"));
+        return readCommandFile(options.input, {
+            option: "--input",
+            code: "invalid_input",
+            remedy: "Run pm --output-budget unbounded --output-limit unbounded list --all --json and save the complete JSON to the input file.",
+            invalid: error => ({ reason: error instanceof SyntaxError || !(error instanceof Error)
+                    ? "Expected valid UTF-8 JSON." : error.message }),
+        }, text => {
+            const items = parsePmItemsJson(text);
+            if (items.some(item => !item || typeof item.title !== "string")) {
+                throw new Error("Every item must be an object with a text title.");
+            }
+            return items;
+        });
     }
     return readPmItems({
         pmRoot: options.pmRoot,
@@ -1076,7 +1091,7 @@ function buildSummary(options, result, output = result.output, selectionReport) 
  * it.
  */
 function writeCheckDiff(options, outputPath, generated) {
-    const committed = existsSync(outputPath) ? readFileSync(outputPath, "utf-8") : "";
+    const committed = readChangelogFile(outputPath, options.output) ?? "";
     // Label with the output's basename (e.g. `CHANGELOG.md`) rather than the
     // resolved absolute path, so the side label stays short and recognizable
     // regardless of how the caller invoked --output.
@@ -1136,7 +1151,9 @@ function writeGitHubOutput(summary) {
         `excluded_non_change_count=${String(summary.excluded_non_change_count ?? 0)}`,
         `bytes=${String(summary.bytes ?? "")}`,
     ];
-    appendFileSync(githubOutput, `${lines.join("\n")}\n`, "utf-8");
+    writeCommandFile(githubOutput, `${lines.join("\n")}\n`, "--github-output", {
+        append: true, remedy: "Create the parent folder and make it and the file writable, or set GITHUB_OUTPUT to a writable path.",
+    });
 }
 /** Append generated markdown to the workflow's job summary panel, so release
  * notes are readable in the run without downloading an artifact. */
@@ -1145,7 +1162,9 @@ function writeGitHubStepSummary(markdown) {
     if (!githubStepSummary) {
         throw new Error("--github-step-summary requires the GITHUB_STEP_SUMMARY environment variable");
     }
-    appendFileSync(githubStepSummary, `${markdown.trimEnd()}\n`, "utf-8");
+    writeCommandFile(githubStepSummary, `${markdown.trimEnd()}\n`, "--github-step-summary", {
+        append: true, remedy: "Create the parent folder and make it and the file writable, or set GITHUB_STEP_SUMMARY to a writable path.",
+    });
 }
 /** Read a flag's value, rejecting a missing one and a following `--flag`. The
  * latter catches an omitted value being silently swallowed by the next flag. */
@@ -1367,6 +1386,11 @@ async function runWithOmissionDiagnostics(args) {
 }
 /** Convert an unknown CLI failure into a stable human-readable message. */
 function errorMessage(error) {
+    if (error instanceof PmCliError && error.context.flag && error.context.flag !== "--pm-bin" && error.context.value !== undefined)
+        return stringifyUnicodeOutput({ error: {
+                code: error.code, message: error.message, flag: error.context.flag, value: error.context.value, required: error.context.required,
+                ...(error instanceof ReleaseCorrectionError && { remedy: error.remedy }),
+            } });
     if (error instanceof ChangeReceiptError)
         return stringifyUnicodeOutput({ error: { code: error.code, message: error.message } });
     if (error instanceof MissingRequestedReleaseError)

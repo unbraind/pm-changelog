@@ -7,8 +7,8 @@ export class ReleaseCorrectionError extends PmCliError {
     /** Public-safe corrective action for a refused operation. */
     remedy;
     /** Preserve expected-error behavior in the extension host and standalone CLI. */
-    constructor(code, remedy) {
-        super(`${code}: ${remedy}`, EXIT_CODE.USAGE, { code, nextSteps: [remedy] });
+    constructor(code, remedy, file) {
+        super(file?.message ?? `${code}: ${remedy}`, EXIT_CODE.USAGE, { ...file?.context, code, nextSteps: [remedy] });
         this.remedy = remedy;
     }
 }

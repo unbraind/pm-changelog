@@ -1,15 +1,14 @@
 import { normalizeReleaseKey } from "./release-context.js";
-import { EXIT_CODE, PmCliError } from "@unbrained/pm-cli/sdk";
-import { closeSync, constants, fstatSync, mkdtempSync, openSync, readSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { EXIT_CODE, PmCliError, quotePosixCommandArg } from "@unbrained/pm-cli/sdk";
+import { readCommandFile, writeCommandFile } from "./command-files.js";
 const MAX_BYTES = 1024 * 1024;
 const MAX_CHANGES = 2000;
 const ROW_KEYS = new Set(["title", "id", "prNumber", "url", "mergedAt", "release", "commit", "selection"]);
 /** Stable refusal shared by the SDK, standalone CLI and hosted commands. */
 export class ChangeReceiptError extends PmCliError {
-    /** Report the failed check without repeating file paths or receipt text. */
-    constructor(code, message) {
-        super(`${code}: ${message}`, EXIT_CODE.USAGE, { code });
+    /** Keep the SDK error type and the command's file context when supplied. */
+    constructor(code, message, file) {
+        super(file?.message ?? `${code}: ${message}`, EXIT_CODE.USAGE, file?.context ?? { code });
     }
 }
 /** Scope a linked PR, local PR number, or opaque ID to its normalized release. */
@@ -92,54 +91,29 @@ export function validateChangeReceipts(value) {
     }
     return value;
 }
+/** Attach a file diagnostic without changing the receipt SDK's error type. */
+function receiptFileError(error) {
+    return new ChangeReceiptError(error.code, error.message, error);
+}
 /** Read at most one byte beyond the limit; reject non-files before reading. */
 export function readChangeReceipts(path) {
-    let payload;
-    try {
-        const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
-        try {
-            if (!fstatSync(fd).isFile())
-                throw new Error();
-            const bytes = Buffer.alloc(MAX_BYTES + 1);
-            let size = 0;
-            while (size < bytes.length) {
-                const count = readSync(fd, bytes, size, bytes.length - size, null);
-                if (count === 0)
-                    break;
-                size += count;
-            }
-            if (size > MAX_BYTES)
-                throw new Error();
-            payload = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(0, size)));
-        }
-        finally {
-            closeSync(fd);
-        }
-    }
-    catch {
-        throw new ChangeReceiptError("change_receipts_invalid", "Expected a readable UTF-8 JSON file of at most 1 MiB.");
-    }
-    return validateChangeReceipts(payload);
+    return readCommandFile(path, {
+        option: "--change-receipts",
+        code: "change_receipts_invalid",
+        exitCode: EXIT_CODE.USAGE,
+        maxBytes: MAX_BYTES,
+        createError: receiptFileError,
+        remedy: `From the source Git checkout, run pm changelog generate --export-change-receipts ${quotePosixCommandArg(path)} for the intended release window, then supply that file.`,
+        invalid: error => error instanceof ChangeReceiptError
+            ? { code: error.code, reason: error.message.slice(error.code.length + 2) }
+            : { reason: "Expected a readable UTF-8 JSON file of at most 1 MiB." },
+    }, text => validateChangeReceipts(JSON.parse(text)));
 }
 /** Publish a complete document with a same-filesystem atomic replacement. */
 export function writeChangeReceipts(path, document) {
     const json = JSON.stringify(validateChangeReceipts(document), null, 2) + "\n";
     if (Buffer.byteLength(json) > MAX_BYTES)
         throw new ChangeReceiptError("change_receipts_invalid", "The receipt exceeds 1 MiB.");
-    try {
-        const output = resolve(path);
-        const scratch = mkdtempSync(join(dirname(output), ".change-receipts-"));
-        try {
-            const staged = join(scratch, "receipts.json");
-            writeFileSync(staged, json);
-            renameSync(staged, output);
-        }
-        finally {
-            rmSync(scratch, { recursive: true, force: true });
-        }
-    }
-    catch {
-        throw new ChangeReceiptError("change_receipts_write", "Could not atomically write the receipt file.");
-    }
+    writeCommandFile(path, json, "--export-change-receipts", { code: "change_receipts_write", exitCode: EXIT_CODE.USAGE, createError: receiptFileError });
 }
 //# sourceMappingURL=change-receipts.js.map

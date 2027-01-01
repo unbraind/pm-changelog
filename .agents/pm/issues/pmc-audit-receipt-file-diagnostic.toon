@@ -2,15 +2,35 @@ id: pmc-audit-receipt-file-diagnostic
 title: Name the remedy when an audit receipt file cannot be read
 description: In pm-changelog 2026.12.31 the host audit reports a generic extension error if the supplied receipt file is missing.
 type: Issue
-status: open
+status: in_progress
 priority: 3
 tags: []
 created_at: "2026-12-31T16:53:07.528Z"
-updated_at: "2026-12-31T16:53:09.480Z"
+updated_at: "2027-01-01T03:13:56.900Z"
 author: codex-sol
 repro_steps: "After the README generates a demo changelog, run pm changelog audit --audit-receipts receipts.json --format json --check without creating receipts.json."
 expected_result: Identify the receipt input and tell the user to supply a readable receipt file or omit the option to audit without external receipts.
 actual_result: "The ENOENT detail names receipts.json, but required says Adjust command input or tracker state and retry and gives only general pm help."
-files[1]{path,scope}:
+comments[3]{created_at,author,text}:
+  "2027-01-01T02:57:08.342Z",codex-agent,"Trace standalone and host dispatch, inventory file operands and expected errors, then verify shared diagnostics, read count, and atomic output through real commands."
+  "2027-01-01T03:06:10.258Z",codex-agent,"The installed host attempts the missing audit receipt twice on main and once with a numeric file refusal. The standalone message matches the hosted detail. Output writes now stage beside the destination before rename, and the fault test preserves the existing file after an interrupted staged write."
+  "2027-01-01T03:13:48.861Z",codex-agent,"All five linked regressions passed. The file helper reached 100% line, branch and function coverage. Typecheck, test typecheck, lint, duplication and docstring gates passed. The packed install in a clean npm project confirmed matching file messages, existing exit statuses and successful changelog generation."
+files[13]{path,scope}:
+  src/change-receipts.ts,project
+  src/claim-audit.ts,project
+  src/cli.ts,project
+  src/command-files.ts,project
   src/extension.ts,project
+  src/generator.ts,project
+  src/omission-check.ts,project
+  src/published-relocations.ts,project
+  src/release-context.ts,project
+  src/release-correction-command.ts,project
+  src/release-corrections.ts,project
+  src/types.ts,project
+  test/command-files.test.ts,project
+tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  "npm run build && npm run build:test && node --test test/command-files.test.ts",project,codex-agent,"2027-01-01T03:06:22.004Z",local_mutation,fix/input-file-errors
+docs[1]{path,scope}:
+  docs/claim-audit-example.md,project
 body: ""

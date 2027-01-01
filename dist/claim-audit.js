@@ -1,3 +1,5 @@
+import { quotePosixCommandArg } from "@unbrained/pm-cli/sdk";
+import { readCommandFile } from "./command-files.js";
 import { escapeString } from "@toon-format/toon";
 import { normalizeUnicodeOutput, encodeUnicodeOutput } from "./output-unicode.js";
 import { spawnSync } from "node:child_process";
@@ -77,6 +79,17 @@ export function parseClaimTestReceipts(value) {
         receipts.push({ item: text(row.item), command: text(row.command), outcome: row.outcome, reference: text(row.reference) });
     }
     return receipts;
+}
+/** Read the audit file and show how to record real linked-test results. */
+export function readAuditReceipts(path) {
+    if (path === undefined)
+        return [];
+    return readCommandFile(path, {
+        option: "--audit-receipts",
+        code: "invalid_receipts",
+        remedy: `Run the linked tests. In a POSIX shell, run \`cat > ${quotePosixCommandArg(path)}\`, paste the JSON array of item, command, outcome and reference records, and press Ctrl+D. If needed, create the parent folder or use a different writable path in both commands. Omit --audit-receipts to audit without external receipts.`,
+        invalid: error => ({ reason: error instanceof ClaimAuditError ? error.remedy : "Expected UTF-8 JSON." }),
+    }, parseClaimTestReceipts);
 }
 /** Collect affirmative delivery records; mere links and factual closure are insufficient. */
 function deliveries(item) {

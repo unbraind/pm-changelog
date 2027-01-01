@@ -41,6 +41,8 @@ export declare class ChangelogOmissionError extends Error {
     readonly code: OmissionCheckReceipt["code"];
     /** Machine-readable failure payload emitted by both command entry points. */
     readonly receipt: OmissionCheckReceipt;
+    /** Match the status in the structured refusal. */
+    readonly exitCode: number;
     /** Preserve the complete diagnostic for SDK callers and command adapters. */
     constructor(receipt: OmissionCheckReceipt);
 }

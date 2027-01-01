@@ -14,6 +14,8 @@ export interface RelocationEntry {
 }
 /** A relocation must resolve to a published destination and keep the original entry intact. */
 export declare class PublishedSectionRelocationError extends Error {
+    /** Preserve the nonzero failure status in host commands. */
+    readonly exitCode = 1;
     /** Where callers can review and correct the relocation map. */
     readonly remedy = "Review pmChangelog.publishedSectionOverrides and the first-parent release tags in the repository.";
     /** Stable diagnostic for SDK, standalone CLI and hosted callers. */

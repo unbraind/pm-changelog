@@ -63,6 +63,8 @@ export declare class ClaimAuditError extends Error {
 }
 /** Validate receipts before accepting a caller's execution assertions. */
 export declare function parseClaimTestReceipts(value: unknown): ClaimTestReceipt[];
+/** Read the audit file and show how to record real linked-test results. */
+export declare function readAuditReceipts(path: string | undefined): ClaimTestReceipt[];
 /** Map rendered claims without writes; tracker-only options never invoke git.
  * Receipts are caller assertions, not independently verified CI or publication proof.
  * A failed receipt for a command dominates passing receipts for that same command.

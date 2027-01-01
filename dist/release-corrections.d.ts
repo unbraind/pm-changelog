@@ -10,7 +10,7 @@ export declare class ReleaseCorrectionError extends PmCliError {
     /** Public-safe corrective action for a refused operation. */
     readonly remedy: string;
     /** Preserve expected-error behavior in the extension host and standalone CLI. */
-    constructor(code: ReleaseCorrectionErrorCode, remedy: string);
+    constructor(code: ReleaseCorrectionErrorCode, remedy: string, file?: PmCliError);
 }
 /** One append-only assertion about one published item title; prose is preserved exactly. */
 export interface ReleaseCorrectionInput {

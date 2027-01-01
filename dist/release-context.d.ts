@@ -88,6 +88,8 @@ export declare const MISSING_TAG_HISTORY_ERROR_CODE = "E_MISSING_TAG_HISTORY";
  * distinguish "missing git context" from "stale generated content".
  */
 export declare class MissingTagHistoryError extends Error {
+    /** Keep the existing failure status when reported by a host command. */
+    readonly exitCode = 1;
     /** Machine-readable discriminator, always
      * {@link MISSING_TAG_HISTORY_ERROR_CODE}. */
     readonly code = "E_MISSING_TAG_HISTORY";
@@ -243,6 +245,8 @@ export declare function listReleaseTags(cwd: string, pattern?: string, includeOr
 export declare const RELEASE_TAGS_STALE = "release_tags_stale";
 /** A verified mismatch blocks generation before any release window is built. */
 export declare class StaleReleaseTagsError extends Error {
+    /** Keep the existing failure status when reported by a host command. */
+    readonly exitCode = 1;
     /** Stable exit discriminator for automated consumers. */
     readonly code = "release_tags_stale";
     /** Explicit refresh the caller can run without changing verification policy. */

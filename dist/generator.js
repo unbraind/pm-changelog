@@ -1,3 +1,4 @@
+import { fileRefusal, readChangelogFile, readCommandFile, writeCommandFile } from "./command-files.js";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFootnoteFromMarkdown } from "mdast-util-gfm-footnote";
 import { gfmFootnote } from "micromark-extension-gfm-footnote";
@@ -10,11 +11,11 @@ import { additiveEntryFingerprint, additiveEntryItemIds, displacedEntries, Publi
 import { readContractChange } from "./contract-changes.js";
 import { assertReceiptOptions, ChangeReceiptError, changeIdentity, validateChangeReceipts, writeChangeReceipts } from "./change-receipts.js";
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { accessSync, constants, existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { basename, dirname, extname, isAbsolute, relative, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { inspectCompleteListResult, resolveCompletionTimestamp } from "@unbrained/pm-cli/sdk";
+import { EXIT_CODE, PmCliError, inspectCompleteListResult, resolveCompletionTimestamp } from "@unbrained/pm-cli/sdk";
 import { certifyCompleteListResult } from "@unbrained/pm-cli/sdk/runtime";
 import { isNonChangeClosure, needsNeutralClosure, countNonChangeClosures, isDoneStatus, normalizeChangelogStatus, defaultDoneStatuses } from "./closure-policy.js";
 import { builtinItemFolder, encodeItemPathSegment, resolveItemFolder } from "./item-links.js";
@@ -344,12 +345,14 @@ function committedChangelogBase(gitCwd) {
 }
 /** Tagged regeneration could not establish a committed changelog source. */
 export class MissingChangelogHistoryError extends Error {
+    /** Keep the existing failure status when reported by a host command. */
+    exitCode = 1;
     /** Stable diagnostic shared by the standalone CLI and the pm host. */
     code = "MISSING_CHANGELOG_HISTORY";
     /** Tell the caller how to select a committed custom changelog. */
     remedy = "Pass --history-path with the repository-relative path of the committed changelog.";
     constructor(path) {
-        super(`Cannot read changelog history at the base commit or selected release tags: ${JSON.stringify(path)}. Pass --history-path to select the committed changelog.`);
+        super(`Cannot read changelog history for --history-path ${JSON.stringify(path)} at the base commit or selected release tags. Pass --history-path to select the committed changelog.`);
         this.name = "MissingChangelogHistoryError";
     }
 }
@@ -367,8 +370,11 @@ export function resolveChangelogHistory(options, requested, output) {
     tags.add(options.dependencyUntilRef);
     tags.add(options.dependencySinceRef);
     tags.delete(undefined);
-    if (root.status !== 0 || !tags.size)
+    if (root.status !== 0 || !tags.size) {
+        if (requested !== undefined)
+            readChangelogFile(source, requested, true, false);
         return source;
+    }
     const base = committedChangelogBase(repository);
     /** A source may first appear after the inherited base, at a selected tag. */
     const isCommitted = (filename) => {
@@ -664,6 +670,8 @@ function sectionVersionKey(heading) {
 }
 /** A requested release must survive the same selection used by every renderer. */
 export class MissingRequestedReleaseError extends Error {
+    /** Keep the existing failure status when reported by a host command. */
+    exitCode = 1;
     /** Stable discriminator for release automation. */
     code = "MISSING_REQUESTED_RELEASE";
     /** Operator actions that preserve release attribution rather than reuse older notes. */
@@ -1288,7 +1296,10 @@ export function resolveInstalledPmCommand(dependencies = DEFAULT_INSTALLED_PM_CO
 }
 /** Explain refusals without suggesting an implicit shell fallback for shims. */
 function invalidPmBin(path, reason) {
-    return new Error(`Cannot launch --pm-bin ${JSON.stringify(path)}: ${reason}. Use a native executable or a .js, .mjs, or .cjs entry (for installed pm, node_modules/@unbrained/pm-cli/dist/cli.js).`);
+    return fileRefusal(path, {
+        option: "--pm-bin", code: "invalid_pm_bin",
+        remedy: "Use a native executable or a .js, .mjs, or .cjs entry (for installed pm, node_modules/@unbrained/pm-cli/dist/cli.js).",
+    }, `Cannot launch pm: ${reason}.`);
 }
 /** Keep direct executable lookup, but launch explicit JavaScript entries with Node. */
 function resolveExplicitPmCommand(path, cwd) {
@@ -1301,6 +1312,7 @@ function resolveExplicitPmCommand(path, cwd) {
         let isFile;
         try {
             isFile = statSync(entry).isFile();
+            accessSync(entry, constants.R_OK);
         }
         catch {
             throw invalidPmBin(path, "the JavaScript entry is missing or cannot be accessed");
@@ -1336,7 +1348,7 @@ export function readPmItems(options = {}) {
         maxBuffer: options.maxBuffer ?? DEFAULT_PM_JSON_MAX_BUFFER,
     });
     if (result.error)
-        throw invalidPmBin(displayBin, result.error.message);
+        throw invalidPmBin(displayBin, "the executable is missing, inaccessible, or could not start");
     if (result.status !== 0) {
         throw new Error(result.stderr || `${displayBin} list --all --json failed`);
     }
@@ -1776,6 +1788,8 @@ function firstBlockByKey(blocks) {
 }
 /** A declared source must resolve to an eligible published copy, without fallback. */
 export class InvalidSectionOverrideError extends Error {
+    /** Keep the existing failure status when reported by a host command. */
+    exitCode = 1;
     /** Stable diagnostic for standalone and hosted callers. */
     code = "INVALID_PUBLISHED_SECTION_OVERRIDE";
     /** Make the repository setting easy to locate in a failed check. */
@@ -1813,9 +1827,11 @@ function sectionOverrides(options, version) {
         return overrides;
     const [root] = gitLines(gitCwd, ["rev-parse", "--show-toplevel"]);
     const manifest = resolve(root ?? gitCwd, "package.json");
-    if (!existsSync(manifest))
-        return overrides;
-    const data = JSON.parse(readFileSync(manifest, "utf8"));
+    const data = readCommandFile(manifest, {
+        option: "package.json", code: "INVALID_PUBLISHED_SECTION_OVERRIDE", optional: true,
+        remedy: "Repair the repository root package.json and review pmChangelog.publishedSectionOverrides.",
+        invalid: () => ({ reason: "Expected valid UTF-8 JSON." }),
+    }, text => JSON.parse(text));
     const setting = isRecord(data) && isRecord(data.pmChangelog) ? data.pmChangelog.publishedSectionOverrides : undefined;
     if (setting === undefined)
         return overrides;
@@ -2719,21 +2735,17 @@ function stagedChangelogSource(options, output) {
     const tagged = options.releaseWindows?.some(window => window.releaseTag && !window.pending && !window.trackerMilestone);
     return tagged && source && relative(physicalChangelogPath(source), physicalChangelogPath(output)) !== "" ? source : undefined;
 }
-/** Read the current document if present, leaving errors on unreadable files visible. */
-function localChangelog(path) {
-    return existsSync(path) ? readFileSync(path, "utf-8") : undefined;
-}
 /** Read the destination and resolve the staged or in-place baseline for a write. */
 function readChangelogBaseline(options, output) {
-    const destination = localChangelog(output);
+    const destination = readChangelogFile(output, options.output ?? output);
     const source = stagedChangelogSource(options, output);
-    return { destination, source, ...splitChangelogBom(source ? localChangelog(source) : destination) };
+    return { destination, source, ...splitChangelogBom(source ? readChangelogFile(source, options.historyPath, true) : destination) };
 }
 /** Test whether normal regeneration can produce the expected check output. */
 export function regenerationClearsCheck(existing, expected, options) {
     const generated = renderTrackerChangelog(options);
     const source = stagedChangelogSource(options, resolve(options.output ?? "CHANGELOG.md"));
-    const { bom, markdown } = splitChangelogBom(source ? localChangelog(source) : existing);
+    const { bom, markdown } = splitChangelogBom(source ? readChangelogFile(source, options.historyPath, true) : existing);
     let write;
     try {
         write = planChangelogMerge(markdown, generated, options, RENDERING_VERSION, false);
@@ -2995,7 +3007,7 @@ export function writeChangelog(options, renderingVersion = RENDERING_VERSION) {
     }
     options.validateMarkdown?.(markdown);
     if (!checking && !options.checkPreview) {
-        writeFileSync(output, markdown, "utf-8");
+        writeCommandFile(options.output ?? "CHANGELOG.md", markdown, "--output");
     }
     return {
         output,
@@ -3084,6 +3096,8 @@ export function parsePmItemsJson(raw) {
  * history. Carries the tripped signals and the count/total split for callers
  * that render the failure themselves. */
 export class IncompleteListAllError extends Error {
+    /** Keep the existing failure status when reported by a host command. */
+    exitCode = 1;
     /** The receipt signals that tripped, one per checked flag. */
     signals;
     /** The `count` field of the refused envelope, when it carried a number. */
@@ -3570,7 +3584,7 @@ function markdownParserOptions(source) {
                             const { column, offset } = this.now();
                             const longLine = source.length - offset > 65_536 && !/[\r\n]/u.test(source.slice(offset, offset + 65_536));
                             if (column > 256 || longLine) {
-                                throw new Error("Cannot update changelog: Markdown container exceeds the parser work limit.");
+                                throw new PmCliError("Cannot update changelog: Markdown container exceeds the parser work limit.", EXIT_CODE.GENERIC_FAILURE);
                             }
                             return nok;
                         },
@@ -3595,7 +3609,7 @@ function parseMarkdown(markdown, footnotes) {
     // separate them. Bound pathological runs before allocating those events.
     for (const breaks of markdown.matchAll(/[\r\n]+/gu)) {
         if (breaks[0].length > 8192) {
-            throw new Error("Cannot update changelog: too many consecutive Markdown line breaks.");
+            throw new PmCliError("Cannot update changelog: too many consecutive Markdown line breaks.", EXIT_CODE.GENERIC_FAILURE);
         }
     }
     // Micromark discards a leading BOM before calculating positions.
@@ -3788,7 +3802,7 @@ export function publishedChangelogItems(options, windows = options.releaseWindow
     // when the caller supplied no local history file.
     if (!path && !verifyTagged)
         return { items, destinationItems, standing, untaggedOrigins, cutTags, newestDate: undefined };
-    const existing = path && localChangelog(path);
+    const existing = path && readChangelogFile(path, options.historyPath, true);
     const output = path && destination && resolve(options.gitCwd ?? process.cwd(), destination);
     const releases = windows.filter(window => window.releaseTag && !window.pending);
     const tagHistory = releases.some(window => !window.trackerMilestone) || options.dependencySinceRef || options.dependencyUntilRef;

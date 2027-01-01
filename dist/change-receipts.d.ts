@@ -5,8 +5,8 @@ type ChangeReceiptErrorCode = "change_receipts_invalid" | "change_receipts_dupli
 export declare class ChangeReceiptError extends PmCliError {
     /** Matches the refusal code emitted by both command surfaces. */
     readonly code: ChangeReceiptErrorCode;
-    /** Report the failed check without repeating file paths or receipt text. */
-    constructor(code: ChangeReceiptErrorCode, message: string);
+    /** Keep the SDK error type and the command's file context when supplied. */
+    constructor(code: ChangeReceiptErrorCode, message: string, file?: PmCliError);
 }
 /** Submit an asserted dependency change under a release key; commit is informational. */
 export interface ChangeReceipt {

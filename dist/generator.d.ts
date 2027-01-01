@@ -279,6 +279,8 @@ export declare function resolveGithubOwnerRepo(itemUrlBase: string): {
 } | undefined;
 /** Tagged regeneration could not establish a committed changelog source. */
 export declare class MissingChangelogHistoryError extends Error {
+    /** Keep the existing failure status when reported by a host command. */
+    readonly exitCode = 1;
     /** Stable diagnostic shared by the standalone CLI and the pm host. */
     readonly code = "MISSING_CHANGELOG_HISTORY";
     /** Tell the caller how to select a committed custom changelog. */
@@ -296,6 +298,8 @@ export declare function generateChangelog(options: CreateChangelogOptions): stri
 export declare function createChangelog(options: CreateChangelogOptions, onClaim?: (source: ChangelogClaimSource) => void, renderingVersion?: RenderingVersion): GeneratedChangelog;
 /** A requested release must survive the same selection used by every renderer. */
 export declare class MissingRequestedReleaseError extends Error {
+    /** Keep the existing failure status when reported by a host command. */
+    readonly exitCode = 1;
     /** Stable discriminator for release automation. */
     readonly code = "MISSING_REQUESTED_RELEASE";
     /** Operator actions that preserve release attribution rather than reuse older notes. */
@@ -400,6 +404,8 @@ export declare function gitLines(gitCwd: string, args: readonly string[]): strin
 export declare function firstParentTags(gitCwd: string): string[][];
 /** A declared source must resolve to an eligible published copy, without fallback. */
 export declare class InvalidSectionOverrideError extends Error {
+    /** Keep the existing failure status when reported by a host command. */
+    readonly exitCode = 1;
     /** Stable diagnostic for standalone and hosted callers. */
     readonly code = "INVALID_PUBLISHED_SECTION_OVERRIDE";
     /** Make the repository setting easy to locate in a failed check. */
@@ -441,6 +447,8 @@ export declare function parsePmItemsJson(raw: string): PmItem[];
  * history. Carries the tripped signals and the count/total split for callers
  * that render the failure themselves. */
 export declare class IncompleteListAllError extends Error {
+    /** Keep the existing failure status when reported by a host command. */
+    readonly exitCode = 1;
     /** The receipt signals that tripped, one per checked flag. */
     readonly signals: readonly string[];
     /** The `count` field of the refused envelope, when it carried a number. */
