@@ -184,6 +184,31 @@ test("a refused file becomes one structured error of the standalone command", (t
   });
 });
 
+test("an input file is refused when a row is not an item", async (t) => {
+  const path = join(scratchDirectory(t, "pm-file-rows-"), "items.json");
+  const load = (rows: unknown) => {
+    writeFileSync(path, JSON.stringify(rows));
+    return cliTestSurface.loadItems(cliTestSurface.parseArgs(["--input", path]));
+  };
+  for (const row of [null, "text", ["list"]]) await assert.rejects(load([row]), { code: "invalid_input", message: /Every item must be an object/ });
+  await assert.rejects(load([{ id: "a", title: 1 }]), { code: "invalid_input", message: /Every title must be text/ });
+  assert.equal((await load([{ id: "a", title: null }, { id: "b" }, { id: "c", title: "Kept" }])).length, 3);
+
+  const plain = (context: { flag?: string; value?: string }) => cliTestSurface.errorMessage(new PmCliError("plain", 1, { code: "demo", ...context }));
+  assert.deepEqual([plain({}), plain({ flag: "--pm-bin", value: "x" }), plain({ flag: "--output" })], ["plain", "plain", "plain"]);
+  assert.equal((JSON.parse(plain({ flag: "--output", value: "x" })) as { error: { flag: string } }).error.flag, "--output");
+});
+
+test("a check against a changelog that does not exist reports it as out of date", async (t) => {
+  const { cwd, root } = await trackerFixture(t, "pm-file-absent-", "absent");
+  const output = join(cwd, "CHANGELOG.md");
+  const errors = t.mock.method(console, "error", () => {});
+  const previous = process.exitCode;
+  await cliTestSurface.main(["--pm-root", root, "--output", output, "--check", "--include-empty"]);
+  process.exitCode = previous;
+  assert.match(errors.mock.calls.map(call => String(call.arguments[0])).join("\n"), /Changelog is out of date: .*CHANGELOG\.md/);
+});
+
 test("guards existing GitHub step-summary creation and append behavior", (t) => {
   const cwd = scratchDirectory(t, "pm-file-summary-");
   const path = join(cwd, "summary.md");
