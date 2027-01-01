@@ -5,6 +5,8 @@ import { normalizeLineEndings } from "./line-endings.js";
 import { encodeItemPathSegment } from "./item-links.js";
 /** A relocation must resolve to a published destination and keep the original entry intact. */
 export class PublishedSectionRelocationError extends Error {
+    /** Preserve the nonzero failure status in host commands. */
+    exitCode = 1;
     /** Where callers can review and correct the relocation map. */
     remedy = "Review pmChangelog.publishedSectionOverrides and the first-parent release tags in the repository.";
     /** Stable diagnostic for SDK, standalone CLI and hosted callers. */

@@ -38,12 +38,15 @@ export class ChangelogOmissionError extends Error {
     code;
     /** Machine-readable failure payload emitted by both command entry points. */
     receipt;
+    /** Match the status in the structured refusal. */
+    exitCode;
     /** Preserve the complete diagnostic for SDK callers and command adapters. */
     constructor(receipt) {
         super(receipt.message);
         this.name = "ChangelogOmissionError";
         this.code = receipt.code;
         this.receipt = receipt;
+        this.exitCode = receipt.exit_code;
     }
 }
 /** Reject an omission policy before reading or writing when no publication check can run. */

@@ -1,6 +1,11 @@
 # Claim evidence audit example
 
-Before publication, retain a passing execution receipt for a linked command:
+Before publication, run each linked test and record its observed outcome.
+In a POSIX shell, run `cat > receipts.json`, paste the JSON array, then press
+Ctrl+D. Use the actual item ID, linked command, and execution evidence reference.
+Pass the file to `pm changelog audit --audit-receipts receipts.json --check`.
+
+A receipt file uses this shape:
 
 ```json
 [

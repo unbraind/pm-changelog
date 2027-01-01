@@ -3,8 +3,9 @@ import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { encodeUnicodeOutput as encode, stringifyUnicodeOutput } from "./output-unicode.ts";
-import { readSettings, resolveAuthorIdentity, resolvePmRoot } from "@unbrained/pm-cli/sdk";
-import { ReleaseCorrectionError, appendReleaseCorrection, formatReleaseCorrectionView, readReleaseCorrectionView } from "./release-corrections.ts";
+import { EXIT_CODE, readSettings, resolveAuthorIdentity, resolvePmRoot } from "@unbrained/pm-cli/sdk";
+import { fileRefusal } from "./command-files.ts";
+import { ReleaseCorrectionError, parseReleaseCorrection, appendReleaseCorrection, formatReleaseCorrectionView, readReleaseCorrectionView } from "./release-corrections.ts";
 
 /** Host and standalone transports share the same bounded file-ingestion options. */
 export const RELEASE_CORRECTION_FLAGS = [
@@ -18,11 +19,18 @@ async function correctionAuthor(pmRoot: string, stated?: string): Promise<{ auth
   const { author, source } = resolveAuthorIdentity(stated, (await readSettings(pmRoot)).author_default);
   return source === "unknown" ? {} : { author, ambient: source !== "asserted" };
 }
+/** Keep the correction error type while adding the shared file diagnostic. */
+function correctionFileError(path: string, reason: string): ReleaseCorrectionError {
+  const code = "correction_invalid";
+  const remedy = "Read the current revision with pm changelog corrections view --release <name> --item <id>, then prepare a schema-1 correction as shown in docs/release-corrections.md.";
+  return new ReleaseCorrectionError(code, remedy, fileRefusal(path, { option: "--input", code, exitCode: EXIT_CODE.USAGE, remedy }, reason));
+}
+
 /** Read at most one bounded regular file; no unbounded file allocation or git lookup. */
-async function readInput(path: string): Promise<unknown> {
+async function readInput(path: string): Promise<ReturnType<typeof parseReleaseCorrection>> {
   const handle = await open(path, constants.O_RDONLY | constants.O_NONBLOCK);
   return withTeardown(async () => {
-    if (!(await handle.stat()).isFile()) throw new Error("regular file required");
+    if (!(await handle.stat()).isFile()) throw correctionFileError(path, "A regular file is required.");
     const bytes = Buffer.alloc(131073);
     let length = 0;
     while (length < bytes.length) {
@@ -30,12 +38,12 @@ async function readInput(path: string): Promise<unknown> {
       if (result.bytesRead === 0) break;
       length += result.bytesRead;
     }
-    if (length > 131072) throw new Error("input too large");
-    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(0, length)));
+    if (length > 131072) throw correctionFileError(path, "Correction file exceeds 128 KiB.");
+    return parseReleaseCorrection(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(0, length))));
   }, async () => {
     try { await handle.close(); }
     catch {
-      throw new ReleaseCorrectionError("correction_invalid", "Could not close the correction input file. Check file access and retry.");
+      throw correctionFileError(path, "Could not close the correction input file. Check file access and retry.");
     }
   });
 }
@@ -48,12 +56,14 @@ export async function runReleaseCorrectionsCommand(pmRoot: string, action: strin
     throw new ReleaseCorrectionError("correction_invalid", "Use corrections append --input file.json, or corrections view --release name --item id; choose --format toon|json.");
   }
   if (action === "view") return formatReleaseCorrectionView(await readReleaseCorrectionView(pmRoot, options.release as string, options.item as string), format);
-  let input: unknown;
-  try { input = await readInput(options.input as string); }
-  catch (error) {
-    if (error instanceof ReleaseCorrectionError) throw error;
-    throw new ReleaseCorrectionError("correction_invalid", "Read an accessible regular JSON correction file no larger than 128 KiB; see docs/release-corrections.md.");
-  }
+  const path = options.input as string;
+  const input = await readInput(path).catch((error: unknown) => {
+    if (error instanceof ReleaseCorrectionError && error.context.flag) throw error;
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") throw correctionFileError(path, "File does not exist.");
+    const reason = error instanceof ReleaseCorrectionError ? error.remedy
+      : "Read an accessible regular JSON correction file no larger than 128 KiB.";
+    throw correctionFileError(path, reason);
+  });
   const { changed, correction } = await appendReleaseCorrection(pmRoot, input, await correctionAuthor(pmRoot, author));
   const result = { changed, correction };
   return (format === "json" ? stringifyUnicodeOutput(result) : encode(result)) + "\n";

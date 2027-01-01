@@ -1,6 +1,8 @@
 import { normalizeUnicodeText } from "./output-unicode.js";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
+import { EXIT_CODE } from "@unbrained/pm-cli/sdk";
+import { fileRefusal, readCommandFile } from "./command-files.js";
 import { dirname, join, parse, resolve } from "node:path";
 import { REMOTE_TAG_PROBE, REMOTE_TAG_WATCHDOG_STATUS, remoteTagProbeDiagnostic } from "./remote-tag-probe.js";
 const SUPPRESSED_PENDING_RELEASE = Symbol.for("pm-changelog.suppressedPendingRelease");
@@ -15,6 +17,8 @@ const TAG_HISTORY_RECOVERY_COMMANDS = ["git fetch --tags --unshallow", "git fetc
  * distinguish "missing git context" from "stale generated content".
  */
 export class MissingTagHistoryError extends Error {
+    /** Keep the existing failure status when reported by a host command. */
+    exitCode = 1;
     /** Machine-readable discriminator, always
      * {@link MISSING_TAG_HISTORY_ERROR_CODE}. */
     code = MISSING_TAG_HISTORY_ERROR_CODE;
@@ -358,14 +362,24 @@ function resolvePendingReleaseTag(options, existingTags) {
  * generates an unversioned section. */
 function readPackageVersion(cwd, stopBoundary) {
     const packageJsonPath = findPackageJson(cwd, stopBoundary);
+    const operand = {
+        option: "--release-version-from-package", code: "invalid_package_version", exitCode: EXIT_CODE.USAGE,
+        remedy: "Create or repair package.json with a nonblank version string, or pass --release-version explicitly.",
+    };
     if (!packageJsonPath) {
-        throw new Error("--release-version-from-package requires a package.json in the current directory or an ancestor");
+        throw fileRefusal("package.json", operand, "--release-version-from-package requires a package.json in the current directory or an ancestor.");
     }
-    const parsed = JSON.parse(readFileSync(packageJsonPath, "utf-8"));
-    if (typeof parsed.version !== "string" || parsed.version.trim() === "") {
-        throw new Error(`${packageJsonPath} does not contain a valid version field`);
-    }
-    return parsed.version;
+    return readCommandFile(packageJsonPath, {
+        ...operand,
+        invalid: error => ({ reason: error instanceof SyntaxError
+                ? "Expected valid JSON." : "package.json does not contain a valid version field." }),
+    }, text => {
+        const parsed = JSON.parse(text);
+        const version = parsed?.version;
+        if (typeof version !== "string" || version.trim() === "")
+            throw new Error("Missing package version.");
+        return version;
+    });
 }
 /** Walk upward for the nearest package.json, so the command works from a
  * subdirectory of the package as well as its root. `start` is resolved
@@ -490,6 +504,8 @@ function sampleReleaseTagNames(names) {
 export const RELEASE_TAGS_STALE = "release_tags_stale";
 /** A verified mismatch blocks generation before any release window is built. */
 export class StaleReleaseTagsError extends Error {
+    /** Keep the existing failure status when reported by a host command. */
+    exitCode = 1;
     /** Stable exit discriminator for automated consumers. */
     code = RELEASE_TAGS_STALE;
     /** Explicit refresh the caller can run without changing verification policy. */

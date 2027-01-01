@@ -279,6 +279,8 @@ export interface GenerateChangelogOptions extends ChangelogStatusContext {
      * Defaults to the repository's CHANGELOG.md, independent of the output path.
      * Explicit relative SDK paths are relative to gitCwd. Absolute paths are supported. */
     changelogPath?: string;
+    /** Original command operand for history file diagnostics. */
+    historyPath?: string;
     /** Git ref (the previous release tag) the single-window `--dependency-updates`
      * range starts after, from `--since-previous-tag`. Absent → the range falls
      * back to the `since` timestamp. */
