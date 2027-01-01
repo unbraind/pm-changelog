@@ -27,6 +27,11 @@
 
 - Make the pm-changelog README runnable from a fresh project ([pmc-readme-walk](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/tasks/pmc-readme-walk.toon))
 
+### Dependencies
+
+- Bump minimatch from 11.0.12 to 11.0.33 ([#664](https://github.com/unbraind/pm-changelog/pull/664))
+- Bump the dependencies group with 2 updates ([#662](https://github.com/unbraind/pm-changelog/pull/662))
+
 ## 2026.12.31 - 2026-12-31
 
 ### Dependencies
