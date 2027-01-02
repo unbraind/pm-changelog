@@ -16,6 +16,6 @@ export declare function taskkillError(result: {
     readonly status: number | null;
     readonly stderr: string | null;
 }): Error | undefined;
-/** Poll for writer exit and pass each observation the remaining shutdown grace in milliseconds. */
-export declare function waitForWriters(exited: (remaining: number) => boolean): Promise<boolean>;
+/** Poll for writer exit and pass each observation the remaining shutdown grace in milliseconds. It ends with the first exit that it sees. */
+export declare function waitForWriters(exited: (remaining: number) => boolean, grace?: number): Promise<boolean>;
 //# sourceMappingURL=teardown.d.ts.map

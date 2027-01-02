@@ -72,7 +72,7 @@ childProcess.spawn = ((command: string, args: string[], options: SpawnOptions) =
     fs.writeFileSync(join(parent, "writer-pid"), String(writer.pid));
     const signal = fault.split("-").at(-1);
     if (signal === "SIGTERM" || signal === "SIGINT") {
-      // The writer has 750 ms to end after the signal. Send it only once the writer runs, so the start of Node on a
+      // The writer has three seconds to end after the signal. Send it only once the writer runs, so the start of Node on a
       // busy machine does not use up that time. The writer waits for the attempt to stop it, so it cannot leave earlier.
       const ready = setInterval(() => {
         if (!fs.existsSync(`${events}.${live ? "writer" : "ready"}`)) return;

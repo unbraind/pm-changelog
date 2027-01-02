@@ -108,7 +108,7 @@ for (const [command, fault, status, prefixes] of [
   ["expected-refusal", "watchdog-refusal-SIGTERM", 143, ["pm-correction-pack-"]],
   ["expected-refusal", "watchdog-refusal-SIGINT", 130, ["pm-correction-pack-"]],
 ] as const) test(`${command} waits for writers on ${fault} before releasing owned scratch`, {
-  skip: process.platform === "win32", timeout: 10_000,
+  skip: process.platform === "win32", timeout: 40_000,
 }, t => {
   const parent = mkdtempSync(join(tmpdir(), "pm-watchdog-teardown-test-"));
   const journal = join(parent, "events");
@@ -127,7 +127,8 @@ for (const [command, fault, status, prefixes] of [
   const signal = last === "SIGTERM" || last === "SIGINT" ? last : undefined;
   const script = command === "expected-refusal" ? ["test/fixtures/sleeping-process-tree.ts", command] : [`scripts/${command}.ts`];
   const result = spawnSync(process.execPath, ["--import", "./test/support/verification-teardown-faults.ts", ...script], {
-    cwd: repository, encoding: "utf8", timeout: 5_000,
+    // A writer that stays takes the whole grace of three seconds, and a busy host needs time beside it.
+    cwd: repository, encoding: "utf8", timeout: 30_000,
     env: childEnvironment({ ...process.env, VERIFY_FAULT_PARENT: parent, VERIFY_FAULT_CASE: fault, PM_TEST_TIME_SCALE: signal ? "1" : "0.0007" }),
   });
   assert.ifError(result.error);

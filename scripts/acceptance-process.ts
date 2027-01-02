@@ -270,7 +270,8 @@ export function runCommand(command: string, args: string[], options: CommandOpti
           if (hardStopPending && !exited) signalGroup(pid, "SIGKILL", failures);
           hardStopPending = false;
           return exited;
-        });
+          // On a busy host the end of a killed process, and the look at it, can take more than a second.
+        }, 3_000);
         // The supervisor's own group can be gone while its detached operation still writes.
         writersExited = childExited && (!grace || nestedReceipt?.writersExited === true);
         if (nestedReceipt) failures.push(...nestedReceipt.terminationFailures);

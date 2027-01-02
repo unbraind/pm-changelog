@@ -103,7 +103,7 @@ termination and Windows uses taskkill /T /F. The runner reports termination
 failures after the original timeout, output-limit or cancellation diagnostic.
 The nested supervisor forwards its writer exit result over IPC. Failures
 releasing a pipe, disconnecting IPC, or sending the receipt are reported after
-the watchdog outcome. The runner has a 750 ms grace to confirm writer exit.
+the watchdog outcome. The runner has a grace of three seconds to confirm writer exit, because a busy host needs more than one.
 On POSIX, the pre-kill check for an already-closed child uses at most half
 that grace, leaving time to confirm exit after a hard kill. Subsequent
 snapshots use the remaining time from the same deadline. If a snapshot fails,

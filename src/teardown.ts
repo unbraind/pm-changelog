@@ -83,9 +83,9 @@ export function taskkillError(result: { readonly error?: Error; readonly status:
   return new Error(`taskkill failed with status ${String(result.status)}: ${stderr}`);
 }
 
-/** Poll for writer exit and pass each observation the remaining shutdown grace in milliseconds. */
-export async function waitForWriters(exited: (remaining: number) => boolean): Promise<boolean> {
-  let remaining = 750;
+/** Poll for writer exit and pass each observation the remaining shutdown grace in milliseconds. It ends with the first exit that it sees. */
+export async function waitForWriters(exited: (remaining: number) => boolean, grace = 750): Promise<boolean> {
+  let remaining = grace;
   const limit = performance.now() + remaining;
   do {
     if (exited(remaining)) return true;

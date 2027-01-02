@@ -18,9 +18,9 @@
 
 ## Unreleased
 
-### Other
+### Fixed
 
-- Run a test file on each core of a GitHub runner, so the full suite takes less time ([pmc-parallel-tests](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/chores/pmc-parallel-tests.toon))
+- Give writers three seconds to end after a watchdog, so the acceptance scripts tolerate a busy host ([pmc-e26s](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-e26s.toon))
 
 ## 2027.1.2 - 2027-01-02
 

@@ -97,9 +97,9 @@ export function taskkillError(result) {
         return undefined;
     return new Error(`taskkill failed with status ${String(result.status)}: ${stderr}`);
 }
-/** Poll for writer exit and pass each observation the remaining shutdown grace in milliseconds. */
-export async function waitForWriters(exited) {
-    let remaining = 750;
+/** Poll for writer exit and pass each observation the remaining shutdown grace in milliseconds. It ends with the first exit that it sees. */
+export async function waitForWriters(exited, grace = 750) {
+    let remaining = grace;
     const limit = performance.now() + remaining;
     do {
         if (exited(remaining))
