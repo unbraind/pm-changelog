@@ -1,6 +1,6 @@
 {
   "name": "pm-changelog",
-  "version": "2027.1.1",
+  "version": "2027.1.2",
   "description": "Generate CHANGELOG.md files from pm-cli items for local and CI usage",
   "repository": {
     "type": "git",

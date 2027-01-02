@@ -16,11 +16,16 @@
 
 > Release note (issue 588): an item id counts as listed when the changelog references any of its selected tracker records. Publication checks with `--fail-on-omitted`, including SDK write checks, now pass where the last-record rule falsely reported an omission.
 
-## Unreleased
+## 2027.1.2 - 2027-01-02
 
 ### Fixed
 
 - Require pm 2026.11.25, because older versions cannot install the package ([pmc-minimum-pm](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-minimum-pm.toon))
+
+### Dependencies
+
+- Bump unbraind/pm-ops/.github/workflows/daily-release.yml ([#668](https://github.com/unbraind/pm-changelog/pull/668))
+- Bump the pm-github-workflows group with 2 updates ([#667](https://github.com/unbraind/pm-changelog/pull/667))
 
 ## 2027.1.1 - 2027-01-01
 
