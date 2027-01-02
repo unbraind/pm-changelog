@@ -16,6 +16,12 @@
 
 > Release note (issue 588): an item id counts as listed when the changelog references any of its selected tracker records. Publication checks with `--fail-on-omitted`, including SDK write checks, now pass where the last-record rule falsely reported an omission.
 
+## Unreleased
+
+### Fixed
+
+- Name pm 2026.11.25 as the oldest supported version ([pmc-minimum-pm](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-minimum-pm.toon))
+
 ## 2027.1.1 - 2027-01-01
 
 ### Fixed
