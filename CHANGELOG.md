@@ -20,7 +20,7 @@
 
 ### Fixed
 
-- Name pm 2026.11.25 as the oldest supported version ([pmc-minimum-pm](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-minimum-pm.toon))
+- Require pm 2026.11.25, because older versions cannot install the package ([pmc-minimum-pm](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/issues/pmc-minimum-pm.toon))
 
 ## 2027.1.1 - 2027-01-01
 

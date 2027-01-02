@@ -1,20 +1,20 @@
 id: pmc-minimum-pm
-title: Name pm 2026.11.25 as the oldest supported version
+title: "Require pm 2026.11.25, because older versions cannot install the package"
 description: "With pm 2026.10.23, pm install refuses this package: the SDK of that version has no quotePosixCommandArg, which the package imports. No test installs the package with that version. A search over the published versions of pm found 2026.11.25 as the first one with which the package installs and every command answers; with 2026.11.24 it does not."
 type: Issue
 status: closed
 priority: 2
 tags[1]: compatibility
 created_at: "2027-01-02T04:45:39.421Z"
-updated_at: "2027-01-02T04:45:58.397Z"
+updated_at: "2027-01-02T05:01:21.158Z"
 closed_at: "2027-01-02T04:45:58.351Z"
 completed_at: "2027-01-02T04:45:58.351Z"
 author: claude-orchestrator
 acceptance_criteria: "package.json, manifest.json and the README name 2026.11.25."
-repro_steps: Install the package with pm 2026.10.23 and start its commands through PmClient.run with cwd.
+repro_steps: Install the release before this change with pm 2026.10.23.
 resolution: "package.json, manifest.json and the README name pm 2026.11.25, so an older pm refuses the package with a clear message."
-expected_result: The package is installed.
-actual_result: The package is installed.
+expected_result: pm 2026.11.25 installs the package. An older pm is refused with the version to install.
+actual_result: "pm 2026.11.25 installed the package. 2026.10.23 and 2026.11.24 stopped with: the SDK does not provide an export named quotePosixCommandArg."
 files[6]{path,scope}:
   docs/release-corrections.md,project
   manifest.json,project
