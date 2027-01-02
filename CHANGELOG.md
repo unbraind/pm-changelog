@@ -16,6 +16,12 @@
 
 > Release note (issue 588): an item id counts as listed when the changelog references any of its selected tracker records. Publication checks with `--fail-on-omitted`, including SDK write checks, now pass where the last-record rule falsely reported an omission.
 
+## Unreleased
+
+### Other
+
+- Run a test file on each core of a GitHub runner, so the full suite takes less time ([pmc-parallel-tests](https://github.com/unbraind/pm-changelog/blob/main/.agents/pm/chores/pmc-parallel-tests.toon))
+
 ## 2027.1.2 - 2027-01-02
 
 ### Fixed
